@@ -253,7 +253,7 @@ namespace ONI_Together.Networking
 			object connection = backlog.ReplayPlayer?.Connection;
 			if (connection != null)
 				PacketSender.DropConnection(connection);
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 				NetworkConfig.TransportServer?.KickClient(clientId);
 			backlog.Completion = null;
 		}

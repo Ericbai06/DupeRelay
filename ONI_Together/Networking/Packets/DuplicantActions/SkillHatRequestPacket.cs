@@ -10,6 +10,7 @@ namespace ONI_Together.Networking.Packets.DuplicantActions;
 
 public sealed class SkillHatRequestPacket : IPacket, IClientRelayable
 {
+	internal const int MaxHatIdLength = 256;
 	public int NetId;
 	public string TargetHat = string.Empty;
 
@@ -33,13 +34,11 @@ public sealed class SkillHatRequestPacket : IPacket, IClientRelayable
 	{
 		DispatchContext context = PacketHandler.CurrentContext;
 		bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
-		if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified)
+		if (!ShouldAccept(context, protocolVerified)
 		    || !SkillResumeSync.TryResolveResume(NetId, out MinionResume resume)
 		    || !IsKnownHat(resume, TargetHat))
 			return;
 
-		SkillResumeMutationScope scope = SkillResumeSync.BeginHostMutation(resume);
-		Exception error = null;
 		try
 		{
 			string target = string.IsNullOrEmpty(TargetHat) ? null : TargetHat;
@@ -51,22 +50,17 @@ public sealed class SkillHatRequestPacket : IPacket, IClientRelayable
 		}
 		catch (Exception exception)
 		{
-			error = exception;
 			DebugConsole.LogWarning($"[SkillHatRequest] Failed for NetId {NetId}: {exception}");
-		}
-		finally
-		{
-			SkillResumeSync.CompleteHostMutation(scope, error);
 		}
 	}
 
-	internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-		=> localIsHost && context.IsDeterministicCommand && protocolVerified;
+	internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
+		=> context.IsDeterministicCommand && protocolVerified;
 
 	internal static bool IsKnownHat(MinionResume resume, string targetHat)
 		=> resume != null && (string.IsNullOrEmpty(targetHat)
 		   || resume.GetAllHats().Any(hat => string.Equals(hat.Hat, targetHat, StringComparison.Ordinal)));
 
 	private bool IsWireValid()
-		=> NetId != 0 && TargetHat != null && TargetHat.Length <= SkillResumeStateData.MaxIdLength;
+		=> NetId != 0 && TargetHat != null && TargetHat.Length <= MaxHatIdLength;
 }

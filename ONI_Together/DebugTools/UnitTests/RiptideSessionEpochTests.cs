@@ -13,7 +13,7 @@ public static class RiptideSessionEpochTests
 	{
 		const ulong hostId = 1;
 		ulong previousHostId = MultiplayerSession.HostUserID;
-		bool previousIsHost = MultiplayerSession.IsHost;
+		bool previousIsHost = MultiplayerSession.IsTransportHost;
 		var previousPlayers = new Dictionary<ulong, MultiplayerPlayer>(MultiplayerSession.ConnectedPlayers);
 
 		try

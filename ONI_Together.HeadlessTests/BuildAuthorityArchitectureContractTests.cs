@@ -17,12 +17,9 @@ internal static class BuildAuthorityArchitectureContractTests
         "AuthoritativeBuildExecutor",
         "BuildCommitApplier",
         "BuildMutationContext",
-        "BuildPublisher",
         "SinglePlacementPlanner",
         "UtilityPathPlanner",
-        "BuildRequestPacket",
-        "BuildCommitPacket",
-        "BuildRejectedPacket"
+        "BuildRequestPacket"
     ];
 
     private static readonly string[] ForbiddenBoundaryTokens = [
@@ -47,7 +44,7 @@ internal static class BuildAuthorityArchitectureContractTests
         RequiredBuildSymbolsAreDeclared(sources);
         BoundaryContainsNoUiOrToolReferences(sources);
         LegacyBuildWireSurfaceIsGone(sources);
-        BuildWireSurfaceContainsExactlyThreePackets(sources);
+        BuildRequestIsDeterministicCommand(sources);
         UtilityPlannerIsOutcomeDriven(sources);
         SuccessOnlyEdgeOracleRejectsFailedEndpoints();
     }
@@ -121,18 +118,19 @@ internal static class BuildAuthorityArchitectureContractTests
                 $"legacy build wire type remains: {symbol}");
     }
 
-    private static void BuildWireSurfaceContainsExactlyThreePackets(
+    private static void BuildRequestIsDeterministicCommand(
         IReadOnlyDictionary<string, string> sources)
     {
-        string[] expected = ["BuildCommitPacket", "BuildRejectedPacket",
-            "BuildRequestPacket"];
-        string[] actual = DeclaredSymbols(sources)
-            .Where(name => name.EndsWith("BuildPacket", StringComparison.Ordinal) ||
-                name is "BuildRequestPacket" or "BuildCommitPacket" or
-                "BuildRejectedPacket")
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        EqualSequence(expected, actual, "build packet surface drifted");
+        KeyValuePair<string, string>[] packets = sources.Where(pair =>
+            pair.Value.Contains("class BuildRequestPacket", StringComparison.Ordinal)).ToArray();
+        True(packets.Length == 1, "BuildRequestPacket must have one source owner");
+        string source = packets[0].Value;
+        True(source.Contains("IClientRelayable", StringComparison.Ordinal),
+            "BuildRequestPacket is not a deterministic client command");
+        True(source.Contains("context.IsDeterministicCommand", StringComparison.Ordinal),
+            "BuildRequestPacket accepts gameplay outside deterministic command context");
+        True(source.Contains("AuthoritativeBuildExecutor.Execute", StringComparison.Ordinal),
+            "BuildRequestPacket does not route gameplay through authoritative execution");
     }
 
     private static void UtilityPlannerIsOutcomeDriven(IReadOnlyDictionary<string, string> sources)

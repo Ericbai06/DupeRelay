@@ -42,7 +42,7 @@ namespace ONI_Together.Networking.Packets.DuplicantActions
 
 		public void OnDispatched()
 		{
-			if (MultiplayerSession.IsHost) return;
+			if (MultiplayerSession.IsTransportHost) return;
 			foreach (DuplicantPresentationEntry entry in Entries)
 			{
 				#if DEBUG

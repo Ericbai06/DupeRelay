@@ -2,7 +2,7 @@
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Core;
-using ONI_Together.Networking.Packets.World;
+using ONI_Together.Networking.Determinism;
 using Shared.Interfaces.Networking;
 using Shared.Profiling;
 
@@ -36,7 +36,7 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
 			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
-			if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified) ||
+			if (!ShouldAccept(context, protocolVerified) ||
 			    !PriorityAuthority.IsValidToolRequest(cell, distFromOrigin, Priority))
 				return;
 
@@ -44,10 +44,9 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 		}
 
 		internal static bool ShouldAccept(
-			bool localIsHost,
 			DispatchContext context,
 			bool protocolVerified)
-			=> localIsHost && context.IsDeterministicCommand && protocolVerified;
+			=> context.IsDeterministicCommand && protocolVerified;
     }
 
 	internal static class PriorityAuthority
@@ -77,17 +76,23 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 		internal static bool IsValidToolRequest(int cell, int distance, PrioritySetting priority)
 			=> Grid.IsValidCell(cell) && distance >= 0 && distance <= Grid.CellCount &&
 			   IsValidClientPriority(priority);
+
+		internal static bool IsCurrentIdentity(NetworkIdentity identity)
+			=> identity != null && identity.NetId != 0
+			   && identity.LifecycleRevision != 0 && !identity.IsLifecycleTerminal
+			   && NetworkIdentityRegistry.IsRegistered(identity, identity.NetId)
+			   && NetworkIdentityRegistry.GetLastLifecycleRevision(identity.NetId)
+			      == identity.LifecycleRevision
+			   && !NetworkIdentityRegistry.IsLifecycleTombstoned(identity.NetId);
 	}
 
 	public sealed class PrioritizeTargetRequestPacket : IPacket, IClientRelayable,
-		ISenderBoundRelay
+		ISenderBoundRelay, IDeterministicGameCommand
 	{
 		public ulong SenderId;
 		ulong ISenderBoundRelay.RelaySenderId => SenderId;
-		public ulong ClientRequestId;
 		public int NetId;
 		public ulong TargetLifecycleRevision;
-		public ulong BasePriorityRevision;
 		public int PriorityClass;
 		public int PriorityValue;
 
@@ -95,10 +100,8 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 		{
 			Validate();
 			writer.Write(SenderId);
-			writer.Write(ClientRequestId);
 			writer.Write(NetId);
 			writer.Write(TargetLifecycleRevision);
-			writer.Write(BasePriorityRevision);
 			writer.Write(PriorityClass);
 			writer.Write(PriorityValue);
 		}
@@ -106,10 +109,8 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 		public void Deserialize(BinaryReader reader)
 		{
 			SenderId = reader.ReadUInt64();
-			ClientRequestId = reader.ReadUInt64();
 			NetId = reader.ReadInt32();
 			TargetLifecycleRevision = reader.ReadUInt64();
-			BasePriorityRevision = reader.ReadUInt64();
 			PriorityClass = reader.ReadInt32();
 			PriorityValue = reader.ReadInt32();
 			Validate();
@@ -121,7 +122,7 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
 			if (!ShouldAccept(context, protocolVerified) ||
 			    !NetworkIdentityRegistry.TryGet(NetId, out NetworkIdentity identity) ||
-			    !PrioritizeStatePacket.IsCurrentIdentity(identity) ||
+			    !PriorityAuthority.IsCurrentIdentity(identity) ||
 			    !identity.TryGetComponent(out Prioritizable prioritizable) ||
 			    !prioritizable.IsPrioritizable())
 				return;
@@ -132,17 +133,7 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 			var priority = new PrioritySetting((PriorityScreen.PriorityClass)PriorityClass, PriorityValue);
 			if (prioritizable.GetMasterPriority().Equals(priority))
 				return;
-			PrioritizeStatePacket.ApplyDeterministicRequest(new PrioritizeStatePacket.HostRequestContext
-			{
-				Identity = identity,
-				Prioritizable = prioritizable,
-				Setting = priority,
-				Receipt = new PrioritizeStatePacket.RequestReceipt
-				{
-					SenderId = SenderId,
-					RequestId = ClientRequestId
-				}
-			});
+			prioritizable.SetMasterPriority(priority);
 		}
 
 		private bool ShouldAccept(
@@ -166,11 +157,8 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 			request = new PrioritizeTargetRequestPacket
 			{
 				SenderId = MultiplayerSession.LocalUserID,
-				ClientRequestId = PrioritizeStatePacket.BeginClientRequest(identity.NetId),
 				NetId = identity.NetId,
 				TargetLifecycleRevision = lifecycle,
-				BasePriorityRevision = PrioritizeStatePacket.GetClientRevision(
-					identity.NetId, lifecycle),
 				PriorityClass = (int)priority.priority_class,
 				PriorityValue = priority.priority_value
 			};
@@ -179,10 +167,8 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 
 		private void Validate()
 		{
-			if (SenderId == 0 || ClientRequestId == 0 || ClientRequestId > long.MaxValue
-			    || NetId == 0 || TargetLifecycleRevision == 0
+			if (SenderId == 0 || NetId == 0 || TargetLifecycleRevision == 0
 			    || TargetLifecycleRevision > long.MaxValue
-			    || BasePriorityRevision > long.MaxValue
 			    || !PriorityAuthority.IsValidClientPriority(
 				    new PrioritySetting((PriorityScreen.PriorityClass)PriorityClass, PriorityValue)))
 				throw new InvalidDataException("Invalid prioritize target request");

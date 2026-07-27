@@ -393,7 +393,7 @@ namespace ONI_Together.UI
 			{
 				inputField.text = "";
 				var packet = new ChatMessagePacket(text);
-				if (MultiplayerSession.IsHost)
+				if (MultiplayerSession.IsTransportHost)
 					packet.PublishHostLocal();
 				else
 					PacketSender.SendToAllOtherPeers(packet);

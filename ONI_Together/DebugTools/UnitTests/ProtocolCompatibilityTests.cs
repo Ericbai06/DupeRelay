@@ -121,7 +121,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
 			TransportServer originalServer = NetworkConfig.TransportServer;
-			bool originalHost = MultiplayerSession.IsHost;
+			bool originalHost = MultiplayerSession.IsTransportHost;
 			bool originalSession = MultiplayerSession.InSession;
 			ulong originalHostId = MultiplayerSession.HostUserID;
 			var original = new System.Collections.Generic.Dictionary<ulong, MultiplayerPlayer>(

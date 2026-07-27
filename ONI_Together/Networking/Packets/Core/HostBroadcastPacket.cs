@@ -187,7 +187,7 @@ namespace ONI_Together.Networking.Packets.Core
 
 		private bool ValidateOuterAuthority(DispatchContext context)
 		{
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 			{
 				DebugConsole.LogWarning("[HostBroadcastPacket] clients cannot receive relay wrappers");
 				return false;

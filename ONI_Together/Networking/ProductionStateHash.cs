@@ -361,12 +361,6 @@ namespace ONI_Together.Networking
 			writer.Write(data.PadNetId);
 			writer.Write(data.Repeat);
 			writer.Write(data.RestrictWhenGrounded);
-			writer.Write(data.HasCraftState);
-			writer.Write(data.CraftLocationQ);
-			writer.Write(data.CraftLocationR);
-			writer.Write((byte)data.CraftPhase);
-			writer.Write(data.HasCurrentPad);
-			writer.Write(data.CurrentPadNetId);
 		}
 
 		private static byte[] Hash(Action<BinaryWriter> write)

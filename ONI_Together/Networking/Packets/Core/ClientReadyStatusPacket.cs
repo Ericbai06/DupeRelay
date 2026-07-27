@@ -61,7 +61,7 @@ namespace ONI_Together.Networking.Packets.Core
 				DebugConsole.LogWarning($"[ClientReadyStatusPacket] Rejected invalid ready state {(int)Status}");
 				return;
 			}
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				DispatchClient();
 			else
 				DispatchHost();

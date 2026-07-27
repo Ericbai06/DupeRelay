@@ -81,7 +81,7 @@ namespace ONI_Together.Networking.Packets.Social
 		{
 			using var _ = Profiler.Scope();
 
-			if (MultiplayerSession.IsHost || !PacketHandler.CurrentContext.SenderIsHost)
+			if (MultiplayerSession.IsTransportHost || !PacketHandler.CurrentContext.SenderIsHost)
 				return;
 			ChatScreen.ApplyHistory(CutSequence, Messages);
 		}

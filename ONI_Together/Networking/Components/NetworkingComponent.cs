@@ -46,7 +46,7 @@ namespace ONI_Together.Networking.Components
 			//if (!MultiplayerSession.InSession)
 			//	return;
 
-            if (MultiplayerSession.IsHost)
+            if (MultiplayerSession.IsTransportHost)
 			{
 				GameServer.Update();
 			}
@@ -57,7 +57,6 @@ namespace ONI_Together.Networking.Components
 				// Check for inactive transfers and request missing chunks
 				ONI_Together.Misc.World.SaveChunkAssembler.CheckInactiveTransfers();
 			}
-			EffectsPatch.FlushDirtyEffects();
 			if (ShouldFlushPresentation(PresentationTickClock.CurrentTick))
 			{
 				DuplicantStateSender.FlushPending();

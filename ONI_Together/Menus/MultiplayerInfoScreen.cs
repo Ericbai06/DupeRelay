@@ -309,7 +309,7 @@ namespace ONI_Together.Menus
             layout.childControlWidth = false;
             layout.childControlHeight = false;
 
-            if (MultiplayerSession.IsHost)
+            if (MultiplayerSession.IsTransportHost)
             {
                 // Invite button
                 CreateActionButton(container.transform, STRINGS.UI.PAUSESCREEN.INVITE.LABEL, () =>

@@ -133,7 +133,7 @@ namespace ONI_Together.Networking
 
         private static void StopRaw()
         {
-            if (MultiplayerSession.IsHost)
+            if (MultiplayerSession.IsTransportHost)
                 GameServer.Shutdown();
 
             if (MultiplayerSession.IsClient)

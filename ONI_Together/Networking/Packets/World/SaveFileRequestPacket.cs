@@ -56,7 +56,7 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 			if (!SyncBarrier.SenderMatches(Requester, PacketHandler.CurrentContext.SenderId))
 			{
@@ -80,7 +80,7 @@ namespace ONI_Together.Networking.Packets.World
 		private static void SendSaveFile(ulong requester, string restartTransferId)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 
 			if (!TryBeginTransfer(requester, restartTransferId, out long transferGeneration))
@@ -94,7 +94,7 @@ namespace ONI_Together.Networking.Packets.World
 		public static void SendSaveFileViaUdp(ulong requester)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 
 			MultiplayerPlayer player = MultiplayerSession.GetPlayer(requester);
@@ -129,7 +129,7 @@ namespace ONI_Together.Networking.Packets.World
 		private static void StartSnapshotTransfer(
 			ulong requester, bool preferTcp, long transferGeneration)
 		{
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 			MultiplayerPlayer player = MultiplayerSession.GetPlayer(requester);
 			if (player == null || !ReadyManager.IsClientInSyncBarrier(requester))
@@ -209,7 +209,7 @@ namespace ONI_Together.Networking.Packets.World
         {
 	        using var _ = Profiler.Scope();
 
-            if (!MultiplayerSession.IsHost)
+            if (!MultiplayerSession.IsTransportHost)
                 return;
 
 			foreach (ulong requester in requesters)

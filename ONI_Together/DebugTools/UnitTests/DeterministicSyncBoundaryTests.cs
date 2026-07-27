@@ -21,7 +21,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			// Given
 			bool originalSession = MultiplayerSession.InSession;
-			bool originalHost = MultiplayerSession.IsHost;
+			bool originalHost = MultiplayerSession.IsTransportHost;
 			try
 			{
 				DeterministicSimulation.Reset();
@@ -66,7 +66,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			// Given
 			bool originalSession = MultiplayerSession.InSession;
-			bool originalHost = MultiplayerSession.IsHost;
+			bool originalHost = MultiplayerSession.IsTransportHost;
 			UnityEngine.Random.State originalRandomState = _shimRandomState;
 			var harmony = new Harmony("oni-together.tests.deterministic-random");
 			try
@@ -88,7 +88,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				// When
 				bool advanced = DeterministicSimulation.BeforeSimulationTick(0.05f);
 				bool enteredSimulation = DeterministicSimulation.IsSimulating;
-				bool assumedHost = MultiplayerSession.IsHost;
+				bool assumedHost = MultiplayerSession.IsTransportHost;
 				bool ceasedClient = !MultiplayerSession.IsClient;
 				bool suppressed;
 				using (DeterministicCommandContext.Enter(17))
@@ -102,7 +102,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				if (true != applied || true != committed || true != advanced || true != enteredSimulation
 				    || true != assumedHost || true != ceasedClient || true != suppressed
 				    || 1L != runningBaseline.Tick || DeterministicSimulation.IsSimulating
-				    || MultiplayerSession.IsHost || !MultiplayerSession.IsClient
+				    || MultiplayerSession.IsTransportHost || !MultiplayerSession.IsClient
 				    || DeterministicSimulation.SuppressDuplicateCommandOutput(new ChatMessagePacket())
 				    || !SameUnityRandomState(expectedInterfaceState, actualInterfaceState))
 					return UnitTestResult.Fail(

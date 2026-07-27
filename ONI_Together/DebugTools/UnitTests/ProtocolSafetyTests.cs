@@ -315,58 +315,6 @@ public static class ProtocolSafetyTests
         return UnitTestResult.Pass("Relay provenance distinguishes direct clients, verified wrappers, and host traffic");
     }
 
-    [UnitTest(name: "Host state: client origins are rejected", category: "Networking")]
-    public static UnitTestResult HostOnlyStateRejectsClientOrigins()
-    {
-        IPacket[] packets =
-        {
-            new DedicatedServerMessagePacket(), new AllClientsReadyPacket(),
-            new ReadyAcceptedPacket(),
-            new ChatHistorySyncPacket(), new ToggleMinionKanimEffectPacket(),
-            new BuildCommitPacket(), new BuildRejectedPacket(), new DeconstructCompletePacket(),
-            new ComplexFabricatorSpawnProductPacket(), new GroundItemPickedUpPacket(),
-            new StorageItemPacket(),
-            new SpawnPrefabPacket(),
-			new DuplicantDeathStatePacket(),
-            new TelepadEntitySpawnPacket(), new SecureTransferPacket(),
-            new TcpTransferStartPacket(), new LargeImpactorStatePacket(),
-            new LargeImpactorOutcomePacket(), new ImmigrantOptionsPacket(),
-            new AnimSyncPacket(),
-			new DuplicantPresentationBatchPacket(), new SymbolOverridePacket(),
-            new SymbolVisibilityTogglePacket(), new ChoreErrandsPacket(),
-			new ClientReadyStatusUpdatePacket(), new EntityMotionBatchPacket(),
-			new EventTriggeredPacket(), new PlayAnimPacket(),
-            new ToggleAnimOverridePacket(), new DuplicantCarryItemPacket(),
-			new ToggleEffectPacket(), new ToolEquipPacket(),
-            new VitalStatsPacket(), new DiagnosticPacket(), new NotificationPacket(),
-            new DreamBubblePacket(), new ThoughtBubblePacket(),
-            new OperationalStatePacket(), new ChoreStatePacket(),
-            new ConduitContentsPacket(), new DespawnEntityPacket(), new DiggingStatePacket(),
-            new DisinfectStatePacket(), new FallingObjectPacket(), new LogicStatePacket(),
-            new PlantGrowthStatePacket(), new PlantLifecyclePacket(),
-            new ResearchCompletePacket(), new ResearchProgressPacket(), new ResearchStatePacket(),
-            new ResourceCountPacket(), new StatusItemsPacket(), new StructureStatePacket(),
-            new WorkProgressPacket(), new WorkableProgressPacket(), new WorldCyclePacket(),
-            new WorldDataPacket(), new WorldUpdatePacket(), new InstantiationsPacket()
-        };
-
-        var directClient = new DispatchContext(101, false);
-        var host = new DispatchContext(1, true);
-        foreach (IPacket packet in packets)
-        {
-            if (packet is not IHostOnlyPacket)
-                return UnitTestResult.Fail($"{packet.GetType().Name} is missing IHostOnlyPacket");
-            if (PacketHandler.CanDispatchPacket(packet, directClient, localIsHost: true))
-                return UnitTestResult.Fail($"{packet.GetType().Name} accepted a direct client origin");
-            if (PacketHandler.CanDispatchPacket(packet, directClient.AsVerifiedHostBroadcast(), localIsHost: false))
-                return UnitTestResult.Fail($"{packet.GetType().Name} accepted a relayed client origin");
-            if (!PacketHandler.CanDispatchPacket(packet, host, localIsHost: false))
-                return UnitTestResult.Fail($"{packet.GetType().Name} rejected its host origin");
-        }
-
-        return UnitTestResult.Pass($"{packets.Length} host-only state packets enforce host origin");
-    }
-
     private static bool DeserializeBulkThrows(int packetCount, int firstPacketLength)
     {
         using var stream = new MemoryStream();

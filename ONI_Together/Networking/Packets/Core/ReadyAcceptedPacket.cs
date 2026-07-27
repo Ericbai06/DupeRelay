@@ -30,7 +30,7 @@ namespace ONI_Together.Networking.Packets.Core
 		public void OnDispatched()
 		{
 			using var _ = Profiler.Scope();
-			if (MultiplayerSession.IsHost || !PacketHandler.CurrentContext.SenderIsHost)
+			if (MultiplayerSession.IsTransportHost || !PacketHandler.CurrentContext.SenderIsHost)
 				return;
 
 			if (!ReadyManager.IsExactReadyAcceptance(

@@ -63,7 +63,7 @@ namespace ONI_Together.Networking.Packets.Core
 		{
 			using var _ = Profiler.Scope();
 
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 				return;
 
 			if (!NetworkIdentityRegistry.TryGet(EntityNetId, out var networkEntity))

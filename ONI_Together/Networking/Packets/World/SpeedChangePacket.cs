@@ -26,7 +26,7 @@ namespace ONI_Together.Networking.Packets.World
 		public SpeedState Speed { get; private set; }
 		public long Revision { get; private set; }
 		public bool BarrierPauseLocked { get; private set; }
-		internal static bool IsBarrierPauseLocked => MultiplayerSession.IsHost
+		internal static bool IsBarrierPauseLocked => MultiplayerSession.IsTransportHost
 			? ReadyManager.HasActiveSyncBarrier
 			: MultiplayerSession.IsClientWorldLoadRetained
 			  || Volatile.Read(ref _clientBarrierPauseLocked) != 0;
@@ -57,7 +57,7 @@ namespace ONI_Together.Networking.Packets.World
 			if (!MultiplayerSession.InSession || !IsValidSpeed(speed))
 				return;
 
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				if (!CanApplyDuringSyncBarrier(ReadyManager.HasActiveSyncBarrier, speed))
 				{
@@ -105,7 +105,7 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			using var _ = Profiler.Scope();
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				HandleClientRequest(context);
 				return;

@@ -169,7 +169,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		public static UnitTestResult TargetedReliableGameplayUsesReadyBacklog()
 		{
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
-			bool originalHost = MultiplayerSession.IsHost;
+			bool originalHost = MultiplayerSession.IsTransportHost;
 			var originalPlayers = new Dictionary<ulong, MultiplayerPlayer>(
 				MultiplayerSession.ConnectedPlayers);
 			var sender = new RecordingSender();
@@ -214,7 +214,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		private static UnitTestResult Run(ReplayScenario scenario)
 		{
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
-			bool originalHost = MultiplayerSession.IsHost;
+			bool originalHost = MultiplayerSession.IsTransportHost;
 			ulong originalHostId = MultiplayerSession.HostUserID;
 			var originalPlayers = new Dictionary<ulong, MultiplayerPlayer>(
 				MultiplayerSession.ConnectedPlayers);

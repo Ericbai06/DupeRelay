@@ -32,7 +32,7 @@ public static class WorldLoadAuthorityTests
 	public static UnitTestResult WorldLoadRoleLifecycle()
 	{
 		bool previousTransport = MultiplayerSession.IsTransportConnected;
-		bool previousHost = MultiplayerSession.IsHost;
+		bool previousHost = MultiplayerSession.IsTransportHost;
 		bool previousRetention = MultiplayerSession.IsClientWorldLoadRetained;
 		try
 		{
@@ -92,9 +92,9 @@ public static class WorldLoadAuthorityTests
 		const int newId = -1_912_345_602;
 		const int clientId = -1_912_345_603;
 		var originalLifecycle = NetworkIdentityRegistry.GetLifecycleRevisionSnapshot().ToArray();
-		ulong originalAuthorityRevision = NetworkIdentityRegistry.AuthorityRevisionForTests;
+		ulong originalAuthorityRevision = NetworkIdentityRegistry.LifecycleRevisionForTests;
 		bool previousTransport = MultiplayerSession.IsTransportConnected;
-		bool previousHost = MultiplayerSession.IsHost;
+		bool previousHost = MultiplayerSession.IsTransportHost;
 		var authorityObject = new GameObject("AuthorityOverrideLifecycleTest");
 		var clientObject = new GameObject("ClientOverrideLifecycleTest");
 		authorityObject.AddComponent<KPrefabID>().PrefabTag = new Tag("AuthorityOverrideLifecycleTest");

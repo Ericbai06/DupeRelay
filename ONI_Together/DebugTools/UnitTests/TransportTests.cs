@@ -173,7 +173,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
 			TransportServer originalServer = NetworkConfig.TransportServer;
 			ulong originalHostId = MultiplayerSession.HostUserID;
-			bool originalIsHost = MultiplayerSession.IsHost;
+			bool originalIsHost = MultiplayerSession.IsTransportHost;
 			var originalPlayers = new Dictionary<ulong, MultiplayerPlayer>(MultiplayerSession.ConnectedPlayers);
 			var server = new RecordingTransportServer();
 			try
@@ -198,7 +198,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
 			TransportServer originalServer = NetworkConfig.TransportServer;
 			ulong originalHostId = MultiplayerSession.HostUserID;
-			bool originalIsHost = MultiplayerSession.IsHost;
+			bool originalIsHost = MultiplayerSession.IsTransportHost;
 			var originalPlayers = new Dictionary<ulong, MultiplayerPlayer>(MultiplayerSession.ConnectedPlayers);
 			var server = new RemovingTransportServer();
 			try
@@ -230,7 +230,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
 			TransportServer originalServer = NetworkConfig.TransportServer;
 			ulong originalHostId = MultiplayerSession.HostUserID;
-			bool originalIsHost = MultiplayerSession.IsHost;
+			bool originalIsHost = MultiplayerSession.IsTransportHost;
 			var originalPlayers = new Dictionary<ulong, MultiplayerPlayer>(MultiplayerSession.ConnectedPlayers);
 			var server = new RecordingTransportServer();
 			try
@@ -349,7 +349,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			const int ExpectedTimeoutMs = 30000;
 
 			Connection connection;
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				var server = RiptideServer.ServerInstance;
 				if (server == null)
@@ -375,7 +375,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			if (connection.TimeoutTime != ExpectedTimeoutMs)
 				return UnitTestResult.Fail($"Connection.TimeoutTime is {connection.TimeoutTime} ms, expected {ExpectedTimeoutMs} ms (might be set in seconds instead of ms)");
 
-			string role = MultiplayerSession.IsHost ? "Server" : "Client";
+			string role = MultiplayerSession.IsTransportHost ? "Server" : "Client";
 			return UnitTestResult.Pass($"Riptide {role} timeout = {connection.TimeoutTime} ms");
 		}
 
@@ -407,7 +407,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			if (!NetworkConfig.IsLanConfig())
 				return UnitTestResult.Skip("Requires Riptide/LAN transport");
 
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				var server = RiptideServer.ServerInstance;
 				if (server == null || !server.IsRunning)

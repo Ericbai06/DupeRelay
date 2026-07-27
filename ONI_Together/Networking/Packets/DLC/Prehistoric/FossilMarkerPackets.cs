@@ -45,7 +45,7 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 			=> TargetNetId != 0 && TargetKind <= FossilMarkerTarget.MajorFossilDigSite;
 	}
 
-	public sealed class FossilMarkerRequestPacket : IPacket, IClientRelayable
+	public sealed class FossilMarkerRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public FossilMarkerPacketData Data = new();
 
@@ -77,26 +77,4 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 			   senderProtocolVerified;
 	}
 
-	public sealed class FossilMarkerStatePacket : IPacket, IHostOnlyPacket
-	{
-		public FossilMarkerPacketData Data = new();
-
-		public FossilMarkerStatePacket()
-		{
-		}
-
-		internal FossilMarkerStatePacket(FossilMarkerPacketData data)
-		{
-			Data = data;
-		}
-
-		public void Serialize(BinaryWriter writer) => Data.Serialize(writer);
-
-		public void Deserialize(BinaryReader reader) => Data = FossilMarkerPacketData.Deserialize(reader);
-
-		public void OnDispatched()
-		{
-		}
-
-	}
 }

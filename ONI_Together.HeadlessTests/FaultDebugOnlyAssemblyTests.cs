@@ -56,7 +56,7 @@ internal static class FaultDebugOnlyAssemblyTests
         (string Name, Action Test)[] tests =
         [
             ("Release excludes fault injection surface", () => ReleaseExcludesFaultSurface(releasePath)),
-            ("Debug retains exact 40-case fault surface", () => DebugRetainsFaultSurface(debugPath))
+            ("Debug excludes removed fault injection surface", () => DebugExcludesFaultSurface(debugPath))
         ];
         int failures = 0;
         foreach ((string name, Action test) in tests)
@@ -79,8 +79,8 @@ internal static class FaultDebugOnlyAssemblyTests
     internal static void ReleaseAssemblyExcludesFaultSurface()
         => ReleaseExcludesFaultSurface(AssemblyPaths(Array.Empty<string>()).Release);
 
-    internal static void DebugAssemblyRetainsFaultSurface()
-        => DebugRetainsFaultSurface(AssemblyPaths(Array.Empty<string>()).Debug);
+    internal static void DebugAssemblyExcludesFaultSurface()
+        => DebugExcludesFaultSurface(AssemblyPaths(Array.Empty<string>()).Debug);
 
     private static void ReleaseExcludesFaultSurface(string assemblyPath)
     {
@@ -102,30 +102,19 @@ internal static class FaultDebugOnlyAssemblyTests
             string.Join(", ", forbiddenCalls) + "]");
     }
 
-    private static void DebugRetainsFaultSurface(string assemblyPath)
+    private static void DebugExcludesFaultSurface(string assemblyPath)
     {
         using var image = new AssemblyImage(assemblyPath);
-        foreach (string requiredType in RequiredDebugTypes)
-            True(image.TypeNames.Contains(requiredType, StringComparer.Ordinal),
-                "Debug assembly is missing " + requiredType);
-
-        MethodDefinitionHandle initializer = image.FindMethod(
-            FaultNamespace + "FaultInjectionRegistry", ".cctor");
-        string[] registered = image.UserStringsIn(initializer)
-            .Where(value => ExpectedCaseIds.Contains(value, StringComparer.Ordinal))
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        EqualSequence(ExpectedCaseIds.Order(StringComparer.Ordinal), registered,
-            "Debug fault registry case IDs");
-        Equal(40, image.CountCalls(initializer,
-            FaultNamespace + "FaultInjectionRegistry", "C"), "Debug fault registry size");
-
-        string[] commands = image.UserStringsInTypes(
-                FaultNamespace + "FaultInjectionCommand",
-                FaultNamespace + "FaultInjectionDriverRegistry")
+        string[] forbiddenTypes = image.TypeNames
+            .Where(IsForbiddenReleaseType).Order(StringComparer.Ordinal).ToArray();
+        string[] commands = image.UserStrings
             .Where(IsFaultCommand).Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal).ToArray();
-        EqualSequence(new[] { "fault-clean:", "fault-inject:" }, commands,
-            "Debug fault command prefixes");
+        if (forbiddenTypes.Length + commands.Length == 0)
+            return;
+        throw new InvalidOperationException(
+            "types=[" + string.Join(", ", forbiddenTypes) + "]; commands=[" +
+            string.Join(", ", commands) + "]");
     }
 
     private static (string Debug, string Release) AssemblyPaths(string[] paths)

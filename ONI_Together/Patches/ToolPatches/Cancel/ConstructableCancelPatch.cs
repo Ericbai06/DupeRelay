@@ -1,7 +1,6 @@
 ﻿using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
-using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Tools;
@@ -25,17 +24,6 @@ namespace ONI_Together.Patches.ToolPatches.Cancel
 			packet.LogOriginalBlocked("sync:a711f467afd68f8ebbf45096");
 #endif
 			return false;
-		}
-
-		public static void Postfix(Constructable __instance)
-		{
-			if (DeterministicSimulation.Active || !MultiplayerSession.IsHost
-			    || !ShouldHandle())
-				return;
-			if (!TryCreate(__instance, out BuildingActionPacket packet))
-				return;
-			PacketSender.SendToAllClients(packet, PacketSendMode.ReliableImmediate);
-			packet.LogHostOutcome("sync:98de2b9d6b03e3804bf7deed");
 		}
 
 		private static bool ShouldHandle()

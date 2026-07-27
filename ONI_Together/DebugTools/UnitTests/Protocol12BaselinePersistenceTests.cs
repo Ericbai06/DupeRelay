@@ -64,7 +64,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			    || output.RandomState.S0 != 1 || output.RandomState.S3 != 4
 			    || output.KRandomState.Inext != 4 || output.KRandomState.Inextp != 9
 			    || !output.KRandomState.SeedArray.SequenceEqual(seedArray)
-			    || output.NextNetId != 123 || output.NextAuthorityRevision != 456
+			    || output.NextNetId != 123 || output.NextLifecycleRevision != 456
 			    || output.GamePhase.Accumulator != 0.125f
 			    || output.GamePhase.SubTick != 7 || !output.GamePhase.HasFirstTickRun
 			    || pending.Tick != 13 || pending.Sequence != 6

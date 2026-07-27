@@ -66,30 +66,6 @@ namespace ONI_Together.DebugTools
 		{
 			try
 			{
-				if (ScenarioActionAdmission.TryParseArmCommand(
-					    command, out ScenarioActionAdmission admission))
-				{
-					ScenarioActionReceiverGate.ArmExpected(admission);
-					return DebugCommandOutcome.Ok(command, "scenario-action-admission-armed");
-				}
-				if (command?.StartsWith("scenario-arm:", StringComparison.Ordinal) == true)
-					return DebugCommandOutcome.Fail(command, "invalid-scenario-action-admission");
-				if (FaultInjectionCommand.TryParse(command, out FaultInjectionCommand fault))
-				{
-					FaultInjectionReceipt receipt = FaultInjectionDriverRegistry.Dispatch(fault);
-					return DebugCommandOutcome.FromFaultReceipt(command, receipt);
-				}
-				if (command?.StartsWith("fault-inject:", StringComparison.Ordinal) == true
-				    || command?.StartsWith("fault-clean:", StringComparison.Ordinal) == true)
-					return DebugCommandOutcome.Fail(command, "invalid-fault-injection");
-				if (ScenarioActionCommand.TryParse(command, out ScenarioActionCommand scenario))
-					return ScenarioActionHandlerRegistry.Dispatch(scenario);
-				if (command?.StartsWith("scenario-action:", StringComparison.Ordinal) == true
-				    || command?.StartsWith("scenario-cleanup:", StringComparison.Ordinal) == true)
-					return DebugCommandOutcome.Fail(command, "invalid-scenario-action");
-				if (TryParseNetworkBuildCommand(
-					    command, out string prefabId, out int cell, out string materialTag))
-					return ExecuteNetworkBuild(prefabId, cell, materialTag);
 				if (TryParseSteamJoinCommand(command, out string lobbyCode))
 					return StartConfiguredSteamJoin(lobbyCode);
 				if (command?.StartsWith("steam-join", StringComparison.Ordinal) == true)
@@ -104,7 +80,6 @@ namespace ONI_Together.DebugTools
 					"steam-host" => StartConfiguredSteamHost(),
 					"status" => GetIntegrationStatus(),
 					"pause" => PauseConfiguredHost(),
-					"soak" => SoakStateHashProbe.Start(),
 					"reconnect-evidence" => ArmReconnectEvidence(),
 					_ => DebugCommandOutcome.Fail(command, "unknown-command"),
 				};
@@ -164,7 +139,7 @@ namespace ONI_Together.DebugTools
 			if (Utils.IsInGame())
 			{
 				if (MultiplayerSession.InSession)
-					return MultiplayerSession.IsHostInSession
+					return MultiplayerSession.IsTransportHost && MultiplayerSession.InSession
 						? DebugCommandOutcome.Ok("host", "already-hosting")
 						: DebugCommandOutcome.Fail("host", "session-already-active");
 
@@ -205,7 +180,7 @@ namespace ONI_Together.DebugTools
 
 		private static DebugCommandOutcome PauseConfiguredHost()
 		{
-			if (!MultiplayerSession.IsHostInSession)
+			if (!MultiplayerSession.IsTransportHost && MultiplayerSession.InSession)
 				return DebugCommandOutcome.Fail("pause", "host-session-required");
 			SpeedControlScreen speed = SpeedControlScreen.Instance;
 			if (speed == null)

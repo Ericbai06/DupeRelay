@@ -38,7 +38,7 @@ namespace ONI_Together.Networking.Packets.Core
 			using var _ = Profiler.Scope();
 
 			// Host updates theirs on each ready status packet so we dont do anything here
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 				return;
 
 			// We are actively downloading the save file, ignore

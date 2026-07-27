@@ -170,7 +170,7 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			using var _ = Profiler.Scope();
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (MultiplayerSession.IsHost
+			if (MultiplayerSession.IsTransportHost
 			    || !ReadyManager.IsCurrentClientSnapshot(SnapshotGeneration)
 			    || !context.SenderIsHost)
 				return;

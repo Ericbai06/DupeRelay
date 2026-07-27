@@ -12,7 +12,6 @@ public static class PrioritizeToolPatch
 
 		if (ShouldRunLocally(
 			    MultiplayerSession.InSession,
-			    MultiplayerSession.IsHost,
 			    PrioritizePacket.ProcessingIncoming))
 			return true;
 
@@ -20,6 +19,6 @@ public static class PrioritizeToolPatch
 		return false;
 	}
 
-	internal static bool ShouldRunLocally(bool inSession, bool isHost, bool processingIncoming)
+	internal static bool ShouldRunLocally(bool inSession, bool processingIncoming)
 		=> !inSession || processingIncoming;
 }

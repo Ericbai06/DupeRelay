@@ -83,7 +83,6 @@ namespace ONI_Together.DebugTools
 		internal static void ResetSessionState()
 		{
 			Cancel();
-			SoakStateHashProbe.ResetClientSegmentSequence();
 		}
 
 		internal static bool Cancel(int runId)
@@ -180,7 +179,6 @@ namespace ONI_Together.DebugTools
 				Cancel();
 				EnsureLocallyPaused();
 			}
-			SoakStateHashProbe.ResetClientSegmentSequence();
 		}
 
 		internal static void EnsureLocallyPaused() => SetLocalSpeed(paused: true);
@@ -217,7 +215,7 @@ namespace ONI_Together.DebugTools
 			_onCompleted = null;
 		}
 
-		private static string LocalSide() => MultiplayerSession.IsHost ? "host" : "client";
+		private static string LocalSide() => MultiplayerSession.IsTransportHost ? "host" : "client";
 
 		private static bool SetLocalSpeed(bool paused)
 		{

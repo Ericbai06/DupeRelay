@@ -56,7 +56,8 @@ namespace ONI_Together.Networking.Components
 
 		internal static void FlushPending()
 		{
-			if (!MultiplayerSession.IsHostInSession || PendingEntries.Count == 0)
+			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost
+			    || PendingEntries.Count == 0)
 				return;
 			if (WorldStateSyncer.Instance == null)
 			{
@@ -99,7 +100,8 @@ namespace ONI_Together.Networking.Components
 
 		private void QueueSnapshot(bool heartbeat)
 		{
-			if (!MultiplayerSession.IsHostInSession || !TryCapture(out DuplicantPresentationEntry entry))
+			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost
+			    || !TryCapture(out DuplicantPresentationEntry entry))
 				return;
 			if (!heartbeat && entry.HasSameVisualState(_lastQueued)) return;
 			_lastQueued = entry;
@@ -133,7 +135,7 @@ namespace ONI_Together.Networking.Components
 			return new DuplicantPresentationEntry
 			{
 				NetId = _identity.NetId,
-				Revision = NetworkIdentityRegistry.NextAuthorityRevision(),
+				Revision = NetworkIdentityRegistry.NextLifecycleRevision(),
 				StartSimTick = PresentationTickClock.CurrentTick,
 				DurationTicks = PresentationTickClock.DurationTicks(
 					_animController?.CurrentAnim?.totalTime ?? 0f),

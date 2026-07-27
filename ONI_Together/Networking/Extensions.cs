@@ -39,13 +39,11 @@ namespace ONI_Together.Networking
 				if (identity.IsUnavailableForBinding)
 					return null;
 				identity.RegisterIdentity();
-				identity.EnsureAuthoritativeSpawnBroadcast();
 				return identity;
 			}
 
 			NetworkIdentity created = go.AddComponent<NetworkIdentity>();
 			created.RegisterIdentity();
-			created.EnsureAuthoritativeSpawnBroadcast();
 			return created;
 		}
 

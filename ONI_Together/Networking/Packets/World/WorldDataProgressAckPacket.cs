@@ -35,7 +35,7 @@ namespace ONI_Together.Networking.Packets.World
 
 		public void OnDispatched()
 		{
-			if (!MultiplayerSession.IsHost
+			if (!MultiplayerSession.IsTransportHost
 			    || !ShouldAccept(ClientId, SnapshotGeneration, PacketHandler.CurrentContext))
 				return;
 			WorldDataRequestPacket.AcceptProgress(

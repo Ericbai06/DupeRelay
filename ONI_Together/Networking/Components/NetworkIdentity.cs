@@ -2,9 +2,6 @@
 using ONI_Together.DebugTools;
 using ONI_Together.Misc;
 using ONI_Together.Networking.Packets.World;
-using ONI_Together.Networking.Packets.Tools.Deconstruct;
-using ONI_Together.Networking.States;
-using System.IO;
 using System.Collections;
 using Shared.Profiling;
 using ONI_Together.Networking.Determinism;
@@ -24,8 +21,6 @@ namespace ONI_Together.Networking.Components
 		[SkipSaveFileSerialization]
 		private bool registrationRetryScheduled;
 		[SkipSaveFileSerialization]
-		private bool spawnBroadcastSent;
-		[SkipSaveFileSerialization]
 		private bool lifecycleTerminal;
 		[SkipSaveFileSerialization]
 		private bool destructionPending;
@@ -44,7 +39,6 @@ namespace ONI_Together.Networking.Components
 		{
 			internal readonly int NetId;
 			internal readonly bool IsRegistered;
-			internal readonly bool SpawnBroadcastSent;
 			internal readonly ulong LifecycleRevision;
 			internal readonly int ExpectedAuthorityNetId;
 			internal readonly bool RequiresExistingBinding;
@@ -53,7 +47,6 @@ namespace ONI_Together.Networking.Components
 			{
 				NetId = identity.NetId;
 				IsRegistered = identity.IsRegistered;
-				SpawnBroadcastSent = identity.spawnBroadcastSent;
 				LifecycleRevision = identity.LifecycleRevision;
 				ExpectedAuthorityNetId = identity.ExpectedAuthorityNetId;
 				RequiresExistingBinding = identity.RequiresExistingBinding;
@@ -62,17 +55,6 @@ namespace ONI_Together.Networking.Components
 
 		internal static bool ShouldBeginLifecycleForOverride(bool inSession, bool isHost)
 			=> !inSession || isHost;
-
-		internal static bool ShouldAwaitAuthorityBinding(
-			bool isClient, ClientState state, int netId, bool hasAuthoritativeLifecycle)
-			=> isClient && state == ClientState.InGame && netId != 0
-			   && !hasAuthoritativeLifecycle;
-
-		internal static bool ShouldBroadcastAuthoritativeSpawn(
-			bool inSession, bool isHost, bool alreadySent, bool registered,
-			bool managedSpawnSuppressed)
-			=> inSession && isHost && !alreadySent && registered
-			   && !managedSpawnSuppressed;
 
 		internal static bool ShouldResolveBehaviourIdentity(
 			bool isWorkable, bool hasSaveLoadRoot, bool hasExistingIdentity)
@@ -119,19 +101,12 @@ namespace ONI_Together.Networking.Components
 			return gameObject.AddOrGet<NetworkIdentity>();
 		}
 
-		internal static bool ShouldEndLifecycleLocally(
-			bool inSession, bool isHost, bool isRegistered)
-		{
-			return isRegistered && !inSession;
-		}
-
 		public override void OnSpawn()
 		{
 			using var scope = Profiler.Scope();
 
 			base.OnSpawn();
 			RegisterIdentity();
-			BroadcastAuthoritativeSpawn();
 		}
 
 		public void RegisterIdentity()
@@ -149,10 +124,7 @@ namespace ONI_Together.Networking.Components
 			AssignDeterministicNetId();
 			if (!RegisterResolvedIdentity())
 				return;
-			if (!MultiplayerSession.InSession || MultiplayerSession.IsHost)
-				LifecycleRevision = NetworkIdentityRegistry.BeginLifecycle(NetId);
-			ApplyPendingStorageTransfers();
-			EnsureAuthoritativeSpawnBroadcast();
+			LifecycleRevision = NetworkIdentityRegistry.BeginLifecycle(NetId);
 		}
 
 		private void ScheduleRegistrationWhenGridReady()
@@ -180,28 +152,8 @@ namespace ONI_Together.Networking.Components
 
 		private bool RegisterResolvedIdentity()
 		{
-			bool hasAuthoritativeLifecycle = NetId != 0
-			                                 && NetworkIdentityRegistry.GetLastLifecycleRevision(NetId) != 0
-			                                 && !NetworkIdentityRegistry.IsLifecycleTombstoned(NetId);
-			if (ShouldAwaitAuthorityBinding(
-				    MultiplayerSession.IsClient, GameClient.State, NetId,
-				    hasAuthoritativeLifecycle))
-			{
-				ExpectedAuthorityNetId = NetId;
-				NetId = 0;
-				NetworkIdentityRegistry.TrackUnassigned(this);
-				DebugConsole.LogWarning(
-					$"[NetworkIdentity] Waiting for host lifecycle binding for {gameObject.name}");
-				return false;
-			}
 			if (NetId == 0)
 			{
-				if (MultiplayerSession.InSession && MultiplayerSession.IsClient)
-				{
-					NetworkIdentityRegistry.TrackUnassigned(this);
-					DebugConsole.LogWarning($"[NetworkIdentity] Waiting for host-assigned NetId for {gameObject.name}");
-					return false;
-				}
 				NetId = NetworkIdentityRegistry.Register(this);
 				IsRegistered = true;
 				return true;
@@ -211,20 +163,13 @@ namespace ONI_Together.Networking.Components
 				IsRegistered = true;
 				return true;
 			}
-			if (!MultiplayerSession.InSession || MultiplayerSession.IsHost)
-			{
-				int collidedId = NetId;
-				NetId = NetworkIdentityRegistry.Register(this);
-				IsRegistered = true;
-				RequiresExistingBinding = true;
-				DebugConsole.LogWarning($"[NetworkIdentity] Reassigned colliding NetId {collidedId} to {NetId} for {gameObject.name}");
-				return true;
-			}
-			ExpectedAuthorityNetId = NetId;
-			NetId = 0;
-			NetworkIdentityRegistry.TrackUnassigned(this);
-			DebugConsole.LogWarning($"[NetworkIdentity] Waiting for host collision binding for {gameObject.name}");
-			return false;
+			int collidedId = NetId;
+			NetId = NetworkIdentityRegistry.Register(this);
+			IsRegistered = true;
+			RequiresExistingBinding = true;
+			DebugConsole.LogWarning(
+				$"[NetworkIdentity] Reassigned colliding NetId {collidedId} to {NetId} for {gameObject.name}");
+			return true;
 		}
 
 		private IEnumerator RegisterWhenGridReady()
@@ -236,7 +181,6 @@ namespace ONI_Together.Networking.Components
 			if (gameObject.IsNullOrDestroyed())
 				yield break;
 			RegisterIdentity();
-			BroadcastAuthoritativeSpawn();
 		}
 
 		/// <summary>
@@ -251,7 +195,7 @@ namespace ONI_Together.Networking.Components
 			    || !TryGetLifecyclePrefabHash(gameObject, out _))
 				return false;
 			bool ownsLifecycle = ShouldBeginLifecycleForOverride(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
+				MultiplayerSession.InSession, MultiplayerSession.IsTransportHost);
 			if (NetId == netIdOverride && NetworkIdentityRegistry.IsRegistered(this, NetId))
 			{
 				LifecycleRevision = ownsLifecycle
@@ -276,66 +220,21 @@ namespace ONI_Together.Networking.Components
 			NetworkIdentityRegistry.UntrackUnassigned(this);
 			if (previousId != 0 && previousId != netIdOverride)
 				NetworkIdentityRegistry.Unregister(this, previousId);
-			ApplyPendingStorageTransfers();
 			return true;
 		}
 
-		private void ApplyPendingStorageTransfers()
+		internal bool RetireDeterministicLifecycle()
 		{
-			if (TryGetComponent<Storage>(out var storage))
-				StorageItemPacket.TryApplyPendingForStorage(NetId, storage);
-		}
-
-		internal void EnsureAuthoritativeSpawnBroadcast()
-		{
-			if (IsUnavailableForBinding)
-				return;
-			if (DeterministicSimulation.IsSimulating)
-			{
-				spawnBroadcastSent = true;
-				return;
-			}
-			bool registered = NetworkIdentityRegistry.IsRegistered(this, NetId);
-			if (!ShouldBroadcastAuthoritativeSpawn(
-				    MultiplayerSession.InSession, MultiplayerSession.IsHost,
-				    spawnBroadcastSent, registered, IsManagedSpawnSuppressed))
-			{
-				if (MultiplayerSession.InSession && MultiplayerSession.IsHost
-				    && registered && IsManagedSpawnSuppressed)
-					spawnBroadcastSent = true;
-				return;
-			}
-
-			SpawnPrefabPacket packet = SpawnPrefabPacket.FromIdentity(this);
-			if (packet != null)
-			{
-				PacketSender.SendToAllClients(packet, PacketSendMode.ReliableImmediate);
-				spawnBroadcastSent = true;
-			}
-		}
-
-		internal void RearmAuthoritativeSpawnBroadcast()
-		{
-			if (!IsUnavailableForBinding)
-				spawnBroadcastSent = false;
-		}
-
-		private void BroadcastAuthoritativeSpawn() => EnsureAuthoritativeSpawnBroadcast();
-
-		internal bool RetireAuthoritativeLifecycle()
-		{
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost
+			if (!DeterministicSimulation.IsSimulating
 			    || lifecycleTerminal || !NetworkIdentityRegistry.IsRegistered(this, NetId))
 				return false;
 			lifecycleTerminal = true;
 			int retiredNetId = NetId;
-			var despawn = new DespawnEntityPacket(retiredNetId);
-			PacketSender.SendToAllClients(despawn, PacketSendMode.ReliableImmediate);
+			NetworkIdentityRegistry.EndLifecycle(retiredNetId);
 			RemoteProgressRegistry.Clear(retiredNetId);
 			NetworkIdentityRegistry.Unregister(this, retiredNetId);
 			NetworkIdentityRegistry.UntrackUnassigned(this);
 			IsRegistered = false;
-			spawnBroadcastSent = false;
 			LifecycleRevision = 0;
 			gameObject.SetActive(false);
 			Util.KDestroyGameObject(gameObject);
@@ -351,7 +250,6 @@ namespace ONI_Together.Networking.Components
 		{
 			NetId = state.NetId;
 			IsRegistered = state.IsRegistered;
-			spawnBroadcastSent = state.SpawnBroadcastSent;
 			LifecycleRevision = state.LifecycleRevision;
 			ExpectedAuthorityNetId = state.ExpectedAuthorityNetId;
 			RequiresExistingBinding = state.RequiresExistingBinding;
@@ -366,17 +264,8 @@ namespace ONI_Together.Networking.Components
 			SpawnPrefabPacket.RecordCleanupDiagnostic(this, System.Environment.StackTrace);
 #endif
 			bool isRegistered = NetworkIdentityRegistry.IsRegistered(this, NetId);
-			bool constructionTransition = IsManagedConstructionTransition(
-				IsManagedSpawnSuppressed, GetComponent<Constructable>() != null);
 			if (!lifecycleTerminal && isRegistered
-			    && DeterministicSimulation.IsSimulating)
-				NetworkIdentityRegistry.EndLifecycle(NetId);
-			else if (!lifecycleTerminal && MultiplayerSession.IsHost
-			    && MultiplayerSession.InSession && isRegistered
-			    && !constructionTransition)
-				SendAuthoritativeCleanup();
-			else if (!lifecycleTerminal && ShouldEndLifecycleLocally(
-				         MultiplayerSession.InSession, MultiplayerSession.IsHost, isRegistered))
+			    && (!MultiplayerSession.InSession || DeterministicSimulation.IsSimulating))
 				NetworkIdentityRegistry.EndLifecycle(NetId);
 
 			RemoteProgressRegistry.Clear(NetId);
@@ -384,7 +273,6 @@ namespace ONI_Together.Networking.Components
 			NetworkIdentityRegistry.UntrackUnassigned(this);
 			IsRegistered = false;
 			registrationRetryScheduled = false;
-			spawnBroadcastSent = false;
 			RequiresExistingBinding = false;
 			LifecycleRevision = 0;
 			ExpectedAuthorityNetId = 0;
@@ -392,23 +280,5 @@ namespace ONI_Together.Networking.Components
 			base.OnCleanUp();
 		}
 
-		internal static bool IsManagedConstructionTransition(
-			bool managedSpawnSuppressed, bool hasConstructable)
-			=> managedSpawnSuppressed && hasConstructable;
-
-		private void SendAuthoritativeCleanup()
-		{
-			if (TryGetComponent<Pickupable>(out _))
-				return;
-			if (TryGetComponent(out Deconstructable deconstructable)
-			    && deconstructable.HasBeenDestroyed)
-			{
-				PacketSender.SendToAllClients(
-					new DeconstructCompletePacket(NetId),
-					PacketSendMode.ReliableImmediate);
-				return;
-			}
-			PacketSender.SendToAllClients(new DespawnEntityPacket(NetId));
-		}
 	}
 }

@@ -12,14 +12,14 @@ namespace ONI_Together.Patches.World.SideScreen
 			MinionAssignablesProxy minion,
 			bool isAllowed)
 		{
-			if (ShouldRunLocally(MultiplayerSession.InSession, MultiplayerSession.IsHost,
-				    AssignmentGroupMemberSync.IsApplying))
+			if (ShouldRunLocally(
+				    MultiplayerSession.InSession, AssignmentGroupMemberSync.IsApplying))
 				return true;
 			AssignmentGroupMemberSync.SendRequest(__instance, minion, isAllowed);
 			return false;
 		}
 
-		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool isApplying)
+		internal static bool ShouldRunLocally(bool inSession, bool isApplying)
 			=> !inSession || isApplying;
 	}
 }

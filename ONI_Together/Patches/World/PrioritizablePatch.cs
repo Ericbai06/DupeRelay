@@ -2,8 +2,7 @@ using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Tools.Prioritize;
-using ONI_Together.Networking.Packets.World;
-using ONI_Together.DebugTools;
+using ONI_Together.Networking.Determinism;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -14,7 +13,7 @@ namespace ONI_Together.Patches.World
 	{
 		public static bool Prefix(UserMenuScreen __instance, PrioritySetting priority)
 		{
-			if (!MultiplayerSession.InSession || PrioritizeStatePacket.IsApplying)
+			if (!MultiplayerSession.InSession || DeterministicCommandContext.IsApplying)
 				return true;
 			if (!PriorityAuthority.IsValidClientPriority(priority))
 				return false;
@@ -27,13 +26,7 @@ namespace ONI_Together.Patches.World
 
 			if (PrioritizeTargetRequestPacket.TryCreateClientRequest(
 				    identity, priority, out PrioritizeTargetRequestPacket request))
-			{
 				PacketSender.SendToAllOtherPeers(request);
-#if DEBUG
-				PrioritizeStatePacket.LogBlockedPriorityEvidence(
-					request, "sync:a953b61fac04863eb59c6ec0");
-#endif
-			}
 			return false;
 		}
 	}

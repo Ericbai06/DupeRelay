@@ -35,7 +35,7 @@ namespace ONI_Together.Networking
 
 		private static void OnWorldBaselineApplied(long snapshotGeneration)
 		{
-			if (MultiplayerSession.IsHost || State != ClientState.Connected || !Utils.IsInGame()
+			if (MultiplayerSession.IsTransportHost || State != ClientState.Connected || !Utils.IsInGame()
 			    || !ShouldCompleteWorldBaseline(
 				    snapshotGeneration,
 				    ReadyManager.ClientSnapshotGeneration,
@@ -89,7 +89,7 @@ namespace ONI_Together.Networking
 
 		internal static void RejectWorldBaseline(long snapshotGeneration, string message)
 		{
-			if (MultiplayerSession.IsHost ||
+			if (MultiplayerSession.IsTransportHost ||
 			    !ReadyManager.IsCurrentClientSnapshot(snapshotGeneration))
 			{
 				return;

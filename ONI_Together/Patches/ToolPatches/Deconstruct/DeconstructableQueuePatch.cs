@@ -1,7 +1,6 @@
 ﻿using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
-using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Tools;
@@ -28,22 +27,10 @@ namespace ONI_Together.Patches.ToolPatches.Deconstruct
 			return false;
 		}
 
-		public static void Postfix(Deconstructable __instance, bool userTriggered)
-		{
-			if (DeterministicSimulation.Active || !MultiplayerSession.IsHost
-			    || !ShouldHandle(userTriggered))
-				return;
-			if (!TryCreate(__instance, out BuildingActionPacket packet))
-				return;
-			PacketSender.SendToAllClients(packet, PacketSendMode.ReliableImmediate);
-			packet.LogHostOutcome("sync:e089a2b828bfd6d5d84b1f3b");
-		}
-
 		private static bool ShouldHandle(bool userTriggered)
 			=> MultiplayerSession.InSession && userTriggered
 			   && !BuildingActionPacket.ProcessingIncoming
-			   && !DragToolPacket.ProcessingIncoming
-			   && !DeconstructToolPatch.ProcessingLocalDrag;
+			   && !DragToolPacket.ProcessingIncoming;
 
 		private static bool TryCreate(
 			Deconstructable target, out BuildingActionPacket packet)

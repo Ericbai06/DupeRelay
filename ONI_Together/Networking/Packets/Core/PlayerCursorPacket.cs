@@ -187,7 +187,7 @@ namespace ONI_Together.Networking.Packets.Core
 
 
 			// Forward to others if host
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				// Update Viewport in Syncer
 				if (WorldStateSyncer.Instance != null)
@@ -196,7 +196,7 @@ namespace ONI_Together.Networking.Packets.Core
 				}
 			}
 #if DEBUG
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 				LogHostEvidence();
 			else if (applied)
 				LogClientEvidence();
@@ -325,7 +325,7 @@ namespace ONI_Together.Networking.Packets.Core
 			#endif
 			bool accepted = AcceptRevision(PlayerID, SenderConnectionGeneration, Revision);
 			#if DEBUG
-			if (!MultiplayerSession.IsHost && !accepted)
+			if (!MultiplayerSession.IsTransportHost && !accepted)
 				LogClientRevisionEvidence(phase);
 			#endif
 			return accepted;

@@ -3,9 +3,6 @@ using ONI_Together.DebugTools;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Determinism;
-using ONI_Together.Networking.Packets.Social;
-using ONI_Together.Networking.Packets.World;
-using System.Collections.Generic;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -15,8 +12,9 @@ namespace ONI_Together.Patches.GamePatches
 	{
 		internal static void Begin(out bool active)
 		{
-			active = DeterministicSimulation.Active ||
-			         MultiplayerSession.IsHostInSession;
+			active = DeterministicSimulation.Active
+			         || MultiplayerSession.InSession
+			         && MultiplayerSession.IsTransportHost;
 			if (active)
 				NetworkIdentity.BeginManagedSpawn();
 		}
@@ -44,10 +42,6 @@ namespace ONI_Together.Patches.GamePatches
 		}
 	}
 
-	/// <summary>
-	/// Patch MinionStartingStats.Deliver to send EntitySpawnPacket when duplicants are spawned.
-	/// This ensures newly printed duplicants are synced to clients with correct NetIds.
-	/// </summary>
 	[HarmonyPatch(typeof(MinionStartingStats), nameof(MinionStartingStats.Deliver))]
 	public static class MinionDeliverPatch
 	{
@@ -68,21 +62,9 @@ namespace ONI_Together.Patches.GamePatches
 				ulong revision = ManagedDeliverScope.EnsureLifecycle(identity);
 				if (identity.NetId == 0 || revision == 0)
 					return;
-				if (DeterministicSimulation.Active)
-					return;
-				if (!MultiplayerSession.IsHost)
-					return;
-				// Send EntitySpawnPacket to clients
-				var packet = new TelepadEntitySpawnPacket
-				{
-					NetId = identity.NetId,
-					Revision = revision,
-					Pos = location,
-					EntityData = ImmigrantOptionEntry.FromGameDeliverable(__instance)
-				};
-
-				PacketSender.SendToAllClients(packet, PacketSendMode.ReliableImmediate);
-				DebugConsole.Log($"[MinionDeliverPatch] Sent EntitySpawnPacket for {__instance.Name} (NetId: {identity.NetId})");
+				DebugConsole.Log(
+					$"[MinionDeliverPatch] Registered lifecycle for {__instance.Name} " +
+					$"(NetId: {identity.NetId}, Revision: {revision})");
 			}
 			catch (System.Exception ex)
 			{
@@ -94,9 +76,6 @@ namespace ONI_Together.Patches.GamePatches
 			=> ManagedDeliverScope.End(__exception, __state);
 	}
 
-	/// <summary>
-	/// Patch CarePackageInfo.Deliver to send EntitySpawnPacket when care packages are spawned.
-	/// </summary>
 	[HarmonyPatch(typeof(CarePackageInfo), nameof(CarePackageInfo.Deliver))]
 	public static class CarePackageDeliverPatch
 	{
@@ -117,22 +96,9 @@ namespace ONI_Together.Patches.GamePatches
 				ulong revision = ManagedDeliverScope.EnsureLifecycle(identity);
 				if (identity.NetId == 0 || revision == 0)
 					return;
-				if (DeterministicSimulation.Active)
-					return;
-				if (!MultiplayerSession.IsHost)
-					return;
-
-				// Send EntitySpawnPacket to clients
-				var packet = new TelepadEntitySpawnPacket
-				{
-					NetId = identity.NetId,
-					Revision = revision,
-					Pos = location,
-					EntityData = ImmigrantOptionEntry.FromGameDeliverable(__instance)
-				};
-
-				PacketSender.SendToAllClients(packet, PacketSendMode.ReliableImmediate);
-				DebugConsole.Log($"[CarePackageDeliverPatch] Sent EntitySpawnPacket for {__instance.id} x{__instance.quantity} (NetId: {identity.NetId})");
+				DebugConsole.Log(
+					$"[CarePackageDeliverPatch] Registered lifecycle for {__instance.id} " +
+					$"x{__instance.quantity} (NetId: {identity.NetId}, Revision: {revision})");
 			}
 			catch (System.Exception ex)
 			{

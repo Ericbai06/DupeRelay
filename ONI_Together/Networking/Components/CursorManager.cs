@@ -219,7 +219,7 @@ namespace ONI_Together.Networking.Components
 			var packet = new PlayerCursorPacket
 			{
 				PlayerID = MultiplayerSession.LocalUserID,
-				SenderConnectionGeneration = MultiplayerSession.IsHost ? 1 : 0,
+				SenderConnectionGeneration = MultiplayerSession.IsTransportHost ? 1 : 0,
 				Revision = NextRevision(),
 				Position = cursorWorldPos,
 				Color = color,

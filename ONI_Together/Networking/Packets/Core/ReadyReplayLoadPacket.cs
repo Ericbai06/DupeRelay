@@ -64,7 +64,7 @@ namespace ONI_Together.Networking.Packets.Core
 		public void OnDispatched()
 		{
 			Validate();
-			if (MultiplayerSession.IsHost || !PacketHandler.CurrentContext.SenderIsHost)
+			if (MultiplayerSession.IsTransportHost || !PacketHandler.CurrentContext.SenderIsHost)
 				throw new InvalidDataException("Ready replay load requires the authoritative host");
 			for (int offset = 0; offset < _payload.Length; offset++)
 			{

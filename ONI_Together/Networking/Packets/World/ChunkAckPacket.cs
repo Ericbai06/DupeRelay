@@ -43,7 +43,7 @@ namespace ONI_Together.Networking.Packets.World
             using var _ = Profiler.Scope();
 
             // Only server processes ACKs
-            if (!MultiplayerSession.IsHost)
+            if (!MultiplayerSession.IsTransportHost)
                 return;
             if (!ShouldAccept(ClientSteamID, PacketHandler.CurrentContext))
             {

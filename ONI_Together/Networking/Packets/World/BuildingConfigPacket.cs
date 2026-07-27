@@ -62,9 +62,6 @@ namespace ONI_Together.Networking.Packets.World
 		public int ReferenceNetId; // Optional signed host-assigned entity reference; zero means none
 		public string StringValue = ""; // For tag names and text fields
 		public string SecondaryStringValue = ""; // Paired string payloads that must apply atomically
-#if DEBUG
-		internal string ScenarioActionProfile = string.Empty;
-#endif
 
 		public static bool IsApplyingPacket => DeterministicCommandContext.IsApplying;
         
@@ -79,7 +76,7 @@ namespace ONI_Together.Networking.Packets.World
 			PrepareForSerialize();
 			if (!IsValidMetadata(GetMetadata())
 			    || (SecondaryStringValue?.Length ?? 0) > MaxStringLength
-			    || !HasValidAuthorityFields())
+			    || !HasValidDeterministicFields())
 				throw new InvalidDataException("Invalid building config metadata");
 
 			writer.Write(Sender);
@@ -97,9 +94,6 @@ namespace ONI_Together.Networking.Packets.World
 			writer.Write(ReferenceNetId);
 			writer.Write(StringValue ?? "");
 			writer.Write(SecondaryStringValue ?? "");
-#if DEBUG
-			writer.Write(ScenarioActionProfile ?? string.Empty);
-#endif
 		}
 
 		public void Deserialize(BinaryReader reader)
@@ -121,31 +115,16 @@ namespace ONI_Together.Networking.Packets.World
 			ReferenceNetId = reader.ReadInt32();
 			StringValue = reader.ReadString();
 			SecondaryStringValue = reader.ReadString();
-#if DEBUG
-			ScenarioActionProfile = reader.ReadString();
-#endif
 			if (!IsValidMetadata(GetMetadata())
 			    || SecondaryStringValue.Length > MaxStringLength
-			    || !HasValidAuthorityFields())
+			    || !HasValidDeterministicFields())
 				throw new InvalidDataException("Invalid building config metadata");
 		}
 
 		public void OnDispatched()
 		{
 			using var _ = Profiler.Scope();
-#if DEBUG
-			if (!string.IsNullOrEmpty(ScenarioActionProfile))
-			{
-				if (ScenarioActionReceiverGate.TryEnter(
-					ScenarioActionProfile, "building-config"))
-					BuildingConfigActionFlow.ExecuteClient(this);
-				else if (ScenarioActionReceiverGate.TryEnter(
-					ScenarioActionProfile, "uproot"))
-					UprootActionFlow.ExecuteClient(this);
-				return;
-			}
-#endif
-			DispatchWithAuthority(PacketHandler.CurrentContext);
+			DispatchDeterministic(PacketHandler.CurrentContext);
 		}
 
 		private void BindAuthoritativeIdentity()
@@ -190,12 +169,12 @@ namespace ONI_Together.Networking.Packets.World
 		internal static void ResetSessionState()
 		{
 			_lastRefreshTime = -999f;
-			ResetAuthorityState();
+			ResetDeterministicState();
 		}
 
 		public int GetViewportCell()
 		{
-			if (MultiplayerSession.IsHost && MultiplayerSession.InSession)
+			if (MultiplayerSession.IsTransportHost && MultiplayerSession.InSession)
 				PrepareForSerialize();
 			else
 				BindAuthoritativeIdentity();

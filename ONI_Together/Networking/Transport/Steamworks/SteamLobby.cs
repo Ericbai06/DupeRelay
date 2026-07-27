@@ -108,7 +108,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 			if (InLobby)
 			{
 				DebugConsole.Log("[SteamLobby] Leaving lobby...");
-				if (MultiplayerSession.IsHost)
+				if (MultiplayerSession.IsTransportHost)
 					GameServer.Shutdown();
 
 				if (MultiplayerSession.IsClient)
@@ -193,7 +193,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 			DebugConsole.Log($"[SteamLobby] Entered lobby: {CurrentLobby}");
 
 			if (ShouldClearSessionOnLobbyEntered(
-				    MultiplayerSession.IsHost,
+				    MultiplayerSession.IsTransportHost,
 				    MultiplayerSession.InSession,
 				    GameServer.State))
 				MultiplayerSession.Clear();
@@ -208,7 +208,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 			_onLobbyJoined?.Invoke(CurrentLobby);
 			RefreshLobbyMembers();
 
-			if (!MultiplayerSession.IsHost && MultiplayerSession.HostUserID.IsValid())
+			if (!MultiplayerSession.IsTransportHost && MultiplayerSession.HostUserID.IsValid())
 			{
 				GameClient.ConnectToHost();
 			}
@@ -229,7 +229,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 
 			if ((stateChange & EChatMemberStateChange.k_EChatMemberStateChangeEntered) != 0)
 			{
-				if (MultiplayerSession.IsHost)
+				if (MultiplayerSession.IsTransportHost)
 				{
 					if (!MultiplayerSession.ConnectedPlayers.ContainsKey(userId))
 						//MultiplayerSession.ConnectedPlayers[user] = new MultiplayerPlayer(user);
@@ -431,7 +431,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 		{
 			using var _ = Profiler.Scope();
 
-			if (!InLobby || !MultiplayerSession.IsHost)
+			if (!InLobby || !MultiplayerSession.IsTransportHost)
 			{
 				DebugConsole.LogWarning("[SteamLobby] Cannot set password: not host or not in lobby");
 				return;
@@ -457,7 +457,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 		{
 			using var _ = Profiler.Scope();
 
-			if (!InLobby || !MultiplayerSession.IsHost)
+			if (!InLobby || !MultiplayerSession.IsTransportHost)
 			{
 				DebugConsole.LogWarning("[SteamLobby] Cannot set visibility: not host or not in lobby");
 				return;
@@ -501,7 +501,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 			if (!NetworkConfig.IsSteamConfig())
 				return;
 
-			if (!InLobby || !MultiplayerSession.IsHost)
+			if (!InLobby || !MultiplayerSession.IsTransportHost)
 				return;
 
 			try

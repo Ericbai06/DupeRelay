@@ -62,7 +62,7 @@ namespace ONI_Together.Networking
 		{
 			using var _ = Profiler.Scope();
 			DebugConsole.LogAssert($"Update ready state tracking for {id}");
-			if (MultiplayerSession.IsHost && MultiplayerOverlay.IsOpen)
+			if (MultiplayerSession.IsTransportHost && MultiplayerOverlay.IsOpen)
 				RefreshScreen();
 		}
 

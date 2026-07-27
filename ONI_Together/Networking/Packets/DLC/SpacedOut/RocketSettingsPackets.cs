@@ -1,7 +1,5 @@
-using System.Collections.Generic;
 using System.IO;
 using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Patches.DLC.SpacedOut;
 using Shared.Interfaces.Networking;
 
@@ -11,15 +9,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 	{
 		DestinationSelector,
 		ControlStation
-	}
-
-	public enum RocketCraftPhase : byte
-	{
-		None,
-		Grounded,
-		Launching,
-		InFlight,
-		Landing,
 	}
 
 	public sealed class RocketSettingsPacketData
@@ -36,12 +25,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		public int PadNetId;
 		public bool Repeat;
 		public bool RestrictWhenGrounded;
-		public bool HasCraftState;
-		public int CraftLocationQ;
-		public int CraftLocationR;
-		public RocketCraftPhase CraftPhase;
-		public bool HasCurrentPad;
-		public int CurrentPadNetId;
 
 		internal void Serialize(BinaryWriter writer)
 		{
@@ -58,12 +41,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			writer.Write(PadNetId);
 			writer.Write(Repeat);
 			writer.Write(RestrictWhenGrounded);
-			writer.Write(HasCraftState);
-			writer.Write(CraftLocationQ);
-			writer.Write(CraftLocationR);
-			writer.Write((byte)CraftPhase);
-			writer.Write(HasCurrentPad);
-			writer.Write(CurrentPadNetId);
 		}
 
 		internal static RocketSettingsPacketData Deserialize(BinaryReader reader)
@@ -80,12 +57,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 				PadNetId = reader.ReadInt32(),
 				Repeat = reader.ReadBoolean(),
 				RestrictWhenGrounded = reader.ReadBoolean(),
-				HasCraftState = reader.ReadBoolean(),
-				CraftLocationQ = reader.ReadInt32(),
-				CraftLocationR = reader.ReadInt32(),
-				CraftPhase = (RocketCraftPhase)reader.ReadByte(),
-				HasCurrentPad = reader.ReadBoolean(),
-				CurrentPadNetId = reader.ReadInt32(),
 			};
 			if (!data.IsWireValid())
 				throw new InvalidDataException("Invalid rocket settings payload");
@@ -98,10 +69,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 				return false;
 			if (TargetKind == RocketSettingsTarget.ControlStation)
 				return !HasDestination && DestinationQ == 0 && DestinationR == 0
-				       && !HasPad && PadNetId == 0 && !Repeat
-				       && !HasCraftState && CraftLocationQ == 0 && CraftLocationR == 0
-				       && CraftPhase == RocketCraftPhase.None
-				       && !HasCurrentPad && CurrentPadNetId == 0;
+				       && !HasPad && PadNetId == 0 && !Repeat;
 			if (RestrictWhenGrounded)
 				return false;
 			if (!HasDestination && HasPad)
@@ -110,24 +78,8 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 				return false;
 			if (HasPad && PadNetId == 0)
 				return false;
-			if (!HasCraftState)
-				return CraftLocationQ == 0 && CraftLocationR == 0
-				       && CraftPhase == RocketCraftPhase.None && !HasCurrentPad
-				       && CurrentPadNetId == 0;
-			if (TargetLifecycleRevision == 0
-			    || !CoordinateWithinBounds(CraftLocationQ, CraftLocationR)
-			    || CraftPhase < RocketCraftPhase.Grounded
-			    || CraftPhase > RocketCraftPhase.Landing)
-				return false;
-			bool phaseHasPad = CraftPhase != RocketCraftPhase.InFlight;
-			return HasCurrentPad == phaseHasPad
-			       && (!HasCurrentPad && CurrentPadNetId == 0
-			           || HasCurrentPad && CurrentPadNetId != 0);
+			return TargetLifecycleRevision != 0;
 		}
-
-		internal bool IsAuthoritativeWireValid()
-			=> IsWireValid() && TargetLifecycleRevision != 0
-			   && (TargetKind == RocketSettingsTarget.ControlStation || HasCraftState);
 
 		internal static bool CoordinateWithinBounds(int q, int r)
 			=> q >= -MaxCoordinate && q <= MaxCoordinate &&
@@ -137,9 +89,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		internal string CanonicalEvidenceState()
 			=> $"target={(byte)TargetKind},{TargetNetId},{TargetLifecycleRevision}|" +
 				$"destination={HasDestination},{DestinationQ},{DestinationR}|" +
-				$"pad={HasPad},{PadNetId}|repeat={Repeat}|restrict={RestrictWhenGrounded}|" +
-				$"craft={HasCraftState},{CraftLocationQ},{CraftLocationR},{(byte)CraftPhase}," +
-				$"{HasCurrentPad},{CurrentPadNetId}";
+				$"pad={HasPad},{PadNetId}|repeat={Repeat}|restrict={RestrictWhenGrounded}";
 #endif
 	}
 
@@ -147,35 +97,30 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		IPacket, IClientRelayable
 	{
 		public RocketSettingsPacketData Data = new();
-		public bool SnapshotOnly;
 
 		public RocketSettingsRequestPacket()
 		{
 		}
 
-		internal RocketSettingsRequestPacket(
-			RocketSettingsPacketData data, bool snapshotOnly = false)
+		internal RocketSettingsRequestPacket(RocketSettingsPacketData data)
 		{
 			Data = data;
-			SnapshotOnly = snapshotOnly;
 		}
 
 		public void Serialize(BinaryWriter writer)
 		{
-			writer.Write(SnapshotOnly);
 			Data.Serialize(writer);
 		}
 
 		public void Deserialize(BinaryReader reader)
 		{
-			SnapshotOnly = reader.ReadBoolean();
 			Data = RocketSettingsPacketData.Deserialize(reader);
 		}
 
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (!SnapshotOnly && ShouldAccept(context))
+			if (ShouldAccept(context))
 				RocketSettingsSync.TryApplyRequestedSettings(Data);
 		}
 
@@ -183,76 +128,4 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			=> context.IsDeterministicCommand;
 	}
 
-	public sealed partial class RocketSettingsStatePacket : IPacket, IHostOnlyPacket
-	{
-		private static readonly Dictionary<int, ulong> LastRevisions = new();
-
-		public RocketSettingsPacketData Data = new();
-		public ulong Revision;
-#if DEBUG
-		internal string ScenarioActionProfile = string.Empty;
-#endif
-
-		public RocketSettingsStatePacket()
-		{
-		}
-
-		internal RocketSettingsStatePacket(RocketSettingsPacketData data, ulong revision)
-		{
-			Data = data;
-			Revision = revision;
-		}
-
-			internal static RocketSettingsStatePacket CreateAuthoritative(
-				RocketSettingsPacketData data)
-				=> new(data, NetworkIdentityRegistry.NextAuthorityRevision());
-
-		public void Serialize(BinaryWriter writer)
-		{
-				if (Revision == 0 || !Data.IsAuthoritativeWireValid())
-					throw new InvalidDataException("Invalid authoritative rocket snapshot");
-				writer.Write(Revision);
-			Data.Serialize(writer);
-#if DEBUG
-			writer.Write(ScenarioActionProfile ?? string.Empty);
-#endif
-		}
-
-		public void Deserialize(BinaryReader reader)
-		{
-			Revision = reader.ReadUInt64();
-			Data = RocketSettingsPacketData.Deserialize(reader);
-#if DEBUG
-			ScenarioActionProfile = reader.ReadString();
-#endif
-			if (Revision == 0 || !Data.IsAuthoritativeWireValid())
-				throw new InvalidDataException("Invalid authoritative rocket snapshot");
-		}
-
-		public void OnDispatched()
-		{
-#if DEBUG
-			if (!string.IsNullOrEmpty(ScenarioActionProfile))
-			{
-				if (ScenarioActionReceiverGate.TryEnter(ScenarioActionProfile, "rocket"))
-					RocketActionFlow.ExecuteClient(this);
-				return;
-			}
-			ApplyRuntimePacket();
-#else
-			ApplyRuntimePacket();
-#endif
-		}
-
-		internal bool ApplyRuntimePacket()
-		{
-			return false;
-		}
-
-
-		internal static bool ShouldAcceptRevision(ulong current, ulong incoming)
-			=> incoming != 0 && incoming > current;
-
-		public static void ResetSessionState() => LastRevisions.Clear();
-	}
 }

@@ -34,9 +34,7 @@ namespace ONI_Together.Networking.Packets.Social
 			int worldIndex,
 			int optionIndex)
 		{
-			bool deterministicHost =
-				context.SenderIsHost && Determinism.DeterministicSimulation.IsSimulating;
-			if ((!deterministicHost && !protocolVerified) || !optionsLocked)
+			if (!context.IsDeterministicCommand || !protocolVerified || !optionsLocked)
 				return false;
 			if (worldIndex == -1)
 				return optionIndex == -1;
@@ -50,45 +48,11 @@ namespace ONI_Together.Networking.Packets.Social
 				return;
 
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (MultiplayerSession.IsClient)
-			{
-				HandleHostNotification(context);
-				return;
-			}
-
-			HandleClientRequest(context);
-		}
-
-		private void HandleHostNotification(DispatchContext context)
-		{
-			if (!context.SenderIsHost || SelectedOptionIndex != -1
-			    || (PrintingPodWorldIndex != -1 && PrintingPodWorldIndex != -2))
-			{
-				DebugConsole.LogWarning("[ImmigrantSelectionPacket] Rejected invalid host notification");
-				return;
-			}
-
-			ImmigrantScreenPatch.ClearOptionsLock();
-			if (ImmigrantScreen.instance != null && ImmigrantScreen.instance.gameObject.activeInHierarchy)
-				ImmigrantScreen.instance.Deactivate();
-
-			try
-			{
-				Immigration.Instance?.EndImmigration();
-			}
-			catch (System.Exception ex)
-			{
-				DebugConsole.LogError($"[ImmigrantSelectionPacket] Error ending immigration: {ex}");
-			}
-		}
-
-		private void HandleClientRequest(DispatchContext context)
-		{
-			MultiplayerPlayer player = MultiplayerSession.GetPlayer(context.SenderId);
 			int optionCount = ImmigrantScreenPatch.AvailableOptions?.Count ?? 0;
-			if (!IsSelectionRequestValid(context, player?.ProtocolVerified == true,
-				ImmigrantScreenPatch.OptionsLocked, optionCount,
-				PrintingPodWorldIndex, SelectedOptionIndex))
+			if (!IsSelectionRequestValid(
+				    context, PacketHandler.IsVerifiedCommandSender(context),
+					ImmigrantScreenPatch.OptionsLocked, optionCount,
+					PrintingPodWorldIndex, SelectedOptionIndex))
 			{
 				DebugConsole.LogWarning($"[ImmigrantSelectionPacket] Rejected selection from {context.SenderId}");
 				return;
@@ -107,8 +71,7 @@ namespace ONI_Together.Networking.Packets.Social
 		{
 			Immigration.Instance?.EndImmigration();
 			ImmigrantScreenPatch.ClearOptionsLock();
-			CloseHostScreen();
-			BroadcastClose(-1);
+			CloseScreen();
 		}
 
 		private void DeliverSelectedOption()
@@ -128,10 +91,9 @@ namespace ONI_Together.Networking.Packets.Social
 				return;
 			}
 
-			CloseHostScreen();
+			CloseScreen();
 			telepad.OnAcceptDelivery(deliverable);
 			ImmigrantScreenPatch.ClearOptionsLock();
-			BroadcastClose(-2);
 		}
 
 		private static Telepad FindTelepad(int worldIndex)
@@ -144,19 +106,10 @@ namespace ONI_Together.Networking.Packets.Social
 			return null;
 		}
 
-		private static void CloseHostScreen()
+		private static void CloseScreen()
 		{
 			if (ImmigrantScreen.instance != null && ImmigrantScreen.instance.gameObject.activeInHierarchy)
 				ImmigrantScreen.instance.Deactivate();
-		}
-
-		private static void BroadcastClose(int state)
-		{
-			PacketSender.SendToAllClients(new ImmigrantSelectionPacket
-			{
-				PrintingPodWorldIndex = state,
-				SelectedOptionIndex = -1
-			});
 		}
 	}
 }

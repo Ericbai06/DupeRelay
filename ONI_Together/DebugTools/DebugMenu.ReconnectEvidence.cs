@@ -34,7 +34,7 @@ namespace ONI_Together.DebugTools
 				out reason))
 				return false;
 
-			_host = MultiplayerSession.IsHost;
+			_host = MultiplayerSession.IsTransportHost;
 			_armed = true;
 			Log("final-state", _snapshotGeneration, state);
 			reason = $"peer={_peerId};connectionGeneration={_connectionGeneration};" +
@@ -68,7 +68,7 @@ namespace ONI_Together.DebugTools
 				return;
 			}
 
-			if (_host != MultiplayerSession.IsHost || peer.PlayerId != _peerId
+			if (_host != MultiplayerSession.IsTransportHost || peer.PlayerId != _peerId
 			    || !ReferenceEquals(connection, peer.Connection)
 			    || snapshotGeneration <= _snapshotGeneration)
 				return;

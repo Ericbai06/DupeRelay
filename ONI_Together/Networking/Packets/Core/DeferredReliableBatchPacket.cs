@@ -59,7 +59,7 @@ namespace ONI_Together.Networking.Packets.Core
 		{
 			Validate();
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (MultiplayerSession.IsHost || !context.SenderIsHost)
+			if (MultiplayerSession.IsTransportHost || !context.SenderIsHost)
 				throw new InvalidDataException("Deferred reliable batch requires the host");
 			if (!GameClient.TryAcceptReadyReplayBatch(_header, _frames, context))
 				throw new InvalidDataException("Deferred reliable batch is stale or conflicting");

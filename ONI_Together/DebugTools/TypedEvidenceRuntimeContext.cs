@@ -58,7 +58,7 @@ namespace ONI_Together.DebugTools
 			long actionSequence = 0)
 		{
 			TypedEvidenceContextSnapshot context = CurrentOrSession();
-			bool isHost = MultiplayerSession.IsHost;
+			bool isHost = MultiplayerSession.IsTransportHost;
 			if (!PhaseAllowedForEndpoint(isHost, phase))
 				throw new InvalidOperationException(
 					$"Typed evidence phase '{phase}' is invalid for the " +

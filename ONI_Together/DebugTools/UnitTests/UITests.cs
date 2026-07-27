@@ -39,7 +39,7 @@ namespace ONI_Together.DebugTools.UnitTests
             headlessUnsupportedReason: "Requires active multiplayer session")]
         public static UnitTestResult NoGhostCursorsPresent()
         {
-            if (!MultiplayerSession.IsHost && !MultiplayerSession.IsClient)
+            if (!MultiplayerSession.IsTransportHost && !MultiplayerSession.IsClient)
                 return UnitTestResult.Skip("Requires an active multiplayer session");
 
             HashSet<ulong> expectedRemotePlayers = MultiplayerSession.GetConnectedRemotePlayerIds();

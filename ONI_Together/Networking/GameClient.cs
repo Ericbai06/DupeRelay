@@ -266,7 +266,6 @@ namespace ONI_Together.Networking
 					default:
 						break;
 				}
-			WorldUpdatePacket.CheckForegroundReorderTimeout(Time.realtimeSinceStartup);
 			UpdateWorldLoadPhase();
 		}
 
@@ -360,7 +359,7 @@ namespace ONI_Together.Networking
 			using var _ = Profiler.Scope();
 
 			// CRITICAL: Only execute on client, never on server
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				DebugConsole.Log("[GameClient] ContinueConnectionFlow called on host - ignoring");
 				return;

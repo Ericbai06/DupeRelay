@@ -83,7 +83,7 @@ namespace ONI_Together.Networking.Packets.World
             using var _ = Profiler.Scope();
 
             // Only host processes client progress
-            if (!MultiplayerSession.IsHost)
+            if (!MultiplayerSession.IsTransportHost)
                 return;
             if (!ShouldAccept(ClientSteamID, PacketHandler.CurrentContext))
             {

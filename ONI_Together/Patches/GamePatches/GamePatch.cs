@@ -20,10 +20,9 @@ namespace ONI_Together.Patches.GamePatches
     {
       using var _ = Profiler.Scope();
 
-      if (MultiplayerSession.IsHost)
+      if (MultiplayerSession.IsTransportHost)
       {
         InstantiationBatcher.Update();
-        WorldUpdateBatcher.Update();
       }
     }
   }
@@ -38,7 +37,7 @@ namespace ONI_Together.Patches.GamePatches
     {
       using var _ = Profiler.Scope();
 
-      DebugConsole.Log($"[GamePatch] Game.OnSpawn fired. ClientState={GameClient.State}, HasCachedConnection={GameClient.HasCachedConnection()}, IsHost={MultiplayerSession.IsHost}");
+      DebugConsole.Log($"[GamePatch] Game.OnSpawn fired. ClientState={GameClient.State}, HasCachedConnection={GameClient.HasCachedConnection()}, IsTransportHost={MultiplayerSession.IsTransportHost}");
 
       // Handle client reconnection after world is fully loaded
       // This is triggered AFTER the game world is completely initialized,
@@ -47,7 +46,7 @@ namespace ONI_Together.Patches.GamePatches
       // Check if we have cached connection info waiting to reconnect
       // Note: Can't use IsClient here because InSession is false after disconnect
       // Instead check for cached connection and ensure we're not the host
-      if (GameClient.HasCachedConnection() && !MultiplayerSession.IsHost)
+      if (GameClient.HasCachedConnection() && !MultiplayerSession.IsTransportHost)
       {
 		SpeedChangePacket.EnforceClientWorldLoadPause();
         DebugConsole.Log("[GamePatch] World fully loaded, reconnecting to host from cache...");

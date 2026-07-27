@@ -29,7 +29,7 @@ namespace ONI_Together.DebugTools
 		private static DebugCommandOutcome StartConfiguredSteamHost()
 		{
 			if (Utils.IsInGame() && MultiplayerSession.InSession)
-				return MultiplayerSession.IsHostInSession
+				return MultiplayerSession.IsTransportHost && MultiplayerSession.InSession
 					? DebugCommandOutcome.Ok("steam-host", "already-hosting")
 					: DebugCommandOutcome.Fail("steam-host", "session-already-active");
 			if (!Utils.IsInGame() && !Utils.IsInMenu())

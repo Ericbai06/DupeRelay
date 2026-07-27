@@ -33,11 +33,6 @@ namespace ONI_Together.Patches.Duplicant
 					return false;
 
 				bool preview = (__instance.PrefabID() == GameTags.MinionSelectPreview);
-#if DEBUG
-				IFaultInputMutation fault = ProductionFaultInputGates.PreviewFlatulence(
-					ref preview);
-				FaultInjectionUnitySeams.EmitReceipt(fault, runtimeTarget: __instance);
-#endif
 				bool client = MultiplayerSession.IsClient;
 
 				if (client || preview)

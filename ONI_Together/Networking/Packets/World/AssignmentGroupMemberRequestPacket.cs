@@ -1,0 +1,137 @@
+using System.IO;
+using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Packets.Architecture;
+using Shared.Interfaces.Networking;
+
+namespace ONI_Together.Networking.Packets.World
+{
+	public sealed class AssignmentGroupMemberRequestPacket : IPacket, IClientRelayable,
+		IDeterministicGameCommand
+	{
+		public int ControllerNetId;
+		public int Cell;
+		public int MinionNetId;
+		public bool IsMember;
+
+		public void Serialize(BinaryWriter writer) => Write(writer);
+
+		public void Deserialize(BinaryReader reader)
+		{
+			Read(reader);
+			if (!IsWireValid())
+				throw new InvalidDataException("Invalid assignment group request");
+		}
+
+		public void OnDispatched()
+		{
+			DispatchContext context = PacketHandler.CurrentContext;
+			bool verified = PacketHandler.IsVerifiedCommandSender(context);
+			if (ShouldAccept(context, verified))
+				AssignmentGroupMemberSync.TryApply(ControllerNetId, Cell, MinionNetId, IsMember);
+		}
+
+		internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
+			=> context.IsDeterministicCommand && protocolVerified;
+
+		private bool IsWireValid()
+			=> ControllerNetId != 0 && MinionNetId != 0 && Cell >= 0 && Cell < AssignmentData.MaxCell;
+
+		private void Write(BinaryWriter writer)
+		{
+			if (!IsWireValid())
+				throw new InvalidDataException("Invalid assignment group request");
+			writer.Write(ControllerNetId);
+			writer.Write(Cell);
+			writer.Write(MinionNetId);
+			writer.Write(IsMember);
+		}
+
+		private void Read(BinaryReader reader)
+		{
+			ControllerNetId = reader.ReadInt32();
+			Cell = reader.ReadInt32();
+			MinionNetId = reader.ReadInt32();
+			IsMember = reader.ReadBoolean();
+		}
+	}
+
+	internal static class AssignmentGroupMemberSync
+	{
+		internal static bool IsApplying;
+
+		internal static bool TryApply(int controllerNetId, int cell, int minionNetId, bool isMember)
+		{
+			if (!TryResolve(controllerNetId, cell, minionNetId,
+				    out AssignmentGroupController controller, out MinionAssignablesProxy minion))
+				return false;
+			if (controller.CheckMinionIsMember(minion) == isMember)
+				return true;
+			IsApplying = true;
+			try
+			{
+				controller.SetMember(minion, isMember);
+			}
+			finally
+			{
+				IsApplying = false;
+			}
+			return true;
+		}
+
+		internal static void SendRequest(
+			AssignmentGroupController controller,
+			MinionAssignablesProxy minion,
+			bool isMember)
+		{
+			if (!TryCapture(controller, minion, out int controllerId, out int cell, out int minionId))
+				return;
+			PacketSender.SendToAllOtherPeers(new AssignmentGroupMemberRequestPacket
+			{
+				ControllerNetId = controllerId,
+				Cell = cell,
+				MinionNetId = minionId,
+				IsMember = isMember
+			});
+		}
+
+		private static bool TryCapture(
+			AssignmentGroupController controller,
+			MinionAssignablesProxy minion,
+			out int controllerId,
+			out int cell,
+			out int minionId)
+		{
+			NetworkIdentity controllerIdentity = controller?.GetComponent<NetworkIdentity>();
+			NetworkIdentity minionIdentity = minion?.GetTargetGameObject()?.GetComponent<NetworkIdentity>();
+			controllerId = controllerIdentity?.NetId ?? 0;
+			cell = controller == null ? -1 : Grid.PosToCell(controller.gameObject);
+			minionId = minionIdentity?.NetId ?? 0;
+			return controllerId != 0 && minionId != 0 && cell >= 0 && cell < AssignmentData.MaxCell;
+		}
+
+		private static bool TryResolve(
+			int controllerId,
+			int cell,
+			int minionId,
+			out AssignmentGroupController controller,
+			out MinionAssignablesProxy minion)
+		{
+			controller = null;
+			minion = null;
+			if (!NetworkIdentityRegistry.TryGet(controllerId, out NetworkIdentity target) || target == null ||
+			    !NetworkIdentityRegistry.TryGet(minionId, out NetworkIdentity minionTarget) || minionTarget == null)
+				return false;
+			controller = target.GetComponent<AssignmentGroupController>();
+			MinionIdentity identity = minionTarget.GetComponent<MinionIdentity>();
+			minion = identity?.GetSoleOwner()?.GetComponent<MinionAssignablesProxy>() ??
+			         minionTarget.GetComponent<MinionAssignablesProxy>();
+			if (controller == null || minion == null)
+				return false;
+			int deterministicId = target.TryGetComponent<Building>(out _)
+				? NetIdHelper.GetDeterministicBuildingId(target.gameObject)
+				: 0;
+			return AssignmentSync.IdentityMatches(controllerId, cell, target.NetId,
+				Grid.PosToCell(target.gameObject), deterministicId);
+		}
+	}
+}

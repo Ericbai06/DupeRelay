@@ -81,13 +81,13 @@ namespace ONI_Together.Networking.Packets.Core
 			if (!PacketRegistry.HasRegisteredPacket(InnerPacketId))
 				throw new InvalidDataException($"Unknown bulk inner packet id: {InnerPacketId}");
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (!MultiplayerSession.IsHost && !context.SenderIsHost)
+			if (!MultiplayerSession.IsTransportHost && !context.SenderIsHost)
 				throw new InvalidDataException("Client received bulk data from a non-host sender");
 
 			var packetTemplate = PacketRegistry.Create(InnerPacketId);
 			if (packetTemplate is not IBulkablePacket)
 				throw new InvalidDataException($"{packetTemplate.GetType().Name} is not bulkable");
-			if (MultiplayerSession.IsHost && packetTemplate is not IClientRelayable)
+			if (MultiplayerSession.IsTransportHost && packetTemplate is not IClientRelayable)
 				throw new InvalidDataException($"Client cannot bulk-send {packetTemplate.GetType().Name}");
 
 			foreach (var packetData in SerializedInnerPackets)

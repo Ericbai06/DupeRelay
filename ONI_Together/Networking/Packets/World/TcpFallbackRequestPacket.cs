@@ -36,7 +36,7 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 			if (!ShouldAccept(Requester, PacketHandler.CurrentContext))
 			{

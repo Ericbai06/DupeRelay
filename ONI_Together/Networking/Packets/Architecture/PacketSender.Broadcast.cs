@@ -25,7 +25,7 @@ namespace ONI_Together.Networking
 			if (Determinism.DeterministicSimulation.SuppressDuplicateCommandOutput(packet))
 				return true;
 			// Prevent host from sending packets to itself (can cause loops and errors)
-			if (MultiplayerSession.IsHost && steamID == MultiplayerSession.HostUserID)
+			if (MultiplayerSession.IsTransportHost && steamID == MultiplayerSession.HostUserID)
 			{
 				DebugConsole.LogWarning($"[PacketSender] Host attempted to send packet {packet.GetType().Name} to itself - blocked");
 				return false;
@@ -52,7 +52,7 @@ namespace ONI_Together.Networking
 				return false;
 			}
 
-			if (!MultiplayerSession.IsHost || player.PlayerId == MultiplayerSession.HostUserID)
+			if (!MultiplayerSession.IsTransportHost || player.PlayerId == MultiplayerSession.HostUserID)
 			{
 				return true;
 			}
@@ -68,7 +68,7 @@ namespace ONI_Together.Networking
 		{
 			bool inBarrier = player != null
 			                 && UsesSyncBarrierBroadcastRouteForTests(
-				                 MultiplayerSession.IsHost,
+				                 MultiplayerSession.IsTransportHost,
 				                 ReadyManager.IsClientInSyncBarrier(player.PlayerId));
 			if (inBarrier)
 			{
@@ -101,7 +101,7 @@ namespace ONI_Together.Networking
 
 			if (Determinism.DeterministicSimulation.SuppressDuplicateCommandOutput(packet))
 				return true;
-			if (!MultiplayerSession.IsHost
+			if (!MultiplayerSession.IsTransportHost
 			    && !PacketHandler.CanSendClientPacket(packet, GameClient.State))
 				return false;
 			if (!MultiplayerSession.HostUserID.IsValid())
@@ -137,7 +137,7 @@ namespace ONI_Together.Networking
 				DebugConsole.LogError(
 					$"[PacketSender] Reliable broadcast of {packet.GetType().Name} to {player.PlayerId} failed; disconnecting to prevent desync.",
 					false);
-				if (MultiplayerSession.IsHost)
+				if (MultiplayerSession.IsTransportHost)
 					NetworkConfig.TransportServer?.KickClient(player.PlayerId);
 			}
 			catch (Exception ex)
@@ -186,7 +186,7 @@ namespace ONI_Together.Networking
 
 			if (Determinism.DeterministicSimulation.SuppressDuplicateCommandOutput(packet))
 				return;
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 			{
 				DebugConsole.LogWarning("[PacketSender] Only the host can send to all clients. Tried sending: " + packet.GetType());
 				return;
@@ -243,7 +243,7 @@ namespace ONI_Together.Networking
 				DebugConsole.LogWarning("[PacketSender] Not in a multiplayer session, cannot send to other peers");
 				return;
 			}
-			if (!CanSendPeerRuntime(MultiplayerSession.IsHost, GameClient.State))
+			if (!CanSendPeerRuntime(MultiplayerSession.IsTransportHost, GameClient.State))
 				return;
 			//DebugConsole.Log("[PacketSender] Sending packet to all other peers: " + packet.GetType().Name + " from host");
 
@@ -251,7 +251,7 @@ namespace ONI_Together.Networking
 			    && !HostBroadcastPacket.TryFitUnreliableRelay(cursor))
 				return;
 				PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
-				if (MultiplayerSession.IsHost)
+				if (MultiplayerSession.IsTransportHost)
 				{
 					if (!Determinism.DeterministicSimulation.ScheduleHostCommand(packet))
 						SendToAllClients(packet, sendMode);
@@ -298,7 +298,7 @@ namespace ONI_Together.Networking
 				DebugConsole.LogWarning("[PacketSender] Not in a multiplayer session, cannot send to other peers");
 				return;
 			}
-			if (!CanSendPeerRuntime(MultiplayerSession.IsHost, GameClient.State))
+			if (!CanSendPeerRuntime(MultiplayerSession.IsTransportHost, GameClient.State))
 				return;
 			//DebugConsole.Log("[PacketSender] Sending packet to all other peers: " + packet.GetType().Name);
 
@@ -306,7 +306,7 @@ namespace ONI_Together.Networking
 			    && !HostBroadcastPacket.TryFitUnreliableRelay(cursor))
 				return;
 				PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
-				if (MultiplayerSession.IsHost)
+				if (MultiplayerSession.IsTransportHost)
 				{
 					if (!Determinism.DeterministicSimulation.ScheduleHostCommand(packet))
 						SendToAllClients(packet, sendMode);

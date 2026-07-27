@@ -44,20 +44,6 @@ namespace ONI_Together.Scripts.Duplicants
 			using var _ = Profiler.Scope();
 			var go = gameObject;
 			if (!kpref?.HasTag(GameTags.BaseMinion) ?? false) return;
-#if DEBUG
-			int componentCount = go.GetComponents<Component>().Length;
-			NetworkIdentity originalIdentity = go.GetComponent<NetworkIdentity>();
-			IFaultInputMutation fault = ProductionFaultInputGates.DestroyedMinionObject(ref go);
-			if (fault.Applied)
-			{
-				bool attachmentRejected = go == null
-					|| go.GetComponents<Component>().Length == componentCount
-					&& go.GetComponent<NetworkIdentity>() == originalIdentity;
-				FaultInjectionUnitySeams.EmitReceipt(fault, attachmentRejected, this);
-				return;
-			}
-			FaultInjectionUnitySeams.EmitReceipt(fault, runtimeTarget: this);
-#endif
 
 			InitializeDeterministic(go);
 			HasInit = true;

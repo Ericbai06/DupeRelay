@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.DLC.SpacedOut;
 
@@ -16,8 +17,6 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 		public static void ResetSessionState()
 		{
 			_applyDepth = 0;
-			RocketSettingsSync.ResetSessionState();
-			RocketSettingsStatePacket.ResetSessionState();
 		}
 		internal static void Begin() => _applyDepth++;
 		internal static void End()
@@ -31,9 +30,6 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 				Begin();
 				try
 				{
-#if DEBUG
-					RocketSettingsStatePacket.RecordClientOriginalBlocked();
-#endif
 					action();
 			}
 			finally
@@ -73,7 +69,7 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 				PadNetId = padNetId,
 				Repeat = selector.Repeat
 			};
-			return TryCaptureCraftState(module.CraftInterface, data) && data.IsWireValid();
+			return data.IsWireValid();
 		}
 
 		internal static bool TryCapture(RocketControlStation station, out RocketSettingsPacketData data)
@@ -92,11 +88,11 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 				TargetLifecycleRevision = identity.LifecycleRevision,
 				RestrictWhenGrounded = station.RestrictWhenGrounded
 			};
-			return data.IsAuthoritativeWireValid();
+			return data.IsWireValid();
 		}
 
 		internal static bool TryApply(RocketSettingsPacketData data)
-			=> TryApplyAuthoritative(data);
+			=> TryApplyRequestedSettings(data);
 
 		internal static bool SnapshotsMatch(
 			RocketSettingsPacketData expected, RocketSettingsPacketData actual)
@@ -114,8 +110,7 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 			           && expected.DestinationR == actual.DestinationR)
 			       && expected.HasPad == actual.HasPad
 			       && (!expected.HasPad || expected.PadNetId == actual.PadNetId)
-			       && expected.Repeat == actual.Repeat
-			       && AuthoritySnapshotsMatch(expected, actual);
+			       && expected.Repeat == actual.Repeat;
 		}
 
 		private static bool MatchesCurrent(RocketSettingsPacketData expected)
@@ -134,7 +129,7 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 		}
 
 		internal static bool CanApply(RocketSettingsPacketData data)
-			=> CanApplyAuthoritative(data);
+			=> CanApplyRequestedSettings(data);
 
 		internal static bool NeedsApply(
 			AxialI currentDestination,
@@ -170,10 +165,15 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 
 		private static void Send(RocketSettingsPacketData data)
 		{
-			if (MultiplayerSession.IsHost)
-				PacketSender.SendToAllClients(RocketSettingsStatePacket.CreateAuthoritative(data));
+			var command = new RocketSettingsRequestPacket(data);
+			if (MultiplayerSession.IsTransportHost)
+			{
+				if (!DeterministicSimulation.ScheduleHostCommand(command))
+					throw new InvalidOperationException(
+						"Failed to schedule deterministic rocket settings");
+			}
 			else
-				PacketSender.SendToAllOtherPeers(new RocketSettingsRequestPacket(data));
+				PacketSender.SendToAllOtherPeers(command);
 		}
 
 		private static bool TryGetNetId(KMonoBehaviour target, out int netId)

@@ -1,10 +1,8 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.DuplicantActions;
-using Shared.Profiling;
 
 namespace ONI_Together.Patches.Duplicant
 {
@@ -34,33 +32,6 @@ namespace ONI_Together.Patches.Duplicant
 			else
 				PacketSender.SendToHost(packet);
 			return false;
-		}
-
-		public static void Postfix(ChoreConsumer __instance, ChoreGroup group, int value)
-		{
-			using var _ = Profiler.Scope();
-
-			if (!MultiplayerSession.InSession
-			    || DeterministicSimulation.Active) return;
-
-			// Check if we are currently applying a packet to avoid loops
-			if (DuplicantPriorityPacket.IsApplying) return;
-
-			var identity = __instance.GetComponent<NetworkIdentity>();
-			if (identity != null)
-			{
-				var packet = new DuplicantPriorityPacket
-				{
-					NetId = identity.NetId,
-					ChoreGroupId = group.Id,
-					Priority = value
-				};
-
-				if (MultiplayerSession.IsHost)
-					PacketSender.SendToAllClients(packet);
-
-				DebugConsole.Log($"[ChoreConsumerPatch] Sent priority update for {identity.name}: {group.Id} = {value}");
-			}
 		}
 	}
 }

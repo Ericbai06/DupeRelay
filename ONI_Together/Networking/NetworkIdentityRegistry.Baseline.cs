@@ -31,10 +31,7 @@ namespace ONI_Together.Networking
 
 		internal static void ClearPendingSnapshotDeltas()
 		{
-			GroundItemPickedUpPacket.ClearPending();
-			StorageItemPacket.ClearPending();
 			SpawnPrefabPacket.ClearPendingBindings();
-			DuplicantDeathStatePacket.ClearPending();
 		}
 
 		internal static bool CanReconcileLifecycleBaseline(
@@ -124,7 +121,6 @@ namespace ONI_Together.Networking
 				if (expectedLive.Contains(entry.Key))
 					continue;
 				AddLiveIdentity(unexpected, entry.Value);
-				DuplicantDeathStatePacket.CancelPending(entry.Key);
 				Unregister(entry.Value, entry.Key);
 				SpawnPrefabPacket.CancelPendingBinding(entry.Key);
 			}

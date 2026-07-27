@@ -48,7 +48,7 @@ namespace ONI_Together.Networking
 
 		internal static bool TrySendWorldLoadAbort()
 		{
-			if (MultiplayerSession.IsHost || _reconnectToken == 0
+			if (MultiplayerSession.IsTransportHost || _reconnectToken == 0
 			    || _clientSnapshotGeneration <= 0)
 				return false;
 			return SendReadyStatusPacket(States.ClientReadyState.Aborted);

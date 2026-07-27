@@ -63,7 +63,7 @@ namespace ONI_Together.Networking.Components
 		public void Render200ms(float dt)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.IsHostInSession) return;
+			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost) return;
 			if (identity == null || consumer == null || selectable == null) return;
 			if (!SubscribedNetIds.Contains(identity.NetId)) return;
 

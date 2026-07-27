@@ -9,7 +9,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			category: "Integration")]
 		public static UnitTestResult HostRuntimeRejectsReceiverOutcomes()
 		{
-			bool previous = MultiplayerSession.IsHost;
+			bool previous = MultiplayerSession.IsTransportHost;
 			try
 			{
 				Configure(isHost: true);
@@ -30,7 +30,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			category: "Integration")]
 		public static UnitTestResult ClientBranchPreservesProvenance()
 		{
-			bool previous = MultiplayerSession.IsHost;
+			bool previous = MultiplayerSession.IsTransportHost;
 			try
 			{
 				Configure(isHost: false);
@@ -53,7 +53,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			category: "Integration")]
 		public static UnitTestResult ClientRuntimeRejectsHostSubmit()
 		{
-			bool previous = MultiplayerSession.IsHost;
+			bool previous = MultiplayerSession.IsTransportHost;
 			try
 			{
 				Configure(isHost: false);
@@ -69,7 +69,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		private static TypedEvidenceEnvelope CreateForCurrentEndpoint()
-			=> MultiplayerSession.IsHost
+			=> MultiplayerSession.IsTransportHost
 				? CrossTypePhaseFixture.CreateFromRuntime("host-submit")
 				: CrossTypePhaseFixture.CreateFromStaticField();
 

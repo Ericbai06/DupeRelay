@@ -5,6 +5,15 @@ namespace ONI_Together.Networking.Packets.World
 {
 	public partial class SpawnPrefabPacket
 	{
+		internal static bool ShouldQueueFailedOccupiedMaterialization(bool bindExistingOnly)
+			=> bindExistingOnly;
+
+		internal static bool ShouldPreventElementMerge(int lifecycleNetId)
+			=> lifecycleNetId != 0;
+
+		internal static bool ShouldActivateForInitialization(bool desiredFinalActive)
+			=> true;
+
 		private static bool RequiresExistingSnapshotBinding(
 			NetworkIdentity identity, GameObject gameObject, bool requirePersistent)
 			=> RequiresNativeMaterialization(

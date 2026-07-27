@@ -1,5 +1,6 @@
 ﻿using ONI_Together.DebugTools;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.Packets.Tools.Build;
 using System;
@@ -67,7 +68,7 @@ namespace ONI_Together.Networking
 		private static readonly Dictionary<int, ulong> storageItemRevisions = new();
 		private static readonly Dictionary<(int NetId, string Domain), ulong> stateRevisions = new();
 		private static int nextAllocatedNetId = 1;
-		private static ulong nextAuthorityRevision;
+		private static ulong nextLifecycleRevision;
 		private static bool lifecyclePruneFrozen;
 
 		private static int _lookupFailCount = 0;
@@ -75,17 +76,17 @@ namespace ONI_Together.Networking
 
 		public static int Count => identities?.Count ?? 0;
 
-		internal static (int NextNetId, ulong NextAuthorityRevision)
+		internal static (int NextNetId, ulong NextLifecycleRevision)
 			CaptureDeterministicAllocatorState()
-			=> (nextAllocatedNetId, nextAuthorityRevision);
+			=> (nextAllocatedNetId, nextLifecycleRevision);
 
 		internal static void RestoreDeterministicAllocatorState(
-			int nextNetId, ulong authorityRevision)
+			int nextNetId, ulong lifecycleRevision)
 		{
 			if (nextNetId <= 0)
 				throw new ArgumentOutOfRangeException(nameof(nextNetId));
 			nextAllocatedNetId = nextNetId;
-			nextAuthorityRevision = authorityRevision;
+			nextLifecycleRevision = lifecycleRevision;
 		}
 
 		internal static NetworkIdentity[] GetUnassignedLiveSnapshot()
@@ -142,7 +143,9 @@ namespace ONI_Together.Networking
 			if (!hasExisting)
 			{
 				identities[netId] = entity;
-				if (!MultiplayerSession.InSession || MultiplayerSession.IsHost)
+				if (!MultiplayerSession.InSession
+				    || MultiplayerSession.IsTransportHost
+				    || DeterministicSimulation.IsSimulating)
 					BeginLifecycle(netId);
 				return true;
 			}
@@ -247,21 +250,21 @@ namespace ONI_Together.Networking
 			return true;
 		}
 
-		public static bool TryClaimAuthorityBinding(int prefabHash, Vector3 position, int worldId,
+		public static bool TryClaimLifecycleBinding(int prefabHash, Vector3 position, int worldId,
 			int netId, out GameObject claimed)
 		{
-			bool started = TryBeginAuthorityBindingClaim(
+			bool started = TryBeginLifecycleBindingClaim(
 				prefabHash, position, worldId, netId, out IdentityClaim claim);
 			claimed = claim?.GameObject;
 			return started;
 		}
 
-		internal static bool TryBeginAuthorityBindingClaim(
+		internal static bool TryBeginLifecycleBindingClaim(
 			int prefabHash, Vector3 position, int worldId, int netId,
 			out IdentityClaim claim)
 		{
 			claim = null;
-			NetworkIdentity best = FindUniqueAuthorityBinding(
+			NetworkIdentity best = FindUniqueLifecycleBinding(
 				prefabHash, position, worldId, netId);
 			if (best == null)
 				return false;
@@ -327,11 +330,11 @@ namespace ONI_Together.Networking
 			return identities.Remove(netId);
 		}
 
-		internal static bool CanClaimAuthorityBinding(
+		internal static bool CanClaimLifecycleBinding(
 			int prefabHash, Vector3 position, int worldId, int netId)
-			=> FindUniqueAuthorityBinding(prefabHash, position, worldId, netId) != null;
+			=> FindUniqueLifecycleBinding(prefabHash, position, worldId, netId) != null;
 
-		private static NetworkIdentity FindUniqueAuthorityBinding(
+		private static NetworkIdentity FindUniqueLifecycleBinding(
 			int prefabHash, Vector3 position, int worldId, int netId)
 		{
 			NetworkIdentity best = null;
@@ -476,15 +479,12 @@ namespace ONI_Together.Networking
 				storageItemRevisions.Clear();
 				stateRevisions.Clear();
 				nextAllocatedNetId = 1;
-				nextAuthorityRevision = 0;
+				nextLifecycleRevision = 0;
 				lifecyclePruneFrozen = false;
 				ReliableSyncBacklog.ClearAll();
 			_lookupFailCount = 0;
 			// TODO Rope into 1
-			GroundItemPickedUpPacket.ClearPending();
-			StorageItemPacket.ClearPending();
 			SpawnPrefabPacket.ClearState();
-			WorldCyclePacket.ClearState();
 
 			PlayAnimPacket.ClearState();
 		}

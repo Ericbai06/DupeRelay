@@ -31,7 +31,7 @@ public static class KBatchedAnimEventTogglerPatch
 		if (!toggler.isActiveAndEnabled || toggler.eventSource == null)
 			return;
 
-		if (!MultiplayerSession.IsHost)
+		if (!MultiplayerSession.IsTransportHost)
 			return;
 
 		var identity = toggler.GetComponentInParent<NetworkIdentity>();

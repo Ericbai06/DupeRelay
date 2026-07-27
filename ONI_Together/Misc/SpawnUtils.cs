@@ -1,7 +1,6 @@
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Determinism;
-using ONI_Together.Networking.Packets.World;
 using UnityEngine;
 
 namespace ONI_Together.Misc;
@@ -17,8 +16,7 @@ public static class SpawnUtils
     }
     
     /// <summary>
-    /// Spawns a prefab on every peer during a deterministic tick. Outside lockstep,
-    /// the host-only lifecycle packet path remains available for snapshot/bootstrap work.
+    /// Spawns a prefab on every peer during a deterministic tick.
     /// Uses <c>Util.KInstantiate</c> under the hood with network sync built in.
     /// </summary>
     /// <param name="tag">The prefab tag to spawn.</param>
@@ -26,19 +24,11 @@ public static class SpawnUtils
     /// <returns>The spawned GameObject on the host, or <c>null</c> if not host or prefab not found.</returns>
     public static GameObject KNetInstantiate(GameObject prefab, Vector3 position, bool isActive = true)
     {
-        if (!DeterministicSimulation.IsSimulating && !MultiplayerSession.IsHost) return null;
+        if (MultiplayerSession.InSession && !DeterministicSimulation.IsSimulating) return null;
         
         var go = Util.KInstantiate(prefab, position);
         go.SetActive(isActive);
-        var identity = AssignIdentity(go);
-
-        if (!DeterministicSimulation.IsSimulating)
-        {
-            SpawnPrefabPacket packet =
-                new SpawnPrefabPacket(identity.NetId, go.PrefabID().GetHashCode(), position);
-            packet.IsActive = isActive;
-            PacketSender.SendToAllClients(packet);
-        }
+        AssignIdentity(go);
         return go;
     }
 
@@ -56,21 +46,13 @@ public static class SpawnUtils
     /// <returns>The spawned GameObject on the host, or <c>null</c> if not host or element not found.</returns>
     public static GameObject KNetInstantiate(int elementHash, Vector3 position, float mass, float temperature, byte diseaseIdx, int diseaseCount)
     {
-        if (!DeterministicSimulation.IsSimulating && !MultiplayerSession.IsHost) return null;
+        if (MultiplayerSession.InSession && !DeterministicSimulation.IsSimulating) return null;
 
         Element element = ElementLoader.GetElement(new Tag(elementHash));
         if (element == null) return null;
         
         var go = element.substance.SpawnResource(position, mass, temperature, diseaseIdx, diseaseCount);
-        var identity = AssignIdentity(go);
-
-        if (!DeterministicSimulation.IsSimulating)
-        {
-            SpawnPrefabPacket packet = new SpawnPrefabPacket(
-                identity.NetId, elementHash, position, mass,
-                temperature, diseaseIdx, diseaseCount);
-            PacketSender.SendToAllClients(packet);
-        }
+        AssignIdentity(go);
         return go;
     }
 }

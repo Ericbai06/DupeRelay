@@ -6,7 +6,7 @@ using Shared.Interfaces.Networking;
 namespace ONI_Together.Networking.Packets.Core
 {
 	public sealed class DeterministicCoroutineContinuePacket :
-		IPacket, IDeterministicGameCommand
+		IPacket, IDeterministicGameCommand, IHostOnlyPacket
 	{
 		private ulong _sequence;
 

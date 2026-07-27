@@ -8,10 +8,6 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 {
 	internal static class FossilMarkerSync
 	{
-		internal static bool IsApplying { get; private set; }
-
-		public static void ResetSessionState() => IsApplying = false;
-
 		internal static bool NeedsApply(bool current, bool target) => current != target;
 
 		internal static bool TryCapture(FossilBits fossil, out FossilMarkerPacketData data)
@@ -78,7 +74,7 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 				if (fossil == null)
 					return false;
 				if (NeedsApply(fossil.MarkedForDig, data.MarkedForDig))
-					RunApplying(() => fossil.OnSidescreenButtonPressed());
+					fossil.OnSidescreenButtonPressed();
 				return fossil.MarkedForDig == data.MarkedForDig;
 			}
 
@@ -88,7 +84,7 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 				if (minor == null)
 					return false;
 				if (NeedsApply(minor.sm.MarkedForDig.Get(minor), data.MarkedForDig))
-					RunApplying(() => minor.OnExcavateButtonPressed());
+					minor.OnExcavateButtonPressed();
 				return minor.sm.MarkedForDig.Get(minor) == data.MarkedForDig;
 			}
 
@@ -96,7 +92,7 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 			if (major == null)
 				return false;
 			if (NeedsApply(major.sm.MarkedForDig.Get(major), data.MarkedForDig))
-				RunApplying(() => major.OnExcavateButtonPressed());
+				major.OnExcavateButtonPressed();
 			return major.sm.MarkedForDig.Get(major) == data.MarkedForDig;
 		}
 
@@ -104,20 +100,6 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 		{
 			data.MarkedForDig = !data.MarkedForDig;
 			PacketSender.SendToAllOtherPeers(new FossilMarkerRequestPacket(data));
-		}
-
-		private static void RunApplying(System.Action action)
-		{
-			bool previous = IsApplying;
-			IsApplying = true;
-			try
-			{
-				action();
-			}
-			finally
-			{
-				IsApplying = previous;
-			}
 		}
 	}
 

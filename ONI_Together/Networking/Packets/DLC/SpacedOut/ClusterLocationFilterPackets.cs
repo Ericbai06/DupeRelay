@@ -99,26 +99,4 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			=> context.IsDeterministicCommand;
 	}
 
-	public sealed class ClusterLocationFilterStatePacket : IPacket, IHostOnlyPacket
-	{
-		public ClusterLocationFilterPacketData Data = new();
-
-		public ClusterLocationFilterStatePacket()
-		{
-		}
-
-		internal ClusterLocationFilterStatePacket(ClusterLocationFilterPacketData data)
-		{
-			Data = data;
-		}
-
-		public void Serialize(BinaryWriter writer) => Data.Serialize(writer);
-
-		public void Deserialize(BinaryReader reader) => Data = ClusterLocationFilterPacketData.Deserialize(reader);
-
-		public void OnDispatched()
-		{
-		}
-
-	}
 }

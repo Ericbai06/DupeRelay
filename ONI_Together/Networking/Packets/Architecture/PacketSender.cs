@@ -335,9 +335,9 @@ namespace ONI_Together.Networking
 		{
 			MultiplayerPlayer player = MultiplayerSession.ConnectedPlayers.Values
 				.FirstOrDefault(candidate => Equals(candidate.Connection, connection));
-			if (MultiplayerSession.IsHost && player != null)
+			if (MultiplayerSession.IsTransportHost && player != null)
 				NetworkConfig.TransportServer?.KickClient(player.PlayerId);
-			else if (!MultiplayerSession.IsHost)
+			else if (!MultiplayerSession.IsTransportHost)
 				NetworkConfig.TransportClient?.Disconnect();
 		}
 	}

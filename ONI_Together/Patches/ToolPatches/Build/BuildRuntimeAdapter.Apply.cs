@@ -51,7 +51,7 @@ namespace ONI_Together.Patches.ToolPatches.Build
 					return false;
 				}
 			}
-			if (!NetworkIdentityRegistry.TryBindAuthoritativeLifecycle(
+			if (!NetworkIdentityRegistry.TryBindLifecycle(
 				existing, outcome.NetId, outcome.LifecycleRevision))
 			{
 				error = "placement lifecycle identity is stale or conflicting";

@@ -104,16 +104,22 @@ internal static class LifecycleSimulator
 
     public static LifecycleTrace TraceProductionSources(
         string flatulenceSource,
-        string immigrantSource)
+        string initializerSource)
     {
-        return TraceSources(flatulenceSource, SelectMinionPath(
-            immigrantSource, armedFaultPath: false));
-    }
-
-    public static LifecycleTrace TraceArmedMinionBeforeController(string immigrantSource)
-    {
-        return TraceSources(string.Empty, SelectMinionPath(
-            immigrantSource, armedFaultPath: true));
+        LifecycleTrace trace = TraceSources(flatulenceSource,
+            "characterContainer.SetController(instance); characterContainer.SetMinion(stats);");
+        var violations = trace.Violations.ToList();
+        const string admitted = "if (DeterministicSimulation.ControlsSimulation)\n\t\t\t{\n\t\t\t\tFinalizeInit();\n\t\t\t\treturn;";
+        int initialize = initializerSource.IndexOf(
+            "InitializeDeterministic(go);", StringComparison.Ordinal);
+        int ready = initializerSource.IndexOf("HasInit = true;", StringComparison.Ordinal);
+        if (!initializerSource.Contains(admitted, StringComparison.Ordinal))
+            violations.Add(new LifecycleViolation("deterministic_initializer_not_admitted", "minion"));
+        if (initialize < 0)
+            violations.Add(new LifecycleViolation("deterministic_initializer_missing", "minion"));
+        else if (ready >= 0 && ready < initialize)
+            violations.Add(new LifecycleViolation("deterministic_initializer_after_ready", "minion"));
+        return new LifecycleTrace(trace.EmittedActorIds, violations);
     }
 
     private static LifecycleTrace TraceSources(
@@ -166,25 +172,6 @@ internal static class LifecycleSimulator
         }
 
         return Run(events.ToArray());
-    }
-
-    private static string SelectMinionPath(string source, bool armedFaultPath)
-    {
-        int gate = source.IndexOf(
-            "ProductionFaultInputGates.MinionBeforeController", StringComparison.Ordinal);
-        if (gate < 0)
-            return source;
-        int faultStart = source.IndexOf("if (minionFirst)", gate,
-            StringComparison.Ordinal);
-        int normalStart = source.IndexOf("else", faultStart,
-            StringComparison.Ordinal);
-        int end = source.IndexOf("FaultInjectionUnitySeams.EmitReceipt", normalStart,
-            StringComparison.Ordinal);
-        if (faultStart < 0 || normalStart < 0 || end < 0)
-            return string.Empty;
-        int start = armedFaultPath ? faultStart : normalStart;
-        int stop = armedFaultPath ? normalStart : end;
-        return source[start..stop];
     }
 
     private static void ApplyFlatulence(

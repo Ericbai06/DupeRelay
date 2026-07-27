@@ -24,12 +24,12 @@ namespace ONI_Together.Networking
 			}
 		}
 
-		public static ulong NextAuthorityRevision()
+		public static ulong NextLifecycleRevision()
 		{
-			nextAuthorityRevision++;
-			if (nextAuthorityRevision == 0)
-				nextAuthorityRevision = 1;
-			return nextAuthorityRevision;
+			nextLifecycleRevision++;
+			if (nextLifecycleRevision == 0)
+				nextLifecycleRevision = 1;
+			return nextLifecycleRevision;
 		}
 
 		public static ulong BeginLifecycle(int netId)
@@ -39,7 +39,7 @@ namespace ONI_Together.Networking
 			if (lifecycleRevisions.TryGetValue(netId, out ulong revision)
 			    && !lifecycleTombstones.Contains(netId))
 				return revision;
-			revision = NextAuthorityRevision();
+			revision = NextLifecycleRevision();
 			lifecycleRevisions[netId] = revision;
 			lifecycleTombstones.Remove(netId);
 			return revision;
@@ -52,7 +52,7 @@ namespace ONI_Together.Networking
 			if (lifecycleTombstones.Contains(netId)
 			    && lifecycleRevisions.TryGetValue(netId, out ulong existing))
 				return existing;
-			ulong revision = NextAuthorityRevision();
+			ulong revision = NextLifecycleRevision();
 			lifecycleRevisions[netId] = revision;
 			lifecycleTombstones.Add(netId);
 			return revision;
@@ -83,7 +83,7 @@ namespace ONI_Together.Networking
 			int prefabHash, bool prefabAvailable, bool elementAvailable)
 			=> prefabHash != 0 && (prefabAvailable || elementAvailable);
 
-		public static bool TryBindAuthoritativeLifecycle(
+		public static bool TryBindLifecycle(
 			GameObject gameObject, int netId, ulong revision)
 		{
 			if (gameObject == null || netId == 0 || revision == 0)
@@ -177,24 +177,24 @@ namespace ONI_Together.Networking
 				lifecycleRevisions.Add(entry.Key, entry.Value);
 			lifecycleTombstones.Clear();
 			lifecycleTombstones.UnionWith(tombstones);
-			nextAuthorityRevision = Math.Max(nextAuthorityRevision, maximumRevision);
+			nextLifecycleRevision = Math.Max(nextLifecycleRevision, maximumRevision);
 			return true;
 		}
 
-		internal static ulong AuthorityRevisionForTests => nextAuthorityRevision;
+		internal static ulong LifecycleRevisionForTests => nextLifecycleRevision;
 
 		internal static bool RestoreLifecycleRevisionStateForTests(
 			IReadOnlyList<LifecycleRevisionSnapshotEntry> baseline,
-			ulong authorityRevision)
-			=> RestoreLifecycleRevisionState(baseline, authorityRevision);
+			ulong lifecycleRevision)
+			=> RestoreLifecycleRevisionState(baseline, lifecycleRevision);
 
 		private static bool RestoreLifecycleRevisionState(
 			IReadOnlyList<LifecycleRevisionSnapshotEntry> baseline,
-			ulong authorityRevision)
+			ulong lifecycleRevision)
 		{
 			if (!TryReplaceLifecycleRevisionBaseline(baseline))
 				return false;
-			nextAuthorityRevision = authorityRevision;
+			nextLifecycleRevision = lifecycleRevision;
 			return true;
 		}
 
@@ -300,22 +300,6 @@ namespace ONI_Together.Networking
 			       && IsNewerRevision(storageCurrent, incoming);
 		}
 
-		public static bool TryAcceptStorageTransferRevision(
-			int storageNetId, int itemNetId, ulong revision)
-		{
-			if (!StorageItemPacket.ShouldApplyRevision(
-				    GetLastStorageSnapshotRevision(storageNetId),
-				    GetLastStorageItemRevision(itemNetId),
-				    GetLastLifecycleRevision(itemNetId),
-				    GetLastLifecycleRevision(storageNetId),
-				    revision))
-				return false;
-			storageEventRevisions[storageNetId] =
-				Math.Max(GetLastStorageEventRevision(storageNetId), revision);
-			storageItemRevisions[itemNetId] = revision;
-			return true;
-		}
-
 		public static ulong GetLastStorageSnapshotRevision(int storageNetId)
 			=> storageSnapshotRevisions.TryGetValue(storageNetId, out ulong revision) ? revision : 0;
 
@@ -324,15 +308,6 @@ namespace ONI_Together.Networking
 
 		public static ulong GetLastStorageItemRevision(int itemNetId)
 			=> storageItemRevisions.TryGetValue(itemNetId, out ulong revision) ? revision : 0;
-
-		public static bool IsCurrentStorageTransferRevision(
-			int storageNetId, int itemNetId, ulong revision)
-		{
-			return GetLastStorageItemRevision(itemNetId) == revision
-			       && revision > GetLastStorageSnapshotRevision(storageNetId)
-			       && revision > GetLastLifecycleRevision(itemNetId)
-			       && revision > GetLastLifecycleRevision(storageNetId);
-		}
 
 		public static bool TryAcceptStateRevision(int netId, string domain, ulong revision)
 		{

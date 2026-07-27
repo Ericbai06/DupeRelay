@@ -55,7 +55,7 @@ namespace ONI_Together.Networking.Packets.Animation
 		{
 			using var _ = Profiler.Scope();
 
-			if (MultiplayerSession.IsHost || Revision == 0)
+			if (MultiplayerSession.IsTransportHost || Revision == 0)
 				return;
 			foreach (AnimSyncPacket state in States)
 				if (state != null && AcceptEntityRevision(state.NetId, Revision))

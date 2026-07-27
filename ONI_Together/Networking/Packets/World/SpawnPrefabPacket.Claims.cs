@@ -10,7 +10,7 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			NetworkIdentityRegistry.IdentityClaim claim;
 			bool claimed = BindExistingOnly
-				? NetworkIdentityRegistry.TryBeginAuthorityBindingClaim(
+				? NetworkIdentityRegistry.TryBeginLifecycleBindingClaim(
 					Hash, Position, WorldId, NetId, out claim)
 				: NetworkIdentityRegistry.TryBeginUnassignedClaim(
 					Hash, Position, WorldId, NetId, out claim);

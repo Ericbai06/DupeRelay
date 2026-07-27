@@ -5,8 +5,8 @@ internal static partial class Program
     private static readonly string RepositoryRoot = FindRepositoryRoot();
     private static readonly string FlatulencePath = Path.Combine(
         RepositoryRoot, "ONI_Together/Patches/Duplicant/Flatulence_Patch.cs");
-    private static readonly string ImmigrantPath = Path.Combine(
-        RepositoryRoot, "ONI_Together/Patches/GamePatches/ImmigrantScreenPatch.cs");
+    private static readonly string MinionInitializerPath = Path.Combine(
+        RepositoryRoot, "ONI_Together/Scripts/Duplicants/MinionMultiplayerInitializer.cs");
 
     public static int Main(string[] args)
     {
@@ -93,13 +93,13 @@ internal static partial class Program
             ("Personality precedes MinionIdentity.OnSpawn", PersonalityPrecedesOnSpawn),
             ("Flatulence authority follows preview and network role", FlatulenceAuthorityIsCorrect),
             ("controller precedes SetMinion", ControllerPrecedesSetMinion),
-            ("production lifecycle patches are safe", ProductionLifecyclePatchesAreSafe),
+            ("deterministic minion initializer admission is safe", ProductionLifecyclePatchesAreSafe),
             ("Release excludes fault injection surface", FaultDebugOnlyAssemblyTests.ReleaseAssemblyExcludesFaultSurface),
-            ("Debug retains exact 40-case fault surface", FaultDebugOnlyAssemblyTests.DebugAssemblyRetainsFaultSurface),
+            ("Debug excludes removed fault injection surface", FaultDebugOnlyAssemblyTests.DebugAssemblyExcludesFaultSurface),
             ("source gate detects inverted preview guard", DetectsInvertedPreviewGuard),
-            ("source gate detects delayed SetMinion", DetectsDelayedSetMinion),
-            ("source gate detects SetMinion before controller", DetectsMissingController),
-            ("fault source gate detects armed SetMinion before controller", DetectsArmedMinionBeforeController),
+            ("source gate detects delayed deterministic initializer", DetectsDelayedSetMinion),
+            ("source gate detects readiness before deterministic initializer", DetectsMissingController),
+            ("source gate detects missing deterministic initializer", DetectsArmedMinionBeforeController),
             ("catalog finds method Harmony and dynamic patch", SyncCatalogTests.CatalogFindsMethodHarmonyAndDynamicPatch),
             ("catalog finds event subscribe and unsubscribe", SyncCatalogTests.CatalogFindsEventSubscribeAndUnsubscribe),
             ("catalog finds Trigger publisher", SyncCatalogTests.CatalogFindsTriggerPublisher),
@@ -292,7 +292,7 @@ internal static partial class Program
     private static void ProductionLifecyclePatchesAreSafe()
     {
         var trace = LifecycleSimulator.TraceProductionSources(
-            File.ReadAllText(FlatulencePath), File.ReadAllText(ImmigrantPath));
+            File.ReadAllText(FlatulencePath), File.ReadAllText(MinionInitializerPath));
 
         Equal(0, trace.Violations.Count);
     }
@@ -305,7 +305,7 @@ internal static partial class Program
             "__instance.PrefabID() != GameTags.MinionSelectPreview");
 
         var trace = LifecycleSimulator.TraceProductionSources(
-            flatulence, File.ReadAllText(ImmigrantPath));
+            flatulence, File.ReadAllText(MinionInitializerPath));
 
         True(trace.Violations.Any(violation =>
                 violation.Code == "flatulence_emit_guard_mismatch"),
@@ -314,60 +314,45 @@ internal static partial class Program
 
     private static void DetectsDelayedSetMinion()
     {
-        string immigrant = ReplaceOnceInNormalMinionPath(
-            File.ReadAllText(ImmigrantPath),
-            "characterContainer.SetMinion(stats);",
-            "Game.Instance.StartCoroutine(SetMinionDelayed(characterContainer, stats));");
+        string initializer = ReplaceOnce(
+            File.ReadAllText(MinionInitializerPath),
+            "FinalizeInit();\n\t\t\t\treturn;",
+            "StartCoroutine(WaitForSessionAndInit());\n\t\t\t\treturn;");
 
         var trace = LifecycleSimulator.TraceProductionSources(
-            File.ReadAllText(FlatulencePath), immigrant);
+            File.ReadAllText(FlatulencePath), initializer);
 
         True(trace.Violations.Any(violation =>
-                violation.Code == "personality_missing_at_minion_identity_on_spawn"),
-            "missing delayed personality violation");
+                violation.Code == "deterministic_initializer_not_admitted"),
+            "missing delayed deterministic initializer violation");
     }
 
     private static void DetectsMissingController()
     {
-        const string safe = "characterContainer.SetController(instance);\n\t\t\t\t\t\t" +
-            "characterContainer.SetMinion(stats);";
-        const string broken = "characterContainer.SetMinion(stats);\n\t\t\t\t\t\t" +
-            "characterContainer.SetController(instance);";
-        string immigrant = ReplaceOnceInNormalMinionPath(
-            File.ReadAllText(ImmigrantPath), safe, broken);
+        string initializer = ReplaceOnce(
+            File.ReadAllText(MinionInitializerPath),
+            "InitializeDeterministic(go);\n\t\t\tHasInit = true;",
+            "HasInit = true;\n\t\t\tInitializeDeterministic(go);");
 
         var trace = LifecycleSimulator.TraceProductionSources(
-            File.ReadAllText(FlatulencePath), immigrant);
+            File.ReadAllText(FlatulencePath), initializer);
 
         True(trace.Violations.Any(violation =>
-                violation.Code == "container_controller_missing_at_set_minion"),
-            "missing controller source violation");
+                violation.Code == "deterministic_initializer_after_ready"),
+            "missing readiness-before-initializer violation");
     }
 
     private static void DetectsArmedMinionBeforeController()
     {
-        var trace = LifecycleSimulator.TraceArmedMinionBeforeController(
-            File.ReadAllText(ImmigrantPath));
+        string initializer = ReplaceOnce(
+            File.ReadAllText(MinionInitializerPath),
+            "InitializeDeterministic(go);",
+            "// injected omission");
+        var trace = LifecycleSimulator.TraceProductionSources(string.Empty, initializer);
 
         True(trace.Violations.Any(violation =>
-                violation.Code == "container_controller_missing_at_set_minion"),
-            "missing armed SetMinion-before-controller fault violation");
-    }
-
-    private static string ReplaceOnceInNormalMinionPath(
-        string source,
-        string expected,
-        string replacement)
-    {
-        int start = source.IndexOf("else", source.IndexOf("if (minionFirst)",
-            StringComparison.Ordinal), StringComparison.Ordinal);
-        int end = source.IndexOf("FaultInjectionUnitySeams.EmitReceipt", start,
-            StringComparison.Ordinal);
-        True(start >= 0 && end > start, "normal minion path was not found");
-        string path = source[start..end];
-        Equal(1, path.Split(expected).Length - 1);
-        return source[..start] + path.Replace(expected, replacement,
-            StringComparison.Ordinal) + source[end..];
+                violation.Code == "deterministic_initializer_missing"),
+            "missing deterministic initializer omission violation");
     }
 
     private static string ReplaceOnce(string source, string expected, string replacement)

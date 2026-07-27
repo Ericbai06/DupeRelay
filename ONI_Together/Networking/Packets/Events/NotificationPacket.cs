@@ -40,7 +40,7 @@ namespace ONI_Together.Networking.Packets.Events
 		{
 			using var _ = Profiler.Scope();
 
-			if (MultiplayerSession.IsHost) return;
+			if (MultiplayerSession.IsTransportHost) return;
 			Apply();
 		}
 

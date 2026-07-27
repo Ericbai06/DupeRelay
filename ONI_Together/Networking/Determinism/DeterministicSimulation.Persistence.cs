@@ -15,7 +15,7 @@ namespace ONI_Together.Networking.Determinism
 			_random.Restore(baseline.RandomState, baseline.Tick);
 			_simulationKRandom = DeterministicKRandom.Restore(baseline.KRandomState);
 			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
-				baseline.NextNetId, baseline.NextAuthorityRevision);
+				baseline.NextNetId, baseline.NextLifecycleRevision);
 			HostOpinions.Clear();
 			_lastRandomHash = _random.StateHash;
 			_pendingBaselineGeneration = 0;

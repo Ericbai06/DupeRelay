@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.DLC.SpacedOut;
 
@@ -92,16 +93,15 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 			return result;
 		}
 
-		internal static void SendSnapshot(LogicClusterLocationSensor sensor)
+		internal static void Submit(ClusterLocationFilterPacketData data)
 		{
-			if (SpacedOutSyncGuard.IsApplying || !MultiplayerSession.InSession ||
-			    !TryCapture(sensor, out ClusterLocationFilterPacketData data))
+			if (data?.IsWireValid() != true)
 				return;
-
-			if (MultiplayerSession.IsHost)
-				PacketSender.SendToAllClients(new ClusterLocationFilterStatePacket(data));
+			var request = new ClusterLocationFilterRequestPacket(data);
+			if (MultiplayerSession.IsTransportHost)
+				DeterministicSimulation.ScheduleHostCommand(request);
 			else
-				PacketSender.SendToAllOtherPeers(new ClusterLocationFilterRequestPacket(data));
+				PacketSender.SendToAllOtherPeers(request);
 		}
 
 		private static List<AxialI> GetLocations(LogicClusterLocationSensor sensor)
@@ -118,48 +118,34 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 	[HarmonyPatch(typeof(LogicClusterLocationSensor), nameof(LogicClusterLocationSensor.SetLocationEnabled))]
 	internal static class ClusterLocationEnabledPatch
 	{
-		internal static void Prefix(LogicClusterLocationSensor __instance, AxialI location, out bool __state)
-			=> __state = __instance.CheckLocationSelected(location);
-
-		internal static void Postfix(
-			LogicClusterLocationSensor __instance,
-			bool setting,
-			bool __state)
+		internal static bool Prefix(LogicClusterLocationSensor __instance, AxialI location, bool setting)
 		{
-			if (__state != setting)
-				ClusterLocationFilterSync.SendSnapshot(__instance);
+			if (!DeterministicSimulation.ControlsSimulation || DeterministicSimulation.IsSimulating)
+				return true;
+			if (!ClusterLocationFilterSync.TryCapture(__instance, out ClusterLocationFilterPacketData data))
+				return false;
+			data.ActiveLocations.Remove(location);
+			if (setting)
+				data.ActiveLocations.Add(location);
+			data.ActiveLocations = ClusterLocationFilterSync.Canonicalize(data.ActiveLocations);
+			ClusterLocationFilterSync.Submit(data);
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(LogicClusterLocationSensor), nameof(LogicClusterLocationSensor.SetSpaceEnabled))]
 	internal static class ClusterSpaceEnabledPatch
 	{
-		internal static void Prefix(LogicClusterLocationSensor __instance, out bool __state)
-			=> __state = __instance.ActiveInSpace;
-
-		internal static void Postfix(
-			LogicClusterLocationSensor __instance,
-			bool setting,
-			bool __state)
+		internal static bool Prefix(LogicClusterLocationSensor __instance, bool setting)
 		{
-			if (__state != setting)
-				ClusterLocationFilterSync.SendSnapshot(__instance);
-		}
-	}
-
-	[HarmonyPatch(typeof(LogicClusterLocationSensor), "OnCopySettings")]
-	internal static class ClusterLocationCopySettingsPatch
-	{
-		internal static void Prefix() => SpacedOutSyncGuard.Begin();
-
-		internal static System.Exception Finalizer(
-			System.Exception __exception,
-			LogicClusterLocationSensor __instance)
-		{
-			SpacedOutSyncGuard.End();
-			if (__exception == null)
-				ClusterLocationFilterSync.SendSnapshot(__instance);
-			return __exception;
+			if (!DeterministicSimulation.ControlsSimulation || DeterministicSimulation.IsSimulating)
+				return true;
+			if (ClusterLocationFilterSync.TryCapture(__instance, out ClusterLocationFilterPacketData data))
+			{
+				data.ActiveInSpace = setting;
+				ClusterLocationFilterSync.Submit(data);
+			}
+			return false;
 		}
 	}
 }

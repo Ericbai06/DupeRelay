@@ -36,9 +36,6 @@ public class PlayAnimPacket : IPacket, Shared.Interfaces.Networking.IHostOnlyPac
 	public float Speed;
 	public float TimeOffset;
 	public bool IsQueue; // Supports Queue()
-#if DEBUG
-	internal string ScenarioActionProfile = string.Empty;
-#endif
 	bool MultipleAnims => AnimHashes.Count() > 1;
 
     public void Serialize(BinaryWriter writer)
@@ -55,9 +52,6 @@ public class PlayAnimPacket : IPacket, Shared.Interfaces.Networking.IHostOnlyPac
 			writer.Write(AnimHashes.Count());
 			foreach (var hashedString in AnimHashes)
 				writer.Write(hashedString.hash);
-	#if DEBUG
-			writer.Write(ScenarioActionProfile ?? string.Empty);
-	#endif
 	}
 
 	public void Deserialize(BinaryReader reader)
@@ -77,9 +71,6 @@ public class PlayAnimPacket : IPacket, Shared.Interfaces.Networking.IHostOnlyPac
 			AnimHashes = new HashedString[count];
 			for (int i = 0; i < count; i++)
 				AnimHashes[i] = new HashedString(reader.ReadInt32());
-	#if DEBUG
-			ScenarioActionProfile = reader.ReadString();
-	#endif
 	}
 
 	private static readonly Dictionary<int, long> LastIdUpdates = [];
@@ -98,24 +89,14 @@ public class PlayAnimPacket : IPacket, Shared.Interfaces.Networking.IHostOnlyPac
 
 	public void OnDispatched()
 	{
-#if DEBUG
-		if (!string.IsNullOrEmpty(ScenarioActionProfile))
-		{
-			if (ScenarioActionReceiverGate.TryEnter(ScenarioActionProfile, "animation"))
-				AnimationActionFlow.ExecuteClient(this);
-			return;
-		}
 		ApplyRuntimePacket();
-#else
-		ApplyRuntimePacket();
-#endif
 	}
 
 	internal bool ApplyRuntimePacket()
 	{
 		using var _ = Profiler.Scope();
 
-		if (MultiplayerSession.IsHost)
+		if (MultiplayerSession.IsTransportHost)
 			return false;
 
 		if (!NetworkIdentityRegistry.TryGet(NetId, out var go))

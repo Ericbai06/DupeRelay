@@ -184,7 +184,7 @@ namespace ONI_Together.Networking.Packets.Handshake
 			if (!MultiplayerSession.InSession)
 				return;
 
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				HandleHostRequest();
 			}

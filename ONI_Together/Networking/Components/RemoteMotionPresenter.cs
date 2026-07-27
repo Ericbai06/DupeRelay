@@ -61,7 +61,8 @@ namespace ONI_Together.Networking.Components
 
 		public void Render1000ms(float dt)
 		{
-			if (!MultiplayerSession.IsHostInSession || _identity == null || _identity.NetId == 0)
+			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost
+			    || _identity == null || _identity.NetId == 0)
 				return;
 #if DEBUG
 			if (_checkpointFrozen) return;
@@ -140,7 +141,8 @@ namespace ONI_Together.Networking.Components
 
 		internal static void FlushPending()
 		{
-			if (!MultiplayerSession.IsHostInSession || PendingStates.Count == 0
+			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost
+			    || PendingStates.Count == 0
 			    || WorldStateSyncer.Instance == null)
 				return;
 			RecipientStates.Clear();
@@ -225,7 +227,7 @@ namespace ONI_Together.Networking.Components
 		private EntityMotionState Capture(EntityMotionState state, float seconds)
 		{
 			state.NetId = _identity.NetId;
-			state.Revision = NetworkIdentityRegistry.NextAuthorityRevision();
+			state.Revision = NetworkIdentityRegistry.NextLifecycleRevision();
 			state.StartSimTick = PresentationTickClock.CurrentTick;
 			state.DurationTicks = PresentationTickClock.DurationTicks(seconds);
 			state.Flags = CaptureFlags(AnimController);
@@ -301,7 +303,8 @@ namespace ONI_Together.Networking.Components
 			Navigator navigator, out RemoteMotionPresenter presenter)
 		{
 			presenter = null;
-			if (!MultiplayerSession.IsHostInSession || navigator == null
+			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost
+			    || navigator == null
 			    || !navigator.TryGetComponent(out NetworkIdentity identity) || identity.NetId == 0)
 				return false;
 			presenter = navigator.gameObject.AddOrGet<RemoteMotionPresenter>();

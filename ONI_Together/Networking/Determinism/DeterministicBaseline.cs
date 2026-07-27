@@ -11,7 +11,7 @@ namespace ONI_Together.Networking.Determinism
 		internal DeterministicRandomState RandomState { get; }
 		internal DeterministicKRandomState KRandomState { get; }
 		internal int NextNetId { get; }
-		internal ulong NextAuthorityRevision { get; }
+		internal ulong NextLifecycleRevision { get; }
 		internal IReadOnlyList<DeterministicCommand> PendingCommands { get; }
 		internal DeterministicGamePhase GamePhase { get; }
 		internal IReadOnlyList<DeterministicWorldDamageTask> WorldDamageTasks { get; }
@@ -25,7 +25,7 @@ namespace ONI_Together.Networking.Determinism
 			DeterministicRandomState randomState,
 			DeterministicKRandomState kRandomState,
 			int nextNetId,
-			ulong nextAuthorityRevision,
+			ulong nextLifecycleRevision,
 			IReadOnlyList<DeterministicCommand> pendingCommands = null,
 			DeterministicGamePhase gamePhase = default,
 			IReadOnlyList<DeterministicWorldDamageTask> worldDamageTasks = null,
@@ -38,7 +38,7 @@ namespace ONI_Together.Networking.Determinism
 			RandomState = randomState;
 			KRandomState = kRandomState;
 			NextNetId = nextNetId;
-			NextAuthorityRevision = nextAuthorityRevision;
+			NextLifecycleRevision = nextLifecycleRevision;
 			PendingCommands = pendingCommands ?? Array.Empty<DeterministicCommand>();
 			GamePhase = gamePhase;
 			WorldDamageTasks = worldDamageTasks ?? Array.Empty<DeterministicWorldDamageTask>();

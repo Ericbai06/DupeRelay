@@ -44,33 +44,4 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			=> context.IsDeterministicCommand;
 	}
 
-	public sealed class HighEnergyParticleDirectionStatePacket : IPacket, IHostOnlyPacket
-	{
-		public int TargetNetId;
-		public EightDirection Direction;
-
-		public void Serialize(BinaryWriter writer)
-		{
-			if (!IsWireValid())
-				throw new InvalidDataException("Invalid HEP direction state");
-			writer.Write(TargetNetId);
-			writer.Write((byte)Direction);
-		}
-
-		public void Deserialize(BinaryReader reader)
-		{
-			TargetNetId = reader.ReadInt32();
-			Direction = (EightDirection)reader.ReadByte();
-			if (!IsWireValid())
-				throw new InvalidDataException("Invalid HEP direction state");
-		}
-
-		public void OnDispatched()
-		{
-		}
-
-		internal bool IsWireValid()
-			=> TargetNetId != 0 && HighEnergyParticleDirectionSync.IsDirectionValid(Direction);
-
-	}
 }

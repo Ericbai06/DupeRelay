@@ -28,7 +28,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		[UnitTest(name: "Host chat sequence is globally monotonic", category: "Networking")]
 		public static UnitTestResult HostSequenceIsGlobalAndMonotonic()
 		{
-			bool originalHost = MultiplayerSession.IsHost;
+			bool originalHost = MultiplayerSession.IsTransportHost;
 			try
 			{
 				ChatScreen.ResetSessionState();
@@ -111,7 +111,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		[UnitTest(name: "Session reset clears every chat session field", category: "Networking")]
 		public static UnitTestResult SessionResetClearsChatState()
 		{
-			bool originalHost = MultiplayerSession.IsHost;
+			bool originalHost = MultiplayerSession.IsTransportHost;
 			ulong originalHostId = MultiplayerSession.HostUserID;
 			GameObject testObject = null;
 			try

@@ -17,7 +17,7 @@ namespace ONI_Together.DebugTools
 	{
 		private static DebugCommandOutcome GetIntegrationStatus()
 		{
-			bool host = MultiplayerSession.IsHost;
+			bool host = MultiplayerSession.IsTransportHost;
 			string role = host ? "host" : "client";
 			string state = host ? GameServer.State.ToString() : GameClient.State.ToString();
 			int remotes = MultiplayerSession.GetConnectedRemotePlayerIds().Count;
@@ -57,7 +57,6 @@ namespace ONI_Together.DebugTools
 				["mutationWindow"] = mutationWindow ? "1" : "0",
 			};
 			if (steam) statusFields["lobby"] = lobbyId;
-			AddDelimitedFields(statusFields, RepairStatus(host));
 			AddDelimitedFields(statusFields, NativeTransportStatus());
 
 			return new IntegrationPreflightFacts
@@ -108,16 +107,6 @@ namespace ONI_Together.DebugTools
 		private static bool IsIntegrationMutationWindowOpen()
 			=> !ReadyManager.HasActiveSyncBarrier;
 
-		private static string RepairStatus(bool host)
-			=> host
-				? $"repairCut={WorldUpdatePacket.CurrentHostRepairDispatchSequence};" +
-				  $"repairJournal={WorldUpdateBatcher.RepairJournalPendingCount}"
-				: $"repairResolved={WorldUpdatePacket.ClientResolvedRepairSequence};" +
-				  $"repairDeferred={WorldUpdatePacket.PendingRepairPacketCount};" +
-				  $"repairObserving={WorldUpdateRepairObservability.PendingCount};" +
-				  $"repairAckTarget={WorldUpdateRepairObservability.AckTarget};" +
-				  $"repairAckSent={WorldUpdateRepairObservability.LastAckSent}";
-
 		private static string NativeTransportStatus()
 		{
 			SyncStats.NativeTransportSnapshot stats = SyncStats.GetNativeTransportSnapshot();
@@ -135,7 +124,7 @@ namespace ONI_Together.DebugTools
 			unackedBytes = -1;
 			if (!NetworkConfig.IsSteamConfig())
 				return;
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 				SteamworksServer.TryGetMaxQueueHealth(out queueUsec, out unackedBytes);
 			else
 				SteamworksClient.TryGetCurrentQueueHealth(out queueUsec, out unackedBytes);

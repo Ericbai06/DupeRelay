@@ -1,5 +1,3 @@
-using ONI_Together.Networking.Synchronization;
-using ONI_Together.Scripts.Buildings;
 using ONI_Together.DebugTools;
 using UnityEngine;
 
@@ -7,7 +5,7 @@ namespace ONI_Together.Networking.Packets.World
 {
 	public partial class SpawnPrefabPacket
 	{
-		internal GameObject CreateAuthoritativeObject()
+		internal GameObject CreateLifecycleObject()
 		{
 			if (HasElementData)
 			{
@@ -17,10 +15,6 @@ namespace ONI_Together.Networking.Packets.World
 					prevent_merge: ShouldPreventElementMerge(NetId));
 			}
 			GameObject prefab = Assets.GetPrefab(new Tag(Hash));
-#if DEBUG
-			IFaultInputMutation fault = ProductionFaultInputGates.MissingDlcPrefab(ref prefab);
-			FaultInjectionUnitySeams.EmitReceipt(fault, runtimeTarget: this);
-#endif
 			if (prefab == null || RequiresNativeMaterialization(prefab))
 				return null;
 			GameObject created = Util.KInstantiate(prefab, Position);
@@ -32,16 +26,14 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			if (!CanApplyMaterialization(gameObject))
 				return false;
-			MaterializationState previous =
-				MaterializationState.Capture(gameObject, HasDuplicantState);
+			MaterializationState previous = MaterializationState.Capture(gameObject);
 			gameObject.transform.SetPosition(Position);
-			if (!NetworkIdentityRegistry.TryBindAuthoritativeLifecycle(
+			if (!NetworkIdentityRegistry.TryBindLifecycle(
 				    gameObject, NetId, Revision))
 				return RestoreFailedMaterialization(gameObject, previous);
 			ApplyElementState(gameObject);
 			gameObject.SetActive(IsActive);
-			if (!ApplyAuthorityState(gameObject)
-			    || !SnapshotMatches(gameObject) || gameObject.activeSelf != IsActive)
+			if (!SnapshotMatches(gameObject) || gameObject.activeSelf != IsActive)
 				return RestoreFailedMaterialization(gameObject, previous);
 			return true;
 		}
@@ -61,28 +53,14 @@ namespace ONI_Together.Networking.Packets.World
 				return false;
 			if (HasElementData && !gameObject.TryGetComponent<PrimaryElement>(out _))
 				return false;
-			return CanApplyAuthorityState(gameObject);
+			return true;
 		}
 
 		private bool FinishRuntimeMaterialization(GameObject gameObject)
 		{
 			if (!CompleteMaterialization(gameObject))
 				return false;
-				ConsumePendingPickup(gameObject);
-				DuplicantDeathStatePacket.TryApplyPending(NetId, gameObject);
-				return true;
-		}
-
-		private void ConsumePendingPickup(GameObject gameObject)
-		{
-			if (GroundItemPickedUpPacket.TryConsumePending(NetId, Revision))
-			{
-				Util.KDestroyGameObject(gameObject);
-				return;
-			}
-			StorageItemPacket.TryApplyPending(NetId, gameObject);
-			if (gameObject.TryGetComponent<Storage>(out var storage))
-				StorageItemPacket.TryApplyPendingForStorage(NetId, storage);
+			return true;
 		}
 
 		private void ApplyElementState(GameObject gameObject)
@@ -121,23 +99,9 @@ namespace ONI_Together.Networking.Packets.World
 			private float Temperature { get; set; }
 			private byte DiseaseIndex { get; set; }
 			private int DiseaseCount { get; set; }
-			private bool HasOperational { get; set; }
-			private bool OperationalIsActive { get; set; }
-			private bool OperationalIsOperational { get; set; }
-			private bool OperationalIsFunctional { get; set; }
-			private bool HasDuplicant { get; set; }
-			private DuplicantDeathSync.RollbackState Duplicant { get; set; }
-
-			internal static MaterializationState Capture(
-				GameObject gameObject, bool captureDuplicant)
+			internal static MaterializationState Capture(GameObject gameObject)
 			{
 				bool hasElement = gameObject.TryGetComponent(out PrimaryElement element);
-				bool hasOperational = gameObject.TryGetComponent(
-					out ClientReceiver_Operational operational);
-				DuplicantDeathSync.RollbackState duplicant = default;
-				bool hasDuplicant = captureDuplicant
-				                    && DuplicantDeathSync.TryCaptureRollbackState(
-					                    gameObject, out duplicant);
 				return new MaterializationState
 				{
 					Position = gameObject.transform.position,
@@ -146,13 +110,7 @@ namespace ONI_Together.Networking.Packets.World
 					Mass = hasElement ? element.Mass : 0f,
 					Temperature = hasElement ? element.Temperature : 0f,
 					DiseaseIndex = hasElement ? element.DiseaseIdx : (byte)0,
-					DiseaseCount = hasElement ? element.DiseaseCount : 0,
-					HasOperational = hasOperational,
-					OperationalIsActive = hasOperational && operational.IsActive,
-					OperationalIsOperational = hasOperational && operational.IsOperational,
-					OperationalIsFunctional = hasOperational && operational.IsFunctional,
-					HasDuplicant = hasDuplicant,
-					Duplicant = duplicant
+					DiseaseCount = hasElement ? element.DiseaseCount : 0
 				};
 			}
 
@@ -162,9 +120,6 @@ namespace ONI_Together.Networking.Packets.World
 					return;
 				gameObject.transform.position = Position;
 				RestoreElement(gameObject);
-				if (HasDuplicant)
-					DuplicantDeathSync.RestoreRollbackState(gameObject, Duplicant);
-				RestoreOperational(gameObject);
 				gameObject.SetActive(ActiveSelf);
 			}
 
@@ -180,21 +135,6 @@ namespace ONI_Together.Networking.Packets.World
 				if (DiseaseCount > 0)
 					element.AddDisease(
 						DiseaseIndex, DiseaseCount, "ONI Together lifecycle rollback");
-			}
-
-			private void RestoreOperational(GameObject gameObject)
-			{
-				if (HasOperational && gameObject.TryGetComponent(
-					    out ClientReceiver_Operational operational))
-				{
-					operational.ApplySnapshot(
-						OperationalIsActive, OperationalIsOperational,
-						OperationalIsFunctional);
-					return;
-				}
-				if (!HasOperational && gameObject.TryGetComponent(
-					    out ClientReceiver_Operational addedOperational))
-					UnityEngine.Object.Destroy(addedOperational);
 			}
 		}
 	}

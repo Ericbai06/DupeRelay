@@ -287,7 +287,7 @@ namespace ONI_Together.DebugTools
                     ImGui.SameLine();
                     if (ImGui.Button("Stop Lan"))
                     {
-                        if (MultiplayerSession.IsHost)
+                        if (MultiplayerSession.IsTransportHost)
                             Networking.GameServer.Shutdown();
 
                         if (MultiplayerSession.IsClient)
@@ -539,7 +539,7 @@ namespace ONI_Together.DebugTools
 
             ImGui.Text("Session details:");
             ImGui.Text($"Connected clients: {(MultiplayerSession.InSession ? (MultiplayerSession.PlayerCursors.Count + 1) : 0)}");
-            ImGui.Text($"Is Host: {MultiplayerSession.IsHost}");
+            ImGui.Text($"Is Host: {MultiplayerSession.IsTransportHost}");
             ImGui.Text($"Is Client: {MultiplayerSession.IsClient}");
             ImGui.Text($"In Session: {MultiplayerSession.InSession}");
             ImGui.Text($"Local ID: {MultiplayerSession.LocalUserID}");
@@ -585,7 +585,7 @@ namespace ONI_Together.DebugTools
 
                 string displayName;
                 Vector4 color = new Vector4(1f, 1f, 1f, 1f); // default white
-                if (MultiplayerSession.IsHost && isTheHost)
+                if (MultiplayerSession.IsTransportHost && isTheHost)
                 {
                     displayName = $"[Host/You] {SteamFriends.GetPersonaName()}";
                     color = new Vector4(0.3f, 1f, 0.3f, 1f);
@@ -609,7 +609,7 @@ namespace ONI_Together.DebugTools
                     SteamFriends.ActivateGameOverlayToUser("steamid", player);
                 }
 
-                if (MultiplayerSession.IsHost && !isTheHost)
+                if (MultiplayerSession.IsTransportHost && !isTheHost)
                 {
                     ImGui.SameLine();
                     if (ImGui.Button($"Kick##{player.m_SteamID}")) // ensure unique ID
@@ -625,7 +625,7 @@ namespace ONI_Together.DebugTools
         {
             using var _ = Profiler.Scope();
 
-            if(MultiplayerSession.IsHost)
+            if(MultiplayerSession.IsTransportHost)
             {
                 var players = MultiplayerSession.ConnectedPlayers;
                 var server = NetworkConfig.GetTransportServer() as RiptideServer;
@@ -699,7 +699,7 @@ namespace ONI_Together.DebugTools
             ImGui.Text($"Server Performance: {Utils.NetworkStateToString(NetworkIndicatorsScreen.serverPerformanceState)}");
 
             // Sync Statistics (Host only)
-            if (MultiplayerSession.IsHost)
+            if (MultiplayerSession.IsTransportHost)
             {
                 ImGui.Separator();
                 if (ImGui.CollapsingHeader("Sync Statistics"))

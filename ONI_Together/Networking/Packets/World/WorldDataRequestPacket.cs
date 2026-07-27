@@ -53,7 +53,7 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 			if (!ShouldAccept(SenderId, PacketHandler.CurrentContext)
 				|| !IsValidSnapshotGeneration(
@@ -108,7 +108,7 @@ namespace ONI_Together.Networking.Packets.World
 		public static bool SendWorldData(ulong target, long snapshotGeneration)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.IsHost
+			if (!MultiplayerSession.IsTransportHost
 				|| !ReadyManager.IsCurrentSnapshot(target, snapshotGeneration)
 				|| Grid.WidthInCells <= 0
 				|| Grid.HeightInCells <= 0
@@ -116,8 +116,6 @@ namespace ONI_Together.Networking.Packets.World
 			{
 				return false;
 			}
-			if (!ResearchSyncCoordinator.SendBaselineSnapshot(target))
-				return false;
 			DeterministicBaseline baseline = DeterministicSimulation.CaptureBaseline();
 			DeterministicSimulation.RegisterClientBaselineTick(target, baseline.Tick);
 			if (!PacketSender.SendToPlayer(
@@ -130,12 +128,6 @@ namespace ONI_Together.Networking.Packets.World
 			}
 
 			DebugConsole.Log($"[WorldDataRequestPacket] Sending world data to {target}");
-			WorldUpdateBatcher.Flush();
-			NetworkIdentityRegistry.RetireUnstableElementLifecyclesForSnapshot();
-			long worldUpdateForegroundBaseline = WorldUpdatePacket.CurrentHostForegroundSequence;
-			long worldUpdateRevisionBaseline = WorldUpdatePacket.CurrentHostRevision;
-			long worldUpdateRepairSequenceBaseline =
-				WorldUpdatePacket.CurrentHostRepairDispatchSequence;
 			var lifecycleBaseline = new List<NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry>(
 				NetworkIdentityRegistry.GetLifecycleRevisionSnapshot());
 
@@ -147,9 +139,7 @@ namespace ONI_Together.Networking.Packets.World
 					numChunksY: ChunkCountForDimension(Grid.HeightInCells)
 				);
 			List<WorldDataPacket> packets = BuildPackets(
-				snapshotGeneration, chunks, lifecycleBaseline,
-				worldUpdateForegroundBaseline, worldUpdateRevisionBaseline,
-				worldUpdateRepairSequenceBaseline);
+				snapshotGeneration, chunks, lifecycleBaseline);
 			if (packets.Count == 0)
 			{
 				DeterministicSimulation.ForgetClientTick(target);
@@ -233,26 +223,12 @@ namespace ONI_Together.Networking.Packets.World
 			=> transfer.Window.TrySendAvailable(index => PacketSender.SendToPlayer(
 				target, transfer.Packets[index], BaselinePartSendMode));
 
-		internal static List<WorldDataPacket> BuildPacketsForTests(
-			long generation,
-			IReadOnlyList<ChunkData> chunks,
-			List<NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry> lifecycle,
-			long foregroundCut,
-			long revisionCut,
-			long repairCut)
-			=> BuildPackets(
-				generation, chunks, lifecycle, foregroundCut, revisionCut, repairCut);
-
 		private static List<WorldDataPacket> BuildPackets(
 			long generation,
 			IReadOnlyList<ChunkData> chunks,
-			List<NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry> lifecycle,
-			long foregroundCut,
-			long revisionCut,
-			long repairCut)
+			List<NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry> lifecycle)
 		{
-			if (!HasValidTransferInput(
-				    generation, chunks, lifecycle, foregroundCut, revisionCut, repairCut))
+			if (!HasValidTransferInput(generation, chunks, lifecycle))
 				return new List<WorldDataPacket>();
 			int lifecyclePages = (lifecycle.Count + WorldDataPacket.MaxLifecycleEntriesPerPacket - 1)
 			                     / WorldDataPacket.MaxLifecycleEntriesPerPacket;
@@ -277,9 +253,6 @@ namespace ONI_Together.Networking.Packets.World
 					Chunks = index < chunks.Count
 						? new List<ChunkData> { chunks[index] }
 						: new List<ChunkData>(),
-					WorldUpdateForegroundBaseline = final ? foregroundCut : 0,
-					WorldUpdateRevisionBaseline = final ? revisionCut : 0,
-					WorldUpdateRepairSequenceBaseline = final ? repairCut : 0,
 					LifecycleBaseline = CreateLifecyclePage(lifecycle, index),
 				});
 			}
@@ -302,15 +275,11 @@ namespace ONI_Together.Networking.Packets.World
 		private static bool HasValidTransferInput(
 			long generation,
 			IReadOnlyList<ChunkData> chunks,
-			IReadOnlyList<NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry> lifecycle,
-			long foregroundCut,
-			long revisionCut,
-			long repairCut)
+			IReadOnlyList<NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry> lifecycle)
 		{
 			if (generation <= 0 || chunks == null || chunks.Count <= 0
 			    || chunks.Count > WorldDataPacket.MaxChunkCount || lifecycle == null
-			    || lifecycle.Count > WorldDataPacket.MaxLifecycleBaselineEntries
-			    || foregroundCut < 0 || revisionCut < 0 || repairCut < 0)
+			    || lifecycle.Count > WorldDataPacket.MaxLifecycleBaselineEntries)
 				return false;
 			var netIds = new HashSet<int>();
 			foreach (NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry entry in lifecycle)

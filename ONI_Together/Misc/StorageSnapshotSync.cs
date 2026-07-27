@@ -492,7 +492,7 @@ namespace ONI_Together.Misc
 			GameObject item = ResolveItem(context.Storage, entry);
 			if (item == null || item.PrefabID().GetHashCode() != entry.PrefabHash)
 				return;
-			if (!NetworkIdentityRegistry.TryBindAuthoritativeLifecycle(
+			if (!NetworkIdentityRegistry.TryBindLifecycle(
 				    item, entry.NetId, entry.LifecycleRevision))
 				return;
 			item = StoreIfNeeded(context.Storage, item, entry);
@@ -554,7 +554,7 @@ namespace ONI_Together.Misc
 			GameObject stored = storage.Store(
 				item, hide_popups: true, block_events: true,
 				do_disease_transfer: false,
-				is_deserializing: StorageItemPacket.ShouldUseNonAbsorbingStore(entry.NetId));
+				is_deserializing: entry.NetId != 0);
 			GameObject survivor = stored ?? item;
 			if (!ReferenceEquals(survivor, item) || item.IsNullOrDestroyed())
 				return null;

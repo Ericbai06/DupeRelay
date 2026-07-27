@@ -56,6 +56,8 @@ public class AttackToolPacket : IPacket, IClientRelayable, ISenderBoundRelay
     public void OnDispatched()
     {
         using var _ = Profiler.Scope();
+        if (!PacketHandler.CurrentContext.IsDeterministicCommand)
+            return;
 
         var priorityScreen = ToolMenu.Instance?.PriorityScreen;
         if (priorityScreen == null)

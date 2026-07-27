@@ -75,13 +75,10 @@ namespace ONI_Together.Misc.World
 					int cell = Grid.XYToCell(x, y);
 					if (!Grid.IsValidCell(cell)) continue;
 
-					var update = new WorldUpdatePacket.CellUpdate
-					{
-						Temperature = Temperatures[idx],
-						Mass = Masses[idx],
-						ReplaceType = SimMessages.ReplaceType.Replace
-					};
-					if (!WorldUpdatePacket.TryGetApplyValues(update, out float temperature, out float mass))
+					float temperature = Temperatures[idx];
+					float mass = Masses[idx];
+					if (float.IsNaN(temperature) || float.IsInfinity(temperature)
+					    || float.IsNaN(mass) || float.IsInfinity(mass) || mass < 0f)
 						return false;
 
 					SimMessages.ModifyCell(
@@ -91,7 +88,7 @@ namespace ONI_Together.Misc.World
 							mass,
 							DiseaseIdx[idx],
 							DiseaseCount[idx],
-							update.ReplaceType
+							SimMessages.ReplaceType.Replace
 					);
 					targets.Add(new SnapshotGridCell
 					{

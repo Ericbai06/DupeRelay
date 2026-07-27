@@ -22,7 +22,8 @@ namespace ONI_Together.Networking.Components
 
 		public int NetId => networkIdentity != null ? networkIdentity.NetId : 0;
 
-		public bool HasReceivedSnapshot => MultiplayerSession.IsHost || _hasReceivedSnapshot;
+		public bool HasReceivedSnapshot =>
+			MultiplayerSession.IsTransportHost || _hasReceivedSnapshot;
 
 		public override void OnSpawn()
 		{

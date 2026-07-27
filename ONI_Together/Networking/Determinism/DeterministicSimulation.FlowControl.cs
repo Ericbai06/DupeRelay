@@ -121,7 +121,7 @@ namespace ONI_Together.Networking.Determinism
 				return 0;
 			if (!Active)
 				return 1;
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 				return CanHostAdvance() ? 1 : 0;
 			return CalculateClientCatchUpTicks(
 				Timeline.CurrentTick, Timeline.ConfirmedTick);
@@ -179,7 +179,7 @@ namespace ONI_Together.Networking.Determinism
 
 		private static bool TrySetSimulationDeltaTime(float localDeltaTime)
 		{
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				_simulationDeltaTime = Mathf.Clamp(localDeltaTime, 0f, 0.2f);
 				_simulationTimeCommitted = false;

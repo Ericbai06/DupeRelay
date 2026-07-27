@@ -80,7 +80,7 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			using var _ = Profiler.Scope();
 
-			if (MultiplayerSession.IsHost || !PacketHandler.CurrentContext.SenderIsHost
+			if (MultiplayerSession.IsTransportHost || !PacketHandler.CurrentContext.SenderIsHost
 			    || ClientId != MultiplayerSession.LocalUserID)
 				return;
 			if (!SaveChunkAssembler.BeginSnapshot(SnapshotGeneration))

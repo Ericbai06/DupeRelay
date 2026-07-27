@@ -30,7 +30,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		public static UnitTestResult BroadcastUsesActiveBarrierBeforeReadyState()
 		{
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
-			bool originalHost = MultiplayerSession.IsHost;
+			bool originalHost = MultiplayerSession.IsTransportHost;
 			ulong originalHostId = MultiplayerSession.HostUserID;
 			var originalPlayers = new Dictionary<ulong, MultiplayerPlayer>(
 				MultiplayerSession.ConnectedPlayers);

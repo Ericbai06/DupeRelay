@@ -40,22 +40,8 @@ namespace ONI_Together.Networking.Packets.DuplicantActions
 		public void OnDispatched()
 		{
 			using var _ = Profiler.Scope();
-
-			if (MultiplayerSession.IsHost)
-			{
-				bool deterministicHost = PacketHandler.CurrentContext.SenderIsHost
-				                         && Determinism.DeterministicSimulation.IsSimulating;
-				if (!deterministicHost
-				    && PacketHandler.CurrentContext.SenderIsHost || !Apply())
-					return;
-				PacketSender.SendToAllClients(this);
-			}
-			else
-			{
-				if (!PacketHandler.CurrentContext.SenderIsHost)
-					return;
+			if (PacketHandler.CurrentContext.IsDeterministicCommand)
 				Apply();
-			}
 		}
 
 		private bool Apply()

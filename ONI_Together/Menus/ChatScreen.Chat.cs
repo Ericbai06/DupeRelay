@@ -54,7 +54,7 @@ namespace ONI_Together.UI
 
 		internal static void BufferHistoryForPlayer(ulong playerId)
 		{
-			if (!MultiplayerSession.IsHost || playerId == 0
+			if (!MultiplayerSession.IsTransportHost || playerId == 0
 			    || playerId == MultiplayerSession.HostUserID)
 				return;
 			PendingHistoryRecipients.Add(playerId);
@@ -78,7 +78,7 @@ namespace ONI_Together.UI
 
 		internal static ulong NextHostSequence()
 		{
-			if (!MultiplayerSession.IsHost || nextChatSequence == long.MaxValue)
+			if (!MultiplayerSession.IsTransportHost || nextChatSequence == long.MaxValue)
 				throw new InvalidOperationException("Chat sequence authority is unavailable");
 			return ++nextChatSequence;
 		}

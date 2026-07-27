@@ -2,6 +2,7 @@ using System;
 using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.DLC.SpacedOut;
 
 namespace ONI_Together.Patches.DLC.SpacedOut
@@ -16,14 +17,6 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 			   type == typeof(ManualHighEnergyParticleSpawner) ||
 			   type == typeof(HighEnergyParticleRedirector);
 
-		internal static bool ShouldRunSetter(
-			bool inSession,
-			bool localIsHost,
-			bool isApplying,
-			EightDirection current,
-			EightDirection desired)
-			=> !inSession || localIsHost || isApplying || current == desired;
-
 		internal static bool BeforeSet(
 			IHighEnergyParticleDirection target,
 			EightDirection desired,
@@ -32,22 +25,12 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 			previous = target.Direction;
 			if (!IsDirectionValid(desired))
 				return false;
-			if (ShouldRunSetter(MultiplayerSession.InSession, MultiplayerSession.IsHost,
-				    SpacedOutSyncGuard.IsApplying, previous, desired))
+			if (!DeterministicSimulation.ControlsSimulation || DeterministicSimulation.IsSimulating ||
+			    SpacedOutSyncGuard.IsApplying || previous == desired)
 				return true;
 
 			SendRequest(target, previous, desired);
 			return false;
-		}
-
-		internal static void AfterSet(
-			IHighEnergyParticleDirection target,
-			EightDirection previous)
-		{
-			if (target == null || previous == target.Direction || SpacedOutSyncGuard.IsApplying ||
-			    !MultiplayerSession.InSession || !MultiplayerSession.IsHost)
-				return;
-			BroadcastAbsolute(target);
 		}
 
 		internal static bool TryHandleRequest(HighEnergyParticleDirectionRequestPacket packet)
@@ -58,16 +41,6 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 
 			if (target.Direction == packet.ExpectedDirection)
 				ApplyDirection(target, packet.DesiredDirection);
-			BroadcastAbsolute(target);
-			return true;
-		}
-
-		internal static bool TryApplyState(int targetNetId, EightDirection direction)
-		{
-			if (!IsDirectionValid(direction) ||
-			    !TryResolveTarget(targetNetId, out IHighEnergyParticleDirection target))
-				return false;
-			ApplyDirection(target, direction);
 			return true;
 		}
 
@@ -91,24 +64,16 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 		{
 			if (!TryGetTargetNetId(target, out int targetNetId))
 				return;
-			PacketSender.SendToAllOtherPeers(new HighEnergyParticleDirectionRequestPacket
+			var request = new HighEnergyParticleDirectionRequestPacket
 			{
 				TargetNetId = targetNetId,
 				ExpectedDirection = expected,
 				DesiredDirection = desired
-			});
-		}
-
-		private static void BroadcastAbsolute(IHighEnergyParticleDirection target)
-		{
-			if (!TryGetTargetNetId(target, out int targetNetId) ||
-			    !IsDirectionValid(target.Direction))
-				return;
-			PacketSender.SendToAllClients(new HighEnergyParticleDirectionStatePacket
-			{
-				TargetNetId = targetNetId,
-				Direction = target.Direction
-			}, PacketSendMode.ReliableImmediate);
+			};
+			if (MultiplayerSession.IsTransportHost)
+				DeterministicSimulation.ScheduleHostCommand(request);
+			else
+				PacketSender.SendToAllOtherPeers(request);
 		}
 
 		private static bool TryGetTargetNetId(
@@ -149,8 +114,6 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 			out EightDirection __state)
 			=> HighEnergyParticleDirectionSync.BeforeSet(__instance, value, out __state);
 
-		internal static void Postfix(HighEnergyParticleSpawner __instance, EightDirection __state)
-			=> HighEnergyParticleDirectionSync.AfterSet(__instance, __state);
 	}
 
 	[HarmonyPatch(typeof(ManualHighEnergyParticleSpawner), nameof(ManualHighEnergyParticleSpawner.Direction), MethodType.Setter)]
@@ -162,8 +125,6 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 			out EightDirection __state)
 			=> HighEnergyParticleDirectionSync.BeforeSet(__instance, value, out __state);
 
-		internal static void Postfix(ManualHighEnergyParticleSpawner __instance, EightDirection __state)
-			=> HighEnergyParticleDirectionSync.AfterSet(__instance, __state);
 	}
 
 	[HarmonyPatch(typeof(HighEnergyParticleRedirector), nameof(HighEnergyParticleRedirector.Direction), MethodType.Setter)]
@@ -175,7 +136,5 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 			out EightDirection __state)
 			=> HighEnergyParticleDirectionSync.BeforeSet(__instance, value, out __state);
 
-		internal static void Postfix(HighEnergyParticleRedirector __instance, EightDirection __state)
-			=> HighEnergyParticleDirectionSync.AfterSet(__instance, __state);
 	}
 }

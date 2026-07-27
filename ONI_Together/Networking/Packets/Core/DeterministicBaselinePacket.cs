@@ -12,6 +12,8 @@ namespace ONI_Together.Networking.Packets.Core
 		private const int MaxPendingCommands = 65536;
 		private const int MaxPendingWorldDamageTasks = 4096;
 		private const int MaxWorldDamageSuppressionEntries = 65536;
+		private static long _deferredGeneration;
+		private static DeterministicBaseline _deferredBaseline;
 
 		public long SnapshotGeneration;
 		public long Tick;
@@ -25,7 +27,7 @@ namespace ONI_Together.Networking.Packets.Core
 		public int KInextp;
 		public int[] KSeedArray = Array.Empty<int>();
 		public int NextNetId;
-		public ulong NextAuthorityRevision;
+		public ulong NextLifecycleRevision;
 		public float SimulationAccumulator;
 		public int SimulationSubTick;
 		public bool HasFirstSimulationTickRun;
@@ -51,7 +53,7 @@ namespace ONI_Together.Networking.Packets.Core
 			foreach (int value in KSeedArray)
 				writer.Write(value);
 			writer.Write(NextNetId);
-			writer.Write(NextAuthorityRevision);
+			writer.Write(NextLifecycleRevision);
 			writer.Write(SimulationAccumulator);
 			writer.Write(SimulationSubTick);
 			writer.Write(HasFirstSimulationTickRun);
@@ -88,7 +90,7 @@ namespace ONI_Together.Networking.Packets.Core
 			for (int index = 0; index < seedCount; index++)
 				KSeedArray[index] = reader.ReadInt32();
 			NextNetId = reader.ReadInt32();
-			NextAuthorityRevision = reader.ReadUInt64();
+			NextLifecycleRevision = reader.ReadUInt64();
 			SimulationAccumulator = reader.ReadSingle();
 			SimulationSubTick = reader.ReadInt32();
 			HasFirstSimulationTickRun = reader.ReadBoolean();
@@ -125,7 +127,34 @@ namespace ONI_Together.Networking.Packets.Core
 		{
 			if (!PacketHandler.CurrentContext.SenderIsHost)
 				return;
-			DeterministicSimulation.ApplyBaseline(SnapshotGeneration, ToBaseline());
+			DeterministicBaseline baseline = ToBaseline();
+			if (DeterministicBaselineReadiness.IsBusy)
+			{
+				if (SnapshotGeneration > _deferredGeneration)
+				{
+					_deferredGeneration = SnapshotGeneration;
+					_deferredBaseline = baseline;
+				}
+				return;
+			}
+			DeterministicSimulation.ApplyBaseline(SnapshotGeneration, baseline);
+		}
+
+		internal static void ApplyDeferredReady()
+		{
+			if (_deferredGeneration == 0 || DeterministicBaselineReadiness.IsBusy)
+				return;
+			long generation = _deferredGeneration;
+			DeterministicBaseline baseline = _deferredBaseline;
+			_deferredGeneration = 0;
+			_deferredBaseline = default;
+			DeterministicSimulation.ApplyBaseline(generation, baseline);
+		}
+
+		internal static void ResetDeferred()
+		{
+			_deferredGeneration = 0;
+			_deferredBaseline = default;
 		}
 
 		internal static DeterministicBaselinePacket Create(
@@ -146,7 +175,7 @@ namespace ONI_Together.Networking.Packets.Core
 				KInextp = baseline.KRandomState.Inextp,
 				KSeedArray = (int[])baseline.KRandomState.SeedArray.Clone(),
 				NextNetId = baseline.NextNetId,
-				NextAuthorityRevision = baseline.NextAuthorityRevision,
+				NextLifecycleRevision = baseline.NextLifecycleRevision,
 				SimulationAccumulator = baseline.GamePhase.Accumulator,
 				SimulationSubTick = baseline.GamePhase.SubTick,
 				HasFirstSimulationTickRun = baseline.GamePhase.HasFirstTickRun,
@@ -168,7 +197,7 @@ namespace ONI_Together.Networking.Packets.Core
 				new DeterministicRandomState(S0, S1, S2, S3),
 				new DeterministicKRandomState(KInext, KInextp, KSeedArray),
 				NextNetId,
-				NextAuthorityRevision,
+				NextLifecycleRevision,
 				PendingCommands.ConvertAll(static command => command.ToCommand()),
 				new DeterministicGamePhase(
 					SimulationAccumulator,

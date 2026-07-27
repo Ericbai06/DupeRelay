@@ -29,7 +29,7 @@ namespace ONI_Together.Networking.Packets.Handshake
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (!MultiplayerSession.IsHost
+			if (!MultiplayerSession.IsTransportHost
 			    || !ProtocolRejectionBarrier.TryAcknowledge(context, _hostProtocolVersion))
 				throw new InvalidDataException("Protocol rejection ACK is stale or unexpected");
 		}

@@ -42,6 +42,8 @@ public class CopySettingsToolPacket : IPacket, IClientRelayable
     public void OnDispatched()
     {
         using var _ = Profiler.Scope();
+        if (!PacketHandler.CurrentContext.IsDeterministicCommand)
+            return;
 
         NetworkIdentity identity;
         if (!NetworkIdentityRegistry.TryGet(NetID, out identity) 

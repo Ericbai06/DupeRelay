@@ -82,10 +82,6 @@ namespace ONI_Together.DebugTools
 		public int DestinationR;
 		public int PadNetId;
 		public bool Repeat;
-		public bool HasCraftState;
-		public int CraftLocationQ;
-		public int CraftLocationR;
-		public RocketCraftPhase CraftPhase;
 		public bool HasCurrentPad;
 		public int CurrentPadNetId;
 		public bool HasControlStation;
@@ -104,7 +100,6 @@ namespace ONI_Together.DebugTools
 		public int WorldMembershipRecords { get; set; }
 		public int StorageMembershipRecords { get; set; }
 		public int ClusterRocketRecords { get; set; }
-		public SoakLifecycleDiagnostics Lifecycle { get; set; } = new();
 		internal IReadOnlyList<SoakEntityState> EntityStates { get; set; }
 		internal IReadOnlyList<SoakWorldMembershipState> WorldStates { get; set; }
 
@@ -171,13 +166,6 @@ namespace ONI_Together.DebugTools
 			List<SoakStorageMembershipState> storage = CaptureStorageMembership(identities);
 			List<SoakClusterRocketState> rockets = CaptureClusterRocket(identities);
 			hashes = BuildHashes(cells, entities, worlds, storage, rockets, true);
-			hashes.Lifecycle = new SoakLifecycleDiagnostics
-			{
-				MissingLiveCount = membership.MissingLiveCount,
-				UnexpectedLiveCount = membership.UnexpectedLiveCount,
-				TombstonedLiveCount = membership.TombstonedLiveCount,
-				UnassignedLiveCount = membership.UnassignedLiveCount,
-			};
 			return true;
 		}
 
@@ -435,8 +423,6 @@ namespace ONI_Together.DebugTools
 					$"netId={state.NetId} cluster={state.HasClusterLocation}:{state.ClusterQ},{state.ClusterR} " +
 					$"selector={state.HasDestinationSelector} destination={state.HasDestination}:" +
 					$"{state.DestinationQ},{state.DestinationR} pad={state.PadNetId} repeat={state.Repeat} " +
-					$"craft={state.HasCraftState}:{state.CraftLocationQ},{state.CraftLocationR}:" +
-					$"{state.CraftPhase} currentPad={state.HasCurrentPad}:{state.CurrentPadNetId} " +
 					$"station={state.HasControlStation} restrict={state.RestrictWhenGrounded}");
 			}
 		}
@@ -465,12 +451,6 @@ namespace ONI_Together.DebugTools
 				state.DestinationR = data.DestinationR;
 				state.PadNetId = data.HasPad ? data.PadNetId : 0;
 				state.Repeat = data.Repeat;
-				state.HasCraftState = data.HasCraftState;
-				state.CraftLocationQ = data.CraftLocationQ;
-				state.CraftLocationR = data.CraftLocationR;
-				state.CraftPhase = data.CraftPhase;
-				state.HasCurrentPad = data.HasCurrentPad;
-				state.CurrentPadNetId = data.CurrentPadNetId;
 				return true;
 			}
 			RocketControlStation station = identity.GetComponent<RocketControlStation>();

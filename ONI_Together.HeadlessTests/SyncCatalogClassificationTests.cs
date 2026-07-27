@@ -169,8 +169,11 @@ internal static class SyncCatalogClassificationTests
         True(registrationCount >= legacyPacketCount,
             $"packet registration entries {registrationCount} < legacy surface {legacyPacketCount}");
 
-        SyncEntry eventSend = Find(catalog, "EventExtensionsPatch.Postfix", SyncEntryKind.PacketSend);
-        Equal(SyncEntryStatus.RegisteredDisabled, eventSend.Status);
+        True(catalog.Entries.Any(entry =>
+                entry.Kind == SyncEntryKind.PacketRegistration &&
+                entry.Status == SyncEntryStatus.Active &&
+                EntryText(entry).Contains("BuildRequestPacket", StringComparison.Ordinal)),
+            "active deterministic build request registration is missing");
         True(!catalog.Entries.Any(entry => entry.Kind == SyncEntryKind.PacketRegistration &&
             EntryText(entry).Contains("GetRegisteredPacketFingerprint", StringComparison.Ordinal)),
             "actual catalog contains fingerprint pseudo-registration");

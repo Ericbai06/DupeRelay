@@ -192,7 +192,7 @@ namespace ONI_Together.Misc
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost)
+			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost)
 				return false;
 			if (behavior.IsNullOrDestroyed() || behavior.gameObject.IsNullOrDestroyed())
 				return false;
@@ -450,7 +450,7 @@ namespace ONI_Together.Misc
 
         public static void PauseSimOnPlayerLeft()
         {
-	        if (!MultiplayerSession.IsHost) return;
+	        if (!MultiplayerSession.IsTransportHost) return;
 	        if (!Configuration.Instance.PauseSimOnPlayerDisconnect) return;
 
 	        var speedControl = SpeedControlScreen.Instance;

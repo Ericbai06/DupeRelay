@@ -24,16 +24,7 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 
 		internal static void Postfix(GameObject __result)
 		{
-#if DEBUG
-			string dlcFamily = null;
-			IFaultInputMutation mutation = ProductionFaultInputGates.SpacedOutFamily(
-				ref dlcFamily);
-#endif
-			ArtifactPoiSync.EnsurePersistentIdentity(__result);
-#if DEBUG
-			FaultInjectionUnitySeams.EmitReceipt(
-				mutation, runtimeTarget: __result);
-#endif
+			NetworkIdentity.EnsurePersistentPrefabIdentity(__result);
 		}
 	}
 
@@ -85,16 +76,7 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static void Postfix(GameObject __result)
 		{
-#if DEBUG
-			string dlcFamily = null;
-			IFaultInputMutation mutation = ProductionFaultInputGates.AquaticFamily(
-				ref dlcFamily);
-#endif
 			NetworkIdentity.EnsurePersistentPrefabIdentity(__result);
-#if DEBUG
-			FaultInjectionUnitySeams.EmitReceipt(
-				mutation, runtimeTarget: __result);
-#endif
 		}
 
 		private static MethodBase Resolve(Type type)

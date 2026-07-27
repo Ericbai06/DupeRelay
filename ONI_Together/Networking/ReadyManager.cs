@@ -41,7 +41,7 @@ namespace ONI_Together.Networking
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 
 			List<ulong> readyClientIds = GetReadyClientIds();
@@ -63,7 +63,7 @@ namespace ONI_Together.Networking
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 
 			string text = GetScreenText();
@@ -79,7 +79,7 @@ namespace ONI_Together.Networking
 			using var _ = Profiler.Scope();
 
 			// Host is always considered ready so it doesn't send these
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 				return false;
 
 			if (state == ClientReadyState.Loading && _reconnectToken == 0)
@@ -105,7 +105,7 @@ namespace ONI_Together.Networking
 
 		internal static bool RequestLoadingApproval(long snapshotGeneration, System.Action loadWorld)
 		{
-			if (MultiplayerSession.IsHost || loadWorld == null || snapshotGeneration <= 0
+			if (MultiplayerSession.IsTransportHost || loadWorld == null || snapshotGeneration <= 0
 			    || snapshotGeneration != _clientSnapshotGeneration || _pendingWorldLoad != null)
 				return false;
 

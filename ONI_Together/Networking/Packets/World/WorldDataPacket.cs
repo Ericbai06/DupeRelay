@@ -38,24 +38,12 @@ namespace ONI_Together.Networking.Packets.World
 		public int ChunkCount;
 		public int GridChunkCount;
 		public int LifecycleBaselineTotalEntries;
-		public long WorldUpdateForegroundBaseline;
-		public long WorldUpdateRevisionBaseline;
-		public long WorldUpdateRepairSequenceBaseline;
 		public List<ChunkData> Chunks = new List<ChunkData>();
 		public List<NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry> LifecycleBaseline = new();
 		public void Serialize(BinaryWriter writer)
 		{
 			using var _ = Profiler.Scope();
 			ValidateTransferMetadata();
-			if (WorldUpdateForegroundBaseline < 0)
-				throw new InvalidDataException("World update foreground baseline cannot be negative");
-			if (WorldUpdateRevisionBaseline < 0)
-				throw new InvalidDataException("World update revision baseline cannot be negative");
-			if (WorldUpdateRepairSequenceBaseline < 0)
-				throw new InvalidDataException("World repair sequence baseline cannot be negative");
-			if (!IsFinalChunk && (WorldUpdateForegroundBaseline != 0 || WorldUpdateRevisionBaseline != 0
-			    || WorldUpdateRepairSequenceBaseline != 0))
-				throw new InvalidDataException("World baselines are only valid on the final world chunk");
 
 			// First write all chunk data into a compressed memory stream
 			using (var memoryStream = new MemoryStream())
@@ -82,12 +70,6 @@ namespace ONI_Together.Networking.Packets.World
 						}
 						WorldLifecycleBaselineCodec.Write(
 							compressWriter, LifecycleBaseline, MaxLifecycleEntriesPerPacket);
-						if (IsFinalChunk)
-						{
-							compressWriter.Write(WorldUpdateForegroundBaseline);
-							compressWriter.Write(WorldUpdateRevisionBaseline);
-							compressWriter.Write(WorldUpdateRepairSequenceBaseline);
-						}
 					}
 				}
 
@@ -123,15 +105,6 @@ namespace ONI_Together.Networking.Packets.World
 				Chunks.Add(ReadChunk(decompressed, ref totalCells));
 			LifecycleBaseline = WorldLifecycleBaselineCodec.Read(
 				decompressed, MaxLifecycleEntriesPerPacket);
-			WorldUpdateForegroundBaseline = IsFinalChunk ? decompressed.ReadInt64() : 0;
-			if (WorldUpdateForegroundBaseline < 0)
-				throw new InvalidDataException("World update foreground baseline cannot be negative");
-			WorldUpdateRevisionBaseline = IsFinalChunk ? decompressed.ReadInt64() : 0;
-			if (WorldUpdateRevisionBaseline < 0)
-				throw new InvalidDataException("World update revision baseline cannot be negative");
-			WorldUpdateRepairSequenceBaseline = IsFinalChunk ? decompressed.ReadInt64() : 0;
-			if (WorldUpdateRepairSequenceBaseline < 0)
-				throw new InvalidDataException("World repair sequence baseline cannot be negative");
 			ValidateTransferMetadata();
 			if (decompressed.BaseStream.Position != decompressed.BaseStream.Length)
 				throw new InvalidDataException("World data payload contains trailing bytes");
@@ -284,9 +257,6 @@ namespace ONI_Together.Networking.Packets.World
 				RejectGridBaseline("Deterministic baseline could not be committed.");
 				return;
 			}
-			WorldUpdatePacket.AdvanceClientSupersededRevision(WorldUpdateRevisionBaseline);
-			WorldUpdatePacket.SetClientForegroundBaseline(WorldUpdateForegroundBaseline);
-			WorldUpdatePacket.SetClientRepairBaseline(WorldUpdateRepairSequenceBaseline);
 			long completedGeneration = SnapshotGeneration;
 			ResetSnapshotProgress();
 			DebugConsole.Log($"[WorldDataPacket] Snapshot {completedGeneration} is observable in Grid.");
@@ -315,10 +285,7 @@ namespace ONI_Together.Networking.Packets.World
 				default;
 			if (NetworkIdentityRegistry.TryReconcileLifecycleBaseline(
 				    lifecycle, out membership))
-			{
-				PrioritizeStatePacket.ResetClientRevisionState();
 				return true;
-			}
 
 			long rejectedGeneration = SnapshotGeneration;
 			ResetSnapshotProgress();

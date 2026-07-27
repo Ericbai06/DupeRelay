@@ -15,10 +15,6 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
     public int WorldId = -1;
     public bool BindExistingOnly;
     public bool IsActive = true;
-#if DEBUG
-	internal string ScenarioActionProfile = string.Empty;
-	internal bool ScenarioActionTerminal;
-#endif
 
     public bool HasElementData = false;
     public float Mass;
@@ -95,8 +91,7 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 					identity, go, requireExistingPersistentObject)
 			};
 		}
-		packet.CaptureAuthorityState(go);
-		return packet;
+			return packet;
     }
 
     public void Serialize(BinaryWriter writer)
@@ -111,12 +106,7 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
         writer.Write(WorldId);
         writer.Write(BindExistingOnly);
         writer.Write(IsActive);
-#if DEBUG
-		writer.Write(ScenarioActionProfile ?? string.Empty);
-		writer.Write(ScenarioActionTerminal);
-#endif
-		SerializeAuthorityState(writer);
-        writer.Write(HasElementData);
+			writer.Write(HasElementData);
         if (!HasElementData) return;
         
         writer.Write(Mass);
@@ -136,12 +126,7 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 		if (NetId == 0 || Revision == 0)
 			throw new InvalidDataException("Invalid spawn lifecycle metadata");
         IsActive = reader.ReadBoolean();
-#if DEBUG
-		ScenarioActionProfile = reader.ReadString();
-		ScenarioActionTerminal = reader.ReadBoolean();
-#endif
-		DeserializeAuthorityState(reader);
-        HasElementData = reader.ReadBoolean();
+			HasElementData = reader.ReadBoolean();
         if (!HasElementData)
 		{
 			ValidateForWire();
@@ -158,20 +143,8 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
     }
 
     public void OnDispatched()
-	{
-#if DEBUG
-		if (!string.IsNullOrEmpty(ScenarioActionProfile))
-		{
-			if (ScenarioActionReceiverGate.TryEnter(
-				ScenarioActionProfile, "entity-lifecycle"))
-				EntityLifecycleActionFlow.ExecuteClient(this);
-			else if (ScenarioActionReceiverGate.TryEnter(
-				ScenarioActionProfile, "pickup"))
-				PickupActionFlow.ExecuteSpawnClient(this);
-			return;
-		}
-#endif
-	}
+		=> throw new System.InvalidOperationException(
+			"Spawn lifecycle descriptors are only valid during baseline bootstrap");
 
 	private void ApplyRuntimePacket()
     {
@@ -180,7 +153,6 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
         if (!ShouldAcceptLifecycle(entityExists, lastRevision, Revision,
 		        NetworkIdentityRegistry.IsLifecycleTombstoned(NetId)))
             return;
-		GroundItemPickedUpPacket.ReleaseForNewLifecycle(NetId, Revision);
 		if (TryReconcileOccupied(out NetworkIdentityRegistry.IdentityClaim displaced))
 			return;
 		if (TryFinishClaimedRuntimeObject(displaced))
@@ -199,7 +171,7 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 	{
 		NetworkIdentityRegistry.LifecycleRevisionState previousLifecycle =
 			NetworkIdentityRegistry.CaptureLifecycleRevisionState(NetId);
-		GameObject go = CreateAuthoritativeObject();
+		GameObject go = CreateLifecycleObject();
 		if (go == null)
 		{
 			NetworkIdentityRegistry.RollbackClaim(displaced);
@@ -306,8 +278,6 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 		    || float.IsNaN(Position.y) || float.IsInfinity(Position.y)
 		    || float.IsNaN(Position.z) || float.IsInfinity(Position.z))
 			return "invalid lifecycle metadata";
-		if (!HasValidAuthorityState())
-			return "invalid duplicant lifecycle state";
 		NetworkIdentityRegistry.TryGet(NetId, out NetworkIdentity identity);
 		if (CanReconcileOccupiedIdentity(identity))
 		{
@@ -317,7 +287,7 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 				return "occupied lifecycle target cannot apply authoritative state";
 		}
 		if (BindExistingOnly)
-				return NetworkIdentityRegistry.CanClaimAuthorityBinding(
+				return NetworkIdentityRegistry.CanClaimLifecycleBinding(
 					Hash, Position, WorldId, NetId)
 				? null
 				: DescribeExistingBindingFailure(identity);
@@ -421,13 +391,13 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 			NetworkIdentityRegistry.CaptureLifecycleRevisionState(NetId);
 		NetworkIdentityRegistry.IdentityClaim claim;
 		bool claimed = BindExistingOnly
-			? NetworkIdentityRegistry.TryBeginAuthorityBindingClaim(
+				? NetworkIdentityRegistry.TryBeginLifecycleBindingClaim(
 				Hash, Position, WorldId, NetId, out claim)
 			: NetworkIdentityRegistry.TryBeginUnassignedClaim(
 				Hash, Position, WorldId, NetId, out claim);
 		GameObject gameObject = claim?.GameObject;
 		if (!claimed)
-			gameObject = BindExistingOnly ? null : CreateAuthoritativeObject();
+			gameObject = BindExistingOnly ? null : CreateLifecycleObject();
 		bool created = !claimed && gameObject != null;
 		bool applied = gameObject != null && CompleteAndVerifySnapshot(gameObject);
 		if (claimed && !applied)
@@ -456,12 +426,11 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 		   && gameObject.PrefabID().GetHashCode() == Hash
 		   && gameObject.GetMyWorldId() == WorldId
 		   && gameObject.transform.position.Equals(Position)
-		   && ElementSnapshotMatches(gameObject)
-		   && AuthorityStateSnapshotMatches(gameObject);
+			   && ElementSnapshotMatches(gameObject);
 
 	private void ValidateForWire()
 	{
-		if (NetId == 0 || Revision == 0 || Hash == 0 || !HasValidAuthorityState())
+		if (NetId == 0 || Revision == 0 || Hash == 0)
 			throw new InvalidDataException("Invalid spawn lifecycle state");
 	}
 
@@ -480,7 +449,6 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 	    {
 	        ClearPendingBindings();
 	        ClearClientReplayExpectations();
-			DuplicantDeathStatePacket.ClearState();
 	    }
 
 }

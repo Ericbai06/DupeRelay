@@ -64,7 +64,7 @@ namespace ONI_Together.Networking.Packets.World
 			{
 				using var _ = Profiler.Scope();
 
-				if (MultiplayerSession.IsHostInSession)
+				if (MultiplayerSession.IsTransportHost && MultiplayerSession.InSession)
 				{
 					var typeName = __instance.GetType().Name;
 					PacketSender.SendToAllClients(

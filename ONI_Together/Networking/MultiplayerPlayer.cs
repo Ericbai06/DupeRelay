@@ -50,9 +50,8 @@ public class MultiplayerPlayer
 	{
 		if (Equals(Connection, connection))
 			return ConnectionGeneration;
-		if (MultiplayerSession.IsHost && ConnectionGeneration > 0)
+		if (MultiplayerSession.IsTransportHost && ConnectionGeneration > 0)
 			HostBroadcastPacket.DropConnectionState(PlayerId, ConnectionGeneration);
-		WorldUpdateBatcher.DropRepairClient(PlayerId);
 		DropConnectionQueues(Connection);
 		Connection = connection;
 		ConnectionGeneration++;
@@ -69,10 +68,9 @@ public class MultiplayerPlayer
 	{
 		if (!IsCurrentConnection(connection, generation))
 			return false;
-		if (MultiplayerSession.IsHost)
+		if (MultiplayerSession.IsTransportHost)
 			HostBroadcastPacket.DropConnectionState(PlayerId, generation);
 		DropConnectionQueues(Connection);
-		WorldUpdateBatcher.DropRepairClient(PlayerId);
 		Connection = null;
 		ConnectionGeneration++;
 		ResetRemoteAuthority();

@@ -86,7 +86,7 @@ namespace ONI_Together.Networking.Packets.Social
 			using var _ = Profiler.Scope();
 			Validate();
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				if (!context.IsVerifiedHostBroadcast || context.SenderIsHost || Sequence != 0)
 					throw new InvalidDataException("Client chat lacks verified zero-sequence authority");
@@ -110,7 +110,7 @@ namespace ONI_Together.Networking.Packets.Social
 
 		internal void PublishHostLocal()
 		{
-			if (!MultiplayerSession.IsHost || Sequence != 0)
+			if (!MultiplayerSession.IsTransportHost || Sequence != 0)
 				throw new InvalidOperationException("Only the host can publish local chat");
 			Sequence = ChatScreen.NextHostSequence();
 			if (!Display())

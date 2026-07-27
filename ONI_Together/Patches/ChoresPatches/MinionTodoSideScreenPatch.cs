@@ -62,7 +62,7 @@ namespace ONI_Together.Patches.Chores
 			{
 				using var _ = Profiler.Scope();
 				if (!MultiplayerSession.InSession) return true;
-				if (MultiplayerSession.IsHost) return true;
+				if (MultiplayerSession.IsTransportHost) return true;
 				RescheduleRefresh(__instance);
 
 				var target = DetailsScreen.Instance.target;

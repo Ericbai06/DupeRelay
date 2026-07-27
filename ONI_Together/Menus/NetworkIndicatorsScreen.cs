@@ -165,7 +165,7 @@ namespace ONI_Together.Menus
             if (!MultiplayerSession.InSession)
                 return NetworkState.GOOD;
 
-            if (MultiplayerSession.IsHost)
+            if (MultiplayerSession.IsTransportHost)
                 return NetworkState.GOOD;
 
             return NetworkConfig.TransportClient.GetJitterState();
@@ -178,7 +178,7 @@ namespace ONI_Together.Menus
             if (!MultiplayerSession.InSession)
                 return NetworkState.GOOD;
 
-            if (MultiplayerSession.IsHost)
+            if (MultiplayerSession.IsTransportHost)
                 return NetworkState.GOOD;
 
             return NetworkConfig.TransportClient.GetLatencyState();
@@ -191,7 +191,7 @@ namespace ONI_Together.Menus
             if (!MultiplayerSession.InSession)
                 return NetworkState.GOOD;
 
-            if (MultiplayerSession.IsHost)
+            if (MultiplayerSession.IsTransportHost)
                 return NetworkState.GOOD;
 
             return NetworkConfig.TransportClient.GetPacketlossState();
@@ -204,7 +204,7 @@ namespace ONI_Together.Menus
             if (!MultiplayerSession.InSession)
                 return NetworkState.GOOD;
 
-            if (MultiplayerSession.IsHost)
+            if (MultiplayerSession.IsTransportHost)
                 return NetworkState.GOOD;
 
             return NetworkConfig.TransportClient.GetServerPerformanceState();
@@ -212,4 +212,3 @@ namespace ONI_Together.Menus
 
     }
 }
-

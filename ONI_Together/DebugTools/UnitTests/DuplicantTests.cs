@@ -69,7 +69,7 @@ namespace ONI_Together.DebugTools.UnitTests
         {
             if (!MultiplayerSession.InSession)
                 return UnitTestResult.Skip("Requires an active multiplayer session");
-            if (!MultiplayerSession.IsHost)
+            if (!MultiplayerSession.IsTransportHost)
                 return UnitTestResult.Skip("Requires a multiplayer host");
 
             var selected = SelectTool.Instance?.selected;

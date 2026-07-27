@@ -34,7 +34,6 @@ namespace ONI_Together.Patches.World
 
 			NetworkIdentity identity = __result.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
-			identity.EnsureAuthoritativeSpawnBroadcast();
 		}
 	}
 

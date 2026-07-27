@@ -126,7 +126,7 @@ namespace ONI_Together.Networking.Packets
 		{
 			using var _ = Profiler.Scope();
 
-			if (MultiplayerSession.IsHost) return;
+			if (MultiplayerSession.IsTransportHost) return;
 
 			foreach (var e in Entries)
 				Instantiate(e);

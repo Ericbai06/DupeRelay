@@ -106,7 +106,6 @@ namespace ONI_Together.Networking.Packets.Architecture
 			Interlocked.Exchange(ref _clientSessionEpoch, 0);
 			CurrentContext = default;
 			SpeedChangePacket.ResetSessionState();
-			RedAlertStatePacket.ResetSessionState();
 		}
 
 		internal static void SetClientSessionEpoch(long epoch)
@@ -202,7 +201,7 @@ namespace ONI_Together.Networking.Packets.Architecture
 			IPacket packet = PacketRegistry.Create(type);
 			if (!CanDispatchEnvelope(packet, context.Envelope))
 				return false;
-			bool canDispatch = CanDispatchPacket(packet, context, MultiplayerSession.IsHost);
+			bool canDispatch = CanDispatchPacket(packet, context, MultiplayerSession.IsTransportHost);
 			if (!canDispatch)
 			{
 				DebugConsole.LogWarning(
@@ -254,7 +253,7 @@ namespace ONI_Together.Networking.Packets.Architecture
 
 		internal static bool DispatchNested(IPacket packet, DispatchContext context)
 		{
-			if (!CanDispatchPacket(packet, context, MultiplayerSession.IsHost))
+			if (!CanDispatchPacket(packet, context, MultiplayerSession.IsTransportHost))
 			{
 				DebugConsole.LogWarning($"[PacketHandler] Rejected nested packet origin for {packet.GetType().Name} from {context.SenderId}");
 				return false;
@@ -307,7 +306,7 @@ namespace ONI_Together.Networking.Packets.Architecture
 
 		internal static bool IsCurrentDispatchContext(DispatchContext context)
 			=> IsCurrentConnectionContext(
-				context, MultiplayerSession.IsHost, out _);
+				context, MultiplayerSession.IsTransportHost, out _);
 
 		internal static bool IsVerifiedCommandSender(DispatchContext context)
 			=> Determinism.DeterministicSimulation.IsSimulating
@@ -330,7 +329,7 @@ namespace ONI_Together.Networking.Packets.Architecture
 			    || transportContext.Provenance != RelayProvenance.DirectTransport
 			    || !transportContext.SenderIsHost || senderId == 0
 			    || senderIsHost != (senderId == MultiplayerSession.HostUserID)
-			    || senderIsHost == MultiplayerSession.IsHost)
+			    || senderIsHost == MultiplayerSession.IsTransportHost)
 				return null;
 			MultiplayerPlayer player = MultiplayerSession.GetPlayer(senderId);
 			if (player == null || player.ConnectionGeneration <= 0)
@@ -338,7 +337,7 @@ namespace ONI_Together.Networking.Packets.Architecture
 			DispatchContext relayContext = transportContext.AsDedicatedRelayInner(
 				senderId, senderIsHost, player.ConnectionGeneration);
 			return IsCurrentConnectionContext(
-				relayContext, MultiplayerSession.IsHost, out _)
+				relayContext, MultiplayerSession.IsTransportHost, out _)
 				? relayContext
 				: null;
 		}
@@ -397,7 +396,6 @@ namespace ONI_Together.Networking.Packets.Architecture
 				    or ProtocolRejectedAckPacket
 				    or WorldDataRequestPacket
 				    or WorldDataProgressAckPacket
-			    or WorldRepairAckPacket
 			    or TcpFallbackRequestPacket
 			    or ClientReadyStatusPacket
 			    or ReadyReplayAppliedPacket

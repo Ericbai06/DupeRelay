@@ -53,41 +53,4 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 		internal static bool ShouldAccept(DispatchContext context)
 			=> context.IsDeterministicCommand;
 	}
-
-	public sealed class PoiTechStatePacket : IPacket, IHostOnlyPacket
-	{
-		public int TargetNetId;
-		public bool IsUnlocked;
-		public bool PendingChore;
-		public bool SeenNotification;
-
-		public void Serialize(BinaryWriter writer)
-		{
-			if (!IsWireValid())
-				throw new InvalidDataException("Invalid POI tech state");
-			writer.Write(TargetNetId);
-			writer.Write(IsUnlocked);
-			writer.Write(PendingChore);
-			writer.Write(SeenNotification);
-		}
-
-		public void Deserialize(BinaryReader reader)
-		{
-			TargetNetId = reader.ReadInt32();
-			IsUnlocked = reader.ReadBoolean();
-			PendingChore = reader.ReadBoolean();
-			SeenNotification = reader.ReadBoolean();
-			if (!IsWireValid())
-				throw new InvalidDataException("Invalid POI tech state");
-		}
-
-		public void OnDispatched()
-		{
-		}
-
-		internal bool IsWireValid()
-			=> TargetNetId != 0 && (!IsUnlocked || !PendingChore) &&
-			   (IsUnlocked || !SeenNotification);
-
-	}
 }

@@ -47,7 +47,7 @@ namespace ONI_Together.Networking.Packets.Animation
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 			if (!ShouldAccept(RequesterId, PacketHandler.CurrentContext))
 			{

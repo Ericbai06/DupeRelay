@@ -1,7 +1,3 @@
-using ONI_Together.DebugTools;
-using ONI_Together.Networking.Packets.Tools.Dig;
-using ONI_Together.Networking.Packets.World;
-using ONI_Together.Networking.Trackers;
 using ONI_Together.Networking.Transport.Steamworks;
 using System.Collections.Generic;
 using Shared.Profiling;
@@ -13,56 +9,9 @@ namespace ONI_Together.Networking.Components
 	{
 		public static WorldStateSyncer Instance { get; private set; }
 
-		// Staggered sync - each sync runs every 5s but distributed across frames
-		private const float STAGGERED_SYNC_INTERVAL = 1f;
-		private float _lastSyncTime;
-		private int _syncCycleIndex = 0;
-
-		// Gas/Liquid Sync - adaptive based on FPS
-		private float _lastGasSyncTime;
-		private const float GAS_SYNC_INTERVAL = 1.5f; // Increased from 0.2s
-		private float _effectiveGasInterval = GAS_SYNC_INTERVAL;
-
-		// Grace period - skip syncs for first few seconds after world load
-		private bool _initialized = false;
-		private float _initializationTime;
-		private const float INITIAL_DELAY = 5f;
-
 		// Game info update - runs regardless of client count for lobby browser
 		private float _lastGameInfoTime;
 		private const float GAME_INFO_INTERVAL = 5f;
-
-		private ushort[] _shadowElements;
-		private float[] _shadowMass;
-		private float[] _shadowTemperature;
-		private byte[] _shadowDiseaseIdx;
-		private int[] _shadowDiseaseCount;
-
-		// Rotating background scan - covers off-screen areas
-		private const int BG_SCAN_CHUNK_SIZE = 32;
-		private const float BACKGROUND_SWEEP_TARGET_SECONDS = 30f;
-		private int _bgScanIndex = 0;
-		private int _bgScanCellOffset;
-		private static bool _authoritativeRepairSuppressed;
-		private static bool _worldScanPaused;
-
-		// Pinned areas - always synced regardless of viewport
-		private static readonly List<RectInt> _pinnedAreas = new List<RectInt>();
-
-		public static void PinArea(int x, int y, int width, int height)
-		{
-			_pinnedAreas.Add(new RectInt(x, y, width, height));
-		}
-
-		public static void UnpinArea(int x, int y, int width, int height)
-		{
-			_pinnedAreas.RemoveAll(r => r.x == x && r.y == y && r.width == width && r.height == height);
-		}
-
-		public static void ClearPinnedAreas()
-		{
-			_pinnedAreas.Clear();
-		}
 
 		/// <summary>
 		/// All the connected players viewports as updated by their Player Cursor Packet
@@ -190,7 +139,7 @@ namespace ONI_Together.Networking.Components
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost)
+			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost)
 				return;
 
 			// Update game info even when no clients connected (for lobby browser)
@@ -201,170 +150,6 @@ namespace ONI_Together.Networking.Components
 				SteamLobby.UpdateGameInfo();
 			}
 
-			// Skip other syncs if no clients connected
-			if (MultiplayerSession.ConnectedPlayers.Count == 0)
-				return;
-
-			// Grace period after world load
-			if (!_initialized)
-			{
-				_initializationTime = Time.unscaledTime;
-				_initialized = true;
-				return;
-			}
-
-			if (Time.unscaledTime - _initializationTime < INITIAL_DELAY)
-				return;
-
-			try
-			{
-				// Adaptive gas sync based on FPS and client count
-				_effectiveGasInterval = GAS_SYNC_INTERVAL * GetSyncMultiplier();
-
-				if (ShouldRunWorldScan(_worldScanPaused)
-				    && Time.unscaledTime - _lastGasSyncTime > _effectiveGasInterval)
-				{
-					_lastGasSyncTime = Time.unscaledTime;
-					SyncGasLiquid();
-				}
-
-				// Staggered syncs - one per second; full snapshots repair lost outcomes.
-				if (Time.unscaledTime - _lastSyncTime > STAGGERED_SYNC_INTERVAL)
-				{
-					_lastSyncTime = Time.unscaledTime;
-					switch (_syncCycleIndex++ % 6)
-					{
-						case 0: SyncDigging(); break;
-						case 1: break;
-						case 2: SyncResearchProgress(); break;
-						case 3: SyncResearch(); break;
-						case 4: SyncPriorities(); break;
-						case 5: SteamLobby.UpdateGameInfo(); break;
-					}
-				}
-			}
-			catch (System.Exception)
-			{
-				// Silently ignore - sync may fail on freshly loaded world
-			}
-		}
-
-		// --- Digging Logic ---
-
-			private void SyncDigging()
-		{
-			using var _ = Profiler.Scope();
-
-			var sw = System.Diagnostics.Stopwatch.StartNew();
-			var digPacket = new DiggingStatePacket();
-
-			try
-			{
-				foreach (var diggable in global::Components.Diggables.Items)
-				{
-					if (diggable == null) continue;
-					int cell = Grid.PosToCell(diggable);
-					if (Grid.IsValidCell(cell))
-					{
-						digPacket.DigCells.Add(cell);
-					}
-				}
-
-				PacketSender.SendToAllClients(digPacket, PacketSendMode.Unreliable);
-
-				sw.Stop();
-				SyncStats.RecordSync(SyncStats.Digging, digPacket.DigCells.Count, digPacket.DigCells.Count * 4, sw.ElapsedMilliseconds);
-			}
-			catch (System.Exception ex)
-			{
-				DebugConsole.LogError($"[WorldStateSyncer] Error in SyncDigging: {ex.Message}");
-			}
-		}
-
-		public void OnDiggingStateReceived(DiggingStatePacket packet)
-		{
-			using var _ = Profiler.Scope();
-
-			// Reconcile
-			// 1. Get all local diggables
-			// 2. Remove extra
-			// 3. Add missing
-
-			try
-			{
-				var localDigs = new HashSet<int>();
-				var toRemove = new List<Diggable>();
-
-				foreach (var diggable in global::Components.Diggables.Items)
-				{
-					int cell = Grid.PosToCell(diggable);
-					localDigs.Add(cell);
-					if (!packet.DigCells.Contains(cell))
-					{
-						toRemove.Add(diggable);
-					}
-				}
-
-				// Remove Phantoms
-				foreach (var d in toRemove)
-				{
-					//DebugConsole.Log($"[WorldStateSyncer] Removing phantom dig at {Grid.PosToCell(d)}");
-					d.gameObject.DeleteObject();
-				}
-
-				// Add Missing
-				foreach (var cell in packet.DigCells)
-				{
-					if (!localDigs.Contains(cell))
-					{
-						//DebugConsole.Log($"[WorldStateSyncer] Adding missing dig at {cell}");
-						// Use ONI's native lifecycle without sending a packet back.
-						if (Grid.IsValidCell(cell) && Grid.Solid[cell])
-							DiggablePacket.PlaceLocally(cell, animationDelay: 0);
-					}
-				}
-			}
-			catch (System.Exception ex)
-			{
-				DebugConsole.LogError($"[WorldStateSyncer] Error in OnDiggingStateReceived: {ex.Message}");
-			}
-		}
-
-		// --- Chore Logic (Mopping) ---
-
-		private void SyncChores()
-		{
-			using var _ = Profiler.Scope();
-
-			var sw = System.Diagnostics.Stopwatch.StartNew();
-			var chorePacket = new ChoreStatePacket();
-
-			try
-			{
-				// Use our tracked mop placers
-				lock (MopTracker.MopPlacers)
-				{
-					foreach (var go in MopTracker.MopPlacers)
-					{
-						if (go == null) continue;
-						int cell = Grid.PosToCell(go);
-						chorePacket.Chores.Add(new ChoreData { Cell = cell, Type = SyncedChoreType.Mop });
-					}
-				}
-
-				PacketSender.SendToAllClients(chorePacket, PacketSendMode.Unreliable);
-
-				sw.Stop();
-				SyncStats.RecordSync(SyncStats.Chores, chorePacket.Chores.Count, chorePacket.Chores.Count * 5, sw.ElapsedMilliseconds);
-			}
-			catch (System.Exception ex)
-			{
-				DebugConsole.LogError($"[WorldStateSyncer] Error in SyncChores: {ex}");
-			}
-		}
-
-		public void OnChoreStateReceived(ChoreStatePacket packet)
-		{
 		}
 
 	}

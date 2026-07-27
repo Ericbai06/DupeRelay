@@ -25,7 +25,7 @@ namespace ONI_Together.Networking.Packets.Social
 		public void OnDispatched()
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.IsHost)
+			if (!MultiplayerSession.IsTransportHost)
 				return;
 
 			DispatchContext context = PacketHandler.CurrentContext;

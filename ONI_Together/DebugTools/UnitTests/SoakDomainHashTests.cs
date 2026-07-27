@@ -97,19 +97,6 @@ namespace ONI_Together.DebugTools.UnitTests
 				return UnitTestResult.Fail("Storage hash ignored the pickupable reverse owner");
 			if (baseline.ClusterRocket.SequenceEqual(rocket.ClusterRocket))
 				return UnitTestResult.Fail("Rocket hash ignored cluster location");
-			SoakStateHashes rocketLifecycle = Compute(
-				new SoakEntityState { NetId = 7, PrefabHash = 11, Active = true, Revision = 3 },
-				new SoakWorldMembershipState { NetId = 7, WorldId = 2, Cell = 91 },
-				new SoakStorageMembershipState { StorageNetId = 4, ItemNetId = 7 },
-				new SoakClusterRocketState
-				{
-					NetId = 7, ClusterQ = 1, ClusterR = -2, HasDestination = true,
-					DestinationQ = 3, DestinationR = 4, PadNetId = 8, Repeat = true,
-					HasCraftState = true, CraftLocationQ = 5, CraftLocationR = -6,
-					CraftPhase = Networking.Packets.DLC.SpacedOut.RocketCraftPhase.InFlight,
-				});
-			if (baseline.ClusterRocket.SequenceEqual(rocketLifecycle.ClusterRocket))
-				return UnitTestResult.Fail("Rocket hash ignored craft location or lifecycle phase");
 			SoakStateHashes sameCell = Compute(
 				new SoakEntityState { NetId = 7, PrefabHash = 11, Active = true, Revision = 3 },
 				new SoakWorldMembershipState { NetId = 7, WorldId = 2, Cell = 91 },

@@ -194,7 +194,7 @@ namespace ONI_Together.Networking.Transport.Steam
             DebugConsole.Log("[GameClient] Connection to host established!");
 
             // Skip mod verification if we are the host
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				return;
 			}

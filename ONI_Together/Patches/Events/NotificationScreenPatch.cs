@@ -12,7 +12,7 @@ namespace ONI_Together.Patches.Events
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost) return;
+			if (!MultiplayerSession.IsTransportHost) return;
 			if (notification == null) return;
 
 			// Avoid syncing extremely frequent or spammy notifications if necessary.

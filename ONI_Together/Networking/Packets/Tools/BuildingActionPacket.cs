@@ -1,9 +1,7 @@
-using System.Collections.Generic;
 using System.IO;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.Packets.Core;
 using Shared.Interfaces.Networking;
 using Shared.Profiling;
 
@@ -19,14 +17,10 @@ namespace ONI_Together.Networking.Packets.Tools
 	public sealed class BuildingActionPacket : IPacket, IClientRelayable,
 		ISenderBoundRelay
 	{
-		private static readonly Dictionary<int, ulong> ClientRevisions = [];
-		private static long _clientEpoch;
-
 		public static bool ProcessingIncoming;
 		public ulong SenderId;
 		public int NetId;
 		public ulong LifecycleRevision;
-		public ulong Revision;
 		public BuildingActionKind Action;
 #if DEBUG
 		private int _evidenceTargetCell = -1;
@@ -42,9 +36,6 @@ namespace ONI_Together.Networking.Packets.Tools
 				SenderId = NetworkConfig.GetLocalID(),
 				NetId = netId,
 				LifecycleRevision = lifecycle,
-				Revision = MultiplayerSession.IsHost
-					? NetworkIdentityRegistry.NextAuthorityRevision()
-					: 0,
 				Action = action,
 			};
 #if DEBUG
@@ -60,7 +51,6 @@ namespace ONI_Together.Networking.Packets.Tools
 			writer.Write(SenderId);
 			writer.Write(NetId);
 			writer.Write(LifecycleRevision);
-			writer.Write(Revision);
 			writer.Write((byte)Action);
 		}
 
@@ -70,7 +60,6 @@ namespace ONI_Together.Networking.Packets.Tools
 			SenderId = reader.ReadUInt64();
 			NetId = reader.ReadInt32();
 			LifecycleRevision = reader.ReadUInt64();
-			Revision = reader.ReadUInt64();
 			Action = (BuildingActionKind)reader.ReadByte();
 			ValidateWire();
 		}
@@ -79,71 +68,22 @@ namespace ONI_Together.Networking.Packets.Tools
 		{
 			using var _ = Profiler.Scope();
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (MultiplayerSession.IsHost)
-			{
-				if (!IsValidClientRequest(context) || !TryApply())
-					return;
-				SenderId = NetworkConfig.GetLocalID();
-				Revision = NetworkIdentityRegistry.NextAuthorityRevision();
-				PacketSender.SendToAllClients(this, PacketSendMode.ReliableImmediate);
-				LogHostOutcome("sync:a3e7af6af9dc30fb90a51e43");
+			if (!IsValidCommand(context) || !TryApply())
 				return;
-			}
-
-			if (_clientEpoch != context.SessionEpoch)
-			{
-				_clientEpoch = context.SessionEpoch;
-				ClientRevisions.Clear();
-			}
-			ulong current = ClientRevisions.TryGetValue(NetId, out ulong value) ? value : 0;
-			if (!IsValidHostOutcome(context, current))
-				return;
-			LogRevisionOutcome(current);
-			if (!ShouldAcceptRevision(current, Revision))
-				return;
-			if (!TryApply())
-				return;
-			ClientRevisions[NetId] = Revision;
 #if DEBUG
-			LogEvidence("client-apply", Revision, "sync:f60e38b805c1052cff0fec0d");
-			LogEvidence("final-state", Revision, "sync:f60e38b805c1052cff0fec0d");
+			LogEvidence("command-applied", 0, "sync:f60e38b805c1052cff0fec0d");
 #endif
 		}
 
-		private bool IsValidClientRequest(DispatchContext context)
+		private bool IsValidCommand(DispatchContext context)
 			=> context.IsDeterministicCommand
-			   && context.SenderId == SenderId && Revision == 0
+			   && context.SenderId == SenderId
 			   && PacketHandler.IsCurrentDispatchContext(context)
 			   && IsCurrentLifecycle();
 
-		private bool IsValidHostOutcome(DispatchContext context, ulong current)
-		{
-			return context.SenderIsHost && context.SenderId == MultiplayerSession.HostUserID
-			       && context.SenderId == SenderId && Revision != 0
-			       && PacketHandler.IsCurrentDispatchContext(context)
-			       && IsCurrentLifecycle();
-		}
-
-		private void LogRevisionOutcome(ulong current)
-		{
-#if DEBUG
-			string phase = Revision > current ? "revision-accepted"
-				: Revision == current ? "revision-duplicate" : "revision-out-of-order";
-			LogEvidence(phase, Revision, "sync:f60e38b805c1052cff0fec0d");
-#endif
-		}
-
-		internal void LogHostOutcome(string entryId)
-		{
-#if DEBUG
-			LogEvidence("host-submit", Revision, entryId);
-			LogEvidence("final-state", Revision, entryId);
-#endif
-		}
-
 #if DEBUG
 		internal void LogOriginalBlocked(string entryId)
-			=> LogEvidence("client-original-blocked", Revision, entryId);
+			=> LogEvidence("client-original-blocked", LifecycleRevision, entryId);
 
 		private void LogEvidence(string phase, ulong revision, string entryId)
 		{
@@ -225,22 +165,13 @@ namespace ONI_Together.Networking.Packets.Tools
 		private void ValidateWire()
 		{
 			if (SenderId == 0 || NetId == 0 || LifecycleRevision == 0
-			    || LifecycleRevision > long.MaxValue || Revision > long.MaxValue
+			    || LifecycleRevision > long.MaxValue
 			    || Action < BuildingActionKind.QueueDeconstruct
 			    || Action > BuildingActionKind.CancelConstruct)
 				throw new InvalidDataException("Invalid building action metadata");
 		}
 
-		internal static bool ShouldAcceptRevision(ulong current, ulong incoming)
-			=> NetworkIdentityRegistry.IsNewerRevision(current, incoming);
-
 		internal static string CanonicalState(int netId, BuildingActionKind action)
 			=> netId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + action;
-
-		internal static void ResetClientRevisionState()
-		{
-			_clientEpoch = 0;
-			ClientRevisions.Clear();
-		}
 	}
 }

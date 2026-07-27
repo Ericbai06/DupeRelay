@@ -14,7 +14,7 @@ namespace ONI_Together.Networking
 			IPacket packet,
 			PacketSendMode sendMode)
 		{
-			if (!MultiplayerSession.IsHost || IsSyncBarrierControl(packet))
+			if (!MultiplayerSession.IsTransportHost || IsSyncBarrierControl(packet))
 				return null;
 
 			SyncBacklogResult buffered = ReliableSyncBacklog.TryBuffer(

@@ -58,7 +58,7 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 
 		public void Serialize(BinaryWriter writer)
 		{
-			using var _ = Profiler.Scope();
+			using var scope = Profiler.Scope();
 			ValidateWire();
 			WriteOperationId(writer, OperationId);
 			writer.Write(PrefabID);
@@ -77,7 +77,7 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 
 		public void Deserialize(BinaryReader reader)
 		{
-			using var _ = Profiler.Scope();
+			using var scope = Profiler.Scope();
 			OperationId = ReadOperationId(reader);
 			PrefabID = BuildWire.ReadBoundedString(reader, BuildRequestValidator.MaxIdLength);
 			GeometryKind = reader.ReadByte();
@@ -99,29 +99,21 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 
 		public void OnDispatched()
 		{
-			using var _ = Profiler.Scope();
+			using var scope = Profiler.Scope();
 			DispatchContext context = PacketHandler.CurrentContext;
 			bool verified = PacketHandler.IsVerifiedCommandSender(context);
-			if (!ShouldAccept(MultiplayerSession.IsHost, context, verified))
+			if (!ShouldAccept(context, verified))
 				return;
 			if (OperationId.SenderId != context.SenderId)
-			{
-				BuildPublisher.Publish(new BuildRejected(
-					OperationId, BuildRejectionReason.InvalidRequest,
-					"operation sender does not match transport sender"));
 				return;
-			}
 			AuthoritativeBuildExecutor.SetSessionEpoch(context.SessionEpoch);
 			BuildRequest request = ToDomain();
-			if (AuthoritativeBuildExecutor.Execute(request, HostBuildPolicyProvider.Current,
-				out BuildCommit commit, out BuildRejected rejection))
-				BuildPublisher.Publish(commit);
-			else
-				BuildPublisher.Publish(rejection);
+			AuthoritativeBuildExecutor.Execute(
+				request, HostBuildPolicyProvider.Current, out _, out _);
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-			=> localIsHost && context.IsDeterministicCommand && protocolVerified;
+		internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
+			=> context.IsDeterministicCommand && protocolVerified;
 
 		internal BuildRequest ToDomain()
 		{

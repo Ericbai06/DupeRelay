@@ -54,6 +54,8 @@ namespace ONI_Together.Networking.Packets.DuplicantActions
         public void OnDispatched()
         {
             using var _ = Profiler.Scope();
+            if (!PacketHandler.CurrentContext.IsDeterministicCommand)
+                return;
 
             switch (RowType)
             {

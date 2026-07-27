@@ -100,7 +100,7 @@ namespace ONI_Together.Networking.Packets.Core
 		{
 			Validate();
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (MultiplayerSession.IsHost || !context.SenderIsHost)
+			if (MultiplayerSession.IsTransportHost || !context.SenderIsHost)
 				throw new InvalidDataException("Ready replay commit requires the host");
 			if (!GameClient.TryAcceptReadyReplayCommit(_proof, context))
 				throw new InvalidDataException("Ready replay commit is incomplete or stale");
@@ -143,7 +143,7 @@ namespace ONI_Together.Networking.Packets.Core
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (!MultiplayerSession.IsHost || context.SenderIsHost
+			if (!MultiplayerSession.IsTransportHost || context.SenderIsHost
 			    || !ReadyManager.AcceptReadyReplayApplied(
 				    context.SenderId, context.ConnectionGeneration, _proof))
 				throw new InvalidDataException("Ready replay apply proof is stale or unexpected");

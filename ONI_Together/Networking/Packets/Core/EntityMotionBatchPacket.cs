@@ -89,9 +89,6 @@ namespace ONI_Together.Networking.Packets.Core
 			(PacketSender.MAX_PACKET_SIZE_UNRELIABLE - HeaderBytes) / EntityMotionState.WireBytes;
 		private static readonly Dictionary<int, ulong> LastRevisions = [];
 		public EntityMotionState[] States = [];
-#if DEBUG
-		internal string ScenarioActionProfile = string.Empty;
-#endif
 
 		public void Serialize(BinaryWriter writer)
 		{
@@ -99,9 +96,6 @@ namespace ONI_Together.Networking.Packets.Core
 				throw new InvalidDataException("Invalid motion batch");
 			writer.Write(States.Length);
 			foreach (EntityMotionState state in States) state.Serialize(writer);
-#if DEBUG
-			writer.Write(ScenarioActionProfile ?? string.Empty);
-#endif
 		}
 
 		public void Deserialize(BinaryReader reader)
@@ -115,29 +109,16 @@ namespace ONI_Together.Networking.Packets.Core
 				States[index] = new EntityMotionState();
 				States[index].Deserialize(reader);
 			}
-#if DEBUG
-			ScenarioActionProfile = reader.ReadString();
-#endif
 		}
 
 		public void OnDispatched()
 		{
-#if DEBUG
-			if (!string.IsNullOrEmpty(ScenarioActionProfile))
-			{
-				if (ScenarioActionReceiverGate.TryEnter(ScenarioActionProfile, "motion"))
-					MotionActionFlow.ExecuteClient(this);
-				return;
-			}
 			ApplyRuntimePacket();
-#else
-			ApplyRuntimePacket();
-#endif
 		}
 
 		internal bool ApplyRuntimePacket()
 		{
-			if (MultiplayerSession.IsHost) return false;
+			if (MultiplayerSession.IsTransportHost) return false;
 			bool applied = false;
 			foreach (EntityMotionState state in States)
 			{

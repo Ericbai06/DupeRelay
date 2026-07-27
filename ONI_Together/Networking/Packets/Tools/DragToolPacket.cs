@@ -120,6 +120,8 @@ namespace ONI_Together.Networking.Packets.Tools
 		public virtual void OnDispatched()
 		{
 			using var _ = Profiler.Scope();
+			if (!PacketHandler.CurrentContext.IsDeterministicCommand)
+				return;
 
 			if (ToolInstance == null)
 			{

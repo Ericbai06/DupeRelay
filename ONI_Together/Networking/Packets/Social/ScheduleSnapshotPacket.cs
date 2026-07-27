@@ -1,5 +1,3 @@
-using ONI_Together.Networking.Packets.Architecture;
-using Shared.Interfaces.Networking;
 using System.Collections.Generic;
 using System.IO;
 
@@ -115,7 +113,7 @@ namespace ONI_Together.Networking.Packets.Social
 		}
 	}
 
-	public sealed class ScheduleSnapshotPacket : IPacket, IHostOnlyPacket
+	public sealed class ScheduleSnapshotPacket
 	{
 		public long Revision;
 		public bool HasDeletedDefaultBionicSchedule;
@@ -157,10 +155,6 @@ namespace ONI_Together.Networking.Packets.Social
 			}
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid schedule revision");
-		}
-
-		public void OnDispatched()
-		{
 		}
 
 		internal bool IsWireValid()

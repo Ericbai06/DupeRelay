@@ -3,7 +3,6 @@ using ONI_Together.DebugTools;
 using ONI_Together.Misc;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Synchronization;
 using ONI_Together.Scripts.Duplicants;
 using System.Collections;
 using Shared.Profiling;
@@ -28,7 +27,6 @@ public static class DuplicantPatch
 		}
 
 		__result.AddOrGet<RemoteMotionPresenter>();
-		__result.AddOrGet<VitalStatsSyncer>();
 	}
 
 	public static void ToggleEffect(GameObject minion, string eventName, string context, bool enable)

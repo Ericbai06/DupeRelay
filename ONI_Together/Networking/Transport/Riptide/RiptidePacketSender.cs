@@ -87,7 +87,7 @@ namespace ONI_Together.Networking.Transport.Lan
 
 		private static bool TryNativeSend(Connection connection, Riptide.Message message)
 		{
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				Riptide.Server server = RiptideServer.ServerInstance;
 				if (server == null)

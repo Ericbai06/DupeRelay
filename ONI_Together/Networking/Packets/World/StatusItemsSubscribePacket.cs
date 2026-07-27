@@ -27,7 +27,7 @@ namespace ONI_Together.Networking.Packets.World
         public void OnDispatched()
         {
             using var _ = Profiler.Scope();
-            if (!MultiplayerSession.IsHost) return;
+            if (!MultiplayerSession.IsTransportHost) return;
 			DispatchContext context = PacketHandler.CurrentContext;
 			var player = MultiplayerSession.GetPlayer(context.SenderId);
 			if (context.SenderIsHost || player == null || !player.ProtocolVerified

@@ -131,25 +131,8 @@ namespace ONI_Together.Patches.GamePatches
 				if(deliverable is MinionStartingStats stats)
 				{
 					CharacterContainer characterContainer = Util.KInstantiateUI<CharacterContainer>(instance.containerPrefab.gameObject, instance.containerParent);
-#if DEBUG
-					bool minionFirst = false;
-					IFaultInputMutation fault = ProductionFaultInputGates.MinionBeforeController(
-						ref minionFirst);
-					if (minionFirst)
-					{
-						characterContainer.SetMinion(stats);
-						characterContainer.SetController(instance);
-					}
-					else
-					{
-						characterContainer.SetController(instance);
-						characterContainer.SetMinion(stats);
-					}
-					FaultInjectionUnitySeams.EmitReceipt(fault, runtimeTarget: instance);
-#else
 					characterContainer.SetController(instance);
 					characterContainer.SetMinion(stats);
-#endif
 					characterContainer.SetReshufflingState(canRerollMinions);
 
 					instance.containers.Add(characterContainer);
@@ -228,7 +211,7 @@ namespace ONI_Together.Patches.GamePatches
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost || __instance.Telepad == null)
+			if (!MultiplayerSession.IsTransportHost || __instance.Telepad == null)
 			{
 				ImmigrantScreenPatch.OptionsCaptureInProgress = false;
 				return;

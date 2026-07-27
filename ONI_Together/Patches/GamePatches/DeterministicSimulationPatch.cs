@@ -1,6 +1,7 @@
 using System;
 using HarmonyLib;
 using ONI_Together.Networking.Determinism;
+using ONI_Together.Networking.Packets.Core;
 
 namespace ONI_Together.Patches.GamePatches
 {
@@ -13,12 +14,13 @@ namespace ONI_Together.Patches.GamePatches
 			__state = false;
 			try
 			{
-					if (DeterministicSimulation.TryBeginBaselineFlushFrame())
-					{
-						RunBaselineFlushFrame(
-							() => SimEveryTickOriginal(__instance, 0f));
-						return false;
-					}
+				DeterministicBaselinePacket.ApplyDeferredReady();
+				if (DeterministicSimulation.TryBeginBaselineFlushFrame())
+				{
+					RunBaselineFlushFrame(
+						() => SimEveryTickOriginal(__instance, 0f));
+					return false;
+				}
 				int ticks = DeterministicSimulation.TicksToRunThisFrame();
 				if (ticks <= 0)
 					return false;
@@ -37,32 +39,32 @@ namespace ONI_Together.Patches.GamePatches
 				DeterministicSimulation.AbortSimulationTick(exception);
 				throw;
 			}
-			}
+		}
 
-			private static void RunBaselineFlushFrame(System.Action flush)
+		private static void RunBaselineFlushFrame(System.Action flush)
+		{
+			Exception failure = null;
+			try
 			{
-				Exception failure = null;
-				try
-				{
-					flush();
-				}
-				catch (Exception exception)
-				{
-					failure = exception;
-				}
-				try
-				{
-					DeterministicSimulation.EndBaselineFlushFrame();
-				}
-				catch (Exception exception)
-				{
-					failure ??= exception;
-				}
-				if (failure != null)
-					DeterministicSimulation.RejectBaselineFlush(failure);
+				flush();
 			}
+			catch (Exception exception)
+			{
+				failure = exception;
+			}
+			try
+			{
+				DeterministicSimulation.EndBaselineFlushFrame();
+			}
+			catch (Exception exception)
+			{
+				failure ??= exception;
+			}
+			if (failure != null)
+				DeterministicSimulation.RejectBaselineFlush(failure);
+		}
 
-			[HarmonyFinalizer]
+		[HarmonyFinalizer]
 		private static Exception Finalizer(Exception __exception, bool __state)
 		{
 			if (!__state)

@@ -32,7 +32,7 @@ namespace ONI_Together.Networking.Packets.Tools.Move
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost)
+			if (!PacketHandler.CurrentContext.IsDeterministicCommand)
 				return;
 
 			if (!Grid.IsValidCell(Cell))

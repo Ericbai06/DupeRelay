@@ -104,7 +104,7 @@ namespace ONI_Together.Networking.Determinism
 				throw new InvalidOperationException("Deterministic simulation is not initialized");
 			DeterministicBaselineReadiness.RequireQuiescent(
 				"capture a deterministic baseline");
-			(int nextNetId, ulong nextAuthorityRevision) =
+			(int nextNetId, ulong nextLifecycleRevision) =
 				NetworkIdentityRegistry.CaptureDeterministicAllocatorState();
 			return new DeterministicBaseline(
 				Timeline.CurrentTick,
@@ -113,7 +113,7 @@ namespace ONI_Together.Networking.Determinism
 				_random.State,
 				DeterministicKRandom.Capture(_simulationKRandom),
 				nextNetId,
-				nextAuthorityRevision,
+				nextLifecycleRevision,
 				Timeline.CapturePending(),
 				DeterministicGamePhaseState.Capture(),
 				DeterministicWorldDamageScheduler.Capture(),
@@ -134,7 +134,7 @@ namespace ONI_Together.Networking.Determinism
 			_random.Restore(baseline.RandomState, baseline.Tick);
 			_simulationKRandom = DeterministicKRandom.Restore(baseline.KRandomState);
 			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
-				baseline.NextNetId, baseline.NextAuthorityRevision);
+				baseline.NextNetId, baseline.NextLifecycleRevision);
 			HostOpinions.Clear();
 			_lastRandomHash = _random.StateHash;
 			_pendingBaselineGeneration = generation;
@@ -250,7 +250,7 @@ namespace ONI_Together.Networking.Determinism
 			if (!Active)
 				return true;
 			long before = Timeline.CurrentTick;
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				if (!CanHostAdvance())
 					return false;
@@ -299,7 +299,7 @@ namespace ONI_Together.Networking.Determinism
 			EndRandomScope(throwOnFailure: true);
 			DeterministicSaveCoordinator.RunReady();
 			Networking.Packets.World.WorldDataRequestPacket.SendDeferredReady();
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				PacketSender.SendToAllClients(new DeterministicTickPacket
 				{
@@ -343,15 +343,8 @@ namespace ONI_Together.Networking.Determinism
 		{
 			if (!MultiplayerSession.IsTransportHost || reporterId == 0)
 				return;
-			PauseForDesync(
-				$"client {reporterId} reported tick {tick}: {reason}",
-				reportToHost: false);
-			PacketSender.SendToAllClients(new DeterministicSessionDesyncPacket
-			{
-				Tick = tick,
-				ReporterId = reporterId,
-				Reason = reason
-			}, PacketSendMode.ReliableImmediate);
+			DebugConsole.LogWarning(
+				$"[DeterministicSimulation] Client {reporterId} reported tick {tick}: {reason}");
 		}
 
 		internal static void AcceptSessionDesync(
@@ -363,6 +356,7 @@ namespace ONI_Together.Networking.Determinism
 		internal static void Reset()
 		{
 			CancelBaselineFlush();
+			DeterministicBaselinePacket.ResetDeferred();
 			if (_simulating)
 				Random.state = _interfaceRandomState;
 			_simulating = false;
@@ -453,10 +447,10 @@ namespace ONI_Together.Networking.Determinism
 
 		private static ulong CombineAllocatorHash(ulong hash)
 		{
-			(int nextNetId, ulong nextAuthorityRevision) =
+			(int nextNetId, ulong nextLifecycleRevision) =
 				NetworkIdentityRegistry.CaptureDeterministicAllocatorState();
 			hash = CombineHash(hash, unchecked((uint)nextNetId));
-			return CombineHash(hash, nextAuthorityRevision);
+			return CombineHash(hash, nextLifecycleRevision);
 		}
 
 		private static void PauseForDesync(

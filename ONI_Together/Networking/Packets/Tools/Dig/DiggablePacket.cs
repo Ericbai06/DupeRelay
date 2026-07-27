@@ -55,6 +55,8 @@ namespace ONI_Together.Networking.Packets.Tools.Dig
         public void OnDispatched()
         {
             using var _ = Profiler.Scope();
+            if (!PacketHandler.CurrentContext.IsDeterministicCommand)
+                return;
 
             GameObject game_object = PlaceLocally(Cell, AnimationDelay);
 

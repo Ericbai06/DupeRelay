@@ -146,12 +146,6 @@ namespace ONI_Together.DebugTools
 			writer.Write(state.DestinationR);
 			writer.Write(state.PadNetId);
 			writer.Write(state.Repeat);
-			writer.Write(state.HasCraftState);
-			writer.Write(state.CraftLocationQ);
-			writer.Write(state.CraftLocationR);
-			writer.Write((byte)state.CraftPhase);
-			writer.Write(state.HasCurrentPad);
-			writer.Write(state.CurrentPadNetId);
 			writer.Write(state.HasControlStation);
 			writer.Write(state.RestrictWhenGrounded);
 		}

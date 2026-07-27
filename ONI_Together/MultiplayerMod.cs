@@ -80,12 +80,9 @@ namespace ONI_Together
 				go.AddComponent<CursorManager>();
 				go.AddComponent<PingManager>();
 				go.AddComponent<WorldStateSyncer>();
-				go.AddComponent<PlantGrowthSyncer>();
-				go.AddComponent<ConduitFlowSyncer>();
 				go.AddComponent<AnimSyncCoordinator>();
 				go.AddComponent<AnimResyncRequester>();
 				go.AddComponent<BulkPacketMonitor>();
-				go.AddComponent<LogicStateSyncer>();
 
 				// CHECKPOINT 5
 				System.IO.File.AppendAllText(logPath, "[Trace] Checkpoint 5: Pre-Listeners\n");

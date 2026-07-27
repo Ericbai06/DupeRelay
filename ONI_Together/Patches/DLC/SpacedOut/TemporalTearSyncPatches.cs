@@ -1,5 +1,6 @@
 using HarmonyLib;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.DLC.SpacedOut;
 
 namespace ONI_Together.Patches.DLC.SpacedOut
@@ -19,40 +20,6 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 			return true;
 		}
 
-		internal static bool TryApply(TemporalTearStatePacket state)
-		{
-			ClusterPOIManager manager = ClusterManager.Instance?.GetClusterPOIManager();
-			TemporalTear tear = manager?.GetTemporalTear();
-			if (state?.IsWireValid() != true || tear == null ||
-			    tear.Location != AxialCoordinateSync.FromQr(state.LocationQ, state.LocationR))
-				return false;
-			bool revealed = manager.IsTemporalTearRevealed();
-			bool open = tear.IsOpen();
-			if (!TemporalTearStatePacket.NeedsApply(revealed, open, state))
-				return true;
-			if (state.Revealed && !revealed)
-				SpacedOutSyncGuard.Run(manager.RevealTemporalTear);
-			if (state.Open && !open)
-				SpacedOutSyncGuard.Run(tear.Open);
-			return true;
-		}
-
-		internal static void Broadcast()
-		{
-			if (!MultiplayerSession.IsHostInSession)
-				return;
-			ClusterPOIManager manager = ClusterManager.Instance?.GetClusterPOIManager();
-			TemporalTear tear = manager?.GetTemporalTear();
-			if (tear == null)
-				return;
-			PacketSender.SendToAllClients(new TemporalTearStatePacket
-			{
-				LocationQ = tear.Location.q,
-				LocationR = tear.Location.r,
-				Revealed = manager.IsTemporalTearRevealed(),
-				Open = tear.IsOpen()
-			}, PacketSendMode.ReliableImmediate);
-		}
 	}
 
 	[HarmonyPatch(typeof(TemporalTearOpener.Instance), "FireTemporalTearOpener", typeof(TemporalTearOpener.Instance))]
@@ -60,30 +27,18 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 	{
 		internal static bool Prefix(TemporalTearOpener.Instance __instance)
 		{
-			if (!MultiplayerSession.IsClient)
+			if (!DeterministicSimulation.ControlsSimulation || DeterministicSimulation.IsSimulating)
 				return true;
 			int netId = __instance.gameObject.GetNetIdentity()?.NetId ?? 0;
 			if (netId != 0)
-				PacketSender.SendToAllOtherPeers(new TemporalTearRequestPacket { OpenerNetId = netId });
+			{
+				var request = new TemporalTearRequestPacket { OpenerNetId = netId };
+				if (MultiplayerSession.IsTransportHost)
+					DeterministicSimulation.ScheduleHostCommand(request);
+				else
+					PacketSender.SendToAllOtherPeers(request);
+			}
 			return false;
 		}
-	}
-
-	[HarmonyPatch(typeof(TemporalTearOpener.Instance), nameof(TemporalTearOpener.Instance.OpenTemporalTear))]
-	internal static class TemporalTearOpenGameplayPatch
-	{
-		internal static bool Prefix() => !MultiplayerSession.IsClient;
-	}
-
-	[HarmonyPatch(typeof(ClusterPOIManager), nameof(ClusterPOIManager.RevealTemporalTear))]
-	internal static class TemporalTearRevealStatePatch
-	{
-		internal static void Postfix() => TemporalTearSync.Broadcast();
-	}
-
-	[HarmonyPatch(typeof(ClusterPOIManager), nameof(ClusterPOIManager.OpenTemporalTear))]
-	internal static class TemporalTearOpenStatePatch
-	{
-		internal static void Postfix() => TemporalTearSync.Broadcast();
 	}
 }

@@ -23,14 +23,13 @@ namespace ONI_Together.Patches.World.SideScreen
 		public static bool Prefix(Assignable __instance, IAssignableIdentity new_assignee)
 		{
 			using var _ = Profiler.Scope();
-			if (ShouldRunLocally(MultiplayerSession.InSession, MultiplayerSession.IsHost,
-				    AssignmentPacket.IsApplying))
+			if (ShouldRunLocally(MultiplayerSession.InSession, AssignmentSync.IsApplying))
 				return true;
 			AssignmentSync.SendRequest(__instance, new_assignee);
 			return false;
 		}
 
-		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool isApplying)
+		internal static bool ShouldRunLocally(bool inSession, bool isApplying)
 			=> !inSession || isApplying;
 	}
 
@@ -42,15 +41,14 @@ namespace ONI_Together.Patches.World.SideScreen
 			AssignableSlotInstance specificSlotInstance)
 		{
 			using var _ = Profiler.Scope();
-			if (ShouldRunLocally(MultiplayerSession.InSession, MultiplayerSession.IsHost,
-				    AssignmentPacket.IsApplying))
+			if (ShouldRunLocally(MultiplayerSession.InSession, AssignmentSync.IsApplying))
 				return true;
 			AssignmentSync.SendRequest(__instance, new_assignee, specificSlotInstance);
 			return false;
 		}
 
-		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool isApplying)
-			=> Assignable_Assign_Patch.ShouldRunLocally(inSession, isHost, isApplying);
+		internal static bool ShouldRunLocally(bool inSession, bool isApplying)
+			=> Assignable_Assign_Patch.ShouldRunLocally(inSession, isApplying);
 	}
 
 	[HarmonyPatch(typeof(Assignable), nameof(Assignable.Unassign))]
@@ -59,27 +57,11 @@ namespace ONI_Together.Patches.World.SideScreen
 		public static bool Prefix(Assignable __instance)
 		{
 			using var _ = Profiler.Scope();
-			if (Assignable_Assign_Patch.ShouldRunLocally(MultiplayerSession.InSession,
-				    MultiplayerSession.IsHost, AssignmentPacket.IsApplying))
+			if (Assignable_Assign_Patch.ShouldRunLocally(
+				    MultiplayerSession.InSession, AssignmentSync.IsApplying))
 				return true;
 			AssignmentSync.SendRequest(__instance, null);
 			return false;
 		}
-
-	}
-
-	[HarmonyPatch(typeof(Assignable), nameof(Assignable.CanAssignTo))]
-	internal static class Assignable_CanAssignTo_Patch
-	{
-		internal static bool Prefix(ref bool __result)
-		{
-			if (!ShouldTrustHostOutcome(MultiplayerSession.IsClient, AssignmentSync.IsApplyingHostOutcome))
-				return true;
-			__result = true;
-			return false;
-		}
-
-		internal static bool ShouldTrustHostOutcome(bool isClient, bool applyingHostOutcome)
-			=> isClient && applyingHostOutcome;
 	}
 }

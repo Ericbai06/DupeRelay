@@ -39,32 +39,4 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			=> context.IsDeterministicCommand;
 	}
 
-	public sealed class StudyableStatePacket : IPacket, IHostOnlyPacket
-	{
-		public int TargetNetId;
-		public bool Studied;
-		public bool MarkedForStudy;
-
-		public void Serialize(BinaryWriter writer)
-		{
-			if (TargetNetId == 0)
-				throw new InvalidDataException("Invalid studyable state");
-			writer.Write(TargetNetId);
-			writer.Write(Studied);
-			writer.Write(MarkedForStudy);
-		}
-
-		public void Deserialize(BinaryReader reader)
-		{
-			TargetNetId = reader.ReadInt32();
-			Studied = reader.ReadBoolean();
-			MarkedForStudy = reader.ReadBoolean();
-			if (TargetNetId == 0)
-				throw new InvalidDataException("Invalid studyable state");
-		}
-
-		public void OnDispatched()
-		{
-		}
-	}
 }

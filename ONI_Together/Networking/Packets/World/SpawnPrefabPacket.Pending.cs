@@ -86,7 +86,7 @@ namespace ONI_Together.Networking.Packets.World
 				return false;
 			NetworkIdentityRegistry.IdentityClaim claim;
 			bool claimed = packet.BindExistingOnly
-				? NetworkIdentityRegistry.TryBeginAuthorityBindingClaim(
+				? NetworkIdentityRegistry.TryBeginLifecycleBindingClaim(
 					packet.Hash, packet.Position, packet.WorldId, packet.NetId, out claim)
 				: NetworkIdentityRegistry.TryBeginUnassignedClaim(
 					packet.Hash, packet.Position, packet.WorldId, packet.NetId, out claim);
