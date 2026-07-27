@@ -95,6 +95,11 @@ internal static class LegacyGameplayAuthorityContractTests
 		EnsurePresentationPacketsRemainOutsideGameplayScheduling(root);
 		EnsureHostStartTimeIsDeterministic(root);
 		EnsureIdentityReconciliationAndHashOrderRemainDeterministic(root);
+		EnsureBaselineManifestMapsStableKeysBeforeAllocatorRestore(root);
+		EnsureDesyncReportsRequireMatchingVerifiedQuorum(root);
+		EnsureWorldLoadReconnectLifecycleRemainsTerminal(root);
+		EnsureAllCoroutineOverloadsUseGameplayRootOwnership(root);
+		EnsureInstantiationTransportIsGone(root);
 	}
 
 	private static void EnsureLegacyAuthorityNamesAreGone(string root)
@@ -215,6 +220,125 @@ internal static class LegacyGameplayAuthorityContractTests
 			"production state hash includes peer-local presentation state");
 	}
 
+	private static void EnsureInstantiationTransportIsGone(string root)
+	{
+		string production = Path.Combine(root, "ONI_Together");
+		foreach (string path in Directory.EnumerateFiles(production, "*.cs", SearchOption.AllDirectories))
+		{
+			string source = File.ReadAllText(path);
+			True(!source.Contains("InstantiationsPacket", StringComparison.Ordinal)
+				&& !source.Contains("InstantiationBatcher", StringComparison.Ordinal),
+				$"legacy instantiation transport remains: {Relative(root, path)}");
+		}
+	}
+
+	private static void EnsureBaselineManifestMapsStableKeysBeforeAllocatorRestore(string root)
+	{
+		string registry = Read(root, "Networking/Determinism/DeterministicEntityRegistry.cs");
+		string baseline = Read(root, "Networking/Determinism/DeterministicBaseline.cs");
+		string packet = Read(root, "Networking/Packets/Core/DeterministicBaselinePacket.cs");
+		string simulation = Read(root, "Networking/Determinism/DeterministicSimulation.cs");
+		string persistence = Read(root, "Networking/Determinism/DeterministicSimulation.Persistence.cs");
+		True(registry.Contains("OrderBy(CreateStableKey)", StringComparison.Ordinal)
+			&& registry.Contains("localByKey.Remove(entry.StableRootKey", StringComparison.Ordinal)
+			&& registry.Contains("manifest.Count != roots.Count", StringComparison.Ordinal)
+			&& registry.Contains("!expectedIds.Add(entry.NetId)", StringComparison.Ordinal)
+			&& registry.Contains("OverrideNetId(netId)", StringComparison.Ordinal),
+			"entity manifest must map every local stable key exactly once to the host NetId");
+		True(baseline.Contains("DeterministicEntityManifestEntry", StringComparison.Ordinal)
+			&& baseline.Contains("StableRootKey", StringComparison.Ordinal)
+			&& baseline.Contains("EntityManifest", StringComparison.Ordinal)
+			&& packet.Contains("MaxEntityManifestEntries", StringComparison.Ordinal)
+			&& packet.Contains("writer.Write(entry.StableRootKey)", StringComparison.Ordinal)
+			&& packet.Contains("reader.ReadString()", StringComparison.Ordinal),
+			"baseline manifest must be bounded and round-trip its stable-key mapping on the wire");
+		True(AppearsBefore(simulation, "ApplyManifest(baseline.EntityManifest)",
+			"RestoreDeterministicAllocatorState")
+			&& AppearsBefore(persistence, "ApplyManifest(baseline.EntityManifest)",
+				"RestoreDeterministicAllocatorState"),
+			"baseline apply must bind existing roots before restoring the new-spawn allocator");
+	}
+
+	private static void EnsureDesyncReportsRequireMatchingVerifiedQuorum(string root)
+	{
+		string desync = Read(root, "Networking/Determinism/DeterministicSimulation.Desync.cs");
+		string simulation = Read(root, "Networking/Determinism/DeterministicSimulation.cs");
+		int acceptStart = desync.IndexOf("internal static void AcceptRemoteDesync", StringComparison.Ordinal);
+		int validationStart = desync.IndexOf("private static bool TryValidateRemoteDesync", StringComparison.Ordinal);
+		True(acceptStart >= 0 && validationStart > acceptStart,
+			"remote desync acceptance boundary is missing");
+		string acceptance = desync.Substring(acceptStart, validationStart - acceptStart);
+		True(desync.Contains("RemoteDesyncQuorum = 2", StringComparison.Ordinal)
+			&& desync.Contains("group.Reporters.Count < RemoteDesyncQuorum", StringComparison.Ordinal)
+			&& desync.Contains("candidate.Expected.Matches(expected)", StringComparison.Ordinal)
+			&& desync.Contains("candidate.Actual.Matches(actual)", StringComparison.Ordinal)
+			&& desync.Contains("player.ConnectionGeneration != connectionGeneration", StringComparison.Ordinal)
+			&& AppearsBefore(acceptance, "IsolateDesyncReporter(reporterId)", "EscalateSessionDesync("),
+			"one report, duplicates, stale generations, or a different actual opinion must isolate only its reporter");
+		True(desync.Contains("if (MultiplayerSession.IsTransportHost)", StringComparison.Ordinal)
+			&& desync.Contains("EscalateSessionDesync(", StringComparison.Ordinal)
+			&& simulation.Contains("DeterministicDesyncReportKind.CommandAdmission", StringComparison.Ordinal)
+			&& simulation.Contains("DeterministicDesyncReportKind.InvalidHostOpinion", StringComparison.Ordinal)
+			&& simulation.Contains("DeterministicDesyncReportKind.MissingHostOpinion", StringComparison.Ordinal)
+			&& simulation.Contains("DeterministicDesyncReportKind.StateMismatch", StringComparison.Ordinal)
+			&& simulation.Contains("DeterministicDesyncReportKind.SimulationException", StringComparison.Ordinal),
+			"host local faults must halt immediately and every client fault category must report to the host");
+	}
+
+	private static void EnsureWorldLoadReconnectLifecycleRemainsTerminal(string root)
+	{
+		string ready = Read(root, "Networking/ReadyManager.cs");
+		string reconnect = Read(root, "Networking/GameClient.Reconnect.cs");
+		string phases = Read(root, "Networking/GameClient.WorldLoadPhases.cs");
+		True(ready.Contains("SendReadyStatusPacket(ClientReadyState.Loading)", StringComparison.Ordinal)
+			&& ready.Contains("BeginLoadingApprovalWait", StringComparison.Ordinal)
+			&& ready.Contains("TryRunApprovedWorldLoad", StringComparison.Ordinal)
+			&& ready.Contains("EndLoadingApprovalWait", StringComparison.Ordinal),
+			"world load must retain loading approval through approved local load completion");
+		True(reconnect.Contains("BeginWorldBaselineWait", StringComparison.Ordinal)
+			&& reconnect.Contains("ClientReadyState.Ready", StringComparison.Ordinal)
+			&& reconnect.Contains("OnReadyAccepted", StringComparison.Ordinal)
+			&& reconnect.Contains("SetState(ClientState.InGame)", StringComparison.Ordinal),
+			"reconnect must return to ready acknowledgement before entering the game");
+		True(phases.Contains("CancelWorldLoadPhase", StringComparison.Ordinal)
+			&& phases.Contains("CancelPendingClientWorldLoad", StringComparison.Ordinal)
+			&& phases.Contains("SetState(ClientState.Error)", StringComparison.Ordinal)
+			&& phases.Contains("Disconnect();", StringComparison.Ordinal),
+			"world-load failures must clear pending work and end in terminal disconnect/error state");
+	}
+
+	private static void EnsureAllCoroutineOverloadsUseGameplayRootOwnership(string root)
+	{
+		string patches = Read(root, "Patches/GamePatches/DeterministicGameplayCoroutinePatch.cs");
+		string runner = Read(root, "Networking/Determinism/DeterministicGameplayCoroutineRunner.cs");
+		True(CountOccurrences(patches, "nameof(MonoBehaviour.StartCoroutine)") == 3
+			&& patches.Contains("typeof(IEnumerator)", StringComparison.Ordinal)
+			&& patches.Contains("typeof(string)", StringComparison.Ordinal)
+			&& patches.Contains("typeof(string), typeof(object)", StringComparison.Ordinal),
+			"all three MonoBehaviour.StartCoroutine overloads must route through the deterministic boundary");
+		True(CountOccurrences(runner,
+			"DeterministicGameplayObjectFilter.IsGameplayCoroutineOwner(owner)") == 2
+			&& !runner.Contains("Allow", StringComparison.Ordinal)
+			&& !runner.Contains("allow", StringComparison.Ordinal),
+			"coroutine admission must use the common SaveLoadRoot gameplay-owner rule without an allowlist");
+	}
+
+	private static bool AppearsBefore(string source, string first, string second)
+	{
+		int firstIndex = source.IndexOf(first, StringComparison.Ordinal);
+		int secondIndex = source.IndexOf(second, StringComparison.Ordinal);
+		return firstIndex >= 0 && secondIndex > firstIndex;
+	}
+
+	private static int CountOccurrences(string source, string value)
+	{
+		int count = 0;
+		for (int index = 0; (index = source.IndexOf(value, index, StringComparison.Ordinal)) >= 0;
+		     index += value.Length)
+			count++;
+		return count;
+	}
+
 	private static string Read(string root, string relativePath)
 	{
 		string path = Path.Combine(root, "ONI_Together", relativePath);
@@ -243,6 +367,10 @@ internal static class LegacyGameplayAuthorityContractTests
 		{
 			if (File.Exists(Path.Combine(current.FullName, "ONI_Together.sln")))
 				return current.FullName;
+			DirectoryInfo nestedRepository = new(Path.Combine(
+				current.FullName, "ONI_Together"));
+			if (File.Exists(Path.Combine(nestedRepository.FullName, "ONI_Together.sln")))
+				return nestedRepository.FullName;
 			current = current.Parent;
 		}
 		throw new DirectoryNotFoundException("ONI_Together repository root not found");

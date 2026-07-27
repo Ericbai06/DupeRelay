@@ -74,7 +74,6 @@ namespace ONI_Together.Networking
 			PacketSender.ResetSessionState();
 			ONI_Together.DebugTools.SyncStats.ResetNativeTransport();
 			ProtocolRejectionBarrier.Reset();
-			InstantiationBatcher.ResetSessionState();
 			ColonyDiagnostic_Patches.ResetSessionState();
 			SaveChunkAssembler.ResetSessionState();
 			SaveFileTransferManager.ResetSessionState();

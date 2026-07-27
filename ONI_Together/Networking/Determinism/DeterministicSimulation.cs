@@ -80,7 +80,7 @@ namespace ONI_Together.Networking.Determinism
 			_random.Restore(_random.State, tick);
 			_simulationKRandom = new KRandom(unchecked((int)(seed ^ seed >> 32)));
 			HostOpinions.Clear();
-			HostOpinionHistory.Clear();
+			ResetDesyncReports();
 			_lastRandomHash = _random.StateHash;
 			_pendingBaselineGeneration = 0;
 			_activeBaselineGeneration = 0;
@@ -89,7 +89,8 @@ namespace ONI_Together.Networking.Determinism
 			ResetFlowControl();
 			DeterministicGameplayCoroutineScheduler.Reset();
 			RestoreSimulationTime(tick * (double)ProtocolSimulationDeltaTime);
-			if (!ReconcileEntitySimulation())
+			if (!DeterministicEntityRegistry.ReconcileAll()
+			    || !ReconcileEntitySimulation())
 				throw new InvalidOperationException(
 					"Deterministic entity simulation invariant failed");
 		}
@@ -100,6 +101,8 @@ namespace ONI_Together.Networking.Determinism
 				throw new InvalidOperationException("Deterministic simulation is not initialized");
 			DeterministicBaselineReadiness.RequireQuiescent(
 				"capture a deterministic baseline");
+			IReadOnlyList<DeterministicEntityManifestEntry> entityManifest =
+				DeterministicEntityRegistry.CaptureManifest();
 			(int nextNetId, ulong nextLifecycleRevision) =
 				NetworkIdentityRegistry.CaptureDeterministicAllocatorState();
 			return new DeterministicBaseline(
@@ -113,7 +116,8 @@ namespace ONI_Together.Networking.Determinism
 				Timeline.CapturePending(),
 				DeterministicGamePhaseState.Capture(),
 				DeterministicWorldDamageScheduler.Capture(),
-				DeterministicWorldDamageScheduler.CaptureSuppression());
+				DeterministicWorldDamageScheduler.CaptureSuppression(),
+				entityManifest);
 		}
 
 		internal static bool ApplyBaseline(
@@ -121,6 +125,8 @@ namespace ONI_Together.Networking.Determinism
 			DeterministicBaseline baseline)
 		{
 			if (generation <= 0 || generation <= _pendingBaselineGeneration || !baseline.IsValid)
+				return false;
+			if (!DeterministicEntityRegistry.ApplyManifest(baseline.EntityManifest))
 				return false;
 			Timeline.Restore(
 				baseline.Tick,
@@ -132,7 +138,7 @@ namespace ONI_Together.Networking.Determinism
 			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
 				baseline.NextNetId, baseline.NextLifecycleRevision);
 			HostOpinions.Clear();
-			HostOpinionHistory.Clear();
+			ResetDesyncReports();
 			_lastRandomHash = _random.StateHash;
 			_pendingBaselineGeneration = generation;
 			_activeBaselineGeneration = 0;
@@ -163,7 +169,7 @@ namespace ONI_Together.Networking.Determinism
 
 		private static bool ReconcileEntitySimulation()
 		{
-			return DeterministicEntityRegistry.ReconcileAll()
+			return DeterministicEntityRegistry.ValidateAll()
 			       && ONI_Together.Scripts.Creatures.CreatureMultiplayerInitializer.ReconcileAll()
 			       && ONI_Together.Scripts.Duplicants.MinionMultiplayerInitializer.ReconcileAll();
 		}
@@ -217,7 +223,10 @@ namespace ONI_Together.Networking.Determinism
 				return CommandAdmissionResult.Invalid;
 			CommandAdmissionResult result = Timeline.TryEnqueue(command);
 			if (result is not (CommandAdmissionResult.Accepted or CommandAdmissionResult.Duplicate))
-				PauseForDesync($"command admission {result} at tick {command.Tick}");
+				ReportLocalDesync(
+					DeterministicDesyncReportKind.CommandAdmission,
+					command.Tick,
+					$"command admission {result} at tick {command.Tick}");
 			else
 				ConfirmReadyOpinions();
 			return result;
@@ -229,12 +238,18 @@ namespace ONI_Together.Networking.Determinism
 				return;
 			if (!Active || !MultiplayerSession.IsClient || opinion.Tick <= Timeline.CurrentTick)
 			{
-				PauseForDesync($"invalid host opinion at tick {opinion.Tick}");
+				ReportLocalDesync(
+					DeterministicDesyncReportKind.InvalidHostOpinion,
+					opinion.Tick,
+					$"invalid host opinion at tick {opinion.Tick}");
 				return;
 			}
 			if (opinion.Tick > Timeline.CurrentTick + MaxBufferedHostOpinionTicks)
 			{
-				PauseForDesync($"host opinion exceeded receive window at tick {opinion.Tick}");
+				ReportLocalDesync(
+					DeterministicDesyncReportKind.InvalidHostOpinion,
+					opinion.Tick,
+					$"host opinion exceeded receive window at tick {opinion.Tick}");
 				return;
 			}
 			HostOpinions[opinion.Tick] = opinion;
@@ -312,7 +327,11 @@ namespace ONI_Together.Networking.Determinism
 		{
 			if (!HostOpinions.Remove(opinion.Tick, out DeterministicSyncOpinion expected))
 			{
-				PauseForDesync($"missing host opinion at tick {opinion.Tick}");
+				ReportLocalDesync(
+					DeterministicDesyncReportKind.MissingHostOpinion,
+					opinion.Tick,
+					$"missing host opinion at tick {opinion.Tick}",
+					actual: opinion);
 				return;
 			}
 			if (!expected.Matches(opinion))
@@ -320,7 +339,9 @@ namespace ONI_Together.Networking.Determinism
 				ProductionDesyncDomain domains =
 					expected.StateHashes?.DifferentDomains(opinion.StateHashes)
 					?? ProductionDesyncDomain.None;
-				PauseForDesync(
+				ReportLocalDesync(
+					DeterministicDesyncReportKind.StateMismatch,
+					opinion.Tick,
 					$"RNG, command, or entity state mismatch at tick {opinion.Tick}; domains={domains}",
 					expected, opinion);
 			}
@@ -335,35 +356,17 @@ namespace ONI_Together.Networking.Determinism
 			if (!_simulating)
 				return;
 			EndRandomScope(throwOnFailure: false);
-			PauseForDesync($"simulation exception at tick {Timeline.CurrentTick}: {exception}");
-		}
-
-		internal static void AcceptRemoteDesync(
-			ulong reporterId,
-			DeterministicSyncOpinion reportedExpected,
-			DeterministicSyncOpinion reportedActual,
-			string reason)
-		{
-			if (!MultiplayerSession.IsTransportHost || reporterId == 0)
-				return;
-			if (!TryValidateRemoteDesync(reporterId, reportedExpected, reportedActual))
-				return;
-			string verifiedReason =
-				$"verified mismatch from {reporterId} at tick {reportedExpected.Tick}: {reason}";
-			PauseForDesync(verifiedReason);
-			PacketSender.SendToAllClients(new DeterministicSessionDesyncPacket
-			{
-				Tick = reportedExpected.Tick,
-				ReporterId = reporterId,
-				Reason = verifiedReason.Length <= 1024
-					? verifiedReason
-					: verifiedReason.Substring(0, 1024),
-			}, PacketSendMode.ReliableImmediate);
+			ReportLocalDesync(
+				DeterministicDesyncReportKind.SimulationException,
+				Timeline.CurrentTick,
+				$"simulation exception at tick {Timeline.CurrentTick}: {exception}");
 		}
 
 		internal static void AcceptSessionDesync(
 			ulong reporterId, long tick, string reason)
-			=> PauseForDesync(
+			=> EscalateSessionDesync(
+				reporterId,
+				tick,
 				$"session stopped by {reporterId} at tick {tick}: {reason}");
 
 		internal static void Reset()
@@ -383,7 +386,7 @@ namespace ONI_Together.Networking.Determinism
 			_desyncReason = string.Empty;
 			Timeline.Reset();
 			HostOpinions.Clear();
-			HostOpinionHistory.Clear();
+			ResetDesyncReports();
 			DeterministicFrameManagers.Reset();
 			ResetFlowControl();
 		}
@@ -465,16 +468,6 @@ namespace ONI_Together.Networking.Determinism
 				NetworkIdentityRegistry.CaptureDeterministicAllocatorState();
 			hash = CombineHash(hash, unchecked((uint)nextNetId));
 			return CombineHash(hash, nextLifecycleRevision);
-		}
-
-		private static void PauseForDesync(string reason)
-		{
-			if (_desynced)
-				return;
-			_desynced = true;
-			_desyncReason = reason ?? string.Empty;
-			DebugConsole.LogError($"[DeterministicSync] Desync: {reason}", false);
-			PauseGame();
 		}
 
 		private static void ConfirmReadyOpinions()

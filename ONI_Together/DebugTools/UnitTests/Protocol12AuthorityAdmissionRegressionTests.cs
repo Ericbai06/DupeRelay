@@ -35,12 +35,13 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
-			name: "Protocol 12 accepts only verified historical desync mismatches and halts every peer",
+			name: "Protocol 12 isolates one desync reporter and halts only after matching verified quorum",
 			category: "Determinism")]
 		public static UnitTestResult VerifiedDesyncReportBindsBothOpinionsAndStopsSession()
 		{
 			MethodInfo accept = AccessTools.Method(typeof(DeterministicSimulation), "AcceptRemoteDesync");
-			MethodInfo pause = AccessTools.Method(typeof(DeterministicSimulation), "PauseForDesync");
+			MethodInfo isolate = AccessTools.Method(typeof(DeterministicSimulation), "IsolateDesyncReporter");
+			MethodInfo escalate = AccessTools.Method(typeof(DeterministicSimulation), "EscalateSessionDesync");
 			MethodInfo broadcast = AccessTools.Method(typeof(PacketSender), "SendToAllClients");
 			MethodInfo playerLookup = AccessTools.Method(
 				typeof(MultiplayerSession), nameof(MultiplayerSession.GetPlayer));
@@ -61,13 +62,17 @@ namespace ONI_Together.DebugTools.UnitTests
 					AccessTools.Method(typeof(DeterministicDesyncReportPacket), "OnDispatched"), accept)
 				&& ReflectionExecutionGraph.Reaches(accept, playerLookup)
 				&& ReflectionExecutionGraph.Reaches(accept, historyLookup);
-			bool verifiedMismatchStopsEveryPeer = ReflectionExecutionGraph.Reaches(accept, pause)
-				&& ReflectionExecutionGraph.Reaches(accept, broadcast);
+			FieldInfo quorum = AccessTools.Field(typeof(DeterministicSimulation), "RemoteDesyncQuorum");
+			bool oneReporterIsIsolatedBeforeQuorum = quorum?.GetRawConstantValue() is int value
+				&& value == 2
+				&& ReflectionExecutionGraph.Reaches(accept, isolate);
+			bool matchingQuorumStopsEveryPeer = ReflectionExecutionGraph.Reaches(accept, escalate)
+				&& ReflectionExecutionGraph.Reaches(escalate, broadcast);
 			return carriesExpectedAndActual && acceptsBothOpinions && reportIsVerifiedAgainstHistory
-			       && verifiedMismatchStopsEveryPeer
-				? UnitTestResult.Pass("Only a verified historical host/client opinion mismatch halts the session")
+			       && oneReporterIsIsolatedBeforeQuorum && matchingQuorumStopsEveryPeer
+				? UnitTestResult.Pass("One verified reporter is isolated; only matching verified quorum halts the session")
 				: UnitTestResult.Fail(
-					"Desync reports must bind expected and actual opinions, reject unknown or expired reporters, and broadcast only verified mismatches");
+					"Desync reports must bind expected and actual opinions, isolate each reporter, and broadcast only after verified matching quorum");
 		}
 
 		[UnitTest(

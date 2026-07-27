@@ -16,7 +16,10 @@ namespace ONI_Together.Networking.Determinism
 		internal static void Write(
 			BinaryWriter writer, IEnumerable<NetworkIdentity> identities)
 		{
-			NetworkIdentity[] ordered = identities.OrderBy(identity => identity.NetId).ToArray();
+			NetworkIdentity[] ordered = identities
+				.Where(identity => identity.GetComponent<SaveLoadRoot>() != null)
+				.OrderBy(identity => identity.NetId)
+				.ToArray();
 			writer.Write(ordered.Length);
 			foreach (NetworkIdentity identity in ordered)
 				WriteEntity(writer, identity);
@@ -34,34 +37,43 @@ namespace ONI_Together.Networking.Determinism
 
 		private static void WriteEntity(BinaryWriter writer, NetworkIdentity identity)
 		{
-			Component[] components = identity.GetComponents<Component>()
-				.Where(IsGameplayComponent)
-				.OrderBy(component => component.GetType().FullName, StringComparer.Ordinal)
-				.ToArray();
+			SaveLoadRoot root = identity.GetComponent<SaveLoadRoot>();
+			ComponentRecord[] components = root.GetComponentsInChildren<Component>(true)
+					.Where(component =>
+						component.GetComponentInParent<SaveLoadRoot>() == root)
+					.Where(IsGameplayComponent)
+					.Select(component => new ComponentRecord(
+						component,
+						CreateHierarchyPath(root.transform, component.transform),
+						ComponentOrdinal(component)))
+					.OrderBy(record => record.HierarchyPath, StringComparer.Ordinal)
+					.ThenBy(record => record.TypeName, StringComparer.Ordinal)
+					.ThenBy(record => record.Ordinal)
+					.ToArray();
 			writer.Write(identity.NetId);
 			writer.Write(components.Length);
-			foreach (Component component in components)
+			foreach (ComponentRecord component in components)
 				WriteComponent(writer, component);
 		}
 
 		private static bool IsGameplayComponent(Component component)
 		{
-			if (component == null || component is NetworkIdentity)
+			if (!DeterministicGameplayObjectFilter.IsGameplayComponent(component))
 				return false;
 			Type type = component.GetType();
-			if (!typeof(KMonoBehaviour).IsAssignableFrom(type))
-				return false;
-			string name = type.FullName ?? type.Name;
-			if (name.StartsWith("ONI_Together.Networking.Components.", StringComparison.Ordinal))
+			if (!typeof(MonoBehaviour).IsAssignableFrom(type))
 				return false;
 			return GetSerializableFields(type).Length > 0;
 		}
 
-		private static void WriteComponent(BinaryWriter writer, Component component)
+		private static void WriteComponent(BinaryWriter writer, ComponentRecord record)
 		{
+			Component component = record.Component;
 			Type type = component.GetType();
 			FieldInfo[] fields = GetSerializableFields(type);
+			writer.Write(record.HierarchyPath);
 			writer.Write(type.FullName ?? type.Name);
+			writer.Write(record.Ordinal);
 			writer.Write(fields.Length);
 			var path = new List<object> { component };
 			foreach (FieldInfo field in fields)
@@ -72,7 +84,11 @@ namespace ONI_Together.Networking.Determinism
 		}
 
 		private static FieldInfo[] GetSerializableFields(Type type)
-			=> GetSerializableFields(type, typeof(KMonoBehaviour));
+			=> GetSerializableFields(
+				type,
+				typeof(KMonoBehaviour).IsAssignableFrom(type)
+					? typeof(KMonoBehaviour)
+					: typeof(MonoBehaviour));
 
 		private static FieldInfo[] GetSerializableFields(Type type, Type stopType)
 		{
@@ -192,9 +208,14 @@ namespace ONI_Together.Networking.Determinism
 				WriteList(writer, list, type, path, depth + 1);
 				return;
 			}
+			if (value is IEnumerable set && IsSetType(value.GetType()))
+			{
+				WriteUnorderedEnumerable(writer, set, path, depth + 1);
+				return;
+			}
 			if (value is IEnumerable enumerable)
 			{
-				WriteUnorderedEnumerable(writer, enumerable, path, depth + 1);
+				WriteOrderedEnumerable(writer, enumerable, type, path, depth + 1);
 				return;
 			}
 			WriteObjectFields(writer, value, type, path, depth + 1);
@@ -258,6 +279,51 @@ namespace ONI_Together.Networking.Determinism
 			WriteSortedRecords(writer, records);
 		}
 
+		private static void WriteOrderedEnumerable(
+			BinaryWriter writer, IEnumerable enumerable, Type type,
+			List<object> path, int depth)
+		{
+			Type itemType = type.GetInterfaces()
+				.Append(type)
+				.FirstOrDefault(candidate =>
+					candidate.IsGenericType
+					&& candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+				?.GetGenericArguments()[0] ?? typeof(object);
+			var items = enumerable.Cast<object>().ToArray();
+			writer.Write(items.Length);
+			foreach (object item in items)
+				WriteValue(writer, item, itemType, path, depth);
+		}
+
+		private static bool IsSetType(Type type)
+			=> type.GetInterfaces()
+				.Append(type)
+				.Any(candidate => candidate.IsGenericType
+				                  && candidate.GetGenericTypeDefinition() == typeof(ISet<>));
+
+		private static string CreateHierarchyPath(Transform root, Transform target)
+		{
+			var segments = new Stack<string>();
+			for (Transform current = target; current != root; current = current.parent)
+			{
+				if (current == null)
+					throw new InvalidOperationException(
+						"Gameplay component is outside its SaveLoadRoot hierarchy");
+				segments.Push(current.GetSiblingIndex().ToString("D6"));
+			}
+			return string.Join("/", segments);
+		}
+
+		private static int ComponentOrdinal(Component component)
+		{
+			Component[] siblings = component.gameObject.GetComponents(component.GetType());
+			for (int index = 0; index < siblings.Length; index++)
+				if (ReferenceEquals(siblings[index], component))
+					return index;
+			throw new InvalidOperationException(
+				$"Component {component.GetType().FullName} is detached from its GameObject");
+		}
+
 		private static void WriteObjectFields(
 			BinaryWriter writer, object value, Type type,
 			List<object> path, int depth)
@@ -315,6 +381,23 @@ namespace ONI_Together.Networking.Determinism
 				if (left[index] != right[index])
 					return left[index].CompareTo(right[index]);
 				return left.Length.CompareTo(right.Length);
+			}
+		}
+
+		private sealed class ComponentRecord
+		{
+			internal Component Component { get; }
+			internal string HierarchyPath { get; }
+			internal string TypeName { get; }
+			internal int Ordinal { get; }
+
+			internal ComponentRecord(
+				Component component, string hierarchyPath, int ordinal)
+			{
+				Component = component;
+				HierarchyPath = hierarchyPath;
+				TypeName = component.GetType().FullName ?? component.GetType().Name;
+				Ordinal = ordinal;
 			}
 		}
 	}

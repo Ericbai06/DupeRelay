@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.States;
 using UnityEngine;
 
@@ -189,7 +190,10 @@ namespace ONI_Together.Networking.Determinism
 			if (!HostOpinions.TryGetValue(
 				    Timeline.CurrentTick, out DeterministicSyncOpinion opinion))
 			{
-				PauseForDesync($"missing host delta time at tick {Timeline.CurrentTick}");
+				ReportLocalDesync(
+					DeterministicDesyncReportKind.MissingHostOpinion,
+					Timeline.CurrentTick,
+					$"missing host delta time at tick {Timeline.CurrentTick}");
 				return false;
 			}
 			_simulationDeltaTime = opinion.DeltaTime;

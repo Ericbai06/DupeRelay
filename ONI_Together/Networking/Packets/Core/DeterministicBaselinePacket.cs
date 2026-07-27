@@ -10,6 +10,8 @@ namespace ONI_Together.Networking.Packets.Core
 	public sealed class DeterministicBaselinePacket : IPacket, IHostOnlyPacket
 	{
 		private const int MaxPendingCommands = 65536;
+		private const int MaxEntityManifestEntries = 1_000_000;
+		private const int MaxStableRootKeyChars = 4096;
 		private const int MaxPendingWorldDamageTasks = 4096;
 		private const int MaxWorldDamageSuppressionEntries = 65536;
 		private static long _deferredGeneration;
@@ -28,6 +30,7 @@ namespace ONI_Together.Networking.Packets.Core
 		public int[] KSeedArray = Array.Empty<int>();
 		public int NextNetId;
 		public ulong NextLifecycleRevision;
+		internal List<DeterministicEntityManifestEntry> EntityManifest = new();
 		public float SimulationAccumulator;
 		public int SimulationSubTick;
 		public bool HasFirstSimulationTickRun;
@@ -54,6 +57,15 @@ namespace ONI_Together.Networking.Packets.Core
 				writer.Write(value);
 			writer.Write(NextNetId);
 			writer.Write(NextLifecycleRevision);
+			writer.Write(EntityManifest.Count);
+			foreach (DeterministicEntityManifestEntry entry in EntityManifest)
+			{
+				writer.Write(entry.StableRootKey);
+				writer.Write(entry.NetId);
+				writer.Write(entry.PrefabHash);
+				writer.Write(entry.WorldId);
+				writer.Write(entry.Cell);
+			}
 			writer.Write(SimulationAccumulator);
 			writer.Write(SimulationSubTick);
 			writer.Write(HasFirstSimulationTickRun);
@@ -91,6 +103,22 @@ namespace ONI_Together.Networking.Packets.Core
 				KSeedArray[index] = reader.ReadInt32();
 			NextNetId = reader.ReadInt32();
 			NextLifecycleRevision = reader.ReadUInt64();
+			int manifestCount = reader.ReadInt32();
+			if (manifestCount < 0 || manifestCount > MaxEntityManifestEntries)
+				throw new InvalidDataException("Invalid deterministic entity manifest count");
+			EntityManifest = new List<DeterministicEntityManifestEntry>(manifestCount);
+			for (int index = 0; index < manifestCount; index++)
+			{
+				string stableRootKey = reader.ReadString();
+				if (stableRootKey.Length > MaxStableRootKeyChars)
+					throw new InvalidDataException("Deterministic entity key is too long");
+				EntityManifest.Add(new DeterministicEntityManifestEntry(
+					stableRootKey,
+					reader.ReadInt32(),
+					reader.ReadInt32(),
+					reader.ReadInt32(),
+					reader.ReadInt32()));
+			}
 			SimulationAccumulator = reader.ReadSingle();
 			SimulationSubTick = reader.ReadInt32();
 			HasFirstSimulationTickRun = reader.ReadBoolean();
@@ -137,7 +165,9 @@ namespace ONI_Together.Networking.Packets.Core
 				}
 				return;
 			}
-			DeterministicSimulation.ApplyBaseline(SnapshotGeneration, baseline);
+			if (!DeterministicSimulation.ApplyBaseline(SnapshotGeneration, baseline))
+				throw new InvalidDataException(
+					"Deterministic baseline entity manifest was rejected");
 		}
 
 		internal static void ApplyDeferredReady()
@@ -148,7 +178,9 @@ namespace ONI_Together.Networking.Packets.Core
 			DeterministicBaseline baseline = _deferredBaseline;
 			_deferredGeneration = 0;
 			_deferredBaseline = default;
-			DeterministicSimulation.ApplyBaseline(generation, baseline);
+			if (!DeterministicSimulation.ApplyBaseline(generation, baseline))
+				throw new InvalidDataException(
+					"Deferred deterministic baseline entity manifest was rejected");
 		}
 
 		internal static void ResetDeferred()
@@ -162,11 +194,11 @@ namespace ONI_Together.Networking.Packets.Core
 			DeterministicBaseline baseline)
 		{
 			var packet = new DeterministicBaselinePacket
-				{
-					SnapshotGeneration = generation,
-					Tick = baseline.Tick,
-					ElapsedSimulationTime = baseline.ElapsedSimulationTime,
-					CommandSequence = baseline.CommandSequence,
+			{
+				SnapshotGeneration = generation,
+				Tick = baseline.Tick,
+				ElapsedSimulationTime = baseline.ElapsedSimulationTime,
+				CommandSequence = baseline.CommandSequence,
 				S0 = baseline.RandomState.S0,
 				S1 = baseline.RandomState.S1,
 				S2 = baseline.RandomState.S2,
@@ -180,6 +212,7 @@ namespace ONI_Together.Networking.Packets.Core
 				SimulationSubTick = baseline.GamePhase.SubTick,
 				HasFirstSimulationTickRun = baseline.GamePhase.HasFirstTickRun,
 			};
+			packet.EntityManifest.AddRange(baseline.EntityManifest);
 			foreach (DeterministicCommand command in baseline.PendingCommands)
 				packet.PendingCommands.Add(new DeterministicCommandPacket(command));
 			packet.WorldDamageTasks.AddRange(baseline.WorldDamageTasks);
@@ -204,7 +237,8 @@ namespace ONI_Together.Networking.Packets.Core
 					SimulationSubTick,
 					HasFirstSimulationTickRun),
 				WorldDamageTasks,
-				WorldDamageSuppression);
+				WorldDamageSuppression,
+				EntityManifest);
 		}
 
 		private void Validate()
@@ -217,6 +251,8 @@ namespace ONI_Together.Networking.Packets.Core
 				    SimulationSubTick,
 				    HasFirstSimulationTickRun).IsValid
 			    || (S0 | S1 | S2 | S3) == 0
+			    || EntityManifest == null
+			    || EntityManifest.Count > MaxEntityManifestEntries
 			    || PendingCommands == null || PendingCommands.Count > MaxPendingCommands
 			    || WorldDamageTasks == null
 			    || WorldDamageTasks.Count > MaxPendingWorldDamageTasks
@@ -226,6 +262,16 @@ namespace ONI_Together.Networking.Packets.Core
 			if (!new DeterministicKRandomState(
 				    KInext, KInextp, KSeedArray).IsValid)
 				throw new InvalidDataException("Invalid deterministic KRandom baseline");
+			var manifestKeys = new HashSet<string>(StringComparer.Ordinal);
+			var manifestNetIds = new HashSet<int>();
+			foreach (DeterministicEntityManifestEntry entry in EntityManifest)
+			{
+				if (!entry.IsValid || entry.StableRootKey.Length > MaxStableRootKeyChars
+				    || !manifestKeys.Add(entry.StableRootKey)
+				    || !manifestNetIds.Add(entry.NetId))
+					throw new InvalidDataException(
+						"Invalid deterministic entity manifest");
+			}
 			foreach (DeterministicWorldDamageTask task in WorldDamageTasks)
 			{
 				if (!task.IsValid)

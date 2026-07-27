@@ -1,7 +1,6 @@
 ﻿using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Menus;
-using ONI_Together.Misc.World;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.World;
@@ -10,23 +9,6 @@ using Shared.Profiling;
 
 namespace ONI_Together.Patches.GamePatches
 {
-  /// <summary>
-  /// Patch Game.Update to run the two batchers if host
-  /// </summary>
-  [HarmonyPatch(typeof(Game), "Update")]
-  public static class GameUpdatePatch
-  {
-    public static void Postfix()
-    {
-      using var _ = Profiler.Scope();
-
-      if (MultiplayerSession.IsTransportHost)
-      {
-        InstantiationBatcher.Update();
-      }
-    }
-  }
-
   /// <summary>
   /// Patch Game.OnSpawn to handle client reconnection after world load
   /// </summary>

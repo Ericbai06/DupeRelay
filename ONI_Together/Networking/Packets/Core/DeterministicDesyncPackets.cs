@@ -5,8 +5,19 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.Core
 {
+	internal enum DeterministicDesyncReportKind : byte
+	{
+		CommandAdmission = 1,
+		InvalidHostOpinion = 2,
+		MissingHostOpinion = 3,
+		SimulationException = 4,
+		StateMismatch = 5,
+	}
+
 	public sealed class DeterministicDesyncReportPacket : IPacket
 	{
+		internal DeterministicDesyncReportKind Kind;
+		internal long Tick;
 		internal DeterministicSyncOpinion Expected;
 		internal DeterministicSyncOpinion Actual;
 		public string Reason = string.Empty;
@@ -14,6 +25,8 @@ namespace ONI_Together.Networking.Packets.Core
 		public void Serialize(BinaryWriter writer)
 		{
 			Validate();
+			writer.Write((byte)Kind);
+			writer.Write(Tick);
 			WriteOpinion(writer, Expected);
 			WriteOpinion(writer, Actual);
 			writer.Write(Reason);
@@ -21,6 +34,8 @@ namespace ONI_Together.Networking.Packets.Core
 
 		public void Deserialize(BinaryReader reader)
 		{
+			Kind = (DeterministicDesyncReportKind)reader.ReadByte();
+			Tick = reader.ReadInt64();
 			Expected = ReadOpinion(reader);
 			Actual = ReadOpinion(reader);
 			Reason = reader.ReadString();
@@ -32,21 +47,21 @@ namespace ONI_Together.Networking.Packets.Core
 			DispatchContext context = PacketHandler.CurrentContext;
 			if (!MultiplayerSession.IsTransportHost || context.SenderIsHost)
 				return;
-			if (MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified != true)
-			{
-				NetworkConfig.TransportServer?.KickClient(context.SenderId);
-				return;
-			}
 			DeterministicSimulation.AcceptRemoteDesync(
-				context.SenderId, Expected, Actual, Reason);
+				context.SenderId, context.ConnectionGeneration,
+				Kind, Tick, Expected, Actual, Reason);
 		}
 
 		private void Validate()
 		{
-			if (!IsValidOpinion(Expected) || !IsValidOpinion(Actual)
-			    || Actual.Tick != Expected.Tick
+			if (!System.Enum.IsDefined(typeof(DeterministicDesyncReportKind), Kind)
 			    || string.IsNullOrEmpty(Reason) || Reason.Length > 1024)
 				throw new InvalidDataException("Invalid deterministic desync report");
+			if (Kind == DeterministicDesyncReportKind.StateMismatch
+			    && (!IsValidOpinion(Expected) || !IsValidOpinion(Actual)
+			        || Actual.Tick != Expected.Tick || Tick != Expected.Tick))
+				throw new InvalidDataException(
+					"Invalid deterministic state mismatch report");
 		}
 
 		private static bool IsValidOpinion(DeterministicSyncOpinion opinion)

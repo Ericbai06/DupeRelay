@@ -9,6 +9,9 @@ namespace ONI_Together.Networking.Determinism
 			if (!baseline.IsValid)
 				throw new System.ArgumentException(
 					"Invalid persisted deterministic baseline", nameof(baseline));
+			if (!DeterministicEntityRegistry.ApplyManifest(baseline.EntityManifest))
+				throw new System.InvalidOperationException(
+					"Persisted deterministic entity manifest does not match the loaded world");
 			Timeline.Restore(
 				baseline.Tick, baseline.CommandSequence, baseline.PendingCommands);
 			_random = new DeterministicRandom(1);
@@ -17,7 +20,7 @@ namespace ONI_Together.Networking.Determinism
 			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
 				baseline.NextNetId, baseline.NextLifecycleRevision);
 			HostOpinions.Clear();
-			HostOpinionHistory.Clear();
+			ResetDesyncReports();
 			_lastRandomHash = _random.StateHash;
 			_pendingBaselineGeneration = 0;
 			_activeBaselineGeneration = 0;

@@ -44,6 +44,28 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
+			name: "Protocol 12 applies one SaveLoadRoot owner rule to every StartCoroutine overload",
+			category: "Determinism")]
+		public static UnitTestResult EveryCoroutineOverloadUsesCommonGameplayOwnerRule()
+		{
+			Type[] patches =
+			{
+				typeof(DeterministicGameplayCoroutinePatch),
+				typeof(DeterministicNamedGameplayCoroutinePatch),
+				typeof(DeterministicNamedGameplayCoroutineWithArgumentPatch)
+			};
+			MethodInfo ownerRule = AccessTools.Method(
+				typeof(DeterministicGameplayObjectFilter), "IsGameplayCoroutineOwner");
+			bool allPatchesTargetDistinctOverloads = patches.Select(PatchSignature)
+				.Distinct(StringComparer.Ordinal).Count() == 3;
+			bool allPatchesReachOwnerRule = patches.All(patch =>
+				ReflectionExecutionGraph.Reaches(AccessTools.Method(patch, "Prefix"), ownerRule));
+			return allPatchesTargetDistinctOverloads && allPatchesReachOwnerRule
+				? UnitTestResult.Pass("IEnumerator and named coroutine overloads share the SaveLoadRoot gameplay-owner admission rule")
+				: UnitTestResult.Fail("A StartCoroutine overload bypassed common gameplay-owner admission");
+		}
+
+		[UnitTest(
 			name: "Protocol 12 scheduler advances scaled waits on simulation ticks",
 			category: "Determinism")]
 		public static UnitTestResult SchedulerAdvancesScaledWaitBySimulationTime()
@@ -216,6 +238,19 @@ namespace ONI_Together.DebugTools.UnitTests
 					(IReadOnlyCollection<CustomAttributeTypedArgument>)argument.Value)
 				.Any(argument => Equals(argument.Value, typeof(IEnumerator)));
 			return target && method && signature;
+		}
+
+		private static string PatchSignature(Type patch)
+		{
+			CustomAttributeData attribute = patch.CustomAttributes.Single(candidate =>
+				candidate.AttributeType == typeof(HarmonyPatch));
+			return string.Join(",", attribute.ConstructorArguments
+				.Where(argument => argument.ArgumentType == typeof(Type)
+				                   || argument.ArgumentType == typeof(Type[]))
+				.Select(argument => argument.ArgumentType == typeof(Type)
+					? ((Type)argument.Value).FullName
+					: string.Join("/", ((IReadOnlyCollection<CustomAttributeTypedArgument>)argument.Value)
+						.Select(value => ((Type)value.Value).FullName))));
 		}
 
 		private sealed class TwoTickYield : CustomYieldInstruction

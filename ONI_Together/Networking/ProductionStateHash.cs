@@ -135,9 +135,9 @@ namespace ONI_Together.Networking
 
 		internal static ProductionStateHashes CaptureCurrent()
 		{
-			if (!DeterministicEntityRegistry.ReconcileAll())
+			if (!DeterministicEntityRegistry.ValidateAll())
 				throw new InvalidOperationException(
-					"Gameplay entity identity reconciliation failed before state hashing");
+					"Gameplay entity identity validation failed before state hashing");
 			NetworkIdentity[] identities = NetworkIdentityRegistry.AllIdentities
 				.Where(IsHashable).OrderBy(identity => identity.NetId).ToArray();
 			return new ProductionStateHashes

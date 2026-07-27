@@ -19,8 +19,7 @@ namespace ONI_Together.Networking.Determinism
 
 		internal static bool ReconcileAll()
 		{
-			List<SaveLoadRoot> roots = Resources.FindObjectsOfTypeAll<SaveLoadRoot>()
-				.Where(IsLiveGameplayRoot)
+			List<SaveLoadRoot> roots = GetLiveRoots()
 				.OrderBy(CreateStableKey)
 				.ToList();
 			foreach (SaveLoadRoot root in roots)
@@ -28,6 +27,110 @@ namespace ONI_Together.Networking.Determinism
 					return false;
 			return ValidateComplete(roots);
 		}
+
+		internal static IReadOnlyList<DeterministicEntityManifestEntry> CaptureManifest()
+		{
+			if (!MultiplayerSession.IsTransportHost || !ReconcileAll())
+				throw new InvalidOperationException(
+					"Only the deterministic host may capture a complete entity manifest");
+			List<SaveLoadRoot> roots = GetLiveRoots().ToList();
+			var keys = new HashSet<string>(StringComparer.Ordinal);
+			var netIds = new HashSet<int>();
+			var manifest = new List<DeterministicEntityManifestEntry>(roots.Count);
+			foreach (SaveLoadRoot root in roots.OrderBy(CreateStableKey))
+			{
+				DeterministicEntityManifestEntry entry = CreateManifestEntry(root);
+				if (!entry.IsValid || !keys.Add(entry.StableRootKey)
+				    || !netIds.Add(entry.NetId))
+					throw new InvalidOperationException(
+						$"Duplicate or invalid deterministic entity manifest entry: {entry.StableRootKey}");
+				manifest.Add(entry);
+			}
+			return manifest;
+		}
+
+		internal static bool ApplyManifest(
+			IReadOnlyList<DeterministicEntityManifestEntry> manifest)
+		{
+			if (!TryResolveRoots(manifest, out List<(SaveLoadRoot Root, int NetId)> resolved)
+			    || !TryCreateBindings(
+				    resolved, out List<(NetworkIdentity Identity, int NetId)> bindings))
+				return false;
+			return ApplyBindings(bindings);
+		}
+
+		private static bool TryResolveRoots(
+			IReadOnlyList<DeterministicEntityManifestEntry> manifest,
+			out List<(SaveLoadRoot Root, int NetId)> resolved)
+		{
+			resolved = null;
+			if (manifest == null)
+				return false;
+			List<SaveLoadRoot> roots = GetLiveRoots().ToList();
+			if (manifest.Count != roots.Count)
+				return false;
+			var localByKey = new Dictionary<string, SaveLoadRoot>(StringComparer.Ordinal);
+			foreach (SaveLoadRoot root in roots)
+				if (!localByKey.TryAdd(CreateStableKey(root), root))
+					return false;
+			var expectedIds = new HashSet<int>();
+			resolved = new List<(SaveLoadRoot Root, int NetId)>(manifest.Count);
+			foreach (DeterministicEntityManifestEntry entry in manifest)
+			{
+				if (!entry.IsValid || !expectedIds.Add(entry.NetId)
+				    || !localByKey.Remove(entry.StableRootKey, out SaveLoadRoot root)
+				    || !Matches(entry, root))
+					return false;
+				resolved.Add((root, entry.NetId));
+			}
+			return localByKey.Count == 0;
+		}
+
+		private static bool TryCreateBindings(
+			IReadOnlyList<(SaveLoadRoot Root, int NetId)> resolved,
+			out List<(NetworkIdentity Identity, int NetId)> bindings)
+		{
+			bindings = new List<(NetworkIdentity Identity, int NetId)>(resolved.Count);
+			foreach ((SaveLoadRoot root, int netId) in resolved)
+			{
+				NetworkIdentity identity =
+					NetworkIdentity.EnsurePersistentPrefabIdentity(root.gameObject);
+				if (identity == null || identity.IsUnavailableForBinding)
+					return false;
+				bindings.Add((identity, netId));
+			}
+			var localIdentities = new HashSet<NetworkIdentity>(
+				bindings.Select(binding => binding.Identity));
+			foreach ((NetworkIdentity _, int netId) in bindings)
+				if (NetworkIdentityRegistry.TryGet(netId, out NetworkIdentity owner)
+				    && !localIdentities.Contains(owner))
+					return false;
+			return true;
+		}
+
+		private static bool ApplyBindings(
+			IReadOnlyList<(NetworkIdentity Identity, int NetId)> bindings)
+		{
+			foreach ((NetworkIdentity identity, int _) in bindings)
+				if (identity.NetId != 0)
+					NetworkIdentityRegistry.Unregister(identity, identity.NetId);
+			foreach ((NetworkIdentity identity, int netId) in bindings)
+				if (!identity.OverrideNetId(netId))
+					return false;
+			return bindings.All(binding =>
+				NetworkIdentityRegistry.IsRegistered(binding.Identity, binding.NetId));
+		}
+
+		internal static bool ValidateAll()
+		{
+			List<SaveLoadRoot> roots = GetLiveRoots().ToList();
+			return ValidateComplete(roots)
+			       && roots.Select(CreateStableKey).Distinct(StringComparer.Ordinal).Count()
+			       == roots.Count;
+		}
+
+		private static IEnumerable<SaveLoadRoot> GetLiveRoots()
+			=> Resources.FindObjectsOfTypeAll<SaveLoadRoot>().Where(IsLiveGameplayRoot);
 
 		private static bool IsLiveGameplayRoot(SaveLoadRoot root)
 			=> root != null
@@ -61,7 +164,27 @@ namespace ONI_Together.Networking.Determinism
 			return true;
 		}
 
-		private static string CreateStableKey(SaveLoadRoot root)
+		private static DeterministicEntityManifestEntry CreateManifestEntry(SaveLoadRoot root)
+		{
+			GameObject gameObject = root.gameObject;
+			return new DeterministicEntityManifestEntry(
+				CreateStableKey(root),
+				gameObject.GetComponent<NetworkIdentity>()?.NetId ?? 0,
+				StablePrefabHash(gameObject),
+				gameObject.GetMyWorldId(),
+				Grid.PosToCell(gameObject.transform.position));
+		}
+
+		private static bool Matches(
+			DeterministicEntityManifestEntry entry, SaveLoadRoot root)
+		{
+			GameObject gameObject = root.gameObject;
+			return entry.PrefabHash == StablePrefabHash(gameObject)
+			       && entry.WorldId == gameObject.GetMyWorldId()
+			       && entry.Cell == Grid.PosToCell(gameObject.transform.position);
+		}
+
+		internal static string CreateStableKey(SaveLoadRoot root)
 		{
 			GameObject gameObject = root.gameObject;
 			Vector3 position = gameObject.transform.position;

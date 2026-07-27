@@ -31,8 +31,6 @@ namespace ONI_Together.Networking.Determinism
 			AccessTools.Field(typeof(WaitForSeconds), "m_Seconds");
 		private static readonly PropertyInfo WaitRealtime =
 			AccessTools.Property(typeof(WaitForSecondsRealtime), "waitTime");
-		private static readonly FieldInfo WaitUntilPredicate =
-			AccessTools.Field(typeof(WaitUntil), "m_Predicate");
 		private static ulong _nextSequence = 1;
 		[ThreadStatic] private static bool _advancing;
 
@@ -130,6 +128,17 @@ namespace ONI_Together.Networking.Determinism
 			Task task = Tasks.Find(candidate => candidate.Sequence == sequence);
 			return peerId != 0 && task?.CustomWait != null
 			       && task.ReadyPeers.Add(peerId);
+		}
+
+		internal static void ForgetPeer(ulong peerId)
+		{
+			if (peerId == 0)
+				return;
+			foreach (Task task in Tasks)
+			{
+				task.RequiredPeers.Remove(peerId);
+				task.ReadyPeers.Remove(peerId);
+			}
 		}
 
 		private static void Advance(Task task)
@@ -233,18 +242,7 @@ namespace ONI_Together.Networking.Determinism
 				: task.ReadyPeers.Contains(MultiplayerSession.HostUserID);
 
 		private static bool RequiresAllPeersReady(Task task)
-		{
-			if (task.CustomWait is not WaitUntil
-			    || WaitUntilPredicate?.GetValue(task.CustomWait)
-				    is not Delegate predicate
-			    || predicate.Target == null)
-				return false;
-			foreach (FieldInfo field in AccessTools.GetDeclaredFields(
-				         predicate.Target.GetType()))
-				if (field.Name.Contains("templateSpawned"))
-					return true;
-			return false;
-		}
+			=> task.CustomWait != null;
 
 		private static void ReportLocalReady(Task task)
 		{
