@@ -19,7 +19,7 @@ public static class RiptideSessionEpochTests
 		try
 		{
 			MultiplayerSession.HostUserID = hostId;
-			MultiplayerSession.IsHost = false;
+			MultiplayerSession.SetTransportHost(false);
 			MultiplayerSession.ConnectedPlayers.Clear();
 			var host = new MultiplayerPlayer(hostId);
 			long generation = host.BeginConnection(new object());
@@ -50,7 +50,7 @@ public static class RiptideSessionEpochTests
 			foreach (var pair in previousPlayers)
 				MultiplayerSession.ConnectedPlayers.Add(pair.Key, pair.Value);
 			MultiplayerSession.HostUserID = previousHostId;
-			MultiplayerSession.IsHost = previousIsHost;
+			MultiplayerSession.SetTransportHost(previousIsHost);
 		}
 	}
 

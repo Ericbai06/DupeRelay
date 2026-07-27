@@ -31,11 +31,10 @@ namespace ONI_Together.Networking
 		public static int ServerPort { get; set; } = 7777;
 
 		private static bool transportConnected;
-		private static bool retainClientWorldLoad;
 
 		public static bool InSession
 		{
-			get => ResolveLogicalSession(transportConnected, retainClientWorldLoad);
+			get => transportConnected;
 			set
 			{
 				transportConnected = value;
@@ -44,50 +43,26 @@ namespace ONI_Together.Networking
 			}
 		}
 
-		internal static bool IsClientWorldLoadRetained => retainClientWorldLoad;
 		internal static bool IsTransportConnected => transportConnected;
 		public static bool SessionHasPlayers => InSession && ConnectedPlayers.Count > 1;
 		public static bool NotInSession => !InSession;
 
 		private static bool isTransportHost;
 
-		public static bool IsHost
-		{
-			get => isTransportHost || Determinism.DeterministicSimulation.IsSimulating;
-			set => isTransportHost = value;
-		}
-
 		internal static bool IsTransportHost => isTransportHost;
+		internal static void SetTransportHost(bool isHost) => isTransportHost = isHost;
 
 		public static bool IsClient
-			=> ResolveClientRole(isTransportHost, InSession)
-			   && !Determinism.DeterministicSimulation.IsSimulating;
+			=> ResolveClientRole(isTransportHost, InSession);
 
-		public static bool IsHostInSession => IsHost && InSession;
+		public static bool IsHostInSession => IsTransportHost && InSession;
 
 		public static readonly Dictionary<ulong, PlayerCursor> PlayerCursors = new Dictionary<ulong, PlayerCursor>();
 
 		public static readonly Dictionary<ulong, string> KnownPlayerNames = new Dictionary<ulong, string>();
 
-		internal static bool ResolveLogicalSession(
-			bool transportConnected, bool retainClientWorldLoad)
-			=> transportConnected || retainClientWorldLoad;
-
 		internal static bool ResolveClientRole(bool isHost, bool logicalSession)
 			=> logicalSession && !isHost;
-
-		internal static bool TryRetainClientWorldLoad()
-		{
-			if (IsHost || !InSession)
-				return false;
-			retainClientWorldLoad = true;
-			return true;
-		}
-
-		internal static void ReleaseClientWorldLoad()
-		{
-			retainClientWorldLoad = false;
-		}
 
 		public static void Clear()
 		{
@@ -98,7 +73,7 @@ namespace ONI_Together.Networking
 			KnownPlayerNames.Clear();
 			HostUserID = Utils.NilUlong();
 			transportConnected = false;
-			retainClientWorldLoad = false;
+			isTransportHost = false;
 			RemoteProgressRegistry.ClearAll();
 			DebugConsole.Log("[MultiplayerSession] Session cleared.");
 		}

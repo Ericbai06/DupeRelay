@@ -6,6 +6,7 @@ using Steamworks;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Shared.Interfaces.Networking;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -14,7 +15,7 @@ using UnityEngine;
 
 namespace ONI_Together.Networking.Packets.Tools
 {
-	internal class DisconnectPacket : DragToolPacket
+	internal class DisconnectPacket : DragToolPacket, IDeterministicGameCommand
 	{
 		public DisconnectPacket() : base()
 		{

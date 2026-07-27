@@ -38,7 +38,7 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 		}
 	}
 
-	public sealed class BionicAssignmentRequestPacket : IPacket, IClientRelayable
+	public sealed class BionicAssignmentRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public BionicAssignmentData Data = new();
 

@@ -32,7 +32,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			try
 			{
 				ChatScreen.ResetSessionState();
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				ulong first = ChatScreen.NextHostSequence();
 				ulong second = ChatScreen.NextHostSequence();
 				ulong third = ChatScreen.NextHostSequence();
@@ -44,7 +44,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				ChatScreen.ResetSessionState();
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 			}
 		}
 
@@ -133,7 +133,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				ChatScreen.ResetSessionState();
 				if (testObject != null) UnityEngine.Object.Destroy(testObject);
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.HostUserID = originalHostId;
 			}
 		}
@@ -141,7 +141,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		private static void ArrangeDirtyChatState(ref GameObject testObject)
 		{
 			ChatScreen.ResetSessionState();
-			MultiplayerSession.IsHost = true;
+			MultiplayerSession.SetTransportHost(true);
 			MultiplayerSession.HostUserID = 1;
 			ChatScreen.QueueMessage(Message(0, 1, "pending"));
 			ChatScreen.ApplyAuthoritativeLive(Message(1, 2, "live"));

@@ -11,7 +11,7 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 		AcknowledgeNotification
 	}
 
-	public sealed class PoiTechRequestPacket : IPacket, IClientRelayable
+	public sealed class PoiTechRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public int TargetNetId;
 		public PoiTechRequestKind Kind;

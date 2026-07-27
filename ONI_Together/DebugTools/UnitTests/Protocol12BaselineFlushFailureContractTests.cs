@@ -69,7 +69,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			long generation, FieldInfo snapshot, Action<string> failureHandler)
 		{
 			DeterministicSimulation.Reset();
-			MultiplayerSession.IsHost = false;
+				MultiplayerSession.SetTransportHost(false);
 			MultiplayerSession.InSession = true;
 			snapshot.SetValue(null, generation);
 			if (!DeterministicSimulation.ApplyBaseline(
@@ -115,7 +115,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			DeterministicSimulation.Reset();
 			SnapshotGridObservation.Cancel();
 			original.Snapshot.SetValue(null, original.SnapshotGeneration);
-			MultiplayerSession.IsHost = original.IsHost;
+				MultiplayerSession.SetTransportHost(original.IsHost);
 			MultiplayerSession.InSession = original.InSession;
 		}
 

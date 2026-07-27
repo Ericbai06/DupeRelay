@@ -8,7 +8,7 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.Prioritize
 {
-    public class PrioritizePacket : DragToolPacket
+    public class PrioritizePacket : DragToolPacket, IDeterministicGameCommand
     {
         public PrioritizePacket()
         {

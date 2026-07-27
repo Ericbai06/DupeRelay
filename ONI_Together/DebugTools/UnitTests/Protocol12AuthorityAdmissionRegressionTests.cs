@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
@@ -7,6 +8,8 @@ using ONI_Together.Networking;
 using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Networking.Packets.Social;
+using ONI_Together.Networking.Packets.Tools.Build;
 using ONI_Together.Networking.Packets.World;
 using Shared.Interfaces.Networking;
 using UnityEngine;
@@ -32,21 +35,39 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
-			name: "Protocol 12 treats a client desync report as diagnostic evidence, not a terminal host stop",
+			name: "Protocol 12 accepts only verified historical desync mismatches and halts every peer",
 			category: "Determinism")]
-		public static UnitTestResult ClientDesyncReportDoesNotLatchHostDesync()
+		public static UnitTestResult VerifiedDesyncReportBindsBothOpinionsAndStopsSession()
 		{
 			MethodInfo accept = AccessTools.Method(typeof(DeterministicSimulation), "AcceptRemoteDesync");
 			MethodInfo pause = AccessTools.Method(typeof(DeterministicSimulation), "PauseForDesync");
 			MethodInfo broadcast = AccessTools.Method(typeof(PacketSender), "SendToAllClients");
-			bool reportPathIsDiagnostic = ReflectionExecutionGraph.Reaches(
-				AccessTools.Method(typeof(DeterministicDesyncReportPacket), "OnDispatched"), accept)
-				&& !ReflectionExecutionGraph.Reaches(accept, pause)
-				&& !ReflectionExecutionGraph.Reaches(accept, broadcast);
-			return reportPathIsDiagnostic
-				? UnitTestResult.Pass("A lone client report neither latches host desync nor broadcasts a session stop")
+			MethodInfo playerLookup = AccessTools.Method(
+				typeof(MultiplayerSession), nameof(MultiplayerSession.GetPlayer));
+			MethodInfo historyLookup = typeof(Dictionary<long, DeterministicSyncOpinion>)
+				.GetMethod("TryGetValue");
+			FieldInfo[] reportFields = typeof(DeterministicDesyncReportPacket)
+				.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			bool carriesExpectedAndActual = reportFields.Any(field =>
+				field.FieldType == typeof(DeterministicSyncOpinion)
+				&& field.Name.IndexOf("expected", StringComparison.OrdinalIgnoreCase) >= 0)
+				&& reportFields.Any(field =>
+					field.FieldType == typeof(DeterministicSyncOpinion)
+					&& field.Name.IndexOf("actual", StringComparison.OrdinalIgnoreCase) >= 0);
+			bool acceptsBothOpinions = accept?.GetParameters().Count(parameter =>
+				parameter.ParameterType == typeof(DeterministicSyncOpinion)) == 2;
+			bool reportIsVerifiedAgainstHistory =
+				ReflectionExecutionGraph.Reaches(
+					AccessTools.Method(typeof(DeterministicDesyncReportPacket), "OnDispatched"), accept)
+				&& ReflectionExecutionGraph.Reaches(accept, playerLookup)
+				&& ReflectionExecutionGraph.Reaches(accept, historyLookup);
+			bool verifiedMismatchStopsEveryPeer = ReflectionExecutionGraph.Reaches(accept, pause)
+				&& ReflectionExecutionGraph.Reaches(accept, broadcast);
+			return carriesExpectedAndActual && acceptsBothOpinions && reportIsVerifiedAgainstHistory
+			       && verifiedMismatchStopsEveryPeer
+				? UnitTestResult.Pass("Only a verified historical host/client opinion mismatch halts the session")
 				: UnitTestResult.Fail(
-					$"Client desync handling drifted: diagnostic={reportPathIsDiagnostic}");
+					"Desync reports must bind expected and actual opinions, reject unknown or expired reporters, and broadcast only verified mismatches");
 		}
 
 		[UnitTest(
@@ -130,13 +151,116 @@ namespace ONI_Together.DebugTools.UnitTests
 			MethodInfo afterTick = AccessTools.Method(typeof(DeterministicSimulation), "AfterSimulationTick");
 			MethodInfo transportHost = AccessTools.PropertyGetter(
 				typeof(MultiplayerSession), nameof(MultiplayerSession.IsTransportHost));
-			MethodInfo simulatedHost = AccessTools.PropertyGetter(
-				typeof(MultiplayerSession), nameof(MultiplayerSession.IsTransportHost));
-			bool transportGuard = ReflectionExecutionGraph.Reaches(afterTick, transportHost)
-			                     && !ReflectionExecutionGraph.Reaches(afterTick, simulatedHost);
-			return transportGuard
+			FieldInfo simulating = AccessTools.Field(
+				typeof(DeterministicSimulation), "_simulating");
+			bool originalTransportHost = MultiplayerSession.IsTransportHost;
+			bool originalSimulating = (bool)simulating.GetValue(null);
+			try
+			{
+				MultiplayerSession.SetTransportHost(false);
+				simulating.SetValue(null, true);
+				bool simulationIsNotTransportAuthority = !MultiplayerSession.IsTransportHost;
+				bool emissionReadsOnlyTransportAuthority =
+					ReflectionExecutionGraph.Reaches(afterTick, transportHost)
+					&& simulationIsNotTransportAuthority;
+				return simulationIsNotTransportAuthority && emissionReadsOnlyTransportAuthority
 				? UnitTestResult.Pass("Client simulation cannot inherit transport-host tick emission")
-				: UnitTestResult.Fail("Deterministic tick emission reads simulation-derived IsHost");
+				: UnitTestResult.Fail(
+					"Deterministic tick emission did not separate transport authority from simulation state");
+			}
+			finally
+			{
+				simulating.SetValue(null, originalSimulating);
+				MultiplayerSession.SetTransportHost(originalTransportHost);
+			}
+		}
+
+		[UnitTest(
+			name: "Protocol 12 simulation never promotes a client to transport host authority",
+			category: "Determinism")]
+		public static UnitTestResult SimulationDoesNotAliasHostAuthority()
+		{
+			FieldInfo simulating = AccessTools.Field(
+				typeof(DeterministicSimulation), "_simulating");
+			bool originalTransportHost = MultiplayerSession.IsTransportHost;
+			bool originalSimulating = (bool)simulating.GetValue(null);
+			try
+			{
+				MultiplayerSession.SetTransportHost(false);
+				simulating.SetValue(null, true);
+				return !MultiplayerSession.IsTransportHost
+					? UnitTestResult.Pass("Simulation state cannot confer transport host authority")
+					: UnitTestResult.Fail("Simulation state still aliases host authority");
+			}
+			finally
+			{
+				simulating.SetValue(null, originalSimulating);
+				MultiplayerSession.SetTransportHost(originalTransportHost);
+			}
+		}
+
+		[UnitTest(
+			name: "Protocol 12 StartHost derives elapsed simulation time only from deterministic input",
+			category: "Determinism")]
+		public static UnitTestResult StartHostDoesNotReadUnityElapsedTime()
+		{
+			MethodInfo startHost = AccessTools.Method(
+				typeof(DeterministicSimulation), "StartHost", new[] { typeof(ulong), typeof(long) });
+			MethodInfo unityTime = AccessTools.PropertyGetter(typeof(Time), nameof(Time.time));
+			return startHost != null && unityTime != null
+			       && !ReflectionExecutionGraph.Reaches(startHost, unityTime)
+				? UnitTestResult.Pass("StartHost elapsed time is independent of Unity wall-clock time")
+				: UnitTestResult.Fail("StartHost reads Unity wall-clock time instead of deterministic input");
+		}
+
+		[UnitTest(
+			name: "Protocol 12 gameplay command marker excludes social and presentation packets",
+			category: "Determinism")]
+		public static UnitTestResult GameplayCommandClassificationIsExact()
+		{
+			IPacket[] gameplay =
+			{
+				new BuildRequestPacket(), new ResearchRequestPacket(),
+				new AssignmentRequestPacket(), new RedAlertStatePacket()
+			};
+			IPacket[] socialOrPresentation =
+			{
+				new ChatMessagePacket(), new PingPacket(), new TrailPointsPacket(),
+				new TrailDeletePacket(), new PlayerCursorPacket()
+			};
+			bool gameplayMarked = gameplay.All(packet =>
+				packet is IDeterministicGameCommand
+				&& DeterministicSimulation.IsGameplayCommand(packet));
+			bool socialExcluded = socialOrPresentation.All(packet =>
+				packet is not IDeterministicGameCommand
+				&& !DeterministicSimulation.IsGameplayCommand(packet));
+			return gameplayMarked && socialExcluded
+				? UnitTestResult.Pass("Gameplay commands schedule deterministically while social and presentation packets do not")
+				: UnitTestResult.Fail("Gameplay command classification conflated gameplay with social or presentation relay traffic");
+		}
+
+		[UnitTest(
+			name: "Protocol 12 host initialization reconciles critter and minion identities before simulation",
+			category: "Determinism")]
+		public static UnitTestResult HostStartReconcilesEntityIdentityRegistries()
+		{
+			Assembly assembly = typeof(DeterministicSimulation).Assembly;
+			MethodInfo startHost = AccessTools.Method(
+				typeof(DeterministicSimulation), "StartHost", new[] { typeof(ulong), typeof(long) });
+			MethodInfo reconcile = AccessTools.Method(
+				typeof(DeterministicSimulation), "ReconcileEntitySimulation");
+			MethodInfo reconcileCritters = AccessTools.Method(
+				assembly.GetType("ONI_Together.Scripts.Creatures.CreatureMultiplayerInitializer"),
+				"ReconcileAll");
+			MethodInfo reconcileMinions = AccessTools.Method(
+				assembly.GetType("ONI_Together.Scripts.Duplicants.MinionMultiplayerInitializer"),
+				"ReconcileAll");
+			bool reconcilesBeforeSimulation = ReflectionExecutionGraph.Reaches(startHost, reconcile)
+				&& ReflectionExecutionGraph.Reaches(reconcile, reconcileCritters)
+				&& ReflectionExecutionGraph.Reaches(reconcile, reconcileMinions);
+			return reconcilesBeforeSimulation
+				? UnitTestResult.Pass("Host startup reconciles registered critter and minion simulation identities")
+				: UnitTestResult.Fail("Host startup can begin deterministic simulation with unreconciled entity identities");
 		}
 
 		private static bool ThrowsInvalidOperation(System.Action action)

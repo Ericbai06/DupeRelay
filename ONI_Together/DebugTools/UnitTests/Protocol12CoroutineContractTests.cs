@@ -95,7 +95,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool ignoresCompilerPrimitiveState;
 			try
 			{
-				MultiplayerSession.IsHost = false;
+				MultiplayerSession.SetTransportHost(false);
 				DeterministicGameplayCoroutineScheduler.Start(CustomWait(wait, () => step++));
 				ulong waitingHash = DeterministicGameplayCoroutineScheduler.StateHash();
 				wait.Touch();
@@ -112,7 +112,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			}
 			finally
 			{
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				DeterministicGameplayCoroutineScheduler.Reset();
 			}
 

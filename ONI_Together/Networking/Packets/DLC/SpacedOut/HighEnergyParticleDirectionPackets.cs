@@ -5,7 +5,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 {
-	public sealed class HighEnergyParticleDirectionRequestPacket : IPacket, IClientRelayable
+	public sealed class HighEnergyParticleDirectionRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public int TargetNetId;
 		public EightDirection ExpectedDirection;

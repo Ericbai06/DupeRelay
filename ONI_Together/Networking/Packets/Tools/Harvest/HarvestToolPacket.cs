@@ -1,8 +1,9 @@
-﻿using Shared.Profiling;
+﻿using Shared.Interfaces.Networking;
+using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.Harvest;
 
-public class HarvestToolPacket : DragToolPacket
+public class HarvestToolPacket : DragToolPacket, IDeterministicGameCommand
 {
     public HarvestToolPacket()
     {

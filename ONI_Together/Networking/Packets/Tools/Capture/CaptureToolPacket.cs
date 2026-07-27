@@ -9,7 +9,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.Tools.Capture;
 
-public class CaptureToolPacket : IPacket, IClientRelayable, ISenderBoundRelay
+public class CaptureToolPacket : IPacket, IClientRelayable, IDeterministicGameCommand, ISenderBoundRelay
 {
     private ulong        SenderId = MultiplayerSession.LocalUserID;
     private Vector2         Min;

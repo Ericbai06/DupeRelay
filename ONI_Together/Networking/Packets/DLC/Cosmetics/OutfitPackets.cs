@@ -88,7 +88,7 @@ namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 		}
 	}
 
-	public sealed class OutfitWriteRequestPacket : IPacket, IClientRelayable
+	public sealed class OutfitWriteRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public OutfitStateData Data = new();
 

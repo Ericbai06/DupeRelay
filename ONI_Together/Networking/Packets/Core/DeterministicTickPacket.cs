@@ -45,8 +45,8 @@ namespace ONI_Together.Networking.Packets.Core
 
 		private void Validate()
 		{
-			if (Tick <= 0 || RandomStateHash == 0 || float.IsNaN(DeltaTime)
-			    || float.IsInfinity(DeltaTime) || DeltaTime < 0f || DeltaTime > 0.2f)
+			if (Tick <= 0 || RandomStateHash == 0
+			    || DeltaTime != DeterministicSimulation.ProtocolSimulationDeltaTime)
 				throw new InvalidDataException("Invalid deterministic tick opinion");
 		}
 	}

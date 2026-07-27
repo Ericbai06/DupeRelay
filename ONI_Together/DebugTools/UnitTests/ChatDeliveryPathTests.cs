@@ -108,7 +108,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			PacketSender.ResetSessionState();
 			ChatScreen.ResetSessionState();
 			MultiplayerSession.ConnectedPlayers.Clear();
-			MultiplayerSession.IsHost = true;
+			MultiplayerSession.SetTransportHost(true);
 			MultiplayerSession.HostUserID = 1;
 			AddClient(2, ClientReadyState.Unready);
 			AddClient(3, ClientReadyState.Ready);
@@ -135,7 +135,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			MultiplayerSession.ConnectedPlayers.Clear();
 			foreach (KeyValuePair<ulong, MultiplayerPlayer> pair in players)
 				MultiplayerSession.ConnectedPlayers.Add(pair.Key, pair.Value);
-			MultiplayerSession.IsHost = isHost;
+			MultiplayerSession.SetTransportHost(isHost);
 			MultiplayerSession.HostUserID = hostId;
 			NetworkConfig.TransportPacketSender = sender;
 		}

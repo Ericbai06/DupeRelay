@@ -1,8 +1,9 @@
-﻿using Shared.Profiling;
+﻿using Shared.Interfaces.Networking;
+using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.Cancel
 {
-	public class CancelPacket : DragToolPacket
+	public class CancelPacket : DragToolPacket, IDeterministicGameCommand
 	{
 		public CancelPacket()
 		{

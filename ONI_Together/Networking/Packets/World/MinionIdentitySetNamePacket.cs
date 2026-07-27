@@ -16,7 +16,7 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.World
 {
-	internal class MinionIdentitySetNamePacket : IPacket, IClientRelayable
+	internal class MinionIdentitySetNamePacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public int NetId;
 		public string NewName;

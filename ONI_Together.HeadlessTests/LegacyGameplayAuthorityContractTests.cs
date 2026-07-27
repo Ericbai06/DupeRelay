@@ -79,6 +79,10 @@ internal static class LegacyGameplayAuthorityContractTests
 		@"ShouldApply\s*\(\s*MultiplayerSession\.IsHost\s*,\s*PacketHandler\.CurrentContext\.SenderIsHost",
 		RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+	private static readonly Regex PacketDeclaration = new(
+		@"\bclass\s+\w+\s*:\s*[^\{;]*\bIPacket\b",
+		RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
 	internal static void Run()
 	{
 		string root = FindRepositoryRoot();
@@ -86,6 +90,11 @@ internal static class LegacyGameplayAuthorityContractTests
 		EnsureGameplayPatchesDoNotGateSimulationByHost(root);
 		EnsureGameplayStateDoesNotAcceptHostAuthority(root);
 		EnsureDeterministicTransportRemains(root);
+		EnsureTransportAuthorityDoesNotAliasSimulation(root);
+		EnsureEveryDeterministicGameplayPacketIsMarked(root);
+		EnsurePresentationPacketsRemainOutsideGameplayScheduling(root);
+		EnsureHostStartTimeIsDeterministic(root);
+		EnsureIdentityReconciliationAndHashOrderRemainDeterministic(root);
 	}
 
 	private static void EnsureLegacyAuthorityNamesAreGone(string root)
@@ -145,6 +154,65 @@ internal static class LegacyGameplayAuthorityContractTests
 		foreach ((string relativePath, string symbol) in RequiredTransportSymbols)
 			True(Read(root, relativePath).Contains(symbol, StringComparison.Ordinal),
 				$"required deterministic transport/control symbol is missing: {symbol}");
+	}
+
+	private static void EnsureTransportAuthorityDoesNotAliasSimulation(string root)
+	{
+		string session = Read(root, "Networking/MultiplayerSession.cs");
+		True(!session.Contains(
+			"isTransportHost || Determinism.DeterministicSimulation.IsSimulating",
+			StringComparison.Ordinal),
+			"MultiplayerSession.IsHost still aliases transport authority to simulation state");
+	}
+
+	private static void EnsureEveryDeterministicGameplayPacketIsMarked(string root)
+	{
+		string packetRoot = Path.Combine(root, "ONI_Together", "Networking", "Packets");
+		foreach (string path in Directory.EnumerateFiles(packetRoot, "*.cs", SearchOption.AllDirectories))
+		{
+			string source = File.ReadAllText(path);
+			if (!source.Contains("IsDeterministicCommand", StringComparison.Ordinal)
+			    || !PacketDeclaration.IsMatch(source))
+				continue;
+			True(source.Contains("IDeterministicGameCommand", StringComparison.Ordinal),
+				$"gameplay packet gates on IsDeterministicCommand without IDeterministicGameCommand: {Relative(root, path)}");
+		}
+	}
+
+	private static void EnsurePresentationPacketsRemainOutsideGameplayScheduling(string root)
+	{
+		foreach (string relativePath in new[]
+		{
+			"Networking/Packets/Social/ChatMessagePacket.cs",
+			"Networking/Packets/Social/PingPacket.cs",
+			"Networking/Packets/Social/TrailPointsPacket.cs",
+			"Networking/Packets/Social/TrailDeletePacket.cs",
+			"Networking/Packets/Core/PlayerCursorPacket.cs"
+		})
+			True(!Read(root, relativePath).Contains("IDeterministicGameCommand", StringComparison.Ordinal),
+				$"social or presentation packet is marked as deterministic gameplay: {relativePath}");
+	}
+
+	private static void EnsureHostStartTimeIsDeterministic(string root)
+	{
+		string simulation = Read(root, "Networking/Determinism/DeterministicSimulation.cs");
+		True(!simulation.Contains("RestoreSimulationTime(Time.time)", StringComparison.Ordinal),
+			"StartHost seeds elapsed simulation time from Unity Time.time");
+	}
+
+	private static void EnsureIdentityReconciliationAndHashOrderRemainDeterministic(string root)
+	{
+		string simulation = Read(root, "Networking/Determinism/DeterministicSimulation.cs");
+		string stateHash = Read(root, "Networking/ProductionStateHash.cs");
+		True(simulation.Contains("CreatureMultiplayerInitializer.ReconcileAll()", StringComparison.Ordinal)
+			&& simulation.Contains("MinionMultiplayerInitializer.ReconcileAll()", StringComparison.Ordinal),
+			"deterministic initialization no longer reconciles critter and minion identity registries");
+		True(stateHash.Contains("NetworkIdentityRegistry.AllIdentities", StringComparison.Ordinal)
+			&& stateHash.Contains("OrderBy(identity => identity.NetId)", StringComparison.Ordinal),
+			"production state hashes no longer enumerate registered identities in stable NetId order");
+		True(!stateHash.Contains("RemoteMotionPresenter", StringComparison.Ordinal)
+			&& !stateHash.Contains("PlayerCursor", StringComparison.Ordinal),
+			"production state hash includes peer-local presentation state");
 	}
 
 	private static string Read(string root, string relativePath)

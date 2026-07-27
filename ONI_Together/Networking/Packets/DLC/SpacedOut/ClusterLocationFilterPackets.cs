@@ -72,7 +72,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		}
 	}
 
-	public sealed class ClusterLocationFilterRequestPacket : IPacket, IClientRelayable
+	public sealed class ClusterLocationFilterRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public ClusterLocationFilterPacketData Data = new();
 

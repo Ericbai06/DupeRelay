@@ -3,13 +3,14 @@ using System.Threading;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Networking.States;
 using ONI_Together.Patches;
 using Shared.Interfaces.Networking;
 using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.World
 {
-	public class SpeedChangePacket : IPacket, IClientRelayable
+	public class SpeedChangePacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public enum SpeedState : int
 		{
@@ -28,7 +29,7 @@ namespace ONI_Together.Networking.Packets.World
 		public bool BarrierPauseLocked { get; private set; }
 		internal static bool IsBarrierPauseLocked => MultiplayerSession.IsTransportHost
 			? ReadyManager.HasActiveSyncBarrier
-			: MultiplayerSession.IsClientWorldLoadRetained
+			: GameClient.State == ClientState.LoadingWorld
 			  || Volatile.Read(ref _clientBarrierPauseLocked) != 0;
 
 		public SpeedChangePacket() { }
@@ -72,7 +73,7 @@ namespace ONI_Together.Networking.Packets.World
 
 		internal static void EnforceClientWorldLoadPause()
 		{
-			if (!MultiplayerSession.IsClientWorldLoadRetained)
+			if (GameClient.State != ClientState.LoadingWorld)
 				return;
 			Interlocked.Exchange(ref _clientBarrierPauseLocked, 1);
 			new SpeedChangePacket(SpeedState.Paused).ApplySpeed();

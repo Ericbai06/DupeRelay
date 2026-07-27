@@ -43,7 +43,7 @@ namespace ONI_Together.Networking
 
 			SetState(ServerState.Starting);
 
-			MultiplayerSession.IsHost = true;
+			MultiplayerSession.SetTransportHost(true);
 			if (DeterministicSaveState.TryRestoreCurrent(
 				    out DeterministicBaseline persistedBaseline))
 				DeterministicSimulation.StartHost(persistedBaseline);
@@ -79,7 +79,7 @@ namespace ONI_Together.Networking
 
 			NetworkConfig.TransportServer.CloseConnections();
 			NetworkConfig.TransportServer.Stop();
-			MultiplayerSession.IsHost = false;
+			MultiplayerSession.SetTransportHost(false);
 
 			//MultiplayerSession.InSession = false;
 			

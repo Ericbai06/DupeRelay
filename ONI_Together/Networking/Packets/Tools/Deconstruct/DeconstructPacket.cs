@@ -6,7 +6,8 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.Deconstruct
 {
-	public sealed class DeconstructPacket : DragToolPacket, ISenderBoundRelay
+	public sealed class DeconstructPacket : DragToolPacket, ISenderBoundRelay,
+		IDeterministicGameCommand
 	{
 #if DEBUG
 		private int _evidenceBuildingNetId;

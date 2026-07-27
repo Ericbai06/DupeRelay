@@ -45,7 +45,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool stalePeersSkipped;
 			try
 			{
-				MultiplayerSession.IsHost = false;
+				MultiplayerSession.SetTransportHost(false);
 				MultiplayerSession.HostUserID = 1;
 				MultiplayerSession.ConnectedPlayers.Clear();
 				MultiplayerPlayer admitted = Player(
@@ -82,7 +82,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				foreach (var pair in originalPlayers)
 					MultiplayerSession.ConnectedPlayers.Add(pair.Key, pair.Value);
 				MultiplayerSession.HostUserID = originalHostId;
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 			}
 
 			// Then

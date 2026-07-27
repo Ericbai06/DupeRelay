@@ -88,10 +88,10 @@ namespace ONI_Together.DebugTools.UnitTests
 			try
 			{
 				DeterministicPresentationContext.Reset();
-				MultiplayerSession.IsHost = false;
+				MultiplayerSession.SetTransportHost(false);
 				DeterministicPresentationContext.Enter();
 				clientBlocked = !DeterministicFeedbackGate.ShouldRun();
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				hostAllowed = DeterministicFeedbackGate.ShouldRun();
 				DeterministicPresentationContext.Exit();
 				outsideAllowed = DeterministicFeedbackGate.ShouldRun();
@@ -99,7 +99,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				DeterministicPresentationContext.Reset();
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 			}
 			MethodInfo gate = AccessTools.Method(
 				typeof(DeterministicFeedbackGate), "ShouldRun");

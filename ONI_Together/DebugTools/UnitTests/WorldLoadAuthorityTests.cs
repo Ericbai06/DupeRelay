@@ -8,65 +8,6 @@ namespace ONI_Together.DebugTools.UnitTests;
 
 public static class WorldLoadAuthorityTests
 {
-	[UnitTest(name: "World load keeps the client role across transport restart", category: "Networking")]
-	public static UnitTestResult ClientRoleSurvivesWorldLoadDisconnect()
-	{
-		if (!MultiplayerSession.ResolveLogicalSession(
-			    transportConnected: false, retainClientWorldLoad: true)
-		    || MultiplayerSession.ResolveLogicalSession(
-			    transportConnected: false, retainClientWorldLoad: false)
-		    || !MultiplayerSession.ResolveClientRole(
-			    isHost: false, logicalSession: true)
-		    || MultiplayerSession.ResolveClientRole(
-			    isHost: true, logicalSession: true))
-		{
-			return UnitTestResult.Fail(
-				"A snapshot-loading client regained standalone authority while transport restarted");
-		}
-
-		return UnitTestResult.Pass(
-			"Logical client authority survives the intentional world-load disconnect");
-	}
-
-	[UnitTest(name: "World load role releases only on Ready or final error", category: "Networking")]
-	public static UnitTestResult WorldLoadRoleLifecycle()
-	{
-		bool previousTransport = MultiplayerSession.IsTransportConnected;
-		bool previousHost = MultiplayerSession.IsTransportHost;
-		bool previousRetention = MultiplayerSession.IsClientWorldLoadRetained;
-		try
-		{
-			MultiplayerSession.ReleaseClientWorldLoad();
-			MultiplayerSession.IsHost = false;
-			MultiplayerSession.InSession = true;
-			if (!MultiplayerSession.TryRetainClientWorldLoad())
-				return UnitTestResult.Fail("Connected client could not retain its world-load role");
-
-			MultiplayerSession.InSession = false;
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsClient
-			    || !MultiplayerSession.IsClientWorldLoadRetained)
-				return UnitTestResult.Fail("Transport disconnect released logical client authority");
-			if (GameClient.ShouldTransitionToDisconnected(ClientState.LoadingWorld)
-			    || GameClient.ShouldTransitionToDisconnected(ClientState.Error)
-			    || !GameClient.ShouldTransitionToDisconnected(ClientState.Connected))
-				return UnitTestResult.Fail("Disconnect callback overwrote a terminal client state");
-
-			MultiplayerSession.ReleaseClientWorldLoad();
-			if (MultiplayerSession.InSession || MultiplayerSession.IsClient)
-				return UnitTestResult.Fail("Final world-load exit retained client authority");
-			return UnitTestResult.Pass("World-load authority spans transport restart and has an explicit exit");
-		}
-		finally
-		{
-			MultiplayerSession.ReleaseClientWorldLoad();
-			MultiplayerSession.IsHost = previousHost;
-			MultiplayerSession.InSession = previousTransport || previousRetention;
-			if (previousRetention)
-				MultiplayerSession.TryRetainClientWorldLoad();
-			MultiplayerSession.InSession = previousTransport;
-		}
-	}
-
 	[UnitTest(name: "Authority NetId overrides always enter the lifecycle journal", category: "Networking")]
 	public static UnitTestResult AuthorityOverrideOwnsLifecycle()
 	{
@@ -103,7 +44,7 @@ public static class WorldLoadAuthorityTests
 		NetworkIdentity client = clientObject.AddComponent<NetworkIdentity>();
 		try
 		{
-			MultiplayerSession.IsHost = false;
+			MultiplayerSession.SetTransportHost(false);
 			MultiplayerSession.InSession = false;
 			if (!authority.OverrideNetId(oldId))
 				return UnitTestResult.Fail("Standalone identity override failed");
@@ -131,7 +72,7 @@ public static class WorldLoadAuthorityTests
 			Object.DestroyImmediate(clientObject);
 			NetworkIdentityRegistry.RestoreLifecycleRevisionStateForTests(
 				originalLifecycle, originalAuthorityRevision);
-			MultiplayerSession.IsHost = previousHost;
+			MultiplayerSession.SetTransportHost(previousHost);
 			MultiplayerSession.InSession = previousTransport;
 		}
 	}

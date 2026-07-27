@@ -8,7 +8,7 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.Build
 {
-	public sealed class BuildRequestPacket : IPacket, IClientRelayable
+	public sealed class BuildRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public BuildOperationId OperationId;
 		public string PrefabID = string.Empty;

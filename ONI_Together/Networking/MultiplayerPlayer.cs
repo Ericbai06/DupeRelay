@@ -55,7 +55,7 @@ public class MultiplayerPlayer
 		DropConnectionQueues(Connection);
 		Connection = connection;
 		ConnectionGeneration++;
-		ResetRemoteAuthority();
+		ResetRemoteConnectionState();
 		return ConnectionGeneration;
 	}
 
@@ -73,7 +73,7 @@ public class MultiplayerPlayer
 		DropConnectionQueues(Connection);
 		Connection = null;
 		ConnectionGeneration++;
-		ResetRemoteAuthority();
+		ResetRemoteConnectionState();
 		return true;
 	}
 
@@ -149,7 +149,7 @@ public class MultiplayerPlayer
 		_saveTransferToken = string.Empty;
 	}
 
-	private void ResetRemoteAuthority()
+	private void ResetRemoteConnectionState()
 	{
 		if (PlayerId != MultiplayerSession.HostUserID)
 		{

@@ -9,7 +9,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.Tools.Attack;
 
-public class AttackToolPacket : IPacket, IClientRelayable, ISenderBoundRelay
+public class AttackToolPacket : IPacket, IClientRelayable, IDeterministicGameCommand, ISenderBoundRelay
 {
     private ulong        SenderId = MultiplayerSession.LocalUserID;
     private Vector2         Min;

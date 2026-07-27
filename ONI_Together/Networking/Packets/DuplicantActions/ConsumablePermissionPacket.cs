@@ -6,7 +6,7 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.DuplicantActions
 {
-    public class ConsumablePermissionPacket : IPacket, IClientRelayable
+    public class ConsumablePermissionPacket : IPacket, IClientRelayable, IDeterministicGameCommand
     {
         private TableRow.RowType         RowType;
         private string                   ConsumableID;

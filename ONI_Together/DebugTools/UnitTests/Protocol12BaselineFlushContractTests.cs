@@ -100,7 +100,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool clearsNew;
 			try
 			{
-				MultiplayerSession.IsHost = false;
+				MultiplayerSession.SetTransportHost(false);
 				MultiplayerSession.InSession = true;
 				snapshot.SetValue(null, 41L);
 				generation.SetValue(null, 41L);
@@ -117,7 +117,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				snapshot.SetValue(null, originalSnapshot);
 				generation.SetValue(null, originalGeneration);
 				applied.SetValue(null, originalApplied);
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.InSession = originalSession;
 			}
 			return preservesSame && clearsNew

@@ -4,7 +4,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 {
-	public sealed class CryoTankActivationRequestPacket : IPacket, IClientRelayable
+	public sealed class CryoTankActivationRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public int TargetNetId;
 

@@ -8,7 +8,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DuplicantActions;
 
-public sealed class SkillHatRequestPacket : IPacket, IClientRelayable
+public sealed class SkillHatRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 {
 	internal const int MaxHatIdLength = 256;
 	public int NetId;

@@ -5,7 +5,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DuplicantActions;
 
-public sealed class SkillMasteryRequestPacket : IPacket, IClientRelayable
+public sealed class SkillMasteryRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 {
 	internal const int MaxSkillIdLength = 256;
 	public int NetId;

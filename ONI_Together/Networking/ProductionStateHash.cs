@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using ONI_Together.Misc;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.DLC.SpacedOut;
 using ONI_Together.Patches.DLC.SpacedOut;
 using UnityEngine;
@@ -21,6 +22,7 @@ namespace ONI_Together.Networking
 		Storage = 8,
 		ClusterRocket = 16,
 		SceneEntities = 32,
+		EntityGameplayState = 64,
 	}
 
 	public sealed class ProductionStateHashes
@@ -32,6 +34,7 @@ namespace ONI_Together.Networking
 		public byte[] Storage = NewHash();
 		public byte[] ClusterRocket = NewHash();
 		public byte[] SceneEntities = NewHash();
+		public byte[] EntityGameplayState = NewHash();
 
 		public ProductionDesyncDomain DifferentDomains(ProductionStateHashes other)
 		{
@@ -44,6 +47,8 @@ namespace ONI_Together.Networking
 			if (!Storage.SequenceEqual(other.Storage)) result |= ProductionDesyncDomain.Storage;
 			if (!ClusterRocket.SequenceEqual(other.ClusterRocket)) result |= ProductionDesyncDomain.ClusterRocket;
 			if (!SceneEntities.SequenceEqual(other.SceneEntities)) result |= ProductionDesyncDomain.SceneEntities;
+			if (!EntityGameplayState.SequenceEqual(other.EntityGameplayState))
+				result |= ProductionDesyncDomain.EntityGameplayState;
 			return result;
 		}
 
@@ -56,6 +61,7 @@ namespace ONI_Together.Networking
 			writer.Write(Storage);
 			writer.Write(ClusterRocket);
 			writer.Write(SceneEntities);
+			writer.Write(EntityGameplayState);
 		}
 
 		internal static ProductionStateHashes Deserialize(BinaryReader reader)
@@ -68,6 +74,7 @@ namespace ONI_Together.Networking
 				Storage = ReadHash(reader),
 				ClusterRocket = ReadHash(reader),
 				SceneEntities = ReadHash(reader),
+				EntityGameplayState = ReadHash(reader),
 			};
 			result.Validate();
 			return result;
@@ -76,7 +83,8 @@ namespace ONI_Together.Networking
 		internal void Validate()
 		{
 			if (!Valid(Grid) || !Valid(EntityLifecycle) || !Valid(WorldMembership)
-			    || !Valid(Storage) || !Valid(ClusterRocket) || !Valid(SceneEntities))
+			    || !Valid(Storage) || !Valid(ClusterRocket) || !Valid(SceneEntities)
+			    || !Valid(EntityGameplayState))
 				throw new InvalidDataException("Invalid production state hash payload");
 		}
 
@@ -93,7 +101,8 @@ namespace ONI_Together.Networking
 		private const ProductionDesyncDomain AllDomains =
 			ProductionDesyncDomain.Grid | ProductionDesyncDomain.EntityLifecycle
 				| ProductionDesyncDomain.WorldMembership | ProductionDesyncDomain.Storage
-				| ProductionDesyncDomain.ClusterRocket | ProductionDesyncDomain.SceneEntities;
+				| ProductionDesyncDomain.ClusterRocket | ProductionDesyncDomain.SceneEntities
+				| ProductionDesyncDomain.EntityGameplayState;
 	}
 
 	internal static class ProductionStateHash
@@ -126,6 +135,9 @@ namespace ONI_Together.Networking
 
 		internal static ProductionStateHashes CaptureCurrent()
 		{
+			if (!DeterministicEntityRegistry.ReconcileAll())
+				throw new InvalidOperationException(
+					"Gameplay entity identity reconciliation failed before state hashing");
 			NetworkIdentity[] identities = NetworkIdentityRegistry.AllIdentities
 				.Where(IsHashable).OrderBy(identity => identity.NetId).ToArray();
 			return new ProductionStateHashes
@@ -136,8 +148,16 @@ namespace ONI_Together.Networking
 				Storage = HashStorage(identities),
 				ClusterRocket = HashClusterRocket(identities),
 				SceneEntities = HashSceneEntities(),
+				EntityGameplayState = HashEntityGameplayState(identities),
 			};
 		}
+
+		private static byte[] HashEntityGameplayState(NetworkIdentity[] identities)
+			=> Hash(writer =>
+			{
+				DeterministicSerializedStateHash.Write(writer, identities);
+				DeterministicSerializedStateHash.WriteRootObject(writer, Research.Instance);
+			});
 
 		private static byte[] HashSceneEntities()
 		{
@@ -160,7 +180,7 @@ namespace ONI_Together.Networking
 		{
 			NetworkIdentity identity = entity.GetComponent<NetworkIdentity>();
 			return new SceneEntityRecord(
-				entity.PrefabTag.GetHashCode(),
+				DeterministicEntityRegistry.StablePrefabHash(entity),
 				identity?.NetId ?? 0,
 				entity.gameObject.GetMyWorldId(),
 				Grid.PosToCell(entity.transform.position));
@@ -220,7 +240,9 @@ namespace ONI_Together.Networking
 		{
 			live.TryGetValue(entry.NetId, out NetworkIdentity identity);
 			writer.Write(entry.NetId);
-			writer.Write(identity == null ? 0 : identity.gameObject.PrefabID().GetHashCode());
+			writer.Write(identity == null
+				? 0
+				: DeterministicEntityRegistry.StablePrefabHash(identity.gameObject));
 			writer.Write(identity != null && identity.gameObject.activeSelf);
 			writer.Write(entry.Revision);
 			writer.Write(entry.Tombstoned);
@@ -230,7 +252,7 @@ namespace ONI_Together.Networking
 		private static void WriteUnexpectedLifecycle(BinaryWriter writer, NetworkIdentity identity)
 		{
 			writer.Write(identity.NetId);
-			writer.Write(identity.gameObject.PrefabID().GetHashCode());
+			writer.Write(DeterministicEntityRegistry.StablePrefabHash(identity.gameObject));
 			writer.Write(identity.gameObject.activeSelf);
 			writer.Write(0UL);
 			writer.Write(false);
@@ -307,7 +329,7 @@ namespace ONI_Together.Networking
 			writer.Write(item.GetComponent<NetworkIdentity>()?.NetId ?? 0);
 			writer.Write(linkedNetId);
 			writer.Write(linkedIndex);
-			writer.Write(item.PrefabID().GetHashCode());
+			writer.Write(DeterministicEntityRegistry.StablePrefabHash(item));
 			writer.Write(NormalizeFloatBits(primary?.Mass ?? 0f));
 			writer.Write(NormalizeFloatBits(primary?.Temperature ?? 0f));
 			writer.Write(primary?.DiseaseIdx ?? byte.MaxValue);

@@ -282,12 +282,7 @@ namespace ONI_Together.Networking.Packets.Core
 		}
 
 		internal static bool IsDeterministicCommand(IPacket packet)
-			=> packet is IClientRelayable
-			   && packet is not PlayerCursorPacket
-			   && packet is not ChatMessagePacket
-			   && packet is not TrailPointsPacket
-			   && packet is not TrailDeletePacket
-			   && packet is not PingPacket;
+			=> packet is IDeterministicGameCommand;
 
 		private static void KickSender(ulong senderId)
 		{

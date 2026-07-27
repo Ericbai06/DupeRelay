@@ -132,7 +132,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				NetworkConfig.TransportPacketSender = sender;
 				NetworkConfig.TransportServer = server;
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				MultiplayerSession.InSession = true;
 				MultiplayerSession.HostUserID = 1;
 				MultiplayerSession.ConnectedPlayers.Clear();
@@ -157,7 +157,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				ProtocolRejectionBarrier.Reset();
 				NetworkConfig.TransportPacketSender = originalSender;
 				NetworkConfig.TransportServer = originalServer;
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.InSession = originalSession;
 				MultiplayerSession.HostUserID = originalHostId;
 				MultiplayerSession.ConnectedPlayers.Clear();

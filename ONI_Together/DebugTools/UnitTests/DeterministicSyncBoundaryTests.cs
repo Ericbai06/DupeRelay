@@ -26,7 +26,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				DeterministicSimulation.Reset();
 				MultiplayerSession.InSession = true;
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				DeterministicBaseline baseline =
 					Protocol12DeterministicFixture.CreateBaseline(tick: 4);
 				var invalidBaseline = new DeterministicBaseline(
@@ -54,7 +54,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				DeterministicSimulation.Reset();
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.InSession = originalSession;
 			}
 		}
@@ -76,11 +76,11 @@ namespace ONI_Together.DebugTools.UnitTests
 				MultiplayerSession.InSession = true;
 				_shimRandomState = CreateRandomState(0x13572468);
 				UnityEngine.Random.State expectedInterfaceState = _shimRandomState;
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				DeterministicSimulation.StartHost(0x24681357UL, 0);
 				DeterministicBaseline baseline = DeterministicSimulation.CaptureBaseline();
 				DeterministicSimulation.Reset();
-				MultiplayerSession.IsHost = false;
+				MultiplayerSession.SetTransportHost(false);
 				bool applied = DeterministicSimulation.ApplyBaseline(1, baseline);
 				bool committed = DeterministicSimulation.CommitBaseline(1);
 				DeterministicSimulation.ObserveHostOpinion(
@@ -114,7 +114,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				DeterministicSimulation.Reset();
 				_shimRandomState = originalRandomState;
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.InSession = originalSession;
 				harmony.UnpatchAll(harmony.Id);
 			}

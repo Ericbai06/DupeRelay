@@ -56,7 +56,7 @@ namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 		}
 	}
 
-	public sealed class OutfitTemplateMutationRequestPacket : IPacket, IClientRelayable
+	public sealed class OutfitTemplateMutationRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public OutfitTemplateMutationData Data = new();
 

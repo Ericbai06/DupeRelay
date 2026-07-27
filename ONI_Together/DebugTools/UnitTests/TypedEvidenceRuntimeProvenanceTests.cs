@@ -22,7 +22,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				TypedEvidenceRuntimeContext.Reset();
-				MultiplayerSession.IsHost = previous;
+				MultiplayerSession.SetTransportHost(previous);
 			}
 		}
 
@@ -45,7 +45,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				TypedEvidenceRuntimeContext.Reset();
-				MultiplayerSession.IsHost = previous;
+				MultiplayerSession.SetTransportHost(previous);
 			}
 		}
 
@@ -64,7 +64,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				TypedEvidenceRuntimeContext.Reset();
-				MultiplayerSession.IsHost = previous;
+				MultiplayerSession.SetTransportHost(previous);
 			}
 		}
 
@@ -88,7 +88,7 @@ namespace ONI_Together.DebugTools.UnitTests
 
 		private static void Configure(bool isHost)
 		{
-			MultiplayerSession.IsHost = isHost;
+			MultiplayerSession.SetTransportHost(isHost);
 			TypedEvidenceRuntimeContext.Configure(new TypedEvidenceContextSnapshot
 			{
 				RunId = "run:phase-provenance",

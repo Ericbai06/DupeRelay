@@ -5,7 +5,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 {
-	public sealed class TemporalTearRequestPacket : IPacket, IClientRelayable
+	public sealed class TemporalTearRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public int OpenerNetId;
 

@@ -84,7 +84,7 @@ public static partial class SaveHelper
 		if (!GameClient.BeginWorldLoadReconnect())
 		{
 			ShowMessageAndReturnToMainMenu(
-				"Could not preserve client authority while loading the host world.");
+				"Could not enter deterministic client world-load mode.");
 			return;
 		}
 		GameClient.CacheCurrentServer();
@@ -471,7 +471,7 @@ public static partial class SaveHelper
 		if (!GameClient.BeginWorldLoadReconnect())
 		{
 			ShowMessageAndReturnToMainMenu(
-				"Could not preserve client authority while loading the host world.");
+				"Could not enter deterministic client world-load mode.");
 			return;
 		}
 		GameClient.CacheCurrentServer();

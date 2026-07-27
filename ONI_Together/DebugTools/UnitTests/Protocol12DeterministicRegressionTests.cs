@@ -36,7 +36,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				MultiplayerSession.InSession = true;
 				DeterministicSimulation.Reset();
-				MultiplayerSession.IsHost = false;
+				MultiplayerSession.SetTransportHost(false);
 				DeterministicBaseline baseline =
 					Protocol12DeterministicFixture.CreateBaseline(tick: 4);
 
@@ -53,7 +53,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				DeterministicSimulation.Reset();
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.InSession = originalSession;
 			}
 		}
@@ -68,7 +68,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				DeterministicSimulation.Reset();
 				MultiplayerSession.InSession = true;
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				DeterministicSimulation.ApplyBaseline(
 					1, Protocol12DeterministicFixture.CreateBaseline());
 
@@ -88,7 +88,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				DeterministicSimulation.Reset();
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.InSession = originalSession;
 			}
 		}
@@ -152,7 +152,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool originalHost = MultiplayerSession.IsTransportHost;
 			try
 			{
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				DeterministicSimulation.ApplyBaseline(
 					1, Protocol12DeterministicFixture.CreateBaseline(tick: 5));
 				DeterministicSimulation.RegisterClientBaselineTick(41, 2);
@@ -172,7 +172,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				DeterministicSimulation.Reset();
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 			}
 		}
 
@@ -206,7 +206,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			ulong originalHostId = MultiplayerSession.HostUserID;
 			try
 			{
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				MultiplayerSession.HostUserID = 71;
 
 				// When
@@ -228,7 +228,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				MultiplayerSession.HostUserID = originalHostId;
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 			}
 		}
 

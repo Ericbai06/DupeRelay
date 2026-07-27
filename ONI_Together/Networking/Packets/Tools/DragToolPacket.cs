@@ -14,7 +14,7 @@ using static STRINGS.INPUT_BINDINGS;
 
 namespace ONI_Together.Networking.Packets.Tools
 {
-	public abstract class DragToolPacket : IPacket, IBulkablePacket, IClientRelayable
+	public abstract class DragToolPacket : IPacket, IBulkablePacket, IClientRelayable, IDeterministicGameCommand
 	{
 		internal const int MaxFilterCount = 256;
 		private const int MaxFilterNameLength = 256;

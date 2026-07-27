@@ -13,7 +13,7 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.World.Buildings
 {
-	internal class UserNameableChangePacket : IPacket, IClientRelayable
+	internal class UserNameableChangePacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public int NetId;
 		public string NewName;

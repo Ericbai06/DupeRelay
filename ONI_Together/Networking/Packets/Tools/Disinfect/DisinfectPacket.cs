@@ -1,8 +1,9 @@
-﻿using Shared.Profiling;
+﻿using Shared.Interfaces.Networking;
+using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.Disinfect
 {
-    public class DisinfectPacket : DragToolPacket
+    public class DisinfectPacket : DragToolPacket, IDeterministicGameCommand
     {
         public DisinfectPacket()
         {

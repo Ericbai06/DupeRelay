@@ -225,8 +225,8 @@ namespace ONI_Together.Networking
 
 				if (identity.IsUnavailableForBinding
 				    || IsRegistered(identity, identity.NetId)
-				    || identity.ExpectedAuthorityNetId != 0
-				       && identity.ExpectedAuthorityNetId != netId
+				    || identity.ExpectedDeterministicNetId != 0
+				       && identity.ExpectedDeterministicNetId != netId
 				    || identity.gameObject.PrefabID().GetHashCode() != prefabHash)
 					continue;
 				if (worldId >= 0 && (identity.gameObject.GetMyWorld()?.id ?? -1) != worldId)
@@ -345,7 +345,7 @@ namespace ONI_Together.Networking
 				if (identity.IsNullOrDestroyed() || identity.gameObject.IsNullOrDestroyed()
 				    || identity.IsUnavailableForBinding
 				    || IsRegistered(identity, identity.NetId)
-				    || identity.ExpectedAuthorityNetId != netId
+				    || identity.ExpectedDeterministicNetId != netId
 				    || identity.gameObject.PrefabID().GetHashCode() != prefabHash
 				    || worldId >= 0 && (identity.gameObject.GetMyWorld()?.id ?? -1) != worldId)
 					continue;
@@ -378,7 +378,7 @@ namespace ONI_Together.Networking
 					continue;
 				}
 				if (!ShouldPruneUnassigned(
-					    identity.ExpectedAuthorityNetId,
+					    identity.ExpectedDeterministicNetId,
 					    identity.RequiresExistingBinding,
 					    now - entry.Value, maximumAgeSeconds))
 					continue;
@@ -393,9 +393,9 @@ namespace ONI_Together.Networking
 			=> lifecyclePruneFrozen = frozen;
 
 		internal static bool ShouldPruneUnassigned(
-			int expectedAuthorityNetId, bool requiresExistingBinding,
+			int expectedDeterministicNetId, bool requiresExistingBinding,
 			float ageSeconds, float maximumAgeSeconds)
-			=> expectedAuthorityNetId == 0 && !requiresExistingBinding
+			=> expectedDeterministicNetId == 0 && !requiresExistingBinding
 			   && ageSeconds >= maximumAgeSeconds;
 
 		internal static bool IsAvailableBindingCandidate(GameObject gameObject)

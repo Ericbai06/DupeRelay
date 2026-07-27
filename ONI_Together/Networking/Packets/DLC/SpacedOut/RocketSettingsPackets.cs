@@ -94,7 +94,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 	}
 
 	public sealed class RocketSettingsRequestPacket :
-		IPacket, IClientRelayable
+		IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public RocketSettingsPacketData Data = new();
 

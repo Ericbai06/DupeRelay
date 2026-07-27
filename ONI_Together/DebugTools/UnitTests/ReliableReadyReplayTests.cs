@@ -179,7 +179,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				NetworkConfig.TransportPacketSender = sender;
 				PacketSender.ResetSessionState();
 				MultiplayerSession.ConnectedPlayers.Clear();
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				var client = new MultiplayerPlayer(2);
 				client.BeginConnection(new object());
 				client.ProtocolVerified = true;
@@ -206,7 +206,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				MultiplayerSession.ConnectedPlayers.Clear();
 				foreach (var pair in originalPlayers)
 					MultiplayerSession.ConnectedPlayers.Add(pair.Key, pair.Value);
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				NetworkConfig.TransportPacketSender = originalSender;
 			}
 		}
@@ -226,7 +226,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				var host = new MultiplayerPlayer(1);
 				host.BeginConnection(new object());
 				MultiplayerSession.ConnectedPlayers.Add(1, host);
-				MultiplayerSession.IsHost = false;
+				MultiplayerSession.SetTransportHost(false);
 				ReadyManager.TryBeginClientSnapshot(generation);
 				GameClient.BeginReadyAcceptanceWait(99, generation);
 				ReplayProbePacket.Applied = 0;
@@ -272,7 +272,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				    || sender.Packets[3] is not ReadyReplayAppliedPacket
 				    || ReplayProbePacket.Applied != 2)
 					return UnitTestResult.Fail("Client did not return exactly one proof after all apply work");
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				bool applied = PacketHandler.TryHandleIncoming(
 					PacketSender.SerializePacketForSending(sender.Packets[3]),
 					new DispatchContext(2, false, client.ConnectionGeneration));
@@ -290,7 +290,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				MultiplayerSession.ConnectedPlayers.Clear();
 				foreach (var pair in originalPlayers)
 					MultiplayerSession.ConnectedPlayers.Add(pair.Key, pair.Value);
-				MultiplayerSession.IsHost = originalHost;
+				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.HostUserID = originalHostId;
 				NetworkConfig.TransportPacketSender = originalSender;
 			}
@@ -308,7 +308,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			PacketSender.ResetSessionState();
 			PacketHandler.ResetSessionState();
 			MultiplayerSession.ConnectedPlayers.Clear();
-			MultiplayerSession.IsHost = true;
+			MultiplayerSession.SetTransportHost(true);
 			MultiplayerSession.HostUserID = 1;
 			client = new MultiplayerPlayer(2);
 			client.BeginConnection(new object());

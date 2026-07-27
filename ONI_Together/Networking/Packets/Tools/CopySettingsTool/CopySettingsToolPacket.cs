@@ -6,7 +6,7 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.CopySettingsTool;
 
-public class CopySettingsToolPacket : IPacket, IClientRelayable
+public class CopySettingsToolPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 {
     private int NetID;
     private int Cell;

@@ -238,7 +238,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				ReadyManager.ResetSessionState();
 				NetworkConfig.TransportServer = server;
 				MultiplayerSession.HostUserID = 1;
-				MultiplayerSession.IsHost = true;
+				MultiplayerSession.SetTransportHost(true);
 				MultiplayerSession.ConnectedPlayers.Clear();
 				var player = new MultiplayerPlayer(2);
 				player.BeginConnection(new object());
@@ -275,7 +275,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			NetworkConfig.TransportServer = server;
 			PacketSender.ResetSessionState();
 			MultiplayerSession.HostUserID = 1;
-			MultiplayerSession.IsHost = true;
+			MultiplayerSession.SetTransportHost(true);
 			MultiplayerSession.ConnectedPlayers.Clear();
 			AddReadyPlayer(2);
 		}
@@ -300,7 +300,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			foreach (var pair in players)
 				MultiplayerSession.ConnectedPlayers.Add(pair.Key, pair.Value);
 			MultiplayerSession.HostUserID = hostId;
-			MultiplayerSession.IsHost = isHost;
+			MultiplayerSession.SetTransportHost(isHost);
 			NetworkConfig.TransportPacketSender = sender;
 			NetworkConfig.TransportServer = server;
 		}

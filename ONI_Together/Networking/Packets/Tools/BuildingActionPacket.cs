@@ -14,7 +14,7 @@ namespace ONI_Together.Networking.Packets.Tools
 		CancelConstruct = 3,
 	}
 
-	public sealed class BuildingActionPacket : IPacket, IClientRelayable,
+	public sealed class BuildingActionPacket : IPacket, IClientRelayable, IDeterministicGameCommand,
 		ISenderBoundRelay
 	{
 		public static bool ProcessingIncoming;

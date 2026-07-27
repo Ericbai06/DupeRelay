@@ -116,20 +116,14 @@ namespace ONI_Together.Networking
 			using var _ = Profiler.Scope();
 
 			_cachedConnectionInfo = null;
-			MultiplayerSession.ReleaseClientWorldLoad();
 		}
 
 		internal static bool BeginWorldLoadReconnect()
 		{
-			if (!MultiplayerSession.TryRetainClientWorldLoad())
+			if (!MultiplayerSession.IsClient)
 				return false;
 			SetState(ClientState.LoadingWorld);
 			return true;
-		}
-
-		internal static void EndWorldLoadReconnect()
-		{
-			MultiplayerSession.ReleaseClientWorldLoad();
 		}
 
 		internal static bool ShouldTransitionToDisconnected(ClientState state)
@@ -204,7 +198,6 @@ namespace ONI_Together.Networking
 
 			if (showLoadingScreen)
 			{
-				EndWorldLoadReconnect();
 				SessionStateReset.Reset();
 				ChatScreen.Show();
 			}

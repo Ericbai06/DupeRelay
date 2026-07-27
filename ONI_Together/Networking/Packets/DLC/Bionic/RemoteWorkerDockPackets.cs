@@ -5,7 +5,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.Bionic
 {
-	public sealed class RemoteWorkerDockSelectionRequestPacket : IPacket, IClientRelayable
+	public sealed class RemoteWorkerDockSelectionRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public int TerminalNetId;
 		public int ExpectedDockNetId;

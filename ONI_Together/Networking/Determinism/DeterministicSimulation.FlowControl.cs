@@ -7,9 +7,10 @@ namespace ONI_Together.Networking.Determinism
 {
 	internal static partial class DeterministicSimulation
 	{
-		internal const int MaxCatchUpTicksPerFrame = 4;
-		internal const int MaxHostLeadTicks = 6;
-		internal const int MaxBufferedHostOpinionTicks = 64;
+			internal const int MaxCatchUpTicksPerFrame = 4;
+			internal const int MaxHostLeadTicks = 6;
+			internal const int MaxBufferedHostOpinionTicks = 64;
+			internal const float ProtocolSimulationDeltaTime = 0.2f;
 
 		private static readonly Dictionary<ulong, long> ClientAcknowledgedTicks = new();
 		private static float _simulationDeltaTime;
@@ -177,11 +178,11 @@ namespace ONI_Together.Networking.Determinism
 			return true;
 		}
 
-		private static bool TrySetSimulationDeltaTime(float localDeltaTime)
+		private static bool TrySetSimulationDeltaTime(float _)
 		{
 			if (MultiplayerSession.IsTransportHost)
 			{
-				_simulationDeltaTime = Mathf.Clamp(localDeltaTime, 0f, 0.2f);
+				_simulationDeltaTime = ProtocolSimulationDeltaTime;
 				_simulationTimeCommitted = false;
 				return true;
 			}

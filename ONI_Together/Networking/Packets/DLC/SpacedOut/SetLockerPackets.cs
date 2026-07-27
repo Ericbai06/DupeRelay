@@ -5,7 +5,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 {
-	public sealed class SetLockerRequestPacket : IPacket, IClientRelayable
+	public sealed class SetLockerRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public int TargetNetId;
 		public bool ExpectedPending;

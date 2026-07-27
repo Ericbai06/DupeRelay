@@ -6,7 +6,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.Tools.Dig
 {
-    public class DiggablePacket : IPacket, IClientRelayable
+    public class DiggablePacket : IPacket, IClientRelayable, IDeterministicGameCommand
     {
         /// <summary>
         /// Gets a value indicating whether incoming messages are currently being processed.

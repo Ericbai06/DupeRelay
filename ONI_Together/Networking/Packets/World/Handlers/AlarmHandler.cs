@@ -18,12 +18,6 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 			NetworkingHash.ForConfigKey("AlarmPause"),
 			NetworkingHash.ForConfigKey("AlarmZoom"),
 			NetworkingHash.ForConfigKey("AlarmType"),
-			// Legacy hash names (from OnCopySettings patch)
-			NetworkingHash.ForConfigKey("AlarmNotificationName"),
-			NetworkingHash.ForConfigKey("AlarmNotificationTooltip"),
-			NetworkingHash.ForConfigKey("AlarmNotificationType"),
-			NetworkingHash.ForConfigKey("AlarmPauseOnNotify"),
-			NetworkingHash.ForConfigKey("AlarmZoomOnNotify"),
 		};
 
 		public int[] SupportedConfigHashes => _hashes;
@@ -37,8 +31,7 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 
 			int hash = packet.ConfigHash;
 
-			// Name (both old and new hash)
-			if (hash == NetworkingHash.ForConfigKey("AlarmName") || hash == NetworkingHash.ForConfigKey("AlarmNotificationName"))
+			if (hash == NetworkingHash.ForConfigKey("AlarmName"))
 			{
 				if (packet.ConfigType == BuildingConfigType.String
 				    && (packet.StringValue?.Length ?? 0) <= 256)
@@ -50,8 +43,7 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 				}
 			}
 
-			// Tooltip (both old and new hash)
-			if (hash == NetworkingHash.ForConfigKey("AlarmTooltip") || hash == NetworkingHash.ForConfigKey("AlarmNotificationTooltip"))
+			if (hash == NetworkingHash.ForConfigKey("AlarmTooltip"))
 			{
 				if (packet.ConfigType == BuildingConfigType.String)
 				{
@@ -62,8 +54,7 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 				}
 			}
 
-			// Pause (both old and new hash)
-			if (hash == NetworkingHash.ForConfigKey("AlarmPause") || hash == NetworkingHash.ForConfigKey("AlarmPauseOnNotify"))
+			if (hash == NetworkingHash.ForConfigKey("AlarmPause"))
 			{
 				if (packet.ConfigType != BuildingConfigType.Boolean
 				    || !BuildingConfigPacket.IsBooleanValue(packet.Value))
@@ -74,8 +65,7 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 				return true;
 			}
 
-			// Zoom (both old and new hash)
-			if (hash == NetworkingHash.ForConfigKey("AlarmZoom") || hash == NetworkingHash.ForConfigKey("AlarmZoomOnNotify"))
+			if (hash == NetworkingHash.ForConfigKey("AlarmZoom"))
 			{
 				if (packet.ConfigType != BuildingConfigType.Boolean
 				    || !BuildingConfigPacket.IsBooleanValue(packet.Value))
@@ -86,8 +76,7 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 				return true;
 			}
 
-			// Type (both old and new hash)
-			if (hash == NetworkingHash.ForConfigKey("AlarmType") || hash == NetworkingHash.ForConfigKey("AlarmNotificationType"))
+			if (hash == NetworkingHash.ForConfigKey("AlarmType"))
 			{
 				if (packet.ConfigType != BuildingConfigType.Float
 				    || !BuildingConfigPacket.IsIntegralValue(packet.Value)

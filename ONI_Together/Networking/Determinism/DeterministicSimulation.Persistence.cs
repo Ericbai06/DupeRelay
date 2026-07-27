@@ -17,6 +17,7 @@ namespace ONI_Together.Networking.Determinism
 			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
 				baseline.NextNetId, baseline.NextLifecycleRevision);
 			HostOpinions.Clear();
+			HostOpinionHistory.Clear();
 			_lastRandomHash = _random.StateHash;
 			_pendingBaselineGeneration = 0;
 			_activeBaselineGeneration = 0;

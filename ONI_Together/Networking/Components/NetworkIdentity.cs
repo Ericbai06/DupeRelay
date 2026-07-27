@@ -27,7 +27,7 @@ namespace ONI_Together.Networking.Components
 		[SkipSaveFileSerialization]
 		internal ulong LifecycleRevision;
 		[SkipSaveFileSerialization]
-		internal int ExpectedAuthorityNetId;
+		internal int ExpectedDeterministicNetId;
 		[SkipSaveFileSerialization]
 		internal bool RequiresExistingBinding;
 
@@ -40,7 +40,7 @@ namespace ONI_Together.Networking.Components
 			internal readonly int NetId;
 			internal readonly bool IsRegistered;
 			internal readonly ulong LifecycleRevision;
-			internal readonly int ExpectedAuthorityNetId;
+			internal readonly int ExpectedDeterministicNetId;
 			internal readonly bool RequiresExistingBinding;
 
 			internal BindingState(NetworkIdentity identity)
@@ -48,7 +48,7 @@ namespace ONI_Together.Networking.Components
 				NetId = identity.NetId;
 				IsRegistered = identity.IsRegistered;
 				LifecycleRevision = identity.LifecycleRevision;
-				ExpectedAuthorityNetId = identity.ExpectedAuthorityNetId;
+				ExpectedDeterministicNetId = identity.ExpectedDeterministicNetId;
 				RequiresExistingBinding = identity.RequiresExistingBinding;
 			}
 		}
@@ -71,7 +71,7 @@ namespace ONI_Together.Networking.Components
 			if (gameObject.IsNullOrDestroyed()
 			    || !gameObject.TryGetComponent<KPrefabID>(out var prefabIdentity))
 				return false;
-			prefabHash = prefabIdentity.PrefabTag.GetHashCode();
+			prefabHash = DeterministicEntityRegistry.StablePrefabHash(prefabIdentity);
 			return ShouldRegisterLifecycleObject(true, prefabHash);
 		}
 
@@ -216,7 +216,7 @@ namespace ONI_Together.Networking.Components
 			LifecycleRevision = ownsLifecycle
 				? NetworkIdentityRegistry.BeginLifecycle(netIdOverride)
 				: NetworkIdentityRegistry.GetLastLifecycleRevision(netIdOverride);
-			ExpectedAuthorityNetId = 0;
+			ExpectedDeterministicNetId = 0;
 			NetworkIdentityRegistry.UntrackUnassigned(this);
 			if (previousId != 0 && previousId != netIdOverride)
 				NetworkIdentityRegistry.Unregister(this, previousId);
@@ -251,7 +251,7 @@ namespace ONI_Together.Networking.Components
 			NetId = state.NetId;
 			IsRegistered = state.IsRegistered;
 			LifecycleRevision = state.LifecycleRevision;
-			ExpectedAuthorityNetId = state.ExpectedAuthorityNetId;
+			ExpectedDeterministicNetId = state.ExpectedDeterministicNetId;
 			RequiresExistingBinding = state.RequiresExistingBinding;
 		}
 
@@ -275,7 +275,7 @@ namespace ONI_Together.Networking.Components
 			registrationRetryScheduled = false;
 			RequiresExistingBinding = false;
 			LifecycleRevision = 0;
-			ExpectedAuthorityNetId = 0;
+			ExpectedDeterministicNetId = 0;
 			//DebugConsole.Log($"[NetworkIdentity] Unregistered NetId {NetId} for {gameObject.name}");
 			base.OnCleanUp();
 		}

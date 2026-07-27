@@ -4,7 +4,7 @@ using System.IO;
 
 namespace ONI_Together.Networking.Packets.Social
 {
-	public sealed class ScheduleAddPacket : IPacket, IClientRelayable
+	public sealed class ScheduleAddPacket : IPacket, IClientRelayable, IDeterministicGameCommand
 	{
 		public ulong ClientRequestId;
 		public long BaseRevision;

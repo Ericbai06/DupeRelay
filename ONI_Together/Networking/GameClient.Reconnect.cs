@@ -65,7 +65,6 @@ namespace ONI_Together.Networking
 			_awaitingReadyGeneration = 0;
 			CancelWorldLoadPhase();
 			SetState(ClientState.InGame);
-			EndWorldLoadReconnect();
 #if DEBUG
 			if (MultiplayerSession.ConnectedPlayers.TryGetValue(
 				    MultiplayerSession.HostUserID, out MultiplayerPlayer host))
@@ -156,7 +155,6 @@ namespace ONI_Together.Networking
 			}
 
 			// Reset on final failure
-			EndWorldLoadReconnect();
 			_reconnectAttempt = 0;
 			_autoReconnecting = false;
 

@@ -6,7 +6,7 @@ namespace Shared.Interfaces.Networking
 	/// Without this marker, IBulkablePacket takes a direct path to the host
 	/// that skips the HostBroadcastPacket wrapper and therefore the rebroadcast.
 	/// </summary>
-	public interface IClientRelayable : IDeterministicGameCommand
+	public interface IClientRelayable
 	{
 	}
 }

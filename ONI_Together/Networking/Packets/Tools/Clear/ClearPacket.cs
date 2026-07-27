@@ -1,8 +1,9 @@
-﻿using Shared.Profiling;
+﻿using Shared.Interfaces.Networking;
+using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.Clear
 {
-	public class ClearPacket : DragToolPacket
+	public class ClearPacket : DragToolPacket, IDeterministicGameCommand
 	{
 		public ClearPacket()
 		{
