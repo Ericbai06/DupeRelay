@@ -15,7 +15,7 @@ namespace ONI_Together.Patches.World.SideScreen
 	/// </summary>
 	public static class SideScreenSyncHelper
 	{
-		public static void SyncSliderChange(Component target, float value, int sliderIndex = 0)
+			public static void SyncSliderChange(GameObject target, float value, int sliderIndex = 0)
 		{
 			using var _ = Profiler.Scope();
 
@@ -23,21 +23,21 @@ namespace ONI_Together.Patches.World.SideScreen
 			if (!MultiplayerSession.InSession) return;
 			if (target == null) return;
 
-			var identity = target.gameObject.AddOrGet<NetworkIdentity>();
+				var identity = target.AddOrGet<NetworkIdentity>();
 
-			bool indexed = target is ISliderControl;
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(target.gameObject),
+				bool indexed = target.GetComponent<ISliderControl>() != null ||
+				               target.GetSMI<ISliderControl>() != null;
+				var packet = new BuildingConfigPacket
+				{
+					NetId = identity.NetId,
+					Cell = Grid.PosToCell(target),
 				ConfigHash = NetworkingHash.ForConfigKey(indexed ? "SliderIndex" : "Slider"),
 				Value = value,
 				ConfigType = indexed ? BuildingConfigType.SliderIndex : BuildingConfigType.Float,
 				SliderIndex = sliderIndex
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+				BuildingConfigPacket.SubmitCommand(packet);
 		}
 
 		public static void SyncThresholdChange(GameObject target, float value)
@@ -66,8 +66,7 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			DebugConsole.Log($"[SideScreenSyncHelper.SyncThresholdChange] Sending packet: ConfigHash={packet.ConfigHash}, Value={value}");
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+				BuildingConfigPacket.SubmitCommand(packet);
 		}
 
 		public static void SyncThresholdDirection(GameObject target, bool activateAbove)
@@ -88,8 +87,7 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+				BuildingConfigPacket.SubmitCommand(packet);
 		}
 
 		public static void SyncCheckboxChange(GameObject target, bool value)
@@ -110,8 +108,7 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+				BuildingConfigPacket.SubmitCommand(packet);
 		}
 
 		public static void SyncCapacityChange(GameObject target, float value)
@@ -132,8 +129,7 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+				BuildingConfigPacket.SubmitCommand(packet);
 		}
 
 		public static void SyncDoorState(GameObject target, Door.ControlState state)
@@ -156,8 +152,7 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+				BuildingConfigPacket.SubmitCommand(packet);
 		}
 
         public static void SyncQueueToggleable(GameObject target, int targetIndex, bool expectedQueue)
@@ -182,8 +177,7 @@ namespace ONI_Together.Patches.World.SideScreen
 
             DebugConsole.Log($"[SideScreenSyncHelper.SyncQueueToggleable] Sending packet: ConfigHash={packet.ConfigHash}, Value={packet.Value}");
 
-            if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-            else PacketSender.SendToHost(packet);
+            BuildingConfigPacket.SubmitCommand(packet);
         }
 
         public static void SyncToggleableState(GameObject target, int targetIndex, bool buildingEnabled)
@@ -208,8 +202,7 @@ namespace ONI_Together.Patches.World.SideScreen
 
             DebugConsole.Log($"[SideScreenSyncHelper.SyncToggleableState] Sending packet: ConfigHash={packet.ConfigHash}, Value={packet.Value}");
 
-            // Only hosts sync building enabled state to clients
-            if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
+            BuildingConfigPacket.SubmitCommand(packet);
 		}
     }
 }

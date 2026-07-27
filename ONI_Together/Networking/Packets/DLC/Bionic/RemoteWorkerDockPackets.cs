@@ -121,8 +121,6 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				RemoteWorkerDockSync.TryApplyOrQueue(this);
 		}
 
 		internal bool IsWireValid()
@@ -145,8 +143,6 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 			       !WorkerOil.Present && !WorkerGunk.Present;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		private static bool IsBounded(float value, float maximum)
 			=> !float.IsNaN(value) && !float.IsInfinity(value) && value >= 0f && value <= maximum;
@@ -179,18 +175,17 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool verified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
-			if (ShouldAccept(MultiplayerSession.IsHost, context, verified) &&
-			    RemoteWorkerDockSelectionSync.TryApplyRequest(this, out RemoteWorkerDockSelectionStatePacket state))
-				PacketSender.SendToAllClients(state);
+			bool verified = PacketHandler.IsVerifiedCommandSender(context);
+			if (ShouldAccept(context, verified))
+				RemoteWorkerDockSelectionSync.TryApplyRequest(this, out _);
 		}
 
 		internal bool IsWireValid()
 			=> TerminalNetId != 0 && ExpectedDockNetId != DesiredDockNetId &&
 			   TerminalNetId != ExpectedDockNetId && TerminalNetId != DesiredDockNetId;
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+		internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
+			=> context.IsDeterministicCommand && protocolVerified;
 	}
 
 	public sealed class RemoteWorkerDockSelectionStatePacket : IPacket, IHostOnlyPacket
@@ -219,13 +214,9 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				RemoteWorkerDockSelectionSync.TryApply(this);
 		}
 
 		internal bool IsWireValid() => TerminalNetId != 0 && DockNetId != TerminalNetId && Revision > 0;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

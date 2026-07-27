@@ -19,10 +19,7 @@ namespace ONI_Together.Patches.World.SideScreen
 			return false;
 		}
 
-		internal static void Postfix(AssignmentGroupController __instance, MinionAssignablesProxy minion)
-			=> AssignmentGroupMemberSync.Broadcast(__instance, minion);
-
 		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool isApplying)
-			=> !inSession || isHost || isApplying;
+			=> !inSession || isApplying;
 	}
 }

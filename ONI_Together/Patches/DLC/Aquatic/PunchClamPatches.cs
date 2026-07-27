@@ -12,7 +12,7 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static void SendTarget(PunchClamMonitor.Instance monitor)
 		{
-			if (!MultiplayerSession.IsHostInSession || monitor == null)
+			if (monitor == null)
 				return;
 
 			int puncherNetId = EnsureNetId(monitor.gameObject);
@@ -29,23 +29,23 @@ namespace ONI_Together.Patches.DLC.Aquatic
 				ClamNetId = clamNetId,
 				HasBeenOpened = clam != null && ReadOpened(clam)
 			};
-			PacketSender.SendToAllClients(packet, PacketSendMode.ReliableImmediate);
+			_ = packet;
 		}
 
 		internal static void SendClamState(ClamHarvestable clam)
 		{
-			if (!MultiplayerSession.IsHostInSession || clam == null)
+			if (clam == null)
 				return;
 			int clamNetId = EnsureNetId(clam.gameObject);
 			if (clamNetId == 0)
 				return;
 
-			PacketSender.SendToAllClients(new PunchClamStatePacket
+			_ = new PunchClamStatePacket
 			{
 				HasClamState = true,
 				ClamNetId = clamNetId,
 				HasBeenOpened = ReadOpened(clam)
-			}, PacketSendMode.ReliableImmediate);
+			};
 		}
 
 		internal static bool TryApply(PunchClamStatePacket packet)
@@ -116,9 +116,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(PunchClamMonitor.Instance), nameof(PunchClamMonitor.Instance.SearchForClam))]
 	internal static class PunchClamSearchPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(PunchClamMonitor.Instance __instance)
 			=> PunchClamSync.SendTarget(__instance);
 	}
@@ -130,19 +127,9 @@ namespace ONI_Together.Patches.DLC.Aquatic
 			=> PunchClamSync.SendTarget(__0);
 	}
 
-	[HarmonyPatch(typeof(PunchClamOpenStates.Instance), nameof(PunchClamOpenStates.Instance.OpenClam))]
-	internal static class PunchClamOpenStatePatch
-	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-	}
-
 	[HarmonyPatch(typeof(ClamHarvestable), nameof(ClamHarvestable.PunchOpen))]
 	internal static class PunchClamGameplayPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(ClamHarvestable __instance)
 			=> PunchClamSync.SendClamState(__instance);
 	}
@@ -150,9 +137,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(ClamHarvestable), "OnCompleteWork", typeof(WorkerBase))]
 	internal static class PunchClamManualWorkPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(ClamHarvestable __instance)
 			=> PunchClamSync.SendClamState(__instance);
 	}

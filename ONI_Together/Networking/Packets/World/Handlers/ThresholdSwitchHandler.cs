@@ -23,7 +23,8 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 		{
 			using var _ = Profiler.Scope();
 
-			var thresholdSwitch = go.GetComponent<IThresholdSwitch>();
+			var thresholdSwitch = go.GetComponent<IThresholdSwitch>() ??
+			                      go.GetSMI<IThresholdSwitch>();
 			if (thresholdSwitch == null) return false;
 
 			int hash = packet.ConfigHash;

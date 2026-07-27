@@ -43,10 +43,7 @@ namespace ONI_Together.Patches.World
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost)
-				PacketSender.SendToAllClients(packet);
-			else
-				PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 		}
 	}
 }

@@ -25,14 +25,14 @@ namespace ONI_Together.Networking.Packets.World
 			LogLifecycleEvidence("revision-accepted", revision);
 			LogLifecycleEvidence("final-state", revision);
 
-			if (!ShouldApply(
-			    localIsHost: true, senderIsHost: true, entityExists: true,
+			if (!ShouldAcceptLifecycle(
+			    entityExists: true,
 			    lastRevision: Revision, incomingRevision: Revision, tombstoned: false))
 				LogLifecycleEvidence("client-original-blocked", revision);
-			if (!ShouldApply(false, true, true, Revision, Revision, false))
+			if (!ShouldAcceptLifecycle(true, Revision, Revision, false))
 				LogLifecycleEvidence("revision-duplicate", revision);
 			ulong older = Revision - 1;
-			if (!ShouldApply(false, true, true, Revision, older, false))
+			if (!ShouldAcceptLifecycle(true, Revision, older, false))
 				LogLifecycleEvidence("revision-out-of-order", (long)older);
 		}
 

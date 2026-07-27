@@ -33,7 +33,6 @@ namespace ONI_Together.Networking.Packets.Social
 
 		public void OnDispatched()
 		{
-			ScheduleSyncCoordinator.HandleAck(this);
 		}
 
 		internal bool IsWireValid()

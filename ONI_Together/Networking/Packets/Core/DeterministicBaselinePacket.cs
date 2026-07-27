@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using ONI_Together.Networking.Determinism;
+using ONI_Together.Networking.Packets.Architecture;
+using Shared.Interfaces.Networking;
+
+namespace ONI_Together.Networking.Packets.Core
+{
+	public sealed class DeterministicBaselinePacket : IPacket, IHostOnlyPacket
+	{
+		private const int MaxPendingCommands = 65536;
+		private const int MaxPendingWorldDamageTasks = 4096;
+		private const int MaxWorldDamageSuppressionEntries = 65536;
+
+		public long SnapshotGeneration;
+		public long Tick;
+		public double ElapsedSimulationTime;
+		public ulong CommandSequence;
+		public ulong S0;
+		public ulong S1;
+		public ulong S2;
+		public ulong S3;
+		public int KInext;
+		public int KInextp;
+		public int[] KSeedArray = Array.Empty<int>();
+		public int NextNetId;
+		public ulong NextAuthorityRevision;
+		public float SimulationAccumulator;
+		public int SimulationSubTick;
+		public bool HasFirstSimulationTickRun;
+		public List<DeterministicCommandPacket> PendingCommands = new();
+		internal List<DeterministicWorldDamageTask> WorldDamageTasks = new();
+		internal List<DeterministicWorldDamageSuppression>
+			WorldDamageSuppression = new();
+
+		public void Serialize(BinaryWriter writer)
+		{
+			Validate();
+			writer.Write(SnapshotGeneration);
+			writer.Write(Tick);
+			writer.Write(ElapsedSimulationTime);
+			writer.Write(CommandSequence);
+			writer.Write(S0);
+			writer.Write(S1);
+			writer.Write(S2);
+			writer.Write(S3);
+			writer.Write(KInext);
+			writer.Write(KInextp);
+			writer.Write(KSeedArray.Length);
+			foreach (int value in KSeedArray)
+				writer.Write(value);
+			writer.Write(NextNetId);
+			writer.Write(NextAuthorityRevision);
+			writer.Write(SimulationAccumulator);
+			writer.Write(SimulationSubTick);
+			writer.Write(HasFirstSimulationTickRun);
+			writer.Write(PendingCommands.Count);
+			foreach (DeterministicCommandPacket command in PendingCommands)
+				command.Serialize(writer);
+			writer.Write(WorldDamageTasks.Count);
+			foreach (DeterministicWorldDamageTask task in WorldDamageTasks)
+				SerializeWorldDamageTask(writer, task);
+			writer.Write(WorldDamageSuppression.Count);
+			foreach (DeterministicWorldDamageSuppression entry in WorldDamageSuppression)
+			{
+				writer.Write(entry.Cell);
+				writer.Write(entry.SpawnTime);
+			}
+		}
+
+		public void Deserialize(BinaryReader reader)
+		{
+			SnapshotGeneration = reader.ReadInt64();
+			Tick = reader.ReadInt64();
+			ElapsedSimulationTime = reader.ReadDouble();
+			CommandSequence = reader.ReadUInt64();
+			S0 = reader.ReadUInt64();
+			S1 = reader.ReadUInt64();
+			S2 = reader.ReadUInt64();
+			S3 = reader.ReadUInt64();
+			KInext = reader.ReadInt32();
+			KInextp = reader.ReadInt32();
+			int seedCount = reader.ReadInt32();
+			if (seedCount != 56)
+				throw new InvalidDataException("Invalid KRandom state length");
+			KSeedArray = new int[seedCount];
+			for (int index = 0; index < seedCount; index++)
+				KSeedArray[index] = reader.ReadInt32();
+			NextNetId = reader.ReadInt32();
+			NextAuthorityRevision = reader.ReadUInt64();
+			SimulationAccumulator = reader.ReadSingle();
+			SimulationSubTick = reader.ReadInt32();
+			HasFirstSimulationTickRun = reader.ReadBoolean();
+			int count = reader.ReadInt32();
+			if (count < 0 || count > MaxPendingCommands)
+				throw new InvalidDataException("Invalid pending deterministic command count");
+			PendingCommands = new List<DeterministicCommandPacket>(count);
+			for (int index = 0; index < count; index++)
+			{
+				var command = new DeterministicCommandPacket();
+				command.Deserialize(reader);
+				PendingCommands.Add(command);
+			}
+			int taskCount = reader.ReadInt32();
+			if (taskCount < 0 || taskCount > MaxPendingWorldDamageTasks)
+				throw new InvalidDataException("Invalid deterministic WorldDamage task count");
+			WorldDamageTasks = new List<DeterministicWorldDamageTask>(taskCount);
+			for (int index = 0; index < taskCount; index++)
+				WorldDamageTasks.Add(DeserializeWorldDamageTask(reader));
+			int suppressionCount = reader.ReadInt32();
+			if (suppressionCount < 0
+			    || suppressionCount > MaxWorldDamageSuppressionEntries)
+				throw new InvalidDataException(
+					"Invalid deterministic WorldDamage suppression count");
+			WorldDamageSuppression =
+				new List<DeterministicWorldDamageSuppression>(suppressionCount);
+			for (int index = 0; index < suppressionCount; index++)
+				WorldDamageSuppression.Add(new DeterministicWorldDamageSuppression(
+					reader.ReadInt32(), reader.ReadSingle()));
+			Validate();
+		}
+
+		public void OnDispatched()
+		{
+			if (!PacketHandler.CurrentContext.SenderIsHost)
+				return;
+			DeterministicSimulation.ApplyBaseline(SnapshotGeneration, ToBaseline());
+		}
+
+		internal static DeterministicBaselinePacket Create(
+			long generation,
+			DeterministicBaseline baseline)
+		{
+			var packet = new DeterministicBaselinePacket
+				{
+					SnapshotGeneration = generation,
+					Tick = baseline.Tick,
+					ElapsedSimulationTime = baseline.ElapsedSimulationTime,
+					CommandSequence = baseline.CommandSequence,
+				S0 = baseline.RandomState.S0,
+				S1 = baseline.RandomState.S1,
+				S2 = baseline.RandomState.S2,
+				S3 = baseline.RandomState.S3,
+				KInext = baseline.KRandomState.Inext,
+				KInextp = baseline.KRandomState.Inextp,
+				KSeedArray = (int[])baseline.KRandomState.SeedArray.Clone(),
+				NextNetId = baseline.NextNetId,
+				NextAuthorityRevision = baseline.NextAuthorityRevision,
+				SimulationAccumulator = baseline.GamePhase.Accumulator,
+				SimulationSubTick = baseline.GamePhase.SubTick,
+				HasFirstSimulationTickRun = baseline.GamePhase.HasFirstTickRun,
+			};
+			foreach (DeterministicCommand command in baseline.PendingCommands)
+				packet.PendingCommands.Add(new DeterministicCommandPacket(command));
+			packet.WorldDamageTasks.AddRange(baseline.WorldDamageTasks);
+			packet.WorldDamageSuppression.AddRange(baseline.WorldDamageSuppression);
+			return packet;
+		}
+
+		internal DeterministicBaseline ToBaseline()
+		{
+			Validate();
+			return new DeterministicBaseline(
+				Tick,
+				ElapsedSimulationTime,
+				CommandSequence,
+				new DeterministicRandomState(S0, S1, S2, S3),
+				new DeterministicKRandomState(KInext, KInextp, KSeedArray),
+				NextNetId,
+				NextAuthorityRevision,
+				PendingCommands.ConvertAll(static command => command.ToCommand()),
+				new DeterministicGamePhase(
+					SimulationAccumulator,
+					SimulationSubTick,
+					HasFirstSimulationTickRun),
+				WorldDamageTasks,
+				WorldDamageSuppression);
+		}
+
+		private void Validate()
+		{
+			if (SnapshotGeneration <= 0 || Tick < 0 || ElapsedSimulationTime < 0d
+			    || double.IsNaN(ElapsedSimulationTime)
+			    || double.IsInfinity(ElapsedSimulationTime) || NextNetId <= 0
+			    || !new DeterministicGamePhase(
+				    SimulationAccumulator,
+				    SimulationSubTick,
+				    HasFirstSimulationTickRun).IsValid
+			    || (S0 | S1 | S2 | S3) == 0
+			    || PendingCommands == null || PendingCommands.Count > MaxPendingCommands
+			    || WorldDamageTasks == null
+			    || WorldDamageTasks.Count > MaxPendingWorldDamageTasks
+			    || WorldDamageSuppression == null
+			    || WorldDamageSuppression.Count > MaxWorldDamageSuppressionEntries)
+				throw new InvalidDataException("Invalid deterministic baseline");
+			if (!new DeterministicKRandomState(
+				    KInext, KInextp, KSeedArray).IsValid)
+				throw new InvalidDataException("Invalid deterministic KRandom baseline");
+			foreach (DeterministicWorldDamageTask task in WorldDamageTasks)
+			{
+				if (!task.IsValid)
+					throw new InvalidDataException("Invalid deterministic WorldDamage task");
+			}
+			var suppressionCells = new HashSet<int>();
+			foreach (DeterministicWorldDamageSuppression entry in WorldDamageSuppression)
+			{
+				if (!entry.IsValid || !suppressionCells.Add(entry.Cell))
+					throw new InvalidDataException(
+						"Invalid deterministic WorldDamage suppression state");
+			}
+		}
+
+		private static void SerializeWorldDamageTask(
+			BinaryWriter writer,
+			DeterministicWorldDamageTask task)
+		{
+			writer.Write(task.DueTime);
+			writer.Write(task.Sequence);
+			writer.Write(task.SourceCell);
+			writer.Write(task.DestinationCell);
+			writer.Write(task.Offset);
+			writer.Write((int)task.ElementHash);
+			writer.Write(task.ElementIndex);
+			writer.Write(task.Temperature);
+		}
+
+		private static DeterministicWorldDamageTask DeserializeWorldDamageTask(
+			BinaryReader reader)
+			=> new(
+				reader.ReadDouble(),
+				reader.ReadUInt64(),
+				reader.ReadInt32(),
+				reader.ReadInt32(),
+				reader.ReadInt32(),
+				(SimHashes)reader.ReadInt32(),
+				reader.ReadUInt16(),
+				reader.ReadSingle());
+	}
+}

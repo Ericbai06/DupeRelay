@@ -13,21 +13,12 @@ namespace ONI_Together.Patches.World.SideScreen
 		internal const string ConfigKey = "DoorUnseal";
 		internal static readonly int ConfigHash = NetworkingHash.ForConfigKey(ConfigKey);
 
-		public static bool Prefix(Door __instance, out bool __state)
-		{
-			__state = ShouldOrderUnseal(__instance);
-			if (!__state)
-				return false;
-			return !MultiplayerSession.InSession || MultiplayerSession.IsHost
-			       || BuildingConfigPacket.IsApplyingPacket;
-		}
-
-		public static void Postfix(Door __instance, bool __state)
+		public static bool Prefix(Door __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (!__state || BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
-				return;
+			if (!ShouldOrderUnseal(__instance)) return false;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -41,10 +32,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				Value = 1f
 			};
 
-			if (MultiplayerSession.IsHost)
-				PacketSender.SendToAllClients(packet);
-			else
-				PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 
 		internal static bool ShouldOrderUnseal(Door door)
@@ -70,20 +59,21 @@ namespace ONI_Together.Patches.World.SideScreen
 	//[HarmonyPatch(typeof(Door), "QueueStateChange")]
 	public static class Door_QueueStateChange_Patch
 	{
-		public static void Postfix(Door __instance, Door.ControlState nextState)
+		public static bool Prefix(Door __instance, Door.ControlState nextState)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 			SideScreenSyncHelper.SyncDoorState(__instance.gameObject, nextState);
+			return false;
 		}
 		public static void ExecutePatch()
 		{
 			using var _ = Profiler.Scope();
 
 			var m_TargetMethod = AccessTools.Method("Door, Assembly-CSharp:QueueStateChange");
-			var m_Postfix = AccessTools.Method(typeof(Door_QueueStateChange_Patch), "Postfix");
-			MultiplayerMod.Harmony.Patch(m_TargetMethod, null, new HarmonyMethod(m_Postfix));
+			var m_Prefix = AccessTools.Method(typeof(Door_QueueStateChange_Patch), "Prefix");
+			MultiplayerMod.Harmony.Patch(m_TargetMethod, new HarmonyMethod(m_Prefix));
 		}
 	}
 
@@ -101,7 +91,8 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost && MultiplayerSession.InSession)
+			if (!Networking.Determinism.DeterministicSimulation.Active &&
+			    !MultiplayerSession.IsHost && MultiplayerSession.InSession)
 			{
 				__instance.do_melt_check = false;
 			}
@@ -129,7 +120,8 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost && MultiplayerSession.InSession)
+			if (!Networking.Determinism.DeterministicSimulation.Active &&
+			    !MultiplayerSession.IsHost && MultiplayerSession.InSession)
 			{
 				return false;
 			}

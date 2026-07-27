@@ -7,26 +7,6 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class LargeImpactorSyncTests
 	{
-		[UnitTest(name: "Large impactor accepts only host authority", category: "Sync")]
-		public static UnitTestResult HostAuthority()
-		{
-			if (!LargeImpactorSync.ShouldRunAuthoritativeGameplay(false, false))
-				return UnitTestResult.Fail("Offline impactor gameplay was blocked");
-			if (!LargeImpactorSync.ShouldRunAuthoritativeGameplay(true, true))
-				return UnitTestResult.Fail("Host impactor gameplay was blocked");
-			if (LargeImpactorSync.ShouldRunAuthoritativeGameplay(true, false))
-				return UnitTestResult.Fail("Client impactor gameplay was accepted");
-			if (!LargeImpactorStatePacket.ShouldApply(false, true) ||
-			    LargeImpactorStatePacket.ShouldApply(true, true) ||
-			    LargeImpactorStatePacket.ShouldApply(false, false) ||
-			    !LargeImpactorOutcomePacket.ShouldApply(false, true) ||
-			    LargeImpactorOutcomePacket.ShouldApply(true, true) ||
-			    LargeImpactorOutcomePacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("Packet authority gate is incorrect");
-
-			return UnitTestResult.Pass("Only the host runs impactor gameplay and clients accept only host state");
-		}
-
 		[UnitTest(name: "Large impactor absolute state is idempotent", category: "Sync")]
 		public static UnitTestResult AbsoluteStateIsIdempotent()
 		{

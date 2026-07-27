@@ -40,10 +40,8 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 
 		public void OnDispatched()
 		{
-			if (!ShouldAccept(MultiplayerSession.IsHost, PacketHandler.CurrentContext) ||
-			    !PoiTechSync.TryApplyRequest(this))
-				return;
-			PoiTechSync.Broadcast(TargetNetId);
+			if (ShouldAccept(PacketHandler.CurrentContext))
+				PoiTechSync.TryApplyRequest(this);
 		}
 
 		internal bool IsWireValid()
@@ -52,8 +50,8 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 			   (Kind != PoiTechRequestKind.AcknowledgeNotification ||
 			    (!ExpectedValue && DesiredValue));
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast;
+		internal static bool ShouldAccept(DispatchContext context)
+			=> context.IsDeterministicCommand;
 	}
 
 	public sealed class PoiTechStatePacket : IPacket, IHostOnlyPacket
@@ -85,15 +83,11 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				PoiTechSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
 			=> TargetNetId != 0 && (!IsUnlocked || !PendingChore) &&
 			   (IsUnlocked || !SeenNotification);
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

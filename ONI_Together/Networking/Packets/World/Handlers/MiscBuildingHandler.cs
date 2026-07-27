@@ -251,7 +251,8 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 			// ICheckboxControl
 			if (hash == NetworkingHash.ForConfigKey("Checkbox"))
 			{
-				var checkbox = go.GetComponent<ICheckboxControl>();
+				var checkbox = go.GetComponent<ICheckboxControl>() ??
+				               go.GetSMI<ICheckboxControl>();
 				if (checkbox != null)
 				{
 					if (!IsBooleanPacket(packet)) return false;

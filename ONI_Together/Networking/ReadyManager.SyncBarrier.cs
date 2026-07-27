@@ -198,10 +198,6 @@ namespace ONI_Together.Networking
 					: (SpeedChangePacket.SpeedState)speed.GetSpeed();
 				SpeedChangePacket.SubmitLocalChange(state);
 			}
-			if (committed)
-				GameServerHardSync.OnSyncBarrierCompleted();
-			else
-				GameServerHardSync.OnSyncBarrierAborted();
 		}
 
 		private static void SetPauseWithoutLocalPatch(SpeedControlScreen speed, bool paused)

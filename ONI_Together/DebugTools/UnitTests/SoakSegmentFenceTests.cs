@@ -12,15 +12,6 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static partial class SoakSegmentFenceTests
 	{
-		[UnitTest(name: "Soak failed keyframe requires authoritative hard sync", category: "Networking")]
-		public static UnitTestResult FailedKeyframeRequiresHardSync()
-		{
-			return SoakStateHashProbe.RequiresAuthoritativeHardSync(keyframeApplied: false)
-			       && !SoakStateHashProbe.RequiresAuthoritativeHardSync(keyframeApplied: true)
-				? UnitTestResult.Pass("A partial keyframe cannot release the next simulation segment")
-				: UnitTestResult.Fail("A partial keyframe could continue without full authoritative sync");
-		}
-
 		[UnitTest(name: "Soak application fence is exact and ordered", category: "Networking")]
 		public static UnitTestResult ApplicationFenceIsExactAndOrdered()
 		{

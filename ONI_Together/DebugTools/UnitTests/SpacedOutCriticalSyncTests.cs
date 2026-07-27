@@ -37,10 +37,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			    copy.CaptureStoredParticles != 320f ||
 			    copy.Collision != HighEnergyParticle.CollisionType.Captured)
 				return UnitTestResult.Fail("HEP absolute outcome did not roundtrip");
-			if (!HighEnergyParticleStatePacket.ShouldApply(false, true) ||
-			    HighEnergyParticleStatePacket.ShouldApply(true, true) ||
-			    HighEnergyParticleStatePacket.ShouldApply(false, false) ||
-			    HighEnergyParticleSync.NeedsApply(2, 2) || !HighEnergyParticleSync.NeedsApply(2, 3))
+			if (HighEnergyParticleSync.NeedsApply(2, 2) || !HighEnergyParticleSync.NeedsApply(2, 3))
 				return UnitTestResult.Fail("HEP authority or idempotence gate is incorrect");
 			if (!Matches(typeof(HighEnergyParticle), "Capture", typeof(void), typeof(HighEnergyParticlePort)) ||
 			    !Matches(typeof(HighEnergyParticle), nameof(HighEnergyParticle.MovingUpdate), typeof(void), typeof(float)) ||
@@ -122,18 +119,10 @@ namespace ONI_Together.DebugTools.UnitTests
 			HighEnergyParticleDirectionStatePacket stateCopy = Roundtrip(
 				state, new HighEnergyParticleDirectionStatePacket());
 			if (stateCopy is not IHostOnlyPacket || stateCopy.TargetNetId != -31 ||
-			    stateCopy.Direction != EightDirection.DownRight ||
-			    !HighEnergyParticleDirectionStatePacket.ShouldApply(false, true) ||
-			    HighEnergyParticleDirectionStatePacket.ShouldApply(true, true) ||
-			    HighEnergyParticleDirectionStatePacket.ShouldApply(false, false))
+			    stateCopy.Direction != EightDirection.DownRight)
 				return UnitTestResult.Fail("HEP absolute direction state authority is incorrect");
 
-			DispatchContext directClient = new(41, false);
-			DispatchContext verifiedClient = directClient.AsVerifiedHostBroadcast();
-			if (!HighEnergyParticleDirectionRequestPacket.ShouldAccept(true, verifiedClient) ||
-			    HighEnergyParticleDirectionRequestPacket.ShouldAccept(true, directClient) ||
-			    HighEnergyParticleDirectionRequestPacket.ShouldAccept(false, verifiedClient) ||
-			    !HighEnergyParticleDirectionSync.ShouldRunSetter(false, false, false,
+			if (!HighEnergyParticleDirectionSync.ShouldRunSetter(false, false, false,
 				    EightDirection.Up, EightDirection.Right) ||
 			    !HighEnergyParticleDirectionSync.ShouldRunSetter(true, true, false,
 				    EightDirection.Up, EightDirection.Right) ||
@@ -200,10 +189,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			    copy.DestinationR != -4 || copy.DestinationWorld != 7 || copy.Items.Count != 1 ||
 			    copy.Items[0].NetId != -102 || copy.Items[0].Mass != 20f)
 				return UnitTestResult.Fail("Railgun payload storage or flight state did not roundtrip");
-			if (!RailGunPayloadStatePacket.ShouldApply(false, true) ||
-			    RailGunPayloadStatePacket.ShouldApply(true, true) ||
-			    RailGunPayloadStatePacket.ShouldApply(false, false) ||
-			    RailGunPayloadSync.NeedsApply(3, 3) || !RailGunPayloadSync.NeedsApply(3, 4))
+			if (RailGunPayloadSync.NeedsApply(3, 3) || !RailGunPayloadSync.NeedsApply(3, 4))
 				return UnitTestResult.Fail("Railgun payload authority or idempotence gate is incorrect");
 			if (!Matches(typeof(RailGun), "LaunchProjectile", typeof(void)) ||
 			    !Matches(typeof(RailGunPayload.StatesInstance), nameof(RailGunPayload.StatesInstance.Launch),
@@ -271,10 +257,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			    copy.Comets.Count != 1 || copy.Comets[0].NetId != -202 || copy.Cells.Count != 1 ||
 			    copy.Cells[0].Cell != 123 || copy.MeltdownMassRemaining != 6f)
 				return UnitTestResult.Fail("Reactor meltdown outcome did not roundtrip");
-			if (!ReactorMeltdownOutcomePacket.ShouldApply(false, true) ||
-			    ReactorMeltdownOutcomePacket.ShouldApply(true, true) ||
-			    ReactorMeltdownOutcomePacket.ShouldApply(false, false) ||
-			    ReactorMeltdownSync.NeedsApply(4, 4) || !ReactorMeltdownSync.NeedsApply(4, 5))
+			if (ReactorMeltdownSync.NeedsApply(4, 4) || !ReactorMeltdownSync.NeedsApply(4, 5))
 				return UnitTestResult.Fail("Reactor outcome authority or idempotence gate is incorrect");
 			MethodBase target = ReactorMeltdownUpdatePatch.TargetMethod();
 			if (target is not MethodInfo method || method.ReturnType != typeof(void) ||

@@ -1,6 +1,7 @@
 ﻿using ONI_Together.DebugTools;
 using ONI_Together.Misc.World;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Determinism;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -264,11 +265,23 @@ namespace ONI_Together.Networking.Packets.World
 				ResetSnapshotProgress();
 				return;
 			}
+			if (!DeterministicSimulation.HasBaseline(SnapshotGeneration))
+			{
+				RejectGridBaseline("Deterministic baseline is missing or belongs to another snapshot.");
+				return;
+			}
 			if (!TryAcceptFinalLifecycleBaseline())
 				return;
 			if (!SessionStateReset.ResetPresentationForBaseline(HostSimTick, SnapshotGeneration))
 			{
 				RejectGridBaseline("World baseline presentation state could not be reset.");
+				return;
+			}
+			DeterministicSimulation.CompleteBaselineFlush(
+				SnapshotGeneration);
+			if (!DeterministicSimulation.CommitBaseline(SnapshotGeneration))
+			{
+				RejectGridBaseline("Deterministic baseline could not be committed.");
 				return;
 			}
 			WorldUpdatePacket.AdvanceClientSupersededRevision(WorldUpdateRevisionBaseline);
@@ -286,6 +299,7 @@ namespace ONI_Together.Networking.Packets.World
 		private void RejectGridBaseline(string message)
 		{
 			long rejectedGeneration = SnapshotGeneration;
+			DeterministicSimulation.RejectBaseline(rejectedGeneration);
 			ResetSnapshotProgress();
 			DebugConsole.LogError($"[WorldDataPacket] {message}");
 			GameClient.RejectWorldBaseline(rejectedGeneration, message);

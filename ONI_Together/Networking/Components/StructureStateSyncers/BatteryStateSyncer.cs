@@ -4,7 +4,6 @@ using System.Text;
 using ONI_Together.DebugTools;
 using ONI_Together.Misc;
 using ONI_Together.Networking.Packets.World;
-using ONI_Together.Patches.World;
 using UnityEngine;
 
 namespace ONI_Together.Networking.Components.StructureStateSyncers
@@ -57,7 +56,6 @@ namespace ONI_Together.Networking.Components.StructureStateSyncers
         {
             if (batteryTracker == null) return;
 
-            using var allowClientRefresh = BatteryTrackerPatch.AllowClientRefresh();
             batteryTracker.UpdateData();
         }
 

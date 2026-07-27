@@ -89,14 +89,14 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static void SendRootBranch(SeaTreeRoot.Instance root)
 		{
-			if (!MultiplayerSession.IsHostInSession || root?.Branch == null)
+			if (root?.Branch == null)
 				return;
 			SendState(root.Branch.GetSMI<SeaTreeBranch.Instance>(), false);
 		}
 
 		internal static void SendBranchAndChild(SeaTreeBranch.Instance branch)
 		{
-			if (!MultiplayerSession.IsHostInSession || branch == null)
+			if (branch == null)
 				return;
 			if (branch.BranchSMI != null)
 				SendState(branch.BranchSMI, false);
@@ -105,11 +105,11 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static void SendState(SeaTreeBranch.Instance branch, bool fruitOutcome)
 		{
-			if (!MultiplayerSession.IsHostInSession || !TryBuildPacket(branch, out var packet))
+			if (!TryBuildPacket(branch, out var packet))
 				return;
 
 			packet.FruitSequence = NextFruitSequence(packet.BranchNetId, fruitOutcome);
-			PacketSender.SendToAllClients(packet, PacketSendMode.ReliableImmediate);
+			_ = packet;
 		}
 
 		internal static void Receive(SeaTreeBranchStatePacket packet)
@@ -258,7 +258,8 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		private static void ScheduleRetry()
 		{
-			if (retryScheduled || GameScheduler.Instance == null)
+			if (Networking.Determinism.DeterministicSimulation.Active
+			    || retryScheduled || GameScheduler.Instance == null)
 				return;
 			retryScheduled = true;
 			int generation = retryGeneration;
@@ -355,9 +356,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(SeaTreeRoot.Instance), nameof(SeaTreeRoot.Instance.AttemptToSpawnBranches))]
 	internal static class SeaTreeRootSpawnBranchPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(SeaTreeRoot.Instance __instance)
 			=> SeaTreeBranchSync.SendRootBranch(__instance);
 	}
@@ -365,9 +363,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(SeaTreeBranch.Instance), nameof(SeaTreeBranch.Instance.AttemptToSpawnBranch))]
 	internal static class SeaTreeBranchSpawnPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(SeaTreeBranch.Instance __instance)
 			=> SeaTreeBranchSync.SendBranchAndChild(__instance);
 	}
@@ -375,9 +370,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(SeaTreeBranch.Instance), "OnSpawnedByDiscovery", typeof(object))]
 	internal static class SeaTreeDiscoveryPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(SeaTreeBranch.Instance __instance)
 			=> SeaTreeBranchSync.SendState(__instance, false);
 	}
@@ -385,9 +377,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(SeaTreeBranch.Instance), nameof(SeaTreeBranch.Instance.SpawnCritter))]
 	internal static class SeaTreeFruitOutcomePatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(SeaTreeBranch.Instance __instance)
 			=> SeaTreeBranchSync.SendState(__instance, true);
 	}

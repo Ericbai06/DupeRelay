@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using ONI_Together.Misc.World;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.World;
 using Shared.Profiling;
 
@@ -24,7 +25,8 @@ namespace ONI_Together.Patches.World
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.IsHost || !Grid.IsValidCell(gameCell)) return;
+				if (DeterministicSimulation.Active ||
+				    !MultiplayerSession.IsHost || !Grid.IsValidCell(gameCell)) return;
 
 			// Enqueue update to batcher
 			WorldUpdateBatcher.Queue(new WorldUpdatePacket.CellUpdate

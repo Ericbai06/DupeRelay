@@ -20,17 +20,7 @@ namespace ONI_Together.Patches.ToolPatches.Build
 			{
 				if (!TryCapture(__instance, out BuildRequest request))
 					return false;
-				if (MultiplayerSession.IsHost)
-				{
-					AuthoritativeBuildExecutor.SetSessionEpoch(request.OperationId.SessionEpoch);
-					if (AuthoritativeBuildExecutor.Execute(request, HostBuildPolicyProvider.Current,
-						out BuildCommit commit, out BuildRejected rejection))
-						BuildPublisher.Publish(commit);
-					else
-						BuildPublisher.Publish(rejection);
-				}
-				else
-					PacketSender.SendToAllOtherPeers(new BuildRequestPacket(request));
+				PacketSender.SendToAllOtherPeers(new BuildRequestPacket(request));
 			}
 			catch (Exception exception)
 			{
@@ -63,6 +53,6 @@ namespace ONI_Together.Patches.ToolPatches.Build
 		}
 
 		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool processingIncoming)
-			=> !inSession || isHost || processingIncoming;
+			=> !inSession || processingIncoming;
 	}
 }

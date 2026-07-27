@@ -7,6 +7,7 @@ using UnityEngine;
 using Shared.Profiling;
 using Shared.Interfaces.Networking;
 using Shared;
+using ONI_Together.Networking.Determinism;
 
 namespace ONI_Together.Networking.Packets.World
 {
@@ -31,8 +32,17 @@ namespace ONI_Together.Networking.Packets.World
 		String = 4       // String value (tag names, text fields)
 	}
 
-	public partial class BuildingConfigPacket : IPacket, IViewportCullable
+	public partial class BuildingConfigPacket : IPacket, IViewportCullable,
+		IDeterministicGameCommand
 	{
+		internal static bool SubmitCommand(BuildingConfigPacket packet)
+		{
+			if (packet == null || !MultiplayerSession.InSession)
+				return false;
+			if (MultiplayerSession.IsTransportHost)
+				return Determinism.DeterministicSimulation.ScheduleHostCommand(packet);
+			return PacketSender.SendToHost(packet, PacketSendMode.ReliableImmediate);
+		}
 		private const int MaxCell = 16 * 1024 * 1024;
 		private const int MaxSliderIndex = 1024;
 		private const int MaxStringLength = 1024;
@@ -56,8 +66,7 @@ namespace ONI_Together.Networking.Packets.World
 		internal string ScenarioActionProfile = string.Empty;
 #endif
 
-		private static int _applyDepth;
-		public static bool IsApplyingPacket => _applyDepth > 0;
+		public static bool IsApplyingPacket => DeterministicCommandContext.IsApplying;
         
 		// Delay refreshing because things like storage lockers cause lag
 		private static float _lastRefreshTime = -999f;
@@ -178,20 +187,8 @@ namespace ONI_Together.Networking.Packets.World
 		internal static bool IsInRange(float value, float minimum, float maximum)
 			=> value >= minimum && value <= maximum;
 
-		internal static void BeginApplyingPacket()
-		{
-			_applyDepth++;
-		}
-
-		internal static void EndApplyingPacket()
-		{
-			if (_applyDepth > 0)
-				_applyDepth--;
-		}
-
 		internal static void ResetSessionState()
 		{
-			_applyDepth = 0;
 			_lastRefreshTime = -999f;
 			ResetAuthorityState();
 		}

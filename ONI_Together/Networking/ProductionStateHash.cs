@@ -20,6 +20,7 @@ namespace ONI_Together.Networking
 		WorldMembership = 4,
 		Storage = 8,
 		ClusterRocket = 16,
+		SceneEntities = 32,
 	}
 
 	public sealed class ProductionStateHashes
@@ -30,6 +31,7 @@ namespace ONI_Together.Networking
 		public byte[] WorldMembership = NewHash();
 		public byte[] Storage = NewHash();
 		public byte[] ClusterRocket = NewHash();
+		public byte[] SceneEntities = NewHash();
 
 		public ProductionDesyncDomain DifferentDomains(ProductionStateHashes other)
 		{
@@ -41,6 +43,7 @@ namespace ONI_Together.Networking
 			if (!WorldMembership.SequenceEqual(other.WorldMembership)) result |= ProductionDesyncDomain.WorldMembership;
 			if (!Storage.SequenceEqual(other.Storage)) result |= ProductionDesyncDomain.Storage;
 			if (!ClusterRocket.SequenceEqual(other.ClusterRocket)) result |= ProductionDesyncDomain.ClusterRocket;
+			if (!SceneEntities.SequenceEqual(other.SceneEntities)) result |= ProductionDesyncDomain.SceneEntities;
 			return result;
 		}
 
@@ -52,6 +55,7 @@ namespace ONI_Together.Networking
 			writer.Write(WorldMembership);
 			writer.Write(Storage);
 			writer.Write(ClusterRocket);
+			writer.Write(SceneEntities);
 		}
 
 		internal static ProductionStateHashes Deserialize(BinaryReader reader)
@@ -63,6 +67,7 @@ namespace ONI_Together.Networking
 				WorldMembership = ReadHash(reader),
 				Storage = ReadHash(reader),
 				ClusterRocket = ReadHash(reader),
+				SceneEntities = ReadHash(reader),
 			};
 			result.Validate();
 			return result;
@@ -71,7 +76,7 @@ namespace ONI_Together.Networking
 		internal void Validate()
 		{
 			if (!Valid(Grid) || !Valid(EntityLifecycle) || !Valid(WorldMembership)
-			    || !Valid(Storage) || !Valid(ClusterRocket))
+			    || !Valid(Storage) || !Valid(ClusterRocket) || !Valid(SceneEntities))
 				throw new InvalidDataException("Invalid production state hash payload");
 		}
 
@@ -87,12 +92,38 @@ namespace ONI_Together.Networking
 		private static byte[] NewHash() => new byte[HashLength];
 		private const ProductionDesyncDomain AllDomains =
 			ProductionDesyncDomain.Grid | ProductionDesyncDomain.EntityLifecycle
-			| ProductionDesyncDomain.WorldMembership | ProductionDesyncDomain.Storage
-			| ProductionDesyncDomain.ClusterRocket;
+				| ProductionDesyncDomain.WorldMembership | ProductionDesyncDomain.Storage
+				| ProductionDesyncDomain.ClusterRocket | ProductionDesyncDomain.SceneEntities;
 	}
 
 	internal static class ProductionStateHash
 	{
+		internal readonly struct SceneEntityRecord : IComparable<SceneEntityRecord>
+		{
+			internal readonly int PrefabHash;
+			internal readonly int NetId;
+			internal readonly int WorldId;
+			internal readonly int Cell;
+
+			internal SceneEntityRecord(int prefabHash, int netId, int worldId, int cell)
+			{
+				PrefabHash = prefabHash;
+				NetId = netId;
+				WorldId = worldId;
+				Cell = cell;
+			}
+
+			public int CompareTo(SceneEntityRecord other)
+			{
+				int result = PrefabHash.CompareTo(other.PrefabHash);
+				if (result != 0) return result;
+				result = WorldId.CompareTo(other.WorldId);
+				if (result != 0) return result;
+				result = Cell.CompareTo(other.Cell);
+				return result != 0 ? result : NetId.CompareTo(other.NetId);
+			}
+		}
+
 		internal static ProductionStateHashes CaptureCurrent()
 		{
 			NetworkIdentity[] identities = NetworkIdentityRegistry.AllIdentities
@@ -104,7 +135,43 @@ namespace ONI_Together.Networking
 				WorldMembership = HashWorldMembership(identities),
 				Storage = HashStorage(identities),
 				ClusterRocket = HashClusterRocket(identities),
+				SceneEntities = HashSceneEntities(),
 			};
+		}
+
+		private static byte[] HashSceneEntities()
+		{
+			SceneEntityRecord[] entities = Resources.FindObjectsOfTypeAll<KPrefabID>()
+				.Where(entity => entity != null && entity.gameObject != null
+				                        && entity.gameObject.scene.IsValid()
+				                        && entity.GetComponent<NetworkIdentity>() != null)
+				.Select(CreateSceneEntityRecord)
+				.OrderBy(entity => entity)
+				.ToArray();
+			return Hash(writer =>
+			{
+				writer.Write(entities.Length);
+				foreach (SceneEntityRecord entity in entities)
+					WriteSceneEntity(writer, entity);
+			});
+		}
+
+		private static SceneEntityRecord CreateSceneEntityRecord(KPrefabID entity)
+		{
+			NetworkIdentity identity = entity.GetComponent<NetworkIdentity>();
+			return new SceneEntityRecord(
+				entity.PrefabTag.GetHashCode(),
+				identity?.NetId ?? 0,
+				entity.gameObject.GetMyWorldId(),
+				Grid.PosToCell(entity.transform.position));
+		}
+
+		private static void WriteSceneEntity(BinaryWriter writer, SceneEntityRecord entity)
+		{
+			writer.Write(entity.PrefabHash);
+			writer.Write(entity.NetId);
+			writer.Write(entity.WorldId);
+			writer.Write(entity.Cell);
 		}
 
 		private static byte[] HashGrid()
@@ -122,6 +189,7 @@ namespace ONI_Together.Networking
 			float mass = Grid.Mass[cell];
 			writer.Write(cell);
 			writer.Write(Grid.ElementIdx[cell]);
+			writer.Write(NormalizeFloatBits(Grid.Damage[cell]));
 			writer.Write(NormalizeFloatBits(mass));
 			writer.Write(mass == 0f ? 0 : NormalizeFloatBits(Grid.Temperature[cell]));
 			writer.Write(Grid.DiseaseIdx[cell]);
@@ -178,37 +246,24 @@ namespace ONI_Together.Networking
 		private static void WriteWorldMembership(BinaryWriter writer, NetworkIdentity identity)
 		{
 			Vector3 position = identity.transform.position;
-			RemoteMotionPresenter presenter = identity.GetComponent<RemoteMotionPresenter>();
-			bool authoritativeClient = MultiplayerSession.IsClient
-			                           && presenter?.AuthoritativeRevision > 0;
-			if (authoritativeClient)
-				position = presenter.AuthoritativePosition;
 			writer.Write(identity.NetId);
 			writer.Write(identity.gameObject.GetMyWorldId());
 			writer.Write(Grid.PosToCell(position));
 			writer.Write(NormalizeFloatBits(position.x));
 			writer.Write(NormalizeFloatBits(position.y));
 			writer.Write(NormalizeFloatBits(position.z));
-			WriteNavigation(writer, presenter, authoritativeClient);
+			WriteNavigation(writer, identity.GetComponent<Navigator>());
 		}
 
-		private static void WriteNavigation(
-			BinaryWriter writer, RemoteMotionPresenter presenter, bool authoritativeClient)
+		private static void WriteNavigation(BinaryWriter writer, Navigator navigator)
 		{
-			writer.Write(presenter != null);
-			writer.Write(authoritativeClient
-				? presenter.AuthoritativeFlipX : presenter?.AnimController?.FlipX ?? false);
-			writer.Write(authoritativeClient
-				? presenter.AuthoritativeFlipY : presenter?.AnimController?.FlipY ?? false);
-			NavType nav = authoritativeClient
-				? presenter.AuthoritativeNavType : CurrentNavType(presenter);
-			writer.Write((byte)nav);
+			writer.Write(navigator != null);
+			writer.Write((byte)CurrentNavType(navigator));
 		}
 
-		private static NavType CurrentNavType(RemoteMotionPresenter presenter)
-			=> presenter?.Navigator != null
-			   && presenter.Navigator.CurrentNavType != NavType.NumNavTypes
-				? presenter.Navigator.CurrentNavType : NavType.Floor;
+		private static NavType CurrentNavType(Navigator navigator)
+			=> navigator != null && navigator.CurrentNavType != NavType.NumNavTypes
+				? navigator.CurrentNavType : NavType.Floor;
 
 		private static byte[] HashStorage(NetworkIdentity[] identities)
 		{

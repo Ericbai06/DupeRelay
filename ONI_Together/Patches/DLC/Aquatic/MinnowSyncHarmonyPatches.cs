@@ -3,7 +3,9 @@ using System.Reflection;
 using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.Packets.DLC.Aquatic;
 using UnityEngine;
 
@@ -20,6 +22,13 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	{
 		internal static bool Prefix(MinnowImperativePOIStates.Instance __instance)
 		{
+			if (DeterministicSimulation.ControlsSimulation)
+			{
+				DeterministicGameplayEventPacket.Submit(
+					DeterministicGameplayEventKind.MinnowToggleDelivery,
+					__instance.gameObject);
+				return false;
+			}
 			if (!MultiplayerSession.IsClient) return true;
 			int netId = MinnowPoiSync.EnsureNetId(__instance.gameObject);
 			if (netId != 0)
@@ -41,6 +50,8 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static void Prefix(MinnowImperativePOIStates.Instance __instance)
 		{
+			if (DeterministicSimulation.ControlsSimulation)
+				return;
 			if (!MultiplayerSession.IsClient) return;
 			if (MultiplayerSession.InSession)
 			{
@@ -56,9 +67,40 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static void Postfix(MinnowImperativePOIStates.Instance __instance)
 		{
+			if (DeterministicSimulation.ControlsSimulation) return;
 			if (MultiplayerSession.IsHostInSession)
 				MinnowPoiSync.MarkDiscovered(__instance);
 			MinnowPoiSync.SendState(__instance);
+		}
+	}
+
+	[HarmonyPatch]
+	internal static class DeterministicMinnowQuestPopupCallbackPatch
+	{
+		private static System.Collections.Generic.IEnumerable<MethodBase>
+			TargetMethods()
+		{
+			foreach (MethodInfo method in AccessTools.GetDeclaredMethods(
+				         typeof(MinnowImperativePOIStates.Instance)))
+				if (method.Name.StartsWith("<ShowQuestPopup>"))
+					yield return method;
+		}
+
+		private static bool Prefix(
+			MinnowImperativePOIStates.Instance __instance)
+		{
+			if (!DeterministicSimulation.ControlsSimulation
+			    || DeterministicSimulation.IsSimulating)
+				return true;
+			if (MultiplayerSession.IsTransportHost)
+				DeterministicGameplayEventPacket.Submit(
+					DeterministicGameplayEventKind.MinnowDiscover,
+					__instance.gameObject);
+			KSelectable selectable =
+				__instance.gameObject.GetComponent<KSelectable>();
+			SelectTool.Instance.Select(null);
+			SelectTool.Instance.Select(selectable);
+			return false;
 		}
 	}
 
@@ -69,6 +111,7 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static bool Prefix(MinnowImperativePOIStates.Instance __instance)
 		{
+			if (DeterministicSimulation.ControlsSimulation) return true;
 			if (!MultiplayerSession.IsClient) return true;
 			__instance.ClearCompletedNotification();
 			int netId = MinnowPoiSync.EnsureNetId(__instance.gameObject);
@@ -91,6 +134,7 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static bool Prefix(ref bool __result)
 		{
+			if (DeterministicSimulation.ControlsSimulation) return true;
 			if (MinnowPoiSync.ShouldRunGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost)) return true;
 			__result = false;
 			return false;
@@ -103,7 +147,9 @@ namespace ONI_Together.Patches.DLC.Aquatic
 		internal static MethodBase TargetMethod() => MinnowPoiSync.ResolveSpawnRewardMethod();
 
 		internal static bool Prefix()
-			=> MinnowPoiSync.ShouldRunGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
+			=> DeterministicSimulation.ControlsSimulation
+			   || MinnowPoiSync.ShouldRunGameplay(
+				   MultiplayerSession.InSession, MultiplayerSession.IsHost);
 	}
 
 	[HarmonyPatch]
@@ -112,7 +158,9 @@ namespace ONI_Together.Patches.DLC.Aquatic
 		internal static MethodBase TargetMethod() => MinnowPoiSync.ResolveUnlockAchievementMethod();
 
 		internal static bool Prefix()
-			=> MinnowPoiSync.ShouldRunGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
+			=> DeterministicSimulation.ControlsSimulation
+			   || MinnowPoiSync.ShouldRunGameplay(
+				   MultiplayerSession.InSession, MultiplayerSession.IsHost);
 	}
 
 	[HarmonyPatch]
@@ -123,6 +171,11 @@ namespace ONI_Together.Patches.DLC.Aquatic
 		internal static bool Prefix(
 			MinnowImperativePOIStates.Instance __instance, out bool __state)
 		{
+			if (DeterministicSimulation.ControlsSimulation)
+			{
+				__state = false;
+				return true;
+			}
 			bool run = MinnowPoiSync.ShouldRunGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
 			__state = run && MultiplayerSession.IsHostInSession;
 			if (__state)

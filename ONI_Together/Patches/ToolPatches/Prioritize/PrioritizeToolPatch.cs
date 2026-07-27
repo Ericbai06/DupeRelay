@@ -21,5 +21,5 @@ public static class PrioritizeToolPatch
 	}
 
 	internal static bool ShouldRunLocally(bool inSession, bool isHost, bool processingIncoming)
-		=> !inSession || isHost || processingIncoming;
+		=> !inSession || processingIncoming;
 }

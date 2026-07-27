@@ -72,34 +72,12 @@ namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool verified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
-			if (!ShouldAccept(MultiplayerSession.IsHost, context, verified) ||
-			    !OutfitTemplateMutationSync.TryApply(Data))
-				return;
-			PacketSender.SendToAllClients(new OutfitTemplateMutationStatePacket(Data));
-		}
-
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool verified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && verified;
-	}
-
-	public sealed class OutfitTemplateMutationStatePacket : IPacket, IHostOnlyPacket
-	{
-		public OutfitTemplateMutationData Data = new();
-
-		public OutfitTemplateMutationStatePacket()
-		{
-		}
-
-		internal OutfitTemplateMutationStatePacket(OutfitTemplateMutationData data) => Data = data;
-
-		public void Serialize(BinaryWriter writer) => Data.Serialize(writer);
-		public void Deserialize(BinaryReader reader) => Data = OutfitTemplateMutationData.Deserialize(reader);
-
-		public void OnDispatched()
-		{
-			if (!MultiplayerSession.IsHost && PacketHandler.CurrentContext.SenderIsHost)
+			bool verified = PacketHandler.IsVerifiedCommandSender(context);
+			if (ShouldAccept(context, verified))
 				OutfitTemplateMutationSync.TryApply(Data);
 		}
+
+		internal static bool ShouldAccept(DispatchContext context, bool verified)
+			=> context.IsDeterministicCommand && verified;
 	}
 }

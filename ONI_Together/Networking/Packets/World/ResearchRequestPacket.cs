@@ -1,9 +1,10 @@
 using ONI_Together.Networking.Packets.Architecture;
 using System.IO;
+using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.World
 {
-	public sealed class ResearchRequestPacket : IPacket
+	public sealed class ResearchRequestPacket : IPacket, IDeterministicGameCommand
 	{
 		public ulong ClientRequestId;
 		public long BaseResearchRevision;

@@ -11,27 +11,6 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class MinnowSyncTests
 	{
-		[UnitTest(name: "Minnow quest packets enforce host authority", category: "Sync")]
-		public static UnitTestResult Authority()
-		{
-			var direct = new DispatchContext(42, false);
-			var verified = direct.AsVerifiedHostBroadcast();
-			if (new MinnowPoiRequestPacket() is not IClientRelayable ||
-			    new MinnowPoiStatePacket() is not IHostOnlyPacket ||
-			    new MinnowSpawnStatePacket() is not IHostOnlyPacket)
-				return UnitTestResult.Fail("A Minnow packet has the wrong authority marker");
-			if (MinnowPoiRequestPacket.ShouldAccept(true, direct, true) ||
-			    MinnowPoiRequestPacket.ShouldAccept(true, verified, false) ||
-			    !MinnowPoiRequestPacket.ShouldAccept(true, verified, true) ||
-			    MinnowPoiRequestPacket.ShouldAccept(false, verified, true) ||
-			    !MinnowPoiStatePacket.ShouldApply(false, true) ||
-			    MinnowPoiStatePacket.ShouldApply(true, true) ||
-			    !MinnowSpawnStatePacket.ShouldApply(false, true, false) ||
-			    MinnowSpawnStatePacket.ShouldApply(false, true, true))
-				return UnitTestResult.Fail("Minnow authority gate is incorrect");
-			return UnitTestResult.Pass("Minnow mutations run on the host and clients accept host state only");
-		}
-
 		[UnitTest(name: "Minnow request and absolute quest state roundtrip", category: "Sync")]
 		public static UnitTestResult QuestRoundtrip()
 		{
@@ -100,11 +79,9 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			var current = new MinnowPoiSnapshot(17, MinnowPoiPhase.Working, true, false, false, true, 1, false);
 			var changed = new MinnowPoiSnapshot(17, MinnowPoiPhase.Completed, true, true, true, false, 3, true);
-			if (MinnowPoiSync.NeedsApply(current, current) || !MinnowPoiSync.NeedsApply(current, changed) ||
-			    !MinnowSpawnStatePacket.ShouldApply(false, true, false) ||
-			    MinnowSpawnStatePacket.ShouldApply(false, true, true))
+			if (MinnowPoiSync.NeedsApply(current, current) || !MinnowPoiSync.NeedsApply(current, changed))
 				return UnitTestResult.Fail("Minnow idempotence gate is incorrect");
-			return UnitTestResult.Pass("Repeated Minnow snapshots and spawn outcomes are idempotent");
+			return UnitTestResult.Pass("Repeated Minnow snapshots are idempotent");
 		}
 
 		[UnitTest(name: "Minnow Harmony targets match build 740622", category: "Sync")]

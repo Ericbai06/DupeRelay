@@ -23,7 +23,8 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 
 			if (packet.ConfigHash != NetworkingHash.ForConfigKey("Capacity")) return false;
 
-			var capacityControl = go.GetComponent<IUserControlledCapacity>();
+			var capacityControl = go.GetComponent<IUserControlledCapacity>() ??
+			                      go.GetSMI<IUserControlledCapacity>();
 			if (capacityControl == null) return false;
 			if (packet.ConfigType != BuildingConfigType.Float
 			    || !BuildingConfigPacket.IsInRange(

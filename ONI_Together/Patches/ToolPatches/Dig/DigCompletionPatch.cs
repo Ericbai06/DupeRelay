@@ -1,6 +1,7 @@
 using HarmonyLib;
 using ONI_Together.Misc.World;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.World;
 using Shared.Profiling;
 
@@ -12,7 +13,8 @@ namespace ONI_Together.Patches.ToolPatches.Dig
 		public static void Postfix(int ___cached_cell, bool ___isDigComplete)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.IsHostInSession || !___isDigComplete
+				if (DeterministicSimulation.Active || !MultiplayerSession.IsHostInSession ||
+				    !___isDigComplete
 			    || !Grid.IsValidCell(___cached_cell))
 				return;
 			WorldUpdateBatcher.Queue(CaptureFinalCell(___cached_cell));

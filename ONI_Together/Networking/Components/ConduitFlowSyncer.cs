@@ -88,37 +88,6 @@ namespace ONI_Together.Networking.Components
 
 		private void Update()
 		{
-			using var _ = Profiler.Scope();
-
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost)
-				return;
-
-			if (MultiplayerSession.ConnectedPlayers.Count == 0)
-				return;
-
-			if (!_initialized)
-			{
-				_initializationTime = Time.unscaledTime;
-				_initialized = true;
-				return;
-			}
-
-			if (Time.unscaledTime - _initializationTime < INITIAL_DELAY)
-				return;
-
-			if (Time.unscaledTime - _lastSyncTime <= SYNC_INTERVAL)
-				return;
-
-			_lastSyncTime = Time.unscaledTime;
-
-			try
-			{
-				SyncConduits();
-			}
-			catch (Exception ex)
-			{
-				DebugConsole.LogError($"[ConduitFlowSyncer] SyncConduits failed: {ex}");
-			}
 		}
 
 		private void SyncConduits()
@@ -270,39 +239,6 @@ namespace ONI_Together.Networking.Components
 		// no Remove + Add side effects, no in-flight delta loss.
 		public void OnContentsReceived(ConduitContentsPacket packet)
 		{
-			using var _ = Profiler.Scope();
-
-			if (Game.Instance == null) return;
-			if (packet?.Updates == null || packet.Updates.Count == 0) return;
-
-			var gasFlow = Game.Instance.gasConduitFlow;
-			var liquidFlow = Game.Instance.liquidConduitFlow;
-
-			foreach (var u in packet.Updates)
-			{
-				try
-				{
-					var flow = u.ConduitType == ConduitContentsPacket.CONDUIT_GAS ? gasFlow : liquidFlow;
-					if (flow == null) continue;
-					if (!Grid.IsValidCell(u.Cell)) continue;
-					int layer = u.ConduitType == ConduitContentsPacket.CONDUIT_GAS
-						? (int)ObjectLayer.GasConduit
-						: (int)ObjectLayer.LiquidConduit;
-					if (Grid.Objects[u.Cell, layer] == null) continue; // pipe not built yet on client
-					if (!ConduitContentsPacket.TryAcceptRevision(u.Cell, u.ConduitType, u.Revision)) continue;
-
-					flow.SetContents(u.Cell, new ConduitFlow.ConduitContents(
-						(SimHashes)u.Element,
-						u.Mass,
-						u.Temperature,
-						u.DiseaseIdx,
-						u.DiseaseCount));
-				}
-				catch (Exception ex)
-				{
-					DebugConsole.LogError($"[ConduitFlowSyncer] apply failed for cell {u.Cell}: {ex}");
-				}
-			}
 		}
 
 		// Event-driven fast path: called from the AddElement Harmony Postfix
@@ -312,53 +248,6 @@ namespace ONI_Together.Networking.Components
 		// moments land within one Steam P2P RTT.
 		public void EnqueueImmediate(int cell, byte conduitType, ConduitFlow.ConduitContents c)
 		{
-			try
-			{
-				if (!MultiplayerSession.IsHost) return;
-				if (MultiplayerSession.ConnectedPlayers.Count == 0) return;
-				if (!_initialized || Time.unscaledTime - _initializationTime < INITIAL_DELAY) return;
-				if (_lastImmediateEmit == null) return; // sweep hasn't lazy-init'd yet
-				if (!Grid.IsValidCell(cell)) return;
-
-				float now = Time.unscaledTime;
-				if (now - _lastImmediateEmit[cell] < IMMEDIATE_RATE_LIMIT) return;
-				_lastImmediateEmit[cell] = now;
-
-				// Keep the sweep's shadow in lockstep so the next 1.5 s tick
-				// doesn't re-broadcast the same state.
-				int el = (int)c.element;
-				ulong revision = NetworkIdentityRegistry.NextAuthorityRevision();
-				if (conduitType == ConduitContentsPacket.CONDUIT_GAS)
-				{
-					_shadowGasElement[cell] = el;
-					_shadowGasMass[cell] = c.mass;
-					_shadowGasTemp[cell] = c.temperature;
-					_shadowGasRevision[cell] = revision;
-				}
-				else
-				{
-					_shadowLiquidElement[cell] = el;
-					_shadowLiquidMass[cell] = c.mass;
-					_shadowLiquidTemp[cell] = c.temperature;
-					_shadowLiquidRevision[cell] = revision;
-				}
-
-				_pendingImmediate.Add(new ConduitCellUpdate
-				{
-					Cell = cell,
-					ConduitType = conduitType,
-					Revision = revision,
-					Element = el,
-					Mass = c.mass,
-					Temperature = c.temperature,
-					DiseaseIdx = c.diseaseIdx,
-					DiseaseCount = c.diseaseCount,
-				});
-			}
-			catch (Exception ex)
-			{
-				DebugConsole.LogError($"[ConduitFlowSyncer] EnqueueImmediate failed for cell {cell}: {ex}");
-			}
 		}
 
 		internal static void ResetSessionState()
@@ -385,38 +274,6 @@ namespace ONI_Together.Networking.Components
 		// (e.g. a reservoir dumping into 50+ cells in one Sim200ms tick).
 		private void LateUpdate()
 		{
-			if (_pendingImmediate.Count == 0) return;
-			if (!MultiplayerSession.IsHost) return;
-
-			try
-			{
-				if (_pendingImmediate.Count <= MAX_UPDATES_PER_PACKET)
-				{
-					var packet = new ConduitContentsPacket();
-					packet.Updates.AddRange(_pendingImmediate);
-					PacketSender.SendToAllClients(packet, PacketSendMode.Reliable);
-				}
-				else
-				{
-					// Honour the MTU cap even on bursts. Split into multiple
-					// Reliable packets rather than one oversize fragmented one.
-					for (int i = 0; i < _pendingImmediate.Count; i += MAX_UPDATES_PER_PACKET)
-					{
-						var packet = new ConduitContentsPacket();
-						int end = System.Math.Min(i + MAX_UPDATES_PER_PACKET, _pendingImmediate.Count);
-						for (int j = i; j < end; j++) packet.Updates.Add(_pendingImmediate[j]);
-						PacketSender.SendToAllClients(packet, PacketSendMode.Reliable);
-					}
-				}
-			}
-			catch (Exception ex)
-			{
-				DebugConsole.LogError($"[ConduitFlowSyncer] LateUpdate flush failed: {ex}");
-			}
-			finally
-			{
-				_pendingImmediate.Clear();
-			}
 		}
 	}
 }

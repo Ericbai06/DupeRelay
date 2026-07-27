@@ -2,6 +2,7 @@ using Database;
 using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Social;
 using System.Collections;
 using System.Collections.Generic;
@@ -285,10 +286,23 @@ namespace ONI_Together.Patches.GamePatches
 
 			if (!MultiplayerSession.InSession) return true;
 
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
-				// Host: Clear the lock after printing (Postfix will handle this)
-				return true;
+				if (!DeterministicSimulation.Active)
+					return true;
+				if (__instance.Telepad == null || __instance.selectedDeliverables.Count == 0
+				    || !ImmigrantScreenPatch.OptionsLocked)
+					return false;
+				int hostOptionIndex = ImmigrantScreenPatch.FindAvailableOptionIndex(
+					__instance.selectedDeliverables[0]);
+				if (hostOptionIndex < 0)
+					return false;
+				DeterministicSimulation.ScheduleHostCommand(new ImmigrantSelectionPacket
+				{
+					SelectedOptionIndex = hostOptionIndex,
+					PrintingPodWorldIndex = __instance.Telepad.GetMyWorldId()
+				});
+				return false;
 			}
 
             if (__instance.Telepad == null) return true;
@@ -322,7 +336,7 @@ namespace ONI_Together.Patches.GamePatches
 			using var _ = Profiler.Scope();
 
 			// Host: Clear the lock after printing and notify clients
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				DebugConsole.Log("[ImmigrantScreen] Host: Selection made via screen, notifying clients to close");
 
@@ -369,8 +383,14 @@ namespace ONI_Together.Patches.GamePatches
 				return false; // Wait for the host acknowledgement before closing.
 			}
 
-			// Host: Let original execute, Postfix will notify clients
-			return true;
+			if (!DeterministicSimulation.Active)
+				return true;
+			DeterministicSimulation.ScheduleHostCommand(new ImmigrantSelectionPacket
+			{
+				PrintingPodWorldIndex = -1,
+				SelectedOptionIndex = -1
+			});
+			return false;
 		}
 
 		public static void Postfix()
@@ -379,7 +399,7 @@ namespace ONI_Together.Patches.GamePatches
 
 			if (!MultiplayerSession.InSession) return;
 
-			if (MultiplayerSession.IsHost)
+			if (MultiplayerSession.IsTransportHost)
 			{
 				DebugConsole.Log("[ImmigrantScreen] Host: Reject All, notifying clients");
 

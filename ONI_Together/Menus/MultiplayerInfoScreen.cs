@@ -317,27 +317,6 @@ namespace ONI_Together.Menus
                     Steamworks.SteamFriends.ActivateGameOverlayInviteDialog(SteamLobby.CurrentLobby);
                 });
 
-                // Hard Sync button
-                if (!GameServerHardSync.hardSyncDoneThisCycle)
-                {
-                    CreateActionButton(container.transform, STRINGS.UI.PAUSESCREEN.DOHARDSYNC.LABEL, () =>
-                    {
-                        Close();
-                        if (MultiplayerSession.ConnectedPlayers.Count > 0)
-                        {
-                            GameServerHardSync.PerformHardSync(true);
-                        }
-                        else
-                        {
-                            GameServerHardSync.hardSyncDoneThisCycle = true;
-                        }
-                    });
-                }
-                else
-                {
-                    CreateActionButton(container.transform, STRINGS.UI.PAUSESCREEN.HARDSYNCNOTAVAILABLE.LABEL, null, true);
-                }
-
                 // End Session button
                 CreateActionButton(container.transform, STRINGS.UI.PAUSESCREEN.ENDSESSION.LABEL, () =>
                 {

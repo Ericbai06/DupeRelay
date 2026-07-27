@@ -19,6 +19,8 @@ using ONI_Together.Patches.DLC.Frosty;
 using ONI_Together.Patches.DLC.Prehistoric;
 using ONI_Together.Patches.DLC.SpacedOut;
 using ONI_Together.Patches.Duplicant;
+using ONI_Together.Patches.GamePatches;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.UI;
 
 namespace ONI_Together.Networking
@@ -59,9 +61,11 @@ namespace ONI_Together.Networking
 			CosmeticsSyncGuard.ResetSessionState();
 		}
 
-		private static void ResetCore()
-		{
-			ChatScreen.ResetSessionState();
+			private static void ResetCore()
+			{
+				DeterministicSimulation.Reset();
+				DeterministicVideoSequenceAdapter.ResetSessionState();
+				ChatScreen.ResetSessionState();
 			GroundItemPickedUpPacket.ClearPending();
 			StorageItemPacket.ClearPending();
 			PresentationTickClock.ResetSessionState();
@@ -86,7 +90,6 @@ namespace ONI_Together.Networking
 			PacketSender.ResetSessionState();
 			ONI_Together.DebugTools.SyncStats.ResetNativeTransport();
 			ProtocolRejectionBarrier.Reset();
-			GameServerHardSync.ResetSessionState();
 			InstantiationBatcher.ResetSessionState();
 			WorldUpdateBatcher.ResetSessionState();
 			ColonyDiagnostic_Patches.ResetSessionState();

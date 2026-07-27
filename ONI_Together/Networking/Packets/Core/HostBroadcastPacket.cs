@@ -1,5 +1,7 @@
 ﻿using ONI_Together.DebugTools;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.Social;
 using System;
 using System.IO;
 using System.Threading;
@@ -9,10 +11,6 @@ using UnityEngine;
 
 namespace ONI_Together.Networking.Packets.Core
 {
-	internal interface IHostAuthoritativeRelay
-	{
-	}
-
 	/// <summary>
 	/// used by clients to broadcast a packet to all other clients via the host
 	/// </summary>
@@ -253,8 +251,7 @@ namespace ONI_Together.Networking.Packets.Core
 			if (!actions.Dispatch(innerPacket, transportContext.AsVerifiedHostBroadcast()))
 				return false;
 
-			if (innerPacket is not IHostAuthoritativeRelay)
-				actions.FanOut(innerPacket, transportContext.SenderId);
+			actions.FanOut(innerPacket, transportContext.SenderId);
 			return true;
 		}
 
@@ -264,6 +261,9 @@ namespace ONI_Together.Networking.Packets.Core
 			{
 				DebugConsole.Log(
 					"[HostBroadcastPacket] dispatching " + relay.Packet.GetType().Name);
+				if (DeterministicSimulation.Active && IsDeterministicCommand(relay.Packet))
+					return DeterministicSimulation.ScheduleClientCommand(
+						relay.Packet, relay.Context.AsVerifiedHostBroadcast());
 				return DispatchVerifiedRelayAndFanOut(
 					relay.Packet,
 					relay.Context,
@@ -280,6 +280,14 @@ namespace ONI_Together.Networking.Packets.Core
 				return false;
 			}
 		}
+
+		internal static bool IsDeterministicCommand(IPacket packet)
+			=> packet is IClientRelayable
+			   && packet is not PlayerCursorPacket
+			   && packet is not ChatMessagePacket
+			   && packet is not TrailPointsPacket
+			   && packet is not TrailDeletePacket
+			   && packet is not PingPacket;
 
 		private static void KickSender(ulong senderId)
 		{

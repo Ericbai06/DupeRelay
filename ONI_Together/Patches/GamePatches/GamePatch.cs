@@ -38,7 +38,7 @@ namespace ONI_Together.Patches.GamePatches
     {
       using var _ = Profiler.Scope();
 
-      DebugConsole.Log($"[GamePatch] Game.OnSpawn fired. ClientState={GameClient.State}, HasCachedConnection={GameClient.HasCachedConnection()}, IsHost={MultiplayerSession.IsHost}, HardSync={GameClient.IsHardSyncInProgress}");
+      DebugConsole.Log($"[GamePatch] Game.OnSpawn fired. ClientState={GameClient.State}, HasCachedConnection={GameClient.HasCachedConnection()}, IsHost={MultiplayerSession.IsHost}");
 
       // Handle client reconnection after world is fully loaded
       // This is triggered AFTER the game world is completely initialized,

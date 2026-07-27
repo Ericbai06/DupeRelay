@@ -43,14 +43,6 @@ namespace ONI_Together
             set => Host.TimeoutSeconds = Mathf.Max(value, 30);
         }
 
-        [Option("STRINGS.UI.CONFIGURATION.TITLES.HOST_SETTINGS.SERVER_SETTINGS.HARD_SYNC_AT_CYCLE_START", "STRINGS.UI.CONFIGURATION.TOOLTIPS.HOST_SETTINGS.SERVER_SETTINGS.HARD_SYNC_AT_CYCLE_START", "STRINGS.UI.CONFIGURATION.HEADERS.A_HOST_SETTINGS")]
-        [JsonIgnore]
-        public bool HardSyncOnCycleStart
-        {
-            get => Host.Server.HardSyncAtCycleStart;
-            set => Host.Server.HardSyncAtCycleStart = value;
-        }
-
         [Option("STRINGS.UI.CONFIGURATION.TITLES.HOST_SETTINGS.SERVER_SETTINGS.PAUSE_SIM_ON_PLAYER_DISCONNECT", "STRINGS.UI.CONFIGURATION.TOOLTIPS.HOST_SETTINGS.SERVER_SETTINGS.PAUSE_SIM_ON_PLAYER_DISCONNECT", "STRINGS.UI.CONFIGURATION.HEADERS.A_HOST_SETTINGS")]
         [JsonIgnore]
         public bool PauseSimOnPlayerDisconnect
@@ -207,7 +199,6 @@ namespace ONI_Together
     [Serializable]
     public class ServerSettings
     {
-        [JsonProperty] public bool HardSyncAtCycleStart { get; set; } = false;
         [JsonProperty] public bool PauseSimOnPlayerDisconnect { get; set; } = false;
     }
 

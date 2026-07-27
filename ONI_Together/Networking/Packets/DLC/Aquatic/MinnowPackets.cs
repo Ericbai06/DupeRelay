@@ -50,16 +50,10 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			DispatchContext context = PacketHandler.CurrentContext;
-			bool verified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
-			if (ShouldAccept(MultiplayerSession.IsHost, context, verified))
-				MinnowPoiSync.TryHandleRequest(this);
 		}
 
 		internal bool IsWireValid() => TargetNetId != 0 && Operation <= MinnowPoiOperation.AcknowledgeCompletion;
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
 	}
 
 	public sealed class MinnowPoiStatePacket : IPacket, IHostOnlyPacket
@@ -103,8 +97,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				MinnowPoiSync.TryApplyState(this);
 		}
 
 		internal bool IsWireValid()
@@ -116,7 +108,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 			return !AllQuestsCompleted || QuestsCompleted == 3;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost) => !localIsHost && senderIsHost;
 	}
 
 	public sealed class MinnowSpawnStatePacket : IPacket, IHostOnlyPacket
@@ -163,8 +154,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			if (!MultiplayerSession.IsHost && PacketHandler.CurrentContext.SenderIsHost)
-				MinnowPoiSync.TryApplyMinnowSpawn(this);
 		}
 
 		internal bool IsWireValid()
@@ -181,8 +170,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 			       ValidLevels(EntityData.StartingLevels);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost, bool entityExists)
-			=> !localIsHost && senderIsHost && !entityExists;
 
 		internal static bool CanApplyLifecycle(
 			ulong currentRevision, bool tombstoned, ulong incomingRevision)

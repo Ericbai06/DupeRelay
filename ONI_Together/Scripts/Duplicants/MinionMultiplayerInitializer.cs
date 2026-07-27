@@ -1,7 +1,11 @@
 ﻿using ONI_Together.DebugTools;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -21,33 +25,23 @@ namespace ONI_Together.Scripts.Duplicants
 		{
 			using var _ = Profiler.Scope();
 			base.OnSpawn();
+			if (DeterministicSimulation.ControlsSimulation)
+			{
+				FinalizeInit();
+				return;
+			}
 			StartCoroutine(WaitForSessionAndInit());
 		}
 
 		IEnumerator WaitForSessionAndInit()
 		{
-			yield return new WaitUntil((() => MultiplayerSession.InSession));
-			InitializeMP();
-		}
-
-		void InitializeMP(object _ = null)
-		{
-			using var scope = Profiler.Scope();
-			StartCoroutine(DelayedInit());
-		}
-		
-		IEnumerator DelayedInit()
-		{
-			using var _ = Profiler.Scope();
-			yield return new WaitForSecondsRealtime(0.5f);
+			yield return new WaitUntil(() => DeterministicSimulation.ControlsSimulation);
 			FinalizeInit();
 		}
 
 		internal void FinalizeInit()
 		{
 			using var _ = Profiler.Scope();
-			if (HasInit) return;
-
 			var go = gameObject;
 			if (!kpref?.HasTag(GameTags.BaseMinion) ?? false) return;
 #if DEBUG
@@ -65,36 +59,95 @@ namespace ONI_Together.Scripts.Duplicants
 			FaultInjectionUnitySeams.EmitReceipt(fault, runtimeTarget: this);
 #endif
 
-			if (MultiplayerSession.IsClient)
-				InitializeClient(go);
-			else
-				InitializeHost(go);
-
+			InitializeDeterministic(go);
 			HasInit = true;
 		}
-		
-		void InitializeClient(GameObject go)
+
+		internal static bool ReconcileAll()
 		{
-			if (go.TryGetComponent<ChoreDriver>(out var driver)) driver.enabled = false;
-			if (go.TryGetComponent<ChoreConsumer>(out var consumer)) consumer.enabled = false;
-			if (go.TryGetComponent<MinionBrain>(out var brain)) brain.enabled = false;
-			if (go.TryGetComponent<Sensors>(out var sensors)) sensors.enabled = false;
-
-			var stateMachineControllers = go.GetComponents<StateMachineController>();
-			foreach (var smc in stateMachineControllers)
-				if (smc != null) smc.enabled = false;
-
-			go.AddOrGet<ClientReceiver_ChoreErrands>();
-			go.AddOrGet<RemoteDuplicantPresenter>();
-			var status_receiver = go.AddOrGet<ClientReceiver_StatusItems>();
-			status_receiver.recieverType = ClientReceiver_StatusItems.StatusRecieverType.DUPLICANT;
+			List<GameObject> minions = global::Components.LiveMinionIdentities.Items
+				.Where(identity => identity != null)
+				.Select(identity => identity.gameObject)
+				.OrderBy(StableNetId)
+				.ToList();
+			foreach (GameObject minion in minions)
+			{
+				MinionMultiplayerInitializer initializer =
+					minion.GetComponent<MinionMultiplayerInitializer>();
+				if (initializer == null)
+					return false;
+				initializer.FinalizeInit();
+				if (!initializer.IsDeterministicReady())
+					return false;
+			}
+			return true;
 		}
 
-		void InitializeHost(GameObject go)
+		private bool IsDeterministicReady()
+			=> HasInit
+			   && StableNetId() > 0
+			   && IsRequiredEnabled<ChoreDriver>()
+			   && IsRequiredEnabled<ChoreConsumer>()
+			   && IsRequiredEnabled<MinionBrain>()
+			   && IsRequiredEnabled<Sensors>()
+			   && AllStateMachinesEnabled()
+			   && IsDisabled<RemoteDuplicantPresenter>()
+			   && IsDisabled<RemoteMotionPresenter>()
+			   && IsDisabled<AnimStateSyncer>()
+			   && IsDisabled<ClientReceiver_ChoreErrands>()
+			   && IsDisabled<ClientReceiver_StatusItems>()
+			   && IsDisabled<DuplicantStateSender>()
+			   && IsDisabled<DuplicantChoreBroadcaster>()
+			   && IsDisabled<StatusBroadcaster>();
+
+		private bool AllStateMachinesEnabled()
 		{
-			go.AddOrGet<DuplicantStateSender>();
-			go.AddOrGet<DuplicantChoreBroadcaster>();
-			go.AddOrGet<StatusBroadcaster>();
+			foreach (StateMachineController controller in
+			         gameObject.GetComponents<StateMachineController>())
+				if (controller != null && !controller.enabled) return false;
+			return true;
 		}
+
+		private bool IsRequiredEnabled<T>() where T : Behaviour
+			=> gameObject.TryGetComponent<T>(out var component)
+			   && component.enabled;
+
+		private bool IsDisabled<T>() where T : Behaviour
+			=> !gameObject.TryGetComponent<T>(out var component) || !component.enabled;
+
+		private int StableNetId()
+			=> identity?.NetId
+			   ?? gameObject.GetComponent<NetworkIdentity>()?.NetId
+			   ?? 0;
+
+		private static int StableNetId(GameObject target)
+			=> target.GetComponent<NetworkIdentity>()?.NetId ?? 0;
+
+		private static void InitializeDeterministic(GameObject go)
+		{
+			SetEnabled<ChoreDriver>(go, true);
+			SetEnabled<ChoreConsumer>(go, true);
+			SetEnabled<MinionBrain>(go, true);
+			SetEnabled<Sensors>(go, true);
+			foreach (StateMachineController controller in
+			         go.GetComponents<StateMachineController>())
+				if (controller != null) controller.enabled = true;
+			SetEnabled<RemoteDuplicantPresenter>(go, false);
+			SetEnabled<RemoteMotionPresenter>(go, false);
+			SetEnabled<AnimStateSyncer>(go, false);
+			SetEnabled<ClientReceiver_ChoreErrands>(go, false);
+			SetEnabled<ClientReceiver_StatusItems>(go, false);
+			SetEnabled<DuplicantStateSender>(go, false);
+			SetEnabled<DuplicantChoreBroadcaster>(go, false);
+			SetEnabled<StatusBroadcaster>(go, false);
+		}
+
+		private static void SetEnabled<T>(GameObject go, bool enabled)
+			where T : Behaviour
+		{
+			if (go.TryGetComponent<T>(out var component))
+				component.enabled = enabled;
+		}
+
 	}
 }

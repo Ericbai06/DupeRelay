@@ -161,7 +161,6 @@ namespace ONI_Together.Networking.Packets.Social
 
 		public void OnDispatched()
 		{
-			ScheduleSyncCoordinator.ApplySnapshot(this);
 		}
 
 		internal bool IsWireValid()

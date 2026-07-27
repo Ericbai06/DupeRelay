@@ -16,17 +16,18 @@ namespace ONI_Together.Patches.ToolPatches
 		[HarmonyPatch(typeof(EmptyPipeTool), nameof(EmptyPipeTool.OnDragTool))]
 		public class EmptyPipeTool_OnDragTool_Patch
 		{
-			public static void Postfix(int cell, int distFromOrigin)
+			public static bool Prefix(int cell, int distFromOrigin)
 			{
 				using var _ = Profiler.Scope();
 
 				if (!MultiplayerSession.InSession)
-					return;
+					return true;
 
 				//prevent recursion
 				if (EmptyPipePacket.ProcessingIncoming)
-					return;
+					return true;
 				PacketSender.SendToAllOtherPeers(new EmptyPipePacket() { cell = cell, distFromOrigin = distFromOrigin });
+				return false;
 			}
 		}
 	}

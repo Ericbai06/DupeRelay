@@ -6,6 +6,7 @@ using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.DLC.Aquatic;
 using ONI_Together.Networking.Packets.Social;
+using ONI_Together.Networking.Determinism;
 using UnityEngine;
 
 namespace ONI_Together.Patches.DLC.Aquatic
@@ -45,6 +46,8 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static bool TryHandleRequest(MinnowPoiRequestPacket request)
 		{
+			if (DeterministicSimulation.ControlsSimulation)
+				return false;
 			if (request == null || !request.IsWireValid() ||
 			    !NetworkIdentityRegistry.TryGet(request.TargetNetId, out NetworkIdentity identity))
 				return false;
@@ -110,7 +113,8 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static void SendState(MinnowImperativePOIStates.Instance poi)
 		{
-			if (!MultiplayerSession.IsHostInSession || poi == null)
+			if (DeterministicSimulation.ControlsSimulation
+			    || !MultiplayerSession.IsHostInSession || poi == null)
 				return;
 			MinnowPoiSnapshot snapshot = CaptureSnapshot(poi);
 			PacketSender.SendToAllClients(new MinnowPoiStatePacket
@@ -128,6 +132,8 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static bool TryApplyState(MinnowPoiStatePacket state)
 		{
+			if (DeterministicSimulation.ControlsSimulation)
+				return false;
 			if (state == null || !state.IsWireValid() ||
 			    !NetworkIdentityRegistry.TryGet(state.TargetNetId, out NetworkIdentity identity))
 				return false;

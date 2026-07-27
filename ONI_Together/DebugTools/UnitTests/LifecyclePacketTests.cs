@@ -53,46 +53,6 @@ public static class LifecyclePacketTests
         return UnitTestResult.Pass("Lifecycle packet payloads roundtrip");
     }
 
-    [UnitTest(name: "Lifecycle packets: authority and idempotence", category: "Networking")]
-    public static UnitTestResult AuthorityAndIdempotence()
-    {
-        if (SpawnPrefabPacket.ShouldApply(true, true, false))
-            return UnitTestResult.Fail("Host accepted SpawnPrefabPacket");
-        if (SpawnPrefabPacket.ShouldApply(false, false, false))
-            return UnitTestResult.Fail("Client accepted non-host SpawnPrefabPacket");
-		if (!SpawnPrefabPacket.ShouldApply(false, true, true))
-			return UnitTestResult.Fail("Client rejected an authoritative occupied-NetId reconciliation");
-		if (SpawnPrefabPacket.ShouldApply(false, true, true, 8, 8, tombstoned: false))
-			return UnitTestResult.Fail("Client accepted duplicate SpawnPrefabPacket revision");
-		if (!SpawnPrefabPacket.ShouldApply(false, true, false, 8, 8, tombstoned: false))
-			return UnitTestResult.Fail("Client rejected same-revision stale-owner reconstruction");
-		if (SpawnPrefabPacket.ShouldApply(false, true, false, 8, 8, tombstoned: true))
-			return UnitTestResult.Fail("Client resurrected a same-revision tombstone");
-        if (!SpawnPrefabPacket.ShouldApply(false, true, false))
-            return UnitTestResult.Fail("Client rejected authoritative new SpawnPrefabPacket");
-        if (DespawnEntityPacket.ShouldApply(true, false) || DespawnEntityPacket.ShouldApply(false, false))
-            return UnitTestResult.Fail("DespawnEntityPacket authority gate failed");
-        if (!DespawnEntityPacket.ShouldApply(false, true))
-            return UnitTestResult.Fail("Client rejected authoritative DespawnEntityPacket");
-
-        return UnitTestResult.Pass("Lifecycle authority and spawn idempotence gates hold");
-    }
-
-    [UnitTest(name: "Lifecycle packets: tombstone rejects stale spawn", category: "Networking")]
-    public static UnitTestResult TombstoneRejectsStaleSpawn()
-    {
-        if (!DespawnEntityPacket.ShouldApply(false, true, 4, 5))
-            return UnitTestResult.Fail("Authoritative newer despawn was rejected");
-        if (SpawnPrefabPacket.ShouldApply(false, true, false, 5, 4, tombstoned: false))
-            return UnitTestResult.Fail("Spawn older than tombstone was accepted");
-        if (SpawnPrefabPacket.ShouldApply(false, true, false, 5, 5, tombstoned: true))
-            return UnitTestResult.Fail("Spawn equal to tombstone was accepted");
-        if (!SpawnPrefabPacket.ShouldApply(false, true, false, 5, 6, tombstoned: true))
-            return UnitTestResult.Fail("New lifecycle after tombstone was rejected");
-
-        return UnitTestResult.Pass("Despawn-before-spawn converges by lifecycle revision");
-    }
-
 	[UnitTest(name: "Lifecycle packets: element state bounds", category: "Networking")]
 	public static UnitTestResult ElementStateBounds()
 	{

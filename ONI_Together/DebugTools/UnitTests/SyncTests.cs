@@ -170,46 +170,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("World, structure, and workable state reject stale revisions");
 		}
 
-		[UnitTest(name: "Hard sync not stuck in progress", category: "Sync", liveSafe: true)]
-		public static UnitTestResult HardSyncCompletes()
-		{
-			if (!PacketRegistry.HasRegisteredPacket(typeof(HardSyncPacket)))
-				return UnitTestResult.Fail("HardSyncPacket is not registered");
-			if (!PacketRegistry.HasRegisteredPacket(typeof(HardSyncCompletePacket)))
-				return UnitTestResult.Fail("HardSyncCompletePacket is not registered");
-
-			if (GameServerHardSync.IsHardSyncInProgress)
-				return UnitTestResult.Fail("Hard sync is currently in progress, rerun the test once it completes");
-
-			if (GameServerHardSync.hardSyncDoneThisCycle && !MultiplayerSession.InSession)
-				return UnitTestResult.Fail("hardSyncDoneThisCycle is set but session is not active");
-
-			string state = GameServerHardSync.hardSyncDoneThisCycle ? "completed this cycle" : "idle";
-			return UnitTestResult.Pass($"Hard sync machinery is {state}");
-		}
-
-		[UnitTest(name: "Hard sync abort is not reported as all clients ready", category: "Sync")]
-		public static UnitTestResult HardSyncAbortIsNotCompletion()
-		{
-			bool originalProgress = GameServerHardSync.IsHardSyncInProgress;
-			bool originalDone = GameServerHardSync.hardSyncDoneThisCycle;
-			try
-			{
-				GameServerHardSync.IsHardSyncInProgress = true;
-				GameServerHardSync.hardSyncDoneThisCycle = true;
-				GameServerHardSync.OnSyncBarrierAborted();
-				return !GameServerHardSync.IsHardSyncInProgress
-				       && !GameServerHardSync.hardSyncDoneThisCycle
-					? UnitTestResult.Pass("Abort clears hard sync without consuming completion")
-					: UnitTestResult.Fail("Abort was retained as a successful hard sync");
-			}
-			finally
-			{
-				GameServerHardSync.IsHardSyncInProgress = originalProgress;
-				GameServerHardSync.hardSyncDoneThisCycle = originalDone;
-			}
-		}
-
 		private static T Roundtrip<T>(T source, T target) where T : IPacket
 		{
 			using var stream = new MemoryStream();

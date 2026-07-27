@@ -33,8 +33,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!MultiplayerSession.IsHost && PacketHandler.CurrentContext.SenderIsHost)
-				MissionControlSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()

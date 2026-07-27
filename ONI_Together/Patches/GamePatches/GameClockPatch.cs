@@ -3,9 +3,7 @@ using ONI_Together.DebugTools;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Packets.World;
 using System;
-using System.Collections;
 using Shared.Profiling;
-using UnityEngine;
 
 namespace ONI_Together.Patches.GamePatches
 {
@@ -15,7 +13,6 @@ namespace ONI_Together.Patches.GamePatches
 		public static bool allowAddTimeForSetTime = false;
 
 		private static float _lastSentTime = 0f;
-		private static int _lastCycle = -1;
 
 		[HarmonyPatch(nameof(GameClock.OnPrefabInit))]
 		[HarmonyPostfix]
@@ -23,7 +20,6 @@ namespace ONI_Together.Patches.GamePatches
 		{
 			// Initialize as what the game starts at.
 			_lastSentTime = __instance.GetTime();
-			_lastCycle = __instance.GetCycle();
         }
 
 		[HarmonyPatch(nameof(GameClock.OnDeserialized))]
@@ -32,7 +28,6 @@ namespace ONI_Together.Patches.GamePatches
 		{
             // Save loaded
 			_lastSentTime = __instance.GetTime();
-			_lastCycle = __instance.GetCycle();
         }
 
 		// Prevent clients from running AddTime
@@ -59,7 +54,6 @@ namespace ONI_Together.Patches.GamePatches
 			}
 		}
 
-		// Host logic: send WorldCyclePacket every 1s and schedule the cycle checkpoint.
 		[HarmonyPatch(nameof(GameClock.AddTime))]
 		[HarmonyPostfix]
 		public static void AddTime_Postfix(GameClock __instance)
@@ -86,18 +80,6 @@ namespace ONI_Together.Patches.GamePatches
 					}, PacketSendMode.Unreliable);
 				}
 
-				// 2. Check a causally fenced snapshot after the cycle-start autosave.
-				int currentCycle = __instance.GetCycle();
-				if (currentCycle != _lastCycle)
-				{
-					_lastCycle = currentCycle;
-
-					GameServerHardSync.hardSyncDoneThisCycle = false;
-
-					DebugConsole.Log($"[ProductionDesync] New cycle detected ({currentCycle}); scheduling checkpoint.");
-					CoroutineRunner.RunOne(DelayedCycleCheckpoint(
-						currentCycle, Configuration.Instance.HardSyncOnCycleStart));
-				}
 			}
 			catch (Exception ex)
 			{
@@ -105,17 +87,5 @@ namespace ONI_Together.Patches.GamePatches
 			}
 		}
 
-		private static IEnumerator DelayedCycleCheckpoint(int cycle, bool forceHardSync)
-		{
-			using var _ = Profiler.Scope();
-
-			yield return new WaitForSecondsRealtime(5f); // wait to ensure ONI's autosave completes (generous wait time)
-			if (!MultiplayerSession.IsHostInSession || GameClock.Instance?.GetCycle() != cycle)
-				yield break;
-			if (forceHardSync)
-				GameServerHardSync.PerformHardSync(false);
-			else
-				ProductionDesyncRecovery.TryBeginCycleProbe(cycle);
-		}
 	}
 }

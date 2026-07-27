@@ -19,13 +19,12 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(CounterSideScreen), nameof(CounterSideScreen.SetMaxCount))]
 	public static class CounterSideScreen_SetMaxCount_Patch
 	{
-		public static void Postfix(CounterSideScreen __instance, int newValue)
+		public static bool Prefix(CounterSideScreen __instance, int newValue)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-			if (__instance.targetLogicCounter == null) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (__instance.targetLogicCounter == null) return false;
 
 			var identity = __instance.targetLogicCounter.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -39,8 +38,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -50,13 +49,12 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(CounterSideScreen), nameof(CounterSideScreen.ToggleAdvanced))]
 	public static class CounterSideScreen_ToggleAdvanced_Patch
 	{
-		public static void Postfix(CounterSideScreen __instance)
+		public static bool Prefix(CounterSideScreen __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-			if (__instance.targetLogicCounter == null) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (__instance.targetLogicCounter == null) return false;
 
 			var identity = __instance.targetLogicCounter.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -66,12 +64,12 @@ namespace ONI_Together.Patches.World.SideScreen
 				NetId = identity.NetId,
 				Cell = Grid.PosToCell(__instance.targetLogicCounter.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("CounterAdvancedMode"),
-				Value = __instance.targetLogicCounter.advancedMode ? 1f : 0f,
+				Value = __instance.targetLogicCounter.advancedMode ? 0f : 1f,
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -81,18 +79,12 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(CounterSideScreen), nameof(CounterSideScreen.ResetCounter))]
 	public static class CounterSideScreen_ResetCounter_Patch
 	{
-		public static bool Prefix(CounterSideScreen __instance, out bool __state)
-		{
-			__state = MultiplayerSession.InSession && !BuildingConfigPacket.IsApplyingPacket
-			          && __instance.targetLogicCounter != null;
-			return !__state || MultiplayerSession.IsHost;
-		}
-
-		public static void Postfix(CounterSideScreen __instance, bool __state)
+		public static bool Prefix(CounterSideScreen __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (!__state) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (__instance.targetLogicCounter == null) return false;
 
 			var identity = __instance.targetLogicCounter.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -106,8 +98,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -117,12 +109,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(Storage), nameof(Storage.SetOnlyFetchMarkedItems))]
 	public static class Storage_SetOnlyFetchMarkedItems_Patch
 	{
-		public static void Postfix(Storage __instance, bool is_set)
+		public static bool Prefix(Storage __instance, bool is_set)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -136,8 +127,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -147,24 +138,16 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(ComplexFabricator), nameof(ComplexFabricator.SetRecipeQueueCount))]
 	public static class ComplexFabricator_SetRecipeQueueCount_Patch
 	{
-	public static void Postfix(ComplexFabricator __instance, ComplexRecipe recipe, int count)
+		public static bool Prefix(ComplexFabricator __instance, ComplexRecipe recipe, int count)
 		{
 			using var _ = Profiler.Scope();
 
 			try
 			{
-				DebugConsole.Log($"[ComplexFabricator] SetRecipeQueueCount Postfix called: recipe={recipe?.id ?? "null"}, count={count}");
+				DebugConsole.Log($"[ComplexFabricator] SetRecipeQueueCount Prefix called: recipe={recipe?.id ?? "null"}, count={count}");
 
-				if (BuildingConfigPacket.IsApplyingPacket)
-				{
-					DebugConsole.Log($"[ComplexFabricator] Ignoring sync - IsApplyingPacket=true");
-					return;
-				}
-				if (!MultiplayerSession.InSession)
-				{
-					DebugConsole.Log($"[ComplexFabricator] Not in session, skipping sync");
-					return;
-				}
+				if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+				if (recipe == null) return false;
 
 				var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 				identity.RegisterIdentity();
@@ -181,12 +164,13 @@ namespace ONI_Together.Patches.World.SideScreen
 
 				DebugConsole.Log($"[ComplexFabricator] Sending recipe={recipe.id}, count={count}, NetId={identity.NetId}, Hash={packet.ConfigHash}");
 
-				if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-				else PacketSender.SendToHost(packet);
+				BuildingConfigPacket.SubmitCommand(packet);
+				return false;
 			}
 			catch (System.Exception ex)
 			{
-				DebugConsole.Log($"[ComplexFabricator] ERROR in Postfix: {ex.Message}");
+				DebugConsole.Log($"[ComplexFabricator] ERROR in Prefix: {ex.Message}");
+				return false;
 			}
 		}
 	}
@@ -197,12 +181,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(FoodStorage), "SpicedFoodOnly", MethodType.Setter)]
 	public static class FoodStorage_SpicedFoodOnly_Patch
 	{
-		public static void Postfix(FoodStorage __instance, bool value)
+		public static bool Prefix(FoodStorage __instance, bool value)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -216,8 +199,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 }

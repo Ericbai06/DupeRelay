@@ -8,7 +8,7 @@ using static ONI_Together.Patches.World.MeterScreenPatches;
 
 namespace ONI_Together.Networking.Packets.World
 {
-	public class RedAlertStatePacket : IPacket, IClientRelayable, IHostAuthoritativeRelay
+	public class RedAlertStatePacket : IPacket, IClientRelayable
 	{
 		private static readonly object RevisionLock = new();
 		private static readonly Dictionary<int, long> HostRevisions = new();

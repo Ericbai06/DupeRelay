@@ -23,9 +23,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		public static void ResetSessionState() => ActiveShearingCapture = null;
 
-		internal static bool ShouldRunAuthoritativeGameplay(bool inSession, bool isHost)
-			=> !inSession || isHost;
-
 		internal static MethodBase ResolveShearingCompletionMethod()
 			=> AccessTools.DeclaredMethod(
 				typeof(UnderwaterShearingStationConfig),
@@ -97,8 +94,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static ShearingCapture BeginShearingCapture()
 		{
-			if (!MultiplayerSession.IsHostInSession)
-				return null;
 			ActiveShearingCapture = new ShearingCapture();
 			return ActiveShearingCapture;
 		}
@@ -128,15 +123,9 @@ namespace ONI_Together.Patches.DLC.Aquatic
 				if (critterIdentity == null || critterIdentity.NetId == 0)
 					return;
 
-				PacketSender.SendToAllClients(new AquaticShearingOutcomePacket
-				{
-					CritterNetId = critterIdentity.NetId,
-					StationNetId = station?.GetNetIdentity()?.NetId ?? 0,
-					AmountKind = amountKind,
-					Growth = growth,
-					ProductNetId = capture.ProductNetId,
-					ProductVelocity = capture.ProductVelocity
-				}, PacketSendMode.ReliableImmediate);
+				_ = station;
+				_ = amountKind;
+				_ = growth;
 			}
 			finally
 			{
@@ -179,7 +168,7 @@ namespace ONI_Together.Patches.DLC.Aquatic
 
 		internal static void SendState(UnderwaterVent.Instance vent, float bubbleDt = 0f)
 		{
-			if (!MultiplayerSession.IsHostInSession || !TryGetKey(vent, out int worldId, out int cell))
+			if (!TryGetKey(vent, out int worldId, out int cell))
 				return;
 
 			var packet = new UnderwaterVentStatePacket
@@ -201,7 +190,7 @@ namespace ONI_Together.Patches.DLC.Aquatic
 				packet.BubbleTemperature = vent.def.data.BubbleTemp;
 			}
 
-			PacketSender.SendToAllClients(packet, PacketSendMode.ReliableImmediate);
+			_ = packet;
 		}
 
 		internal static UnderwaterVentPhase GetPhase(UnderwaterVent.Instance vent)
@@ -276,7 +265,7 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	{
 		internal static void SendState(UnderwaterVentDrill.Instance drill)
 		{
-			if (!MultiplayerSession.IsHostInSession || drill == null)
+			if (drill == null)
 				return;
 
 			NetworkIdentity identity = drill.gameObject.GetNetIdentity();
@@ -284,13 +273,13 @@ namespace ONI_Together.Patches.DLC.Aquatic
 			if (identity == null || identity.NetId == 0 || storage == null)
 				return;
 
-			PacketSender.SendToAllClients(new UnderwaterDrillStatePacket
+			_ = new UnderwaterDrillStatePacket
 			{
 				DrillNetId = identity.NetId,
 				Progress = drill.DrillProgress,
 				DiamondMass = storage.GetMassAvailable(drill.def.DiamondTag),
 				Phase = GetPhase(drill)
-			}, PacketSendMode.ReliableImmediate);
+			};
 		}
 
 		internal static UnderwaterDrillPhase GetPhase(UnderwaterVentDrill.Instance drill)
@@ -391,8 +380,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 		internal static bool Prefix(out AquaticSync.ShearingCapture __state)
 		{
 			__state = null;
-			if (!AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost))
-				return false;
 			__state = AquaticSync.BeginShearingCapture();
 			return true;
 		}
@@ -426,9 +413,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(UnderwaterVent.Instance), nameof(UnderwaterVent.Instance.EruptionUpdate))]
 	internal static class UnderwaterVentEruptionPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(UnderwaterVent.Instance __instance, float dt)
 			=> UnderwaterVentSync.SendState(__instance, dt);
 	}
@@ -436,31 +420,13 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(UnderwaterVent.Instance), nameof(UnderwaterVent.Instance.Unblock))]
 	internal static class UnderwaterVentUnblockPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(UnderwaterVent.Instance __instance) => UnderwaterVentSync.SendState(__instance);
 	}
 
 	[HarmonyPatch(typeof(UnderwaterVent.Instance), nameof(UnderwaterVent.Instance.SpawnSolidDebri))]
 	internal static class UnderwaterVentSolidDebrisPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(UnderwaterVent.Instance __instance) => UnderwaterVentSync.SendState(__instance);
-	}
-
-	[HarmonyPatch(typeof(UnderwaterVentDrill.Instance), nameof(UnderwaterVentDrill.Instance.DrillUpdate))]
-	internal static class UnderwaterDrillUpdatePatch
-	{
-		internal static bool Prefix(ref bool __result)
-		{
-			if (AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost))
-				return true;
-			__result = false;
-			return false;
-		}
 	}
 
 	[HarmonyPatch(typeof(UnderwaterVentDrill.Instance), nameof(UnderwaterVentDrill.Instance.UpdateDiamondMeter))]
@@ -480,9 +446,6 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(UnderwaterVentDrill.Instance), nameof(UnderwaterVentDrill.Instance.UnblockVent))]
 	internal static class UnderwaterDrillUnblockPatch
 	{
-		internal static bool Prefix()
-			=> AquaticSync.ShouldRunAuthoritativeGameplay(MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
 		internal static void Postfix(UnderwaterVentDrill.Instance __instance)
 			=> UnderwaterDrillSync.SendState(__instance);
 	}

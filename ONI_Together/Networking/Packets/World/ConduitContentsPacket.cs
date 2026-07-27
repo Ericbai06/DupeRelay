@@ -22,7 +22,7 @@ namespace ONI_Together.Networking.Packets.World
 		public int DiseaseCount;
 	}
 
-	public class ConduitContentsPacket : IPacket, Shared.Interfaces.Networking.IHostOnlyPacket
+	public class ConduitContentsPacket : IPacket
 	{
 		internal const int MaxUpdateCount = 50;
 		public const byte CONDUIT_GAS = 0;
@@ -98,11 +98,6 @@ namespace ONI_Together.Networking.Packets.World
 
 		public void OnDispatched()
 		{
-			using var _ = Profiler.Scope();
-
-			if (MultiplayerSession.IsHost) return;
-
-			ConduitFlowSyncer.Instance?.OnContentsReceived(this);
 		}
 	}
 }

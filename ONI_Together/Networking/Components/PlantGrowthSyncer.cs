@@ -34,34 +34,10 @@ namespace ONI_Together.Networking.Components
 			Time.unscaledTime - Instance._initializationTime >= LIVE_EVENT_DELAY &&
 			MultiplayerSession.InSession &&
 			MultiplayerSession.IsHost &&
-			MultiplayerSession.ConnectedPlayers.Count > 0 &&
-			!GameServerHardSync.IsHardSyncInProgress;
+			MultiplayerSession.ConnectedPlayers.Count > 0;
 
 		private void Update()
 		{
-			using var _ = Profiler.Scope();
-
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost)
-				return;
-
-			if (MultiplayerSession.ConnectedPlayers.Count == 0)
-				return;
-
-			if (!_initialized)
-			{
-				_initializationTime = Time.unscaledTime;
-				_initialized = true;
-				return;
-			}
-
-			if (Time.unscaledTime - _initializationTime < INITIAL_DELAY)
-				return;
-
-			if (Time.unscaledTime - _lastSyncTime <= SYNC_INTERVAL)
-				return;
-
-			_lastSyncTime = Time.unscaledTime;
-			SendPlantStates();
 		}
 
 		public static void BroadcastPlantLifecycle(PlantLifecycleOperation operation, Growing growing, SingleEntityReceptacle receptacleOverride = null)

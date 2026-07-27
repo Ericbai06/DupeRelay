@@ -1,4 +1,7 @@
 using System.IO;
+using HarmonyLib;
+using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.World;
 using ONI_Together.Patches.World.SideScreen;
@@ -8,7 +11,10 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class AssignmentAuthorityTests
 	{
-		[UnitTest(name: "Assignments require verified client requests and host outcomes", category: "Sync")]
+		private static readonly System.Reflection.FieldInfo SimulatingField =
+			AccessTools.Field(typeof(DeterministicSimulation), "_simulating");
+
+		[UnitTest(name: "Assignments execute verified deterministic commands on every peer", category: "Sync")]
 		public static UnitTestResult Authority()
 		{
 			var direct = new DispatchContext(19, false);
@@ -16,15 +22,26 @@ namespace ONI_Together.DebugTools.UnitTests
 			if (new AssignmentRequestPacket() is not IClientRelayable ||
 			    new AssignmentPacket() is not IHostOnlyPacket)
 				return UnitTestResult.Fail("Assignment authority marker is missing");
-			if (AssignmentRequestPacket.ShouldAccept(true, direct, true) ||
-			    AssignmentRequestPacket.ShouldAccept(true, verified, false) ||
-			    !AssignmentRequestPacket.ShouldAccept(true, verified, true) ||
-			    AssignmentRequestPacket.ShouldAccept(false, verified, true) ||
-			    !AssignmentPacket.ShouldApply(false, true) ||
-			    AssignmentPacket.ShouldApply(true, true) ||
-			    AssignmentPacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("Assignment authority gate is incorrect");
-			return UnitTestResult.Pass("Clients request through verified relay and only host outcomes mutate peers");
+			bool originalHost = MultiplayerSession.IsTransportHost;
+			bool originalSimulating = DeterministicSimulation.IsSimulating;
+			try
+			{
+				SetSimulating(true);
+				MultiplayerSession.IsHost = true;
+				bool hostAccepted = AssignmentRequestPacket.ShouldAccept(verified, true);
+				MultiplayerSession.IsHost = false;
+				bool clientAccepted = AssignmentRequestPacket.ShouldAccept(verified, true);
+				if (!hostAccepted || !clientAccepted ||
+				    AssignmentRequestPacket.ShouldAccept(direct, true) ||
+				    AssignmentRequestPacket.ShouldAccept(verified, false))
+					return UnitTestResult.Fail("Assignment deterministic authority gate is incorrect");
+				return UnitTestResult.Pass("Verified deterministic assignment executes on host and client peers");
+			}
+			finally
+			{
+				SetSimulating(originalSimulating);
+				MultiplayerSession.IsHost = originalHost;
+			}
 		}
 
 		[UnitTest(name: "Assignment target and assignee are bounded absolute state", category: "Sync")]
@@ -109,19 +126,33 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("Exact-slot assignments run only offline, on host, or under apply guard");
 		}
 
-		[UnitTest(name: "Assignment groups use verified requests and host outcomes", category: "Sync")]
+		[UnitTest(name: "Assignment groups execute verified deterministic commands on every peer", category: "Sync")]
 		public static UnitTestResult GroupMembershipAuthority()
 		{
 			var direct = new DispatchContext(23, false);
 			DispatchContext verified = direct.AsVerifiedHostBroadcast();
 			if (new AssignmentGroupMemberRequestPacket() is not IClientRelayable ||
-			    new AssignmentGroupMemberStatePacket() is not IHostOnlyPacket ||
-			    AssignmentGroupMemberRequestPacket.ShouldAccept(true, direct, true) ||
-			    AssignmentGroupMemberRequestPacket.ShouldAccept(true, verified, false) ||
-			    !AssignmentGroupMemberRequestPacket.ShouldAccept(true, verified, true) ||
-			    !AssignmentGroupMemberStatePacket.ShouldApply(false, true) ||
-			    AssignmentGroupMemberStatePacket.ShouldApply(true, true))
-				return UnitTestResult.Fail("Assignment group authority gate is incorrect");
+			    new AssignmentGroupMemberStatePacket() is not IHostOnlyPacket)
+				return UnitTestResult.Fail("Assignment group authority marker is missing");
+			bool originalHost = MultiplayerSession.IsTransportHost;
+			bool originalSimulating = DeterministicSimulation.IsSimulating;
+			try
+			{
+				SetSimulating(true);
+				MultiplayerSession.IsHost = true;
+				bool hostAccepted = AssignmentGroupMemberRequestPacket.ShouldAccept(verified, true);
+				MultiplayerSession.IsHost = false;
+				bool clientAccepted = AssignmentGroupMemberRequestPacket.ShouldAccept(verified, true);
+				if (!hostAccepted || !clientAccepted ||
+				    AssignmentGroupMemberRequestPacket.ShouldAccept(direct, true) ||
+				    AssignmentGroupMemberRequestPacket.ShouldAccept(verified, false))
+					return UnitTestResult.Fail("Assignment group deterministic authority gate is incorrect");
+			}
+			finally
+			{
+				SetSimulating(originalSimulating);
+				MultiplayerSession.IsHost = originalHost;
+			}
 			if (!AssignmentGroupController_SetMember_Patch.ShouldRunLocally(false, false, false) ||
 			    !AssignmentGroupController_SetMember_Patch.ShouldRunLocally(true, true, false) ||
 			    !AssignmentGroupController_SetMember_Patch.ShouldRunLocally(true, false, true) ||
@@ -142,6 +173,8 @@ namespace ONI_Together.DebugTools.UnitTests
 				return UnitTestResult.Fail("Assignment group signed identities did not roundtrip");
 			return UnitTestResult.Pass("Group membership is bounded host-authoritative state");
 		}
+
+		private static void SetSimulating(bool value) => SimulatingField.SetValue(null, value);
 
 		private static T Roundtrip<T>(T input, T output) where T : IPacket
 		{

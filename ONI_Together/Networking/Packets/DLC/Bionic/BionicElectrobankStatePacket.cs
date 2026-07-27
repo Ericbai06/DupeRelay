@@ -45,12 +45,8 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				BionicRuntimeSync.TryApply(this);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal bool IsWireValid()
 			=> NetId != 0 && IsBounded(CurrentHealth, MaxHealth) && IsBounded(Charge, MaxCharge) &&

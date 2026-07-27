@@ -31,21 +31,6 @@ namespace ONI_Together.Networking.Components
 		// --- Priority convergence snapshot ---
 		private void SyncPriorities()
 		{
-			using var _ = Profiler.Scope();
-
-			try
-			{
-				foreach (NetworkIdentity identity in NetworkIdentityRegistry.AllIdentities)
-				{
-					if (identity != null)
-						PrioritizeStatePacket.SendPeriodicSnapshot(identity);
-				}
-			}
-			catch (System.Exception ex)
-			{
-				DebugConsole.LogError($"[WorldStateSyncer] Error in SyncPriorities: {ex.Message}");
-			}
-			BuildingConfigPacket.SendPeriodicSnapshots();
 		}
 
 	private System.Reflection.FieldInfo _disinfectChoreField;

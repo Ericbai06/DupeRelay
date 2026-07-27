@@ -33,7 +33,6 @@ namespace ONI_Together.Networking
 
 		private static CachedConnectionInfo? _cachedConnectionInfo = null;
 
-		public static bool IsHardSyncInProgress = false;
 		private static long _awaitingReadyGeneration;
 
 		// Auto-reconnect state
@@ -367,7 +366,7 @@ namespace ONI_Together.Networking
 				return;
 			}
 
-			DebugConsole.Log($"[GameClient] ContinueConnectionFlow - IsInMenu: {Utils.IsInMenu()}, IsInGame: {Utils.IsInGame()}, HardSyncInProgress: {IsHardSyncInProgress}");
+			DebugConsole.Log($"[GameClient] ContinueConnectionFlow - IsInMenu: {Utils.IsInMenu()}, IsInGame: {Utils.IsInGame()}");
 
 			if (!ReadyManager.SendReadyStatusPacket(ClientReadyState.Unready))
 			{
@@ -387,25 +386,14 @@ namespace ONI_Together.Networking
 
 				// Show overlay with localized message
 				MultiplayerOverlay.Show(string.Format(STRINGS.UI.MP_OVERLAY.CLIENT.WAITING_FOR_PLAYER, SteamFriends.GetFriendPersonaName(MultiplayerSession.HostUserID.AsCSteamID())));
-				if (!IsHardSyncInProgress)
+				DebugConsole.Log("[GameClient] Requesting save file from host");
+				var packet = new SaveFileRequestPacket
 				{
-					DebugConsole.Log("[GameClient] Requesting save file from host");
-					var packet = new SaveFileRequestPacket
-					{
-						Requester = MultiplayerSession.LocalUserID
-					};
-					if (!PacketSender.SendToHost(packet))
-						FailConnectionValidation(
-							"Connection failed", "Could not request the host save file.");
-				}
-				else
-				{
-					DebugConsole.Log("[GameClient] Hard sync in progress, sending ready status");
-					// Tell the host we're ready
-					if (!ReadyManager.SendReadyStatusPacket(ClientReadyState.Ready))
-						FailConnectionValidation(
-							"Connection failed", "Could not send the Ready state to the host.");
-				}
+					Requester = MultiplayerSession.LocalUserID
+				};
+				if (!PacketSender.SendToHost(packet))
+					FailConnectionValidation(
+						"Connection failed", "Could not request the host save file.");
 			}
 			else if (Utils.IsInGame())
 			{

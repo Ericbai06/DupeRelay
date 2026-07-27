@@ -56,12 +56,6 @@ namespace ONI_Together.Networking.Components
 
         private void Update()
         {
-            if (!MultiplayerSession.SessionHasPlayers) return;
-
-            if (MultiplayerSession.IsHost)
-                HostUpdate();
-            else
-                ClientUpdate();
         }
 
         private void HostUpdate()
@@ -151,44 +145,10 @@ namespace ONI_Together.Networking.Components
 
         public void TryHandlePacket(LogicStatePacket packet)
         {
-            if (!Grid.IsValidCell(packet.Cell)) return;
-            if (!_tracked.TryGetValue(packet.NetId, out var entry))
-                return;
-            if (entry.go.IsNullOrDestroyed())
-                return;
-            if (!NetworkIdentityRegistry.TryGet(packet.NetId, out var identity))
-                return;
-            if (identity == null || identity.gameObject != entry.go)
-                return;
-            ulong lifecycle = NetworkIdentityRegistry.GetLastLifecycleRevision(packet.NetId);
-            ulong lastState = NetworkIdentityRegistry.GetLastStateRevision(
-                packet.NetId, LogicStatePacket.RevisionDomain);
-            bool accepted = LogicStatePacket.ShouldApplyState(
-                MultiplayerSession.IsHost, true, lifecycle,
-                NetworkIdentityRegistry.IsLifecycleTombstoned(packet.NetId),
-                packet.LifecycleRevision, lastState, packet.StateRevision);
-            if (!accepted)
-                return;
-            if (!NetworkIdentityRegistry.TryAcceptStateRevision(
-                    packet.NetId, LogicStatePacket.RevisionDomain, packet.StateRevision))
-                return;
-            ApplyBuildingState(entry.go, packet);
-            if (LogicStatePacket.ShouldRefreshLastPacketTime(accepted))
-                _lastPacketTime[packet.NetId] = Time.unscaledTime;
         }
 
         public void SendStateToClient(ulong playerId, int netId)
         {
-            if (!_tracked.TryGetValue(netId, out var entry))
-                return;
-
-            if (entry.go.IsNullOrDestroyed())
-                return;
-
-            if (!TryCaptureState(netId, entry, requireBroadcast: false, out var packet))
-                return;
-
-            PacketSender.SendToPlayer(playerId, packet, PacketSendMode.ReliableImmediate);
         }
 
         private bool TryCaptureState(

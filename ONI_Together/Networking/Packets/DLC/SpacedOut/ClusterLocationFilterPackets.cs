@@ -91,18 +91,12 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!ShouldAccept(MultiplayerSession.IsHost, PacketHandler.CurrentContext) ||
-			    !ClusterLocationFilterSync.TryApply(Data) ||
-			    !NetworkIdentityRegistry.TryGetComponent(
-				    Data.TargetNetId, out LogicClusterLocationSensor sensor) ||
-			    !ClusterLocationFilterSync.TryCapture(sensor, out ClusterLocationFilterPacketData state))
-				return;
-
-			PacketSender.SendToAllClients(new ClusterLocationFilterStatePacket(state));
+			if (ShouldAccept(PacketHandler.CurrentContext))
+				ClusterLocationFilterSync.TryApply(Data);
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast;
+		internal static bool ShouldAccept(DispatchContext context)
+			=> context.IsDeterministicCommand;
 	}
 
 	public sealed class ClusterLocationFilterStatePacket : IPacket, IHostOnlyPacket
@@ -124,11 +118,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				ClusterLocationFilterSync.TryApply(Data);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

@@ -54,17 +54,13 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool protocolVerified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
-			if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified) ||
-			    !BionicUpgradeAssignmentSync.TryApply(Data) ||
-			    !NetworkIdentityRegistry.TryGetComponent(Data.UpgradeNetId, out BionicUpgradeComponent upgrade) ||
-			    !BionicUpgradeAssignmentSync.TryCapture(upgrade, out BionicAssignmentData state))
-				return;
-			PacketSender.SendToAllClients(new BionicAssignmentStatePacket(state));
+			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
+			if (ShouldAccept(context, protocolVerified))
+				BionicUpgradeAssignmentSync.TryApply(Data);
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+		internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
+			=> context.IsDeterministicCommand && protocolVerified;
 	}
 
 	public sealed class BionicAssignmentStatePacket : IPacket, IHostOnlyPacket
@@ -82,12 +78,8 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				BionicUpgradeAssignmentSync.TryApply(Data);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 
 	public sealed class ExplorerGeyserRevealPacket : IPacket, IHostOnlyPacket
@@ -118,14 +110,10 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				ExplorerGeyserRevealSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
 			=> ExplorerNetId != 0 && WorldId >= 0 && WorldId <= MaxWorldId && Cell >= 0 && Cell < MaxCell;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

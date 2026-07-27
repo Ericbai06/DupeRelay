@@ -2,11 +2,12 @@ using ONI_Together.DebugTools;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Patches.GamePatches;
 using Shared.Profiling;
+using Shared.Interfaces.Networking;
 using System.IO;
 
 namespace ONI_Together.Networking.Packets.Social
 {
-	public class ImmigrantSelectionPacket : IPacket
+	public class ImmigrantSelectionPacket : IPacket, IDeterministicGameCommand
 	{
 		public int PrintingPodWorldIndex;
 		public int SelectedOptionIndex = -1;
@@ -33,7 +34,9 @@ namespace ONI_Together.Networking.Packets.Social
 			int worldIndex,
 			int optionIndex)
 		{
-			if (context.SenderIsHost || !protocolVerified || !optionsLocked)
+			bool deterministicHost =
+				context.SenderIsHost && Determinism.DeterministicSimulation.IsSimulating;
+			if ((!deterministicHost && !protocolVerified) || !optionsLocked)
 				return false;
 			if (worldIndex == -1)
 				return optionIndex == -1;

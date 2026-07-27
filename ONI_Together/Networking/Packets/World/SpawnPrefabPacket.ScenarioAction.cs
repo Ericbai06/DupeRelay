@@ -13,8 +13,7 @@ namespace ONI_Together.Networking.Packets.World
 			ulong lastRevision = NetworkIdentityRegistry.GetLastLifecycleRevision(NetId);
 			bool entityExists = NetworkIdentityRegistry.Exists(NetId);
 			if (!PacketHandler.IsCurrentDispatchContext(context)
-			    || !ShouldApply(MultiplayerSession.IsHost, context.SenderIsHost,
-				    entityExists, lastRevision, Revision,
+			    || !ShouldAcceptLifecycle(entityExists, lastRevision, Revision,
 				    NetworkIdentityRegistry.IsLifecycleTombstoned(NetId)))
 				return false;
 			return ScenarioProfileMaterializer(this);

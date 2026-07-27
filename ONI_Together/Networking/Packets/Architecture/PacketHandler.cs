@@ -32,6 +32,9 @@ namespace ONI_Together.Networking.Packets.Architecture
 		public long ConnectionGeneration { get; }
 		public long SessionEpoch { get; }
 		internal bool IsVerifiedHostBroadcast => Provenance == RelayProvenance.VerifiedHostBroadcast;
+		internal bool IsDeterministicCommand
+			=> IsVerifiedHostBroadcast
+			   && Determinism.DeterministicSimulation.IsSimulating;
 		internal RelayProvenance Provenance { get; }
 		internal EnvelopeProvenance Envelope { get; }
 
@@ -176,12 +179,13 @@ namespace ONI_Together.Networking.Packets.Architecture
 				return true;
 			}
 
-			private static bool IsProtocolAdmissionFrame(byte[] data)
-			{
-				int packetId = BitConverter.ToInt32(data, 0);
-				return packetId == API_Helper.GetHashCode(typeof(GameStateRequestPacket))
-				       || packetId == API_Helper.GetHashCode(typeof(ProtocolRejectedAckPacket));
-			}
+		private static bool IsProtocolAdmissionFrame(byte[] data)
+		{
+			int packetId = BitConverter.ToInt32(data, 0);
+			return packetId == API_Helper.GetHashCode(typeof(GameStateRequestPacket))
+			       || packetId == API_Helper.GetHashCode(typeof(ProtocolRejectedAckPacket))
+			       || packetId == API_Helper.GetHashCode(typeof(DeterministicBaselinePacket));
+		}
 
 		private static bool ProcessIncoming(byte[] data, DispatchContext context)
 		{
@@ -206,13 +210,17 @@ namespace ONI_Together.Networking.Packets.Architecture
 				return false;
 			}
 			packet.Deserialize(reader);
-			if (reader.BaseStream.Position != reader.BaseStream.Length)
+				if (reader.BaseStream.Position != reader.BaseStream.Length)
 			{
 				DebugConsole.LogWarning(
 					$"[PacketHandler] Rejected trailing payload for {packet.GetType().Name} from {context.SenderId}");
-				return false;
-			}
-			Dispatch(packet);
+					return false;
+				}
+				if (MultiplayerSession.IsTransportHost && !context.SenderIsHost
+				    && Determinism.DeterministicSimulation.Active
+				    && Determinism.DeterministicSimulation.IsGameplayCommand(packet))
+					return Determinism.DeterministicSimulation.ScheduleClientCommand(packet, context);
+				Dispatch(packet);
 			scope.End(packet.GetType().Name, data.Length);
 			if (ShouldTrackIncoming(packet)
 #if DEBUG
@@ -276,6 +284,8 @@ namespace ONI_Together.Networking.Packets.Architecture
 				return false;
 			if (packet is IHostOnlyPacket && !context.SenderIsHost)
 				return false;
+			if (IsVerifiedDeterministicCommand(packet, context))
+				return true;
 
 			if (!IsCurrentConnectionContext(context, localIsHost, out MultiplayerPlayer player))
 				return false;
@@ -298,6 +308,18 @@ namespace ONI_Together.Networking.Packets.Architecture
 		internal static bool IsCurrentDispatchContext(DispatchContext context)
 			=> IsCurrentConnectionContext(
 				context, MultiplayerSession.IsHost, out _);
+
+		internal static bool IsVerifiedCommandSender(DispatchContext context)
+			=> Determinism.DeterministicSimulation.IsSimulating
+			   && context.IsVerifiedHostBroadcast
+			   || MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
+
+		private static bool IsVerifiedDeterministicCommand(
+			IPacket packet,
+			DispatchContext context)
+			=> Determinism.DeterministicSimulation.IsSimulating
+			   && context.IsVerifiedHostBroadcast
+			   && packet is IDeterministicGameCommand;
 
 		internal static DispatchContext? TryCreateDedicatedRelayContext(
 			DispatchContext transportContext,
@@ -370,7 +392,8 @@ namespace ONI_Together.Networking.Packets.Architecture
 
 		private static bool IsPreReadyControl(IPacket packet)
 		{
-				return packet is SaveFileRequestPacket
+			return packet is SaveFileRequestPacket
+			       or DeterministicBaselinePacket
 				    or ProtocolRejectedAckPacket
 				    or WorldDataRequestPacket
 				    or WorldDataProgressAckPacket

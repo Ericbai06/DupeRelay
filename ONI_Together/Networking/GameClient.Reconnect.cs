@@ -2,6 +2,7 @@ using ONI_Together.DebugTools;
 using ONI_Together.Menus;
 using ONI_Together.Misc;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.States;
@@ -71,11 +72,6 @@ namespace ONI_Together.Networking
 				ReconnectScenarioEvidence.ObserveReadyConnection(
 					host, host.Connection, snapshotGeneration);
 #endif
-			if (IsHardSyncInProgress)
-			{
-				IsHardSyncInProgress = false;
-				DebugConsole.Log("[GameClient] Cleared HardSyncInProgress flag");
-			}
 			Game.Instance?.Trigger(MP_HASHES.GameClient_OnConnectedInGame);
 			MultiplayerSession.CreateConnectedPlayerCursors();
 			SelectToolPatch.UpdateColor();
@@ -98,6 +94,7 @@ namespace ONI_Together.Networking
 			{
 				return;
 			}
+			DeterministicSimulation.RejectBaseline(snapshotGeneration);
 			FailWorldBaseline(message);
 		}
 

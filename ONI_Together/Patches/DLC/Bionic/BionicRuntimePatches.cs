@@ -13,11 +13,8 @@ namespace ONI_Together.Patches.DLC.Bionic
 
 		public static void ResetSessionState() => _outcomeApplyDepth = 0;
 
-		internal static bool ShouldRunAuthoritativeGameplay(bool inSession, bool isHost)
-			=> !inSession || isHost;
-
 		internal static bool ShouldRunExplosion(bool inSession, bool isHost, bool isApplying)
-			=> !inSession || isHost || isApplying;
+			=> true;
 
 		internal static bool TryCapture(Electrobank bank, out BionicElectrobankStatePacket state)
 		{
@@ -63,10 +60,7 @@ namespace ONI_Together.Patches.DLC.Bionic
 
 		internal static void SendState(Electrobank bank)
 		{
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost ||
-			    !TryCapture(bank, out BionicElectrobankStatePacket state))
-				return;
-			PacketSender.SendToAllClients(state);
+			_ = bank;
 		}
 
 		internal static void ApplyOutcome(System.Action action)
@@ -110,22 +104,8 @@ namespace ONI_Together.Patches.DLC.Bionic
 			FaultInjectionUnitySeams.EmitReceipt(
 				mutation, runtimeTarget: __instance);
 #endif
-			return BionicRuntimeSync.ShouldRunAuthoritativeGameplay(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
+			return true;
 		}
-
-		internal static void Postfix(Electrobank __instance)
-			=> BionicRuntimeSync.SendState(__instance);
 	}
 
-	[HarmonyPatch(typeof(SelfChargingElectrobank), nameof(SelfChargingElectrobank.Sim200ms), typeof(float))]
-	internal static class SelfChargingElectrobankSim200Patch
-	{
-		internal static bool Prefix()
-			=> BionicRuntimeSync.ShouldRunAuthoritativeGameplay(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
-		internal static void Postfix(SelfChargingElectrobank __instance)
-			=> BionicRuntimeSync.SendState(__instance);
-	}
 }

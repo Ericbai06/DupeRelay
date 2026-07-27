@@ -17,8 +17,7 @@ using UnityEngine;
 
 namespace ONI_Together.Networking.Packets.Social
 {
-	public sealed class ChatMessagePacket : IPacket, IClientRelayable, ISenderBoundRelay,
-		IHostAuthoritativeRelay
+	public sealed class ChatMessagePacket : IPacket, IClientRelayable, ISenderBoundRelay
 	{
 		internal const int MaxSenderNameUtf8Bytes = 128;
 		internal const int MaxMessageUtf8Bytes = 1024;

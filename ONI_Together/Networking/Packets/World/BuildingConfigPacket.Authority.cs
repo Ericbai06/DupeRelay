@@ -46,32 +46,8 @@ namespace ONI_Together.Networking.Packets.World
 			}
 		}
 
-		private readonly struct RequestStreamKey : IEquatable<RequestStreamKey>
-		{
-			private readonly ulong _senderId;
-			private readonly long _connectionGeneration;
-
-			internal RequestStreamKey(ulong senderId, long connectionGeneration)
-			{
-				_senderId = senderId;
-				_connectionGeneration = connectionGeneration;
-			}
-
-			public bool Equals(RequestStreamKey other)
-				=> _senderId == other._senderId
-				   && _connectionGeneration == other._connectionGeneration;
-
-			public override bool Equals(object obj)
-				=> obj is RequestStreamKey other && Equals(other);
-
-			public override int GetHashCode()
-				=> unchecked((_senderId.GetHashCode() * 397) ^ _connectionGeneration.GetHashCode());
-		}
-
 		private static readonly Dictionary<ConfigKey, ulong> HostRevisions = [];
 		private static readonly Dictionary<ConfigKey, ulong> ClientRevisions = [];
-		private static readonly Dictionary<ConfigKey, BuildingConfigPacket> HostSnapshots = [];
-		private static readonly Dictionary<RequestStreamKey, ulong> RequestCursors = [];
 		private static long _nextClientRequestId;
 
 		private void PrepareForSerialize()
@@ -96,7 +72,6 @@ namespace ONI_Together.Networking.Packets.World
 			ClientRequestId = 0;
 			BaseStateRevision = 0;
 			StateRevision = NextHostRevision(ConfigKey.From(this));
-			RememberHostSnapshot();
 		}
 
 		private void PrepareClientRequest()
@@ -135,124 +110,33 @@ namespace ONI_Together.Networking.Packets.World
 
 		private void DispatchWithAuthority(DispatchContext context)
 		{
-			if (MultiplayerSession.IsHost && !context.SenderIsHost)
-			{
-				HandleClientRequest(context);
+			if (!context.IsDeterministicCommand
+			    || !PacketHandler.IsVerifiedCommandSender(context))
 				return;
-			}
-			if (MultiplayerSession.IsClient && context.SenderIsHost)
-			{
-				ApplyHostOutcome(context);
-				return;
-			}
-			DebugConsole.LogWarning("[BuildingConfigPacket] rejected invalid authority direction");
-		}
-
-		private void HandleClientRequest(DispatchContext context)
-		{
-			if (!IsCurrentClientRequest(context) || !AcceptRequestStream(context, ClientRequestId))
-				return;
-			ConfigKey key = ConfigKey.From(this);
-			if (!TryGetCurrentIdentity(NetId, TargetLifecycleRevision, out NetworkIdentity identity))
-				return;
-			if (BaseStateRevision != GetRevision(HostRevisions, key))
-			{
-				TrySendHostCorrection(key, context.SenderId);
-				return;
-			}
-			BuildingConfigMutationSemantics semantics =
-				BuildingConfigHandlerRegistry.GetMutationSemantics(ConfigHash);
-			if (!ApplyPacket(identity))
-				return;
-			PromoteRequestToOutcome(identity, semantics);
-			SendAcceptedOutcome(context.SenderId);
-		}
-
-		private void SendAcceptedOutcome(ulong requesterId)
-		{
-			PacketSender.SendToPlayer(requesterId, this);
-			PacketSender.SendToAllExcluding(this,
-				[MultiplayerSession.HostUserID, requesterId]);
-		}
-
-		private bool IsCurrentClientRequest(DispatchContext context)
-		{
-			MultiplayerPlayer player = MultiplayerSession.GetPlayer(context.SenderId);
-			return ClientRequestId != 0 && StateRevision == 0 && Sender == context.SenderId
-			       && context.ConnectionGeneration > 0 && PacketHandler.IsCurrentDispatchContext(context)
-			       && player != null && player.ProtocolVerified
-			       && SyncBarrier.IsExactReady(player.readyState);
-		}
-
-		private static bool AcceptRequestStream(DispatchContext context, ulong requestId)
-		{
-			var key = new RequestStreamKey(context.SenderId, context.ConnectionGeneration);
-			if (!RequestCursors.TryGetValue(key, out ulong current))
-			{
-				if (requestId != 1)
-					return false;
-				RequestCursors[key] = requestId;
-				return true;
-			}
-			if (current == long.MaxValue || requestId != current + 1)
-				return false;
-			RequestCursors[key] = requestId;
-			return true;
-		}
-
-		private void PromoteRequestToOutcome(
-			NetworkIdentity identity,
-			BuildingConfigMutationSemantics semantics)
-		{
-			TargetLifecycleRevision = identity.LifecycleRevision;
-			Sender = NetworkConfig.GetLocalID();
-			ClientRequestId = 0;
-			BaseStateRevision = 0;
-			StateRevision = NextHostRevision(ConfigKey.From(this));
-			if (semantics == BuildingConfigMutationSemantics.StateAssignment)
-				RememberHostSnapshot();
-		}
-
-		private void ApplyHostOutcome(DispatchContext context)
-			=> TryApplyHostOutcome(context);
-
-		private bool TryApplyHostOutcome(DispatchContext context)
-		{
-			if (ClientRequestId != 0 || StateRevision == 0 || Sender != context.SenderId
-			    || !PacketHandler.IsCurrentDispatchContext(context))
-				return false;
-			if (!TryGetCurrentIdentity(NetId, TargetLifecycleRevision, out NetworkIdentity identity))
-				return false;
-			ConfigKey key = ConfigKey.From(this);
-			if (!NetworkIdentityRegistry.IsNewerRevision(GetRevision(ClientRevisions, key), StateRevision)
-			    || !ApplyPacket(identity))
-				return false;
-			ClientRevisions[key] = StateRevision;
-			return true;
+			if (TryGetCurrentIdentity(
+				    NetId, TargetLifecycleRevision,
+				    out NetworkIdentity deterministicIdentity))
+				ApplyPacket(deterministicIdentity);
 		}
 
 #if DEBUG
 		internal void PrepareProfileSend() => PrepareForSerialize();
 
 		internal bool ApplyProfileClient()
-			=> MultiplayerSession.IsClient && PacketHandler.CurrentContext.SenderIsHost
-			   && TryApplyHostOutcome(PacketHandler.CurrentContext);
+			=> PacketHandler.CurrentContext.IsDeterministicCommand
+			   && PacketHandler.IsVerifiedCommandSender(PacketHandler.CurrentContext)
+			   && TryGetCurrentIdentity(
+				   NetId, TargetLifecycleRevision, out NetworkIdentity identity)
+			   && ApplyPacket(identity);
 #endif
 
 		private bool ApplyPacket(NetworkIdentity identity)
 		{
-			BeginApplyingPacket();
-			try
-			{
-				if (!ApplyConfig(identity.gameObject))
-					return false;
+			if (!ApplyConfig(identity.gameObject))
+				return false;
+			if (Determinism.DeterministicCommandContext.IssuedBySelf)
 				RefreshSideScreenIfOpen(identity.gameObject);
-				return true;
-			}
-			finally
-			{
-				EndApplyingPacket();
-			}
+			return true;
 		}
 
 #if DEBUG
@@ -417,42 +301,6 @@ namespace ONI_Together.Networking.Packets.World
 		private static ulong GetRevision(Dictionary<ConfigKey, ulong> revisions, ConfigKey key)
 			=> revisions.TryGetValue(key, out ulong revision) ? revision : 0;
 
-		private void RememberHostSnapshot()
-		{
-			if (BuildingConfigHandlerRegistry.GetMutationSemantics(ConfigHash)
-			    == BuildingConfigMutationSemantics.StateAssignment)
-				HostSnapshots[ConfigKey.From(this)] = Clone();
-		}
-
-		private BuildingConfigPacket Clone() => new()
-		{
-			Sender = Sender,
-			NetId = NetId,
-			TargetLifecycleRevision = TargetLifecycleRevision,
-			StateRevision = StateRevision,
-			Cell = Cell,
-			DeterministicBuildingId = DeterministicBuildingId,
-			ConfigHash = ConfigHash,
-			Value = Value,
-			ConfigType = ConfigType,
-			SliderIndex = SliderIndex,
-			ReferenceNetId = ReferenceNetId,
-			StringValue = StringValue,
-			SecondaryStringValue = SecondaryStringValue
-		};
-
-		private static bool TrySendHostCorrection(ConfigKey key, ulong playerId)
-			=> HostSnapshots.TryGetValue(key, out BuildingConfigPacket snapshot)
-			   && PacketSender.SendToPlayer(playerId, snapshot);
-
-		internal static void SendPeriodicSnapshots()
-		{
-			if (!MultiplayerSession.IsHost)
-				return;
-			foreach (BuildingConfigPacket snapshot in HostSnapshots.Values)
-				PacketSender.SendToAllClients(snapshot);
-		}
-
 		internal static void ResetClientRevisionState()
 			=> ClientRevisions.Clear();
 
@@ -460,8 +308,6 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			HostRevisions.Clear();
 			ClientRevisions.Clear();
-			HostSnapshots.Clear();
-			RequestCursors.Clear();
 			Interlocked.Exchange(ref _nextClientRequestId, 0);
 		}
 

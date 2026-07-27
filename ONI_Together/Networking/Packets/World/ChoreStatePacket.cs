@@ -18,7 +18,7 @@ namespace ONI_Together.Networking.Packets.World
 		public SyncedChoreType Type;
 	}
 
-	public class ChoreStatePacket : IPacket, Shared.Interfaces.Networking.IHostOnlyPacket
+	public class ChoreStatePacket : IPacket
 	{
 		internal const int MaxChoreCount = 262144;
 		public List<ChoreData> Chores = new List<ChoreData>();
@@ -55,11 +55,6 @@ namespace ONI_Together.Networking.Packets.World
 
 		public void OnDispatched()
 		{
-			using var _ = Profiler.Scope();
-
-			if (MultiplayerSession.IsHost) return;
-
-			WorldStateSyncer.Instance?.OnChoreStateReceived(this);
 		}
 	}
 }

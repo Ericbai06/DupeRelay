@@ -45,33 +45,8 @@ namespace ONI_Together.Networking.Packets.DLC
 
 		public void OnDispatched()
 		{
-			if (!IsValid || !ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				return;
-
-			LargeImpactorStatus.Instance impactor = FindImpactor(EventId, WorldId);
-			if (impactor == null)
-			{
-				DebugConsole.LogWarning($"[LargeImpactorStatePacket] Event {EventId} in world {WorldId} was not found");
-				return;
-			}
-
-			LargeImpactorPhase currentPhase = GetPhase(impactor);
-			bool currentHasArrived = impactor.sm.HasArrived.Get(impactor);
-			if (!NeedsApply(impactor.Health, currentHasArrived, currentPhase, Health, HasArrived, Phase))
-				return;
-
-			if (impactor.Health != Health)
-				impactor.sm.Health.Set(Health, impactor);
-			if (currentHasArrived != HasArrived)
-				impactor.sm.HasArrived.Set(HasArrived, impactor);
-
-			ApplyPhase(impactor, Phase);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-		{
-			return !localIsHost && senderIsHost;
-		}
 
 		internal static bool NeedsApply(
 			int currentHealth,

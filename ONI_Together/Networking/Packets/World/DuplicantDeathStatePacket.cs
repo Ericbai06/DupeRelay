@@ -80,24 +80,7 @@ namespace ONI_Together.Networking.Packets.World
 
 		public void OnDispatched()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				return;
-			ulong current = NetworkIdentityRegistry.GetLastLifecycleRevision(NetId);
-			bool tombstoned = NetworkIdentityRegistry.IsLifecycleTombstoned(NetId);
-			if (IsStaleLifecycle(current, tombstoned, LifecycleRevision))
-				return;
-			if (!IsCurrentLifecycle(current, tombstoned, LifecycleRevision)
-			    || !NetworkIdentityRegistry.TryGet(NetId, out NetworkIdentity identity)
-			    || !OwnsTargetLifecycle(identity))
-			{
-				StorePending(this, Time.realtimeSinceStartup);
-				return;
-			}
-			TryApply(identity);
 		}
-
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal static void TryApplyPending(int netId, UnityEngine.GameObject gameObject)
 		{

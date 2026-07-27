@@ -10,21 +10,22 @@ namespace ONI_Together.Patches.ToolPatches.CopySettings;
 [HarmonyPatch(typeof(CopySettingsTool), nameof(CopySettingsTool.OnDragTool))]
 public class CopySettingsToolPatch
 {
-    private static void Postfix(int cell, CopySettingsTool __instance)
+    private static bool Prefix(int cell, CopySettingsTool __instance)
     {
         using var _ = Profiler.Scope();
 
         if (!MultiplayerSession.InSession)
-            return;
+            return true;
 
         GameObject src = __instance.sourceGameObject;
         if (src == null)
-            return;
+            return false;
 
         NetworkIdentity identity = src.GetComponent<NetworkIdentity>();
         if (identity == null)
-            return;
+            return false;
 
         PacketSender.SendToAllOtherPeers(new CopySettingsToolPacket(identity.NetId, cell));
+        return false;
     }
 }

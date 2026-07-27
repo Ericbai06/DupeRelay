@@ -3,10 +3,11 @@ using ONI_Together.Networking.Packets.Architecture;
 using Steamworks;
 using System.IO;
 using Shared.Profiling;
+using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.Tools.Move
 {
-	public class MoveToLocationPacket : IPacket
+	public class MoveToLocationPacket : IPacket, IDeterministicGameCommand
 	{
 		public int Cell;
 		public int TargetNetId;

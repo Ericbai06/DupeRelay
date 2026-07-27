@@ -1,6 +1,8 @@
-# Agent MCP 联机集成测试（协议 v10）
+# Agent MCP 联机集成测试（协议 v10，已归档）
 
-单元测试只能检查代码路径，不能证明两个 ONI 进程中的对象生命周期正确。这里的集成测试通过主机 OniMcp 和受限 Debug command 驱动真实游戏，再从主机和客户端各自新增的 `Player.log` 内容判断结果。协议 v10 不兼容旧 wire format，旧 DLL 会收到明确的拒绝原因和 ACK 请求，主机在收到 ACK 或等待两秒后断开连接。
+> 本文只保留协议 v10 的历史验收记录，不是协议 v12 的执行说明。协议 v12 已删除主机权威状态提交、checkpoint、HardSync 及其配置和命令；不得继续执行本文中的相关步骤，也不得用这里的权威状态模型判断当前实现。当前实现以确定性 command timeline、tick、baseline、RNG 状态和 barrier 为准。
+
+单元测试只能检查代码路径，不能证明两个 ONI 进程中的对象生命周期正确。本文记录的旧集成测试通过主机 OniMcp 和受限 Debug command 驱动真实游戏，再从主机和客户端各自新增的 `Player.log` 内容判断结果。
 
 ## 边界
 

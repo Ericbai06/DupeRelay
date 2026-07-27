@@ -7,8 +7,7 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools.Deconstruct
 {
-	public sealed class DeconstructPacket : DragToolPacket, ISenderBoundRelay,
-		IHostAuthoritativeRelay
+	public sealed class DeconstructPacket : DragToolPacket, ISenderBoundRelay
 	{
 		private static ulong _clientRevision;
 		private static long _clientEpoch;
@@ -95,7 +94,7 @@ namespace ONI_Together.Networking.Packets.Tools.Deconstruct
 		}
 
 		private bool IsValidClientRequest(DispatchContext context)
-			=> !context.SenderIsHost && context.IsVerifiedHostBroadcast
+			=> context.IsDeterministicCommand
 			   && context.SenderId == SenderId && Revision == 0
 			   && PacketHandler.IsCurrentDispatchContext(context);
 

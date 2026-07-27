@@ -57,8 +57,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				HighEnergyParticleSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -73,8 +71,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			   CaptureStoredParticles <= 1_000_000_000f &&
 			   (CaptureStorageNetId != 0 || CaptureStoredParticles == 0f);
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		private static bool ValidVector(Vector3 value)
 			=> IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z) &&

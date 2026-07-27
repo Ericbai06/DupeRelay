@@ -53,8 +53,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				ArtifactGameplaySync.ApplyOrRetry(this);
 		}
 
 		internal bool IsWireValid()
@@ -68,8 +66,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			return ArtifactNetId != 0 && ArtifactPacketValidation.ValidId(ArtifactId);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 
 	public sealed class ArtifactPoiOneTimeStatePacket : IPacket, IHostOnlyPacket
@@ -95,14 +91,10 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				ArtifactGameplaySync.ApplyOrRetry(this);
 		}
 
 		internal bool IsWireValid() => PoiNetId != 0;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 
 	public sealed class ArtifactAnalysisStatePacket : IPacket, IHostOnlyPacket
@@ -149,8 +141,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				ArtifactAnalysisSync.ApplyOrRetry(this);
 		}
 
 		internal bool IsWireValid()
@@ -165,8 +155,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			return ArtifactPacketValidation.ValidId(ArtifactId);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 
 	internal static class ArtifactPacketValidation

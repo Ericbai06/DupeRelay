@@ -30,7 +30,7 @@ public sealed class SkillMasteryRequestPacket : IPacket, IClientRelayable
 	public void OnDispatched()
 	{
 		DispatchContext context = PacketHandler.CurrentContext;
-		bool protocolVerified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
+		bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
 		if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified) ||
 		    !SkillResumeSync.TryResolveResume(NetId, out MinionResume resume))
 			return;
@@ -46,7 +46,7 @@ public sealed class SkillMasteryRequestPacket : IPacket, IClientRelayable
 	}
 
 	internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-		=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+		=> localIsHost && context.IsDeterministicCommand && protocolVerified;
 
 	private bool IsWireValid()
 		=> NetId != 0 && !string.IsNullOrEmpty(SkillId) && SkillId.Length <= MaxSkillIdLength;

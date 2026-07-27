@@ -5,6 +5,7 @@ using Klei.AI;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.DuplicantActions;
 using Shared.Profiling;
 
@@ -23,7 +24,8 @@ namespace ONI_Together.Patches.Duplicant
 			bool isHost,
 			bool isApplyingPacket,
 			bool hasNetworkIdentity)
-			=> !inSession || isHost || isApplyingPacket || !hasNetworkIdentity;
+				=> DeterministicSimulation.Active || !inSession || isHost ||
+				   isApplyingPacket || !hasNetworkIdentity;
 
 		public static EffectInstance AddEffect(
 			Effects effects,
@@ -100,7 +102,8 @@ namespace ONI_Together.Patches.Duplicant
 
 		public static void FlushDirtyEffects()
 		{
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost)
+				if (DeterministicSimulation.Active ||
+				    !MultiplayerSession.InSession || !MultiplayerSession.IsHost)
 			{
 				DirtyHostEffects.Clear();
 				return;
@@ -185,7 +188,8 @@ namespace ONI_Together.Patches.Duplicant
 
 			public static void Postfix(Effects __instance, Effect newEffect)
 			{
-				if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost ||
+					if (DeterministicSimulation.Active ||
+					    !MultiplayerSession.InSession || !MultiplayerSession.IsHost ||
 				    IsApplyingPacket || !TryGetIdentity(__instance, out NetworkIdentity identity))
 					return;
 				MarkDirty(identity, newEffect);
@@ -206,7 +210,8 @@ namespace ONI_Together.Patches.Duplicant
 
 			public static void Postfix(Effects __instance, HashedString effect_id)
 			{
-				if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost ||
+					if (DeterministicSimulation.Active ||
+					    !MultiplayerSession.InSession || !MultiplayerSession.IsHost ||
 				    IsApplyingPacket || !TryGetIdentity(__instance, out NetworkIdentity identity))
 					return;
 				MarkDirty(identity, effect_id);

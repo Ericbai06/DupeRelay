@@ -153,9 +153,7 @@ namespace ONI_Together.DebugTools
 		private static bool CanStart(out string reason)
 		{
 			reason = string.Empty;
-			if (ProductionDesyncRecovery.IsActive)
-				reason = "production desync recovery is active";
-			else if (!MultiplayerSession.IsHostInSession || RemoteClientCount() != 1)
+			if (!MultiplayerSession.IsHostInSession || RemoteClientCount() != 1)
 				reason = "exactly one connected remote client is required";
 			else if (!ReadyManager.IsEveryoneReady() || ReadyManager.HasActiveSyncBarrier)
 				reason = "all clients must be ready";
@@ -463,13 +461,6 @@ namespace ONI_Together.DebugTools
 			ResetHostGridReconcile();
 			_state = ProbeState.Idle;
 			DebugConsole.LogWarning($"[SoakHash][ABORT] reason={reason}");
-		}
-
-		private void AbortAndHardSync(string reason)
-		{
-			Abort(reason);
-			if (MultiplayerSession.IsHostInSession)
-				GameServerHardSync.PerformHardSync();
 		}
 
 		private void SendCancelToConnectedClients()

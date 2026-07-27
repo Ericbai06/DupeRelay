@@ -31,7 +31,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldAccept(MultiplayerSession.IsHost, PacketHandler.CurrentContext))
+			if (ShouldAccept(PacketHandler.CurrentContext))
 				HighEnergyParticleDirectionSync.TryHandleRequest(this);
 		}
 
@@ -40,8 +40,8 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			   HighEnergyParticleDirectionSync.IsDirectionValid(ExpectedDirection) &&
 			   HighEnergyParticleDirectionSync.IsDirectionValid(DesiredDirection);
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast;
+		internal static bool ShouldAccept(DispatchContext context)
+			=> context.IsDeterministicCommand;
 	}
 
 	public sealed class HighEnergyParticleDirectionStatePacket : IPacket, IHostOnlyPacket
@@ -67,14 +67,10 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				HighEnergyParticleDirectionSync.TryApplyState(TargetNetId, Direction);
 		}
 
 		internal bool IsWireValid()
 			=> TargetNetId != 0 && HighEnergyParticleDirectionSync.IsDirectionValid(Direction);
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

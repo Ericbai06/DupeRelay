@@ -31,14 +31,12 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!ShouldAccept(MultiplayerSession.IsHost, PacketHandler.CurrentContext) ||
-			    !StudyableSync.TrySetMarked(TargetNetId, ExpectedMarked, DesiredMarked))
-				return;
-			StudyableSync.Broadcast(TargetNetId);
+			if (ShouldAccept(PacketHandler.CurrentContext))
+				StudyableSync.TrySetMarked(TargetNetId, ExpectedMarked, DesiredMarked);
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast;
+		internal static bool ShouldAccept(DispatchContext context)
+			=> context.IsDeterministicCommand;
 	}
 
 	public sealed class StudyableStatePacket : IPacket, IHostOnlyPacket
@@ -67,8 +65,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!MultiplayerSession.IsHost && PacketHandler.CurrentContext.SenderIsHost)
-				StudyableSync.TryApply(this);
 		}
 	}
 }

@@ -32,7 +32,7 @@ public sealed class SkillHatRequestPacket : IPacket, IClientRelayable
 	public void OnDispatched()
 	{
 		DispatchContext context = PacketHandler.CurrentContext;
-		bool protocolVerified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
+		bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
 		if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified)
 		    || !SkillResumeSync.TryResolveResume(NetId, out MinionResume resume)
 		    || !IsKnownHat(resume, TargetHat))
@@ -61,7 +61,7 @@ public sealed class SkillHatRequestPacket : IPacket, IClientRelayable
 	}
 
 	internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-		=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+		=> localIsHost && context.IsDeterministicCommand && protocolVerified;
 
 	internal static bool IsKnownHat(MinionResume resume, string targetHat)
 		=> resume != null && (string.IsNullOrEmpty(targetHat)

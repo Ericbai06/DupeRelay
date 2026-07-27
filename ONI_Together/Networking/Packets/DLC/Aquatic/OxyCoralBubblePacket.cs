@@ -50,14 +50,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost) ||
-			    !Grid.IsValidCell(OutputCell) || BubbleManager.instance == null)
-				return;
-			if (!TryClaimSequence(WorldId, SourceCell, Sequence))
-				return;
-			Vector3 position = Grid.CellToPosCCC(OutputCell, Grid.SceneLayer.BuildingFront);
-			BubbleManager.instance.SpawnBubble(
-				SimHashes.Oxygen, position, Mass, Temperature, BubbleManager.Disease.None);
 		}
 
 		internal bool IsWireValid()
@@ -65,8 +57,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 			   Sequence > 0 && IsFinite(Mass) && Mass > 0f && Mass <= MaxMass &&
 			   IsFinite(Temperature) && Temperature >= 0f && Temperature <= MaxTemperature;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal static bool TryClaimSequence(int worldId, int sourceCell, long sequence)
 		{

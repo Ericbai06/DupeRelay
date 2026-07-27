@@ -8,7 +8,7 @@ namespace ONI_Together.Patches.DLC.Bionic
 	internal static class BionicMicrochipSync
 	{
 		internal static bool ShouldCreateMicrochip(bool inSession, bool isHost)
-			=> !inSession || isHost;
+			=> true;
 
 		internal static bool TryCapture(
 			BionicMicrochipMonitor.Instance smi,
@@ -41,31 +41,8 @@ namespace ONI_Together.Patches.DLC.Bionic
 
 		internal static void SendState(BionicMicrochipMonitor.Instance smi)
 		{
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost ||
-			    !TryCapture(smi, out BionicMicrochipProgressStatePacket state))
-				return;
-			PacketSender.SendToAllClients(state);
+			_ = smi;
 		}
 	}
 
-	[HarmonyPatch(typeof(BionicMicrochipMonitor), nameof(BionicMicrochipMonitor.ProgressUpdate),
-		typeof(BionicMicrochipMonitor.Instance), typeof(float))]
-	internal static class BionicMicrochipProgressUpdatePatch
-	{
-		internal static bool Prefix()
-			=> BionicRuntimeSync.ShouldRunAuthoritativeGameplay(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
-
-		internal static void Postfix(BionicMicrochipMonitor.Instance smi)
-			=> BionicMicrochipSync.SendState(smi);
-	}
-
-	[HarmonyPatch(typeof(BionicMicrochipMonitor), nameof(BionicMicrochipMonitor.CreateMicrochip),
-		typeof(BionicMicrochipMonitor.Instance))]
-	internal static class BionicMicrochipCreatePatch
-	{
-		internal static bool Prefix()
-			=> BionicMicrochipSync.ShouldCreateMicrochip(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
-	}
 }

@@ -15,12 +15,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(AccessControl), nameof(AccessControl.SetDefaultPermission))]
 	public static class AccessControl_SetDefaultPermission_Patch
 	{
-		public static void Postfix(AccessControl __instance, Tag groupTag, AccessControl.Permission permission)
+		public static bool Prefix(AccessControl __instance, Tag groupTag, AccessControl.Permission permission)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -35,20 +34,19 @@ namespace ONI_Together.Patches.World.SideScreen
 				StringValue = groupTag.Name
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(AccessControl), nameof(AccessControl.SetPermission), typeof(MinionAssignablesProxy), typeof(AccessControl.Permission))]
 	public static class AccessControl_SetPermission_Patch
 	{
-		public static void Postfix(AccessControl __instance, MinionAssignablesProxy key, AccessControl.Permission permission)
+		public static bool Prefix(AccessControl __instance, MinionAssignablesProxy key, AccessControl.Permission permission)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -64,7 +62,7 @@ namespace ONI_Together.Patches.World.SideScreen
 				}
 			}
 
-			if (minionNetId == 0) return;
+			if (minionNetId == 0) return false;
 
 			var packet = new BuildingConfigPacket
 			{
@@ -76,22 +74,21 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[AccessControl_SetPermission_Patch] Synced: door={__instance.name}, minionNetId={minionNetId}");
+			DebugConsole.Log($"[AccessControl_SetPermission_Patch] Scheduled: door={__instance.name}, minionNetId={minionNetId}");
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(AccessControl), nameof(AccessControl.ClearPermission), typeof(MinionAssignablesProxy))]
 	public static class AccessControl_ClearPermission_Patch
 	{
-		public static void Postfix(AccessControl __instance, MinionAssignablesProxy key)
+		public static bool Prefix(AccessControl __instance, MinionAssignablesProxy key)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -107,7 +104,7 @@ namespace ONI_Together.Patches.World.SideScreen
 				}
 			}
 
-			if (minionNetId == 0) return;
+			if (minionNetId == 0) return false;
 
 			var packet = new BuildingConfigPacket
 			{
@@ -119,10 +116,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[AccessControl_ClearPermission_Patch] Cleared for minionNetId={minionNetId} on {__instance.name}");
+			DebugConsole.Log($"[AccessControl_ClearPermission_Patch] Scheduled clear for minionNetId={minionNetId} on {__instance.name}");
+			return false;
 		}
 	}
 
@@ -132,12 +129,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(AccessControl), nameof(AccessControl.SetPermission), typeof(Tag), typeof(AccessControl.Permission))]
 	public static class AccessControl_SetPermission_Robot_Patch
 	{
-		public static void Postfix(AccessControl __instance, Tag gameTag, AccessControl.Permission permission)
+		public static bool Prefix(AccessControl __instance, Tag gameTag, AccessControl.Permission permission)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -152,10 +148,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				StringValue = gameTag.Name
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[AccessControl_SetPermission_Robot_Patch] Synced: door={__instance.name}, robotTag={gameTag.Name}, permission={permission}");
+			DebugConsole.Log($"[AccessControl_SetPermission_Robot_Patch] Scheduled: door={__instance.name}, robotTag={gameTag.Name}, permission={permission}");
+			return false;
 		}
 	}
 
@@ -165,12 +161,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(AccessControl), nameof(AccessControl.ClearPermission), typeof(Tag), typeof(Tag))]
 	public static class AccessControl_ClearPermission_Robot_Patch
 	{
-		public static void Postfix(AccessControl __instance, Tag tag, Tag default_key)
+		public static bool Prefix(AccessControl __instance, Tag tag, Tag default_key)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -185,10 +180,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				StringValue = tag.Name
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[AccessControl_ClearPermission_Robot_Patch] Cleared robot permission for {tag.Name} on {__instance.name}");
+			DebugConsole.Log($"[AccessControl_ClearPermission_Robot_Patch] Scheduled robot permission clear for {tag.Name} on {__instance.name}");
+			return false;
 		}
 	}
 }

@@ -2,6 +2,7 @@ using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.World;
 using Shared.Profiling;
@@ -24,7 +25,8 @@ namespace ONI_Together.Patches.World
 			{
 				NetworkIdentity identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 				identity.RegisterIdentity();
-				identity.EnsureAuthoritativeSpawnBroadcast();
+					if (!DeterministicSimulation.Active)
+						identity.EnsureAuthoritativeSpawnBroadcast();
 			}
 		}
 
@@ -34,7 +36,8 @@ namespace ONI_Together.Patches.World
 			public static void Postfix(Pickupable __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!MultiplayerSession.IsHostInSession || __instance == null)
+					if (DeterministicSimulation.Active ||
+					    !MultiplayerSession.IsHostInSession || __instance == null)
 				{
 #if DEBUG
 					if (MultiplayerSession.IsClient && __instance != null)

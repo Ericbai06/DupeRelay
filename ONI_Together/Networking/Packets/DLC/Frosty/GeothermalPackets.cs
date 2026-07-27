@@ -66,7 +66,7 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool protocolVerified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
+			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
 			if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified) ||
 			    !NetworkIdentityRegistry.TryGetComponent(TargetNetId, out GeothermalController controller) ||
 			    controller?.smi == null || controller.State != ExpectedProgress)
@@ -100,7 +100,7 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 			    desired == GeothermalController.ProgressState.COMPLETE);
 
 		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+			=> localIsHost && context.IsDeterministicCommand && protocolVerified;
 	}
 
 	public sealed class GeothermalControllerStatePacket : IPacket, IHostOnlyPacket
@@ -129,8 +129,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				GeothermalControllerSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -138,8 +136,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 			   (byte)Progress <= (byte)GeothermalController.ProgressState.COMPLETE &&
 			   (byte)Phase <= (byte)GeothermalControllerPhase.OnlineObstructed;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 
 	public sealed class GeothermalElementState
@@ -194,8 +190,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				GeothermalVentSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -211,9 +205,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 			}
 			return true;
 		}
-
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		private static bool IsElementValid(GeothermalElementState element)
 			=> element != null && element.Element != SimHashes.Vacuum &&

@@ -32,26 +32,5 @@ public class DespawnEntityPacket : IPacket, Shared.Interfaces.Networking.IHostOn
 
     public void OnDispatched()
     {
-        ulong lastRevision = NetworkIdentityRegistry.GetLastLifecycleRevision(NetId);
-        if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost,
-                lastRevision, Revision)
-            || !NetworkIdentityRegistry.TryAcceptLifecycleRevision(NetId, Revision, tombstone: true))
-            return;
-		StorageItemPacket.CancelPending(NetId);
-		GroundItemPickedUpPacket.CancelPending(NetId);
-		SpawnPrefabPacket.CancelPendingBinding(NetId);
-		DuplicantDeathStatePacket.CancelPending(NetId);
-
-        if (!NetworkIdentityRegistry.TryGet(NetId, out var identity))
-            return;
-
-        Util.KDestroyGameObject(identity.gameObject);
     }
-
-    internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-        => !localIsHost && senderIsHost;
-
-    internal static bool ShouldApply(bool localIsHost, bool senderIsHost, ulong lastRevision, ulong incomingRevision)
-        => ShouldApply(localIsHost, senderIsHost)
-           && NetworkIdentityRegistry.IsNewerRevision(lastRevision, incomingRevision);
 }

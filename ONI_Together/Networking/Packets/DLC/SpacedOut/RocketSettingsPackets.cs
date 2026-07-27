@@ -144,7 +144,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 	}
 
 	public sealed class RocketSettingsRequestPacket :
-		IPacket, IClientRelayable, IHostAuthoritativeRelay
+		IPacket, IClientRelayable
 	{
 		public RocketSettingsPacketData Data = new();
 		public bool SnapshotOnly;
@@ -175,21 +175,12 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (!ShouldAccept(MultiplayerSession.IsHost, context))
-				return;
-
-			bool applied = SnapshotOnly || RocketSettingsSync.TryApplyRequestedSettings(Data);
-			if (!RocketSettingsSync.TryCaptureByTarget(Data, out RocketSettingsPacketData state))
-				return;
-			var packet = RocketSettingsStatePacket.CreateAuthoritative(state);
-			if (SnapshotOnly || !applied)
-				PacketSender.SendToPlayer(context.SenderId, packet);
-			else
-				PacketSender.SendToAllClients(packet);
+			if (!SnapshotOnly && ShouldAccept(context))
+				RocketSettingsSync.TryApplyRequestedSettings(Data);
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast;
+		internal static bool ShouldAccept(DispatchContext context)
+			=> context.IsDeterministicCommand;
 	}
 
 	public sealed partial class RocketSettingsStatePacket : IPacket, IHostOnlyPacket
@@ -255,24 +246,9 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		internal bool ApplyRuntimePacket()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				return false;
-			ulong current = LastRevisions.TryGetValue(Data.TargetNetId, out ulong value) ? value : 0;
-			if (!ShouldAcceptRevision(current, Revision))
-				return false;
-				bool applied = RocketSettingsSync.TryApply(Data);
-				if (applied)
-				{
-					LastRevisions[Data.TargetNetId] = Revision;
-					RocketSettingsSync.CompleteRepair(Data.TargetNetId);
-					return true;
-			}
-			RocketSettingsSync.RequestRepair(Data);
 			return false;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal static bool ShouldAcceptRevision(ulong current, ulong incoming)
 			=> incoming != 0 && incoming > current;

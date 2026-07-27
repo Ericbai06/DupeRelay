@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.World;
 using System;
 using Shared.Profiling;
@@ -13,7 +14,10 @@ namespace ONI_Together.Patches
 		public static bool IsSyncing = false;
 
 		private static bool AllowLocalSpeedMutation()
-			=> !SpeedChangePacket.ShouldBlockLocalSpeedControl(
+			=> !DeterministicGameplayCoroutineScheduler.IsAdvancing
+			   && (!DeterministicPresentationContext.Active
+			    || MultiplayerSession.IsTransportHost)
+			   && !SpeedChangePacket.ShouldBlockLocalSpeedControl(
 				MultiplayerSession.InSession,
 				IsSyncing,
 				SpeedChangePacket.IsBarrierPauseLocked);

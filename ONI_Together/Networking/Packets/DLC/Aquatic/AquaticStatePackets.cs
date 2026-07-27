@@ -70,19 +70,8 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				return;
-
-			if (NetworkIdentityRegistry.TryGet(CritterNetId, out var identity))
-				AquaticSync.TryApplyGrowth(identity.gameObject, AmountKind, Growth);
-			if (StationNetId != 0 &&
-			    NetworkIdentityRegistry.TryGetComponent(StationNetId, out UnderwaterShearingStaion station))
-				station.HideShearableSymbol();
-			ApplyProductVelocity(ProductNetId, ProductVelocity);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		private bool IsValid()
 			=> CritterNetId != 0 && ProductNetId != 0 &&
@@ -179,27 +168,8 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				return;
-
-			UnderwaterVent.Instance vent = UnderwaterVentSync.FindVent(WorldId, Cell);
-			if (vent == null)
-				return;
-
-			UnderwaterVentSync.ApplyState(vent, BuildUp, Phase);
-			if (!HasBubble || BubbleManager.instance == null || !TryClaimBubble(WorldId, Cell, BubbleSequence))
-				return;
-
-			BubbleManager.instance.SpawnBubble(
-				BubbleElement,
-				BubblePosition,
-				BubbleMass,
-				BubbleTemperature,
-				BubbleManager.Disease.None);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal static bool IsNewBubbleSequence(int previous, int candidate)
 			=> candidate > previous;
@@ -265,17 +235,8 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost) ||
-			    !NetworkIdentityRegistry.TryGet(DrillNetId, out var identity))
-				return;
-
-			UnderwaterVentDrill.Instance drill = identity.gameObject.GetSMI<UnderwaterVentDrill.Instance>();
-			if (drill != null)
-				UnderwaterDrillSync.ApplyState(drill, Progress, DiamondMass, Phase);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal static bool IsValid(
 			int drillNetId,

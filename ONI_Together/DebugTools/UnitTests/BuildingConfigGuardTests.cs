@@ -6,31 +6,6 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class BuildingConfigGuardTests
 	{
-		[UnitTest(name: "Building config apply guard is nested", category: "Networking")]
-		public static UnitTestResult ApplyGuardIsNested()
-		{
-			BuildingConfigPacket.ResetApplyingPacketForTests();
-			try
-			{
-				BuildingConfigPacket.BeginApplyingPacket();
-				BuildingConfigPacket.BeginApplyingPacket();
-				BuildingConfigPacket.EndApplyingPacket();
-
-				if (!BuildingConfigPacket.IsApplyingPacket)
-					return UnitTestResult.Fail("First completion cleared a nested apply guard");
-
-				BuildingConfigPacket.EndApplyingPacket();
-				if (BuildingConfigPacket.IsApplyingPacket)
-					return UnitTestResult.Fail("Apply guard remained set after the final completion");
-
-				return UnitTestResult.Pass("Nested apply guard remains active until the outer apply completes");
-			}
-			finally
-			{
-				BuildingConfigPacket.ResetApplyingPacketForTests();
-			}
-		}
-
 		[UnitTest(name: "Building config metadata is bounded", category: "Networking")]
 		public static UnitTestResult MetadataIsBounded()
 		{

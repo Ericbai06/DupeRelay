@@ -35,11 +35,12 @@ namespace ONI_Together.Networking
 		}
 
 		private static bool IsSyncBarrierControl(IPacket packet)
-			=> packet is GameStateRequestPacket
-				or LoadingAcceptedPacket
-				or ReadyAcceptedPacket
-				or WorldDataPacket
-				or DeferredReliableBatchPacket
+				=> packet is GameStateRequestPacket
+					or LoadingAcceptedPacket
+					or ReadyAcceptedPacket
+					or DeterministicBaselinePacket
+					or WorldDataPacket
+					or DeferredReliableBatchPacket
 				or ReadyReplayCommitPacket
 				or ReadyReplayAppliedPacket;
 

@@ -17,12 +17,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(SuitMarker), "OnEnableTraverseIfUnequipAvailable")]
 	public static class SuitMarker_OnEnableTraverse_Patch
 	{
-		public static void Postfix(SuitMarker __instance)
+		public static bool Prefix(SuitMarker __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -36,22 +35,21 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[SuitMarker_OnEnableTraverse_Patch] Synced clearance=OnlyWhenRoomAvailable on {__instance.name}");
+			DebugConsole.Log($"[SuitMarker_OnEnableTraverse_Patch] Scheduled clearance=OnlyWhenRoomAvailable on {__instance.name}");
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(SuitMarker), "OnDisableTraverseIfUnequipAvailable")]
 	public static class SuitMarker_OnDisableTraverse_Patch
 	{
-		public static void Postfix(SuitMarker __instance)
+		public static bool Prefix(SuitMarker __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -65,10 +63,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[SuitMarker_OnDisableTraverse_Patch] Synced clearance=Always on {__instance.name}");
+			DebugConsole.Log($"[SuitMarker_OnDisableTraverse_Patch] Scheduled clearance=Always on {__instance.name}");
+			return false;
 		}
 	}
 }

@@ -1,6 +1,6 @@
 [h1]ONI ONLINE 1.0.8[/h1]
 
-Current Stage: v1.0.8
+Current Stage: Protocol 12 hidden test candidate
 
 Run one shared Oxygen Not Included colony with friends. ONI ONLINE is an independent, unofficial fork with its own name, Workshop item, release line, and network protocol.
 
@@ -11,14 +11,18 @@ Run one shared Oxygen Not Included colony with friends. ONI ONLINE is an indepen
 [*]Steam relay/NAT traversal with no port forwarding or LAN tunnel
 [*]Optional direct LAN connections
 [*]Shared colony controls, player cursors, chat, pings, and drawings
-[*]Host-authoritative actions with automatic state repair
-[*]Full snapshot join and reconnect recovery
+[*]Deterministic lockstep gameplay commands
+[*]Generation-bound full snapshot join and reconnect recovery
 [*]Large-save transfer over TCP with automatic UDP fallback
 [/list]
 
-[h2]Host-authoritative synchronization[/h2]
+[h2]Deterministic synchronization[/h2]
 
-Shared colony mutations use one request path. A client submits an action request; the host validates the sender, session, target, permissions, domain rules, and revision; the host then executes the accepted action and broadcasts the resulting authoritative state. Clients do not treat local clicks as committed colony state. Duplicate, stale, and out-of-order updates are rejected, while generation-bound snapshots and replay restore joining or reconnecting clients.
+Protocol 12 uses an ordered command timeline. The host validates each gameplay request, assigns it a monotonic sequence and future simulation tick, and releases that tick after every peer has received the same command. Clients do not commit gameplay changes from local clicks before their scheduled command tick.
+
+The deterministic baseline records the command cursor, pending commands, Unity RNG, persistent KRandom, entity allocation, schedulers, gameplay coroutines, world damage, lifecycle state, and scene entities. Joining and reconnecting clients apply the complete snapshot before reliable live updates resume. State hashes cover grid, lifecycle, scene entities, storage, world, and rockets. A mismatch stops deterministic simulation on every peer.
+
+Presentation remains local. Remote sound, notifications, camera movement, selection, dialogs, and videos do not mutate gameplay or enter the deterministic state hash.
 
 [h2]Supported content[/h2]
 
@@ -46,8 +50,12 @@ https://github.com/Lyraedan/Oxygen_Not_Included_Together
 
 Original project by Lyraedan (ItsLuke), Sgt_Imalas, and its contributors. ONI ONLINE does not replace or represent the upstream project.
 
+[h2]Test status[/h2]
+
+This hidden Protocol 12 candidate passed the deterministic contract suite, Harmony patch preflight, headless tests, Python contracts, Debug and Release builds, and independent static review against RWMT's command-timeline model. Fresh two-machine join, reconnect, command-order, RNG-hash, lifecycle, opinion, and desync-stop validation is still pending.
+
 [h2]Why a separate fork?[/h2]
 
-Protocol 11 changes the network contract across request authority, transport, replay, reconnect, entity lifecycle, revision handling, DLC synchronization, and the integration-test harness. The changes are interdependent and are not wire-compatible with the upstream 0.7.x release line. Submitting the entire fork as one pull request would create a large, non-incremental review that mixes architectural decisions with individual fixes. Fixes that can be isolated from protocol 11 should still be proposed upstream as focused pull requests.
+Protocol 12 changes the network contract across deterministic commands, random state, request authority, transport, replay, reconnect, entity lifecycle, revision handling, DLC synchronization, and the integration-test harness. The changes are interdependent and are not wire-compatible with the upstream 0.7.x release line. Submitting the entire fork as one pull request would create a large, non-incremental review that mixes architectural decisions with individual fixes. Fixes that can be isolated from protocol 12 should still be proposed upstream as focused pull requests.
 
 Licensed under MIT. Third-party notices are included with the Mod.

@@ -28,15 +28,11 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				BionicMicrochipSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
 			=> NetId != 0 && !float.IsNaN(Progress) && !float.IsInfinity(Progress) &&
 			   Progress >= 0f && Progress <= 1f;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

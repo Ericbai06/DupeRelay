@@ -15,7 +15,6 @@ namespace ONI_Together.Patches.DLC.Bionic
 		private static readonly Dictionary<int, long> AppliedRevisions = new();
 		private static readonly Dictionary<int, float> NextBroadcastTimes = new();
 		private static readonly Dictionary<int, RemoteWorkerDockStatePacket> PendingStates = new();
-		private static System.Runtime.CompilerServices.ConditionalWeakTable<RemoteWorkerSM, DeferredRemoteWorkerActivation> DeferredSpawns = new();
 		private static int _applyDepth;
 
 		internal static bool IsApplyingHostState => _applyDepth > 0;
@@ -26,7 +25,6 @@ namespace ONI_Together.Patches.DLC.Bionic
 			AppliedRevisions.Clear();
 			NextBroadcastTimes.Clear();
 			PendingStates.Clear();
-			DeferredSpawns = new();
 			_applyDepth = 0;
 		}
 
@@ -54,26 +52,6 @@ namespace ONI_Together.Patches.DLC.Bionic
 			RemoteWorkerDock dock = worker?.HomeDepot;
 			if (dock != null)
 				Broadcast(dock, immediate);
-		}
-
-		internal static bool PrepareClientWorkerSpawn(RemoteWorkerSM worker)
-		{
-			if (!MultiplayerSession.IsClient || worker.HomeDepot != null)
-				return true;
-			int cell = Grid.PosToCell(worker.gameObject);
-			foreach (RemoteWorkerDock dock in global::Components.RemoteWorkerDocks.GetItems(worker.GetMyWorldId()))
-			{
-				if (dock == null || Grid.PosToCell(dock.gameObject) != cell)
-					continue;
-				ApplyHostState(() =>
-				{
-					Traverse.Create(dock).Property(nameof(RemoteWorkerDock.RemoteWorker)).SetValue(worker);
-					worker.HomeDepot = dock;
-				});
-				return true;
-			}
-			DeferredSpawns.GetValue(worker, _ => new DeferredRemoteWorkerActivation()).Defer();
-			return false;
 		}
 
 		internal static bool TryApplyOrQueue(RemoteWorkerDockStatePacket state)
@@ -229,16 +207,6 @@ namespace ONI_Together.Patches.DLC.Bionic
 				worker.HomeDepot = dock;
 			if (terminal != null && terminal.CurrentDock != dock)
 				terminal.CurrentDock = dock;
-			TryActivateDeferredSpawn(worker);
-		}
-
-		private static void TryActivateDeferredSpawn(RemoteWorkerSM worker)
-		{
-			if (worker == null || !DeferredSpawns.TryGetValue(worker, out DeferredRemoteWorkerActivation activation))
-				return;
-			bool ready = worker.HomeDepot != null && worker.HomeDepot.RemoteWorker == worker;
-			activation.TryActivate(ready,
-				() => RemoteWorkerStateMachineSpawnPatch.RunOriginalOnSpawn(worker));
 		}
 
 		private static RemoteWorkerElementState CaptureStorage(Storage storage, Tag tag)

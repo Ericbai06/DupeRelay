@@ -7,16 +7,17 @@ using Shared.Profiling;
 public class DisinfectToolPatch
 {
     [HarmonyPrefix]
-    public static void Prefix(int cell, int distFromOrigin)
+    public static bool Prefix(int cell, int distFromOrigin)
     {
         using var _ = Profiler.Scope();
 
         if (!MultiplayerSession.InSession)
-            return;
+            return true;
 
         if (DisinfectPacket.ProcessingIncoming)
-            return;
+            return true;
 
         PacketSender.SendToAllOtherPeers(new DisinfectPacket { cell = cell, distFromOrigin = distFromOrigin });
+        return false;
     }
 }

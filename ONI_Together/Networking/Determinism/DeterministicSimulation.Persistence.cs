@@ -1,0 +1,37 @@
+using ONI_Together.Networking.Packets.Core;
+
+namespace ONI_Together.Networking.Determinism
+{
+	internal static partial class DeterministicSimulation
+	{
+		internal static void StartHost(DeterministicBaseline baseline)
+		{
+			if (!baseline.IsValid)
+				throw new System.ArgumentException(
+					"Invalid persisted deterministic baseline", nameof(baseline));
+			Timeline.Restore(
+				baseline.Tick, baseline.CommandSequence, baseline.PendingCommands);
+			_random = new DeterministicRandom(1);
+			_random.Restore(baseline.RandomState, baseline.Tick);
+			_simulationKRandom = DeterministicKRandom.Restore(baseline.KRandomState);
+			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
+				baseline.NextNetId, baseline.NextAuthorityRevision);
+			HostOpinions.Clear();
+			_lastRandomHash = _random.StateHash;
+			_pendingBaselineGeneration = 0;
+			_activeBaselineGeneration = 0;
+			_desynced = false;
+			_desyncReason = string.Empty;
+			ResetFlowControl();
+			RestoreSimulationTime(baseline.ElapsedSimulationTime);
+			DeterministicGamePhaseState.Restore(baseline.GamePhase);
+			DeterministicWorldDamageScheduler.Restore(baseline.WorldDamageTasks);
+			DeterministicWorldDamageScheduler.RestoreSuppression(
+				baseline.WorldDamageSuppression);
+			DeterministicGameplayCoroutineScheduler.Reset();
+			if (!ReconcileEntitySimulation())
+				throw new System.InvalidOperationException(
+					"Deterministic entity simulation invariant failed");
+		}
+	}
+}

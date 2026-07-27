@@ -83,8 +83,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				ReactorMeltdownSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -103,7 +101,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			return true;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost) => !localIsHost && senderIsHost;
 		internal static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 		internal static bool ValidMassTemperature(float mass, float temperature)
 			=> IsFinite(mass) && mass > 0f && mass <= 1_000_000_000f && IsFinite(temperature) &&

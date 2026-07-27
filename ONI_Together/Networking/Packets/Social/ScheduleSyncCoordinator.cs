@@ -3,30 +3,19 @@ using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
 using System;
 using System.Collections.Generic;
-using System.IO;
 
 namespace ONI_Together.Networking.Packets.Social
 {
 	internal static partial class ScheduleSyncCoordinator
 	{
-		private const string ScheduleSnapshotEntryId = "sync:070807062307db2c13923e0c";
 		private const string ScheduleRequestEntryId = "sync:b9961f5cf1ab0fccf609d98d";
 		private static ScheduleManager _trackedManager;
-		private static long _hostRevision;
-		private static long _appliedRevision;
-		private static bool _applyingHostRequest;
-		private static bool _applyingSnapshot;
-		private static readonly Queue<IPacket> PendingClientRequests = new();
+		private static bool _applyingCommand;
 		private static ulong _nextClientRequestId;
-		private static ulong _inFlightClientRequestId;
-		private static IPacket _inFlightClientPacket;
-		private static ScheduleRequestAckPacket _deferredAck;
 		private static ulong _trackedHostId;
 		private static long _trackedSnapshotGeneration;
-		private static int _hostMutationBatchDepth;
-		private static bool _hostMutationBatchDirty;
 
-		internal static bool IsApplyingAuthoritativeMutation => _applyingHostRequest || _applyingSnapshot;
+		internal static bool IsApplyingCommand => _applyingCommand;
 
 		internal static bool CanAddSchedule()
 			=> ScheduleManager.Instance?.schedules != null &&
@@ -51,20 +40,56 @@ namespace ONI_Together.Networking.Packets.Social
 		internal static bool IsValidName(string name)
 			=> name != null && name.Length <= ScheduleSyncProtocol.MaxScheduleNameLength;
 
-		internal static void SendClientRequest(IPacket packet)
+		internal static void SubmitCommand(IPacket packet)
 		{
-			if (!MultiplayerSession.IsClient || IsApplyingAuthoritativeMutation ||
-			    !TrackCurrentManager())
+			if (!MultiplayerSession.InSession || IsApplyingCommand ||
+			    !TrackCurrentManager() || !PrepareCommand(packet))
 				return;
-			PendingClientRequests.Enqueue(packet);
 #if DEBUG
 			if (TryCreateCurrentScheduleEvidence(packet, out ScheduleTarget target,
 			    out ScheduleState state))
 				IntegrationScenarioEvidenceCore.Log(TypedEvidenceRuntimeContext.Create(
-					"schedule", "client-original-blocked", _appliedRevision,
+					"schedule", "command-submitted", 0,
 					target, state, ScheduleRequestEntryId));
 #endif
-			TrySendNextClientRequest();
+			PacketSender.SendToAllOtherPeers(packet);
+		}
+
+		private static bool PrepareCommand(IPacket packet)
+		{
+			if (_nextClientRequestId == ulong.MaxValue)
+				return false;
+			ulong requestId = ++_nextClientRequestId;
+			switch (packet)
+			{
+				case ScheduleBlockUpdatePacket value:
+					value.ClientRequestId = requestId;
+					value.BaseRevision = 0;
+					break;
+				case ScheduleAddPacket value:
+					value.ClientRequestId = requestId;
+					value.BaseRevision = 0;
+					break;
+				case ScheduleDeletePacket value:
+					value.ClientRequestId = requestId;
+					value.BaseRevision = 0;
+					break;
+				case ScheduleDetailsUpdatePacket value:
+					value.ClientRequestId = requestId;
+					value.BaseRevision = 0;
+					break;
+				case ScheduleRowPacket value:
+					value.ClientRequestId = requestId;
+					value.BaseRevision = 0;
+					break;
+				case ScheduleAssignmentPacket value:
+					value.ClientRequestId = requestId;
+					value.BaseRevision = 0;
+					break;
+				default:
+					return false;
+			}
+			return true;
 		}
 
 		internal static void Handle(ScheduleBlockUpdatePacket packet)
@@ -91,64 +116,6 @@ namespace ONI_Together.Networking.Packets.Social
 			=> RunHostRequest(packet.ClientRequestId, packet.BaseRevision,
 				() => ApplyAssignment(packet), nameof(ScheduleAssignmentPacket));
 
-		internal static void HandleAck(ScheduleRequestAckPacket packet)
-		{
-			DispatchContext context = PacketHandler.CurrentContext;
-			if (!MultiplayerSession.IsClient || !context.SenderIsHost ||
-			    packet.ClientId != MultiplayerSession.LocalUserID ||
-			    packet.ClientRequestId != _inFlightClientRequestId)
-				return;
-			if (packet.HostRevision > _appliedRevision)
-			{
-				_deferredAck = packet;
-				return;
-			}
-			CompleteClientRequest(packet.Accepted);
-		}
-
-		internal static void PublishHostMutation()
-		{
-			if (!MultiplayerSession.IsHostInSession || IsApplyingAuthoritativeMutation || !TrackCurrentManager())
-				return;
-			if (_hostMutationBatchDepth > 0)
-			{
-				_hostMutationBatchDirty = true;
-				return;
-			}
-			PublishNextRevision();
-		}
-
-		internal static void ApplySnapshot(ScheduleSnapshotPacket packet)
-		{
-			DispatchContext context = PacketHandler.CurrentContext;
-			if (!MultiplayerSession.IsClient || !context.SenderIsHost || !TrackCurrentManager() ||
-			    !ScheduleSyncProtocol.ShouldApplySnapshot(packet.Revision, _appliedRevision))
-				return;
-			if (!TryBuildSnapshotState(packet, out List<Schedule> schedules,
-			    out List<List<Schedulable>> assignments))
-				return;
-
-			_applyingSnapshot = true;
-			try
-			{
-				ScheduleManager.Instance.schedules = schedules;
-				ScheduleManager.Instance.hasDeletedDefaultBionicSchedule =
-					packet.HasDeletedDefaultBionicSchedule;
-				ScheduleManager.Instance.scheduleNameIncrementor = packet.ScheduleNameIncrementor;
-				AssignSnapshotEntities(schedules, assignments);
-				_appliedRevision = packet.Revision;
-				RefreshScheduleScreen();
-				TryCompleteDeferredAck();
-#if DEBUG
-				LogAppliedScheduleEvidence(packet);
-#endif
-			}
-			finally
-			{
-				_applyingSnapshot = false;
-			}
-		}
-
 		private static void RunHostRequest(
 			ulong requestId,
 			long baseRevision,
@@ -156,25 +123,11 @@ namespace ONI_Together.Networking.Packets.Social
 			string requestName)
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (!MultiplayerSession.IsHost || context.SenderIsHost || !TrackCurrentManager())
+			if (!context.IsDeterministicCommand || !TrackCurrentManager())
 				return;
-			if (!ScheduleSyncProtocol.IsCurrentRevision(baseRevision, _hostRevision))
-			{
-				DebugConsole.LogWarning($"[{requestName}] Rejected stale revision {baseRevision}, host={_hostRevision}");
-				SendCurrentSnapshot(context.SenderId);
-				SendAck(context.SenderId, requestId, accepted: false);
-				return;
-			}
-			long currentRevision = _hostRevision > 0 ? _hostRevision : 1;
-			if (CaptureSnapshot(currentRevision) == null)
-			{
-				DebugConsole.LogWarning($"[{requestName}] Host schedule state is not snapshot-safe");
-				SendAck(context.SenderId, requestId, accepted: false);
-				return;
-			}
 
 			bool changed = false;
-			_applyingHostRequest = true;
+			_applyingCommand = true;
 			try
 			{
 				changed = mutation();
@@ -185,17 +138,10 @@ namespace ONI_Together.Networking.Packets.Social
 			}
 			finally
 			{
-				_applyingHostRequest = false;
+				_applyingCommand = false;
 			}
-			if (!changed)
-			{
-				SendCurrentSnapshot(context.SenderId);
-				SendAck(context.SenderId, requestId, accepted: false);
-				return;
-			}
-			RefreshScheduleScreen();
-			bool accepted = PublishNextRevision();
-			SendAck(context.SenderId, requestId, accepted);
+			if (changed)
+				RefreshScheduleScreen();
 		}
 
 		private static bool ApplyBlock(ScheduleBlockUpdatePacket packet)
@@ -342,63 +288,7 @@ namespace ONI_Together.Networking.Packets.Social
 			return true;
 		}
 
-		private static bool PublishNextRevision()
-		{
-			if (_hostRevision == long.MaxValue)
-			{
-				DebugConsole.LogError("[ScheduleSync] Revision exhausted", false);
-				return false;
-			}
-			long next = _hostRevision + 1;
-			ScheduleSnapshotPacket snapshot = CaptureSnapshot(next);
-			if (snapshot == null)
-				return false;
-			_hostRevision = next;
-			PacketSender.SendToAllClients(snapshot, PacketSendMode.ReliableImmediate);
 #if DEBUG
-			LogScheduleEvidence("host-submit", next, snapshot);
-			LogScheduleEvidence("final-state", next, snapshot);
-#endif
-			return true;
-		}
-
-#if DEBUG
-		private static void LogScheduleEvidence(
-			string phase, long revision, ScheduleSnapshotPacket packet)
-		{
-			if (!TryCreateScheduleEvidence(packet, out ScheduleTarget target,
-			    out ScheduleState state))
-				return;
-			IntegrationScenarioEvidenceCore.Log(TypedEvidenceRuntimeContext.Create(
-				"schedule", phase, revision, target, state, ScheduleSnapshotEntryId));
-		}
-		private static void LogAppliedScheduleEvidence(ScheduleSnapshotPacket packet)
-		{
-			LogScheduleEvidence("revision-accepted", packet.Revision, packet);
-			LogScheduleEvidence("client-apply", packet.Revision, packet);
-			LogScheduleEvidence("final-state", packet.Revision, packet);
-			if (!ScheduleSyncProtocol.ShouldApplySnapshot(packet.Revision, packet.Revision))
-				LogScheduleEvidence("revision-duplicate", packet.Revision, packet);
-			long older = packet.Revision - 1;
-			if (!ScheduleSyncProtocol.ShouldApplySnapshot(older, packet.Revision))
-				LogScheduleEvidence("revision-out-of-order", older, packet);
-		}
-		private static bool TryCreateScheduleEvidence(
-			ScheduleSnapshotPacket packet, out ScheduleTarget target, out ScheduleState state)
-		{
-			target = null;
-			state = null;
-			if (packet?.Schedules == null || packet.Schedules.Count == 0)
-				return false;
-			ScheduleSnapshotEntry schedule = packet.Schedules[0];
-			target = new ScheduleTarget { ScheduleId = "0:" + schedule.Name };
-			state = new ScheduleState
-			{
-				Revision = packet.Revision,
-				Blocks = CreateBlockEvidence(schedule.BlockGroupIds),
-			};
-			return true;
-		}
 		private static bool TryCreateCurrentScheduleEvidence(
 			IPacket packet, out ScheduleTarget target, out ScheduleState state)
 		{
@@ -417,7 +307,7 @@ namespace ONI_Together.Networking.Packets.Social
 				groups.Add(block.GroupId);
 			state = new ScheduleState
 			{
-				Revision = _appliedRevision,
+				Revision = 0,
 				Blocks = CreateBlockEvidence(groups),
 			};
 			return true;
@@ -444,27 +334,6 @@ namespace ONI_Together.Networking.Packets.Social
 			return blocks;
 		}
 #endif
-		private static void SendCurrentSnapshot(ulong playerId)
-		{
-			long revision = _hostRevision > 0 ? _hostRevision : 1;
-			ScheduleSnapshotPacket snapshot = CaptureSnapshot(revision);
-			if (snapshot == null)
-				return;
-			_hostRevision = revision;
-			PacketSender.SendToPlayer(playerId, snapshot, PacketSendMode.ReliableImmediate);
-		}
-
-		private static void SendAck(ulong playerId, ulong requestId, bool accepted)
-		{
-			PacketSender.SendToPlayer(playerId, new ScheduleRequestAckPacket
-			{
-				ClientId = playerId,
-				ClientRequestId = requestId,
-				HostRevision = _hostRevision,
-				Accepted = accepted
-			}, PacketSendMode.ReliableImmediate);
-		}
-
 		private static bool TrackCurrentManager()
 		{
 			ScheduleManager manager = ScheduleManager.Instance;
@@ -480,14 +349,6 @@ namespace ONI_Together.Networking.Packets.Social
 			_trackedManager = manager;
 			_trackedHostId = hostId;
 			_trackedSnapshotGeneration = snapshotGeneration;
-			_hostRevision = 0;
-			_appliedRevision = 0;
-			PendingClientRequests.Clear();
-			_inFlightClientRequestId = 0;
-			_inFlightClientPacket = null;
-			_deferredAck = null;
-			_hostMutationBatchDepth = 0;
-			_hostMutationBatchDirty = false;
 			return true;
 		}
 

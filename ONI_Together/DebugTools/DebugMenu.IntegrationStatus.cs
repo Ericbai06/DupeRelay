@@ -106,9 +106,7 @@ namespace ONI_Together.DebugTools
 		}
 
 		private static bool IsIntegrationMutationWindowOpen()
-			=> !GameServerHardSync.IsHardSyncInProgress
-			   && !ProductionDesyncRecovery.IsActive
-			   && !ReadyManager.HasActiveSyncBarrier;
+			=> !ReadyManager.HasActiveSyncBarrier;
 
 		private static string RepairStatus(bool host)
 			=> host

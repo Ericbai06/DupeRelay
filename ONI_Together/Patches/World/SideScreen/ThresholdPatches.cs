@@ -1,4 +1,5 @@
 using HarmonyLib;
+using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.World;
 using Shared.Profiling;
@@ -16,14 +17,17 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(ThresholdSwitchSideScreen), nameof(ThresholdSwitchSideScreen.UpdateThresholdValue))]
 	public static class ThresholdSwitchSideScreen_UpdateThresholdValue_Patch
 	{
-		public static void Postfix(ThresholdSwitchSideScreen __instance, float newValue)
+		public static bool Prefix(ThresholdSwitchSideScreen __instance, float newValue)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (__instance.target == null) return;
+			if (ThresholdSwitchSideScreen_SetTarget_Patch.IsSettingTarget ||
+			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+				return true;
+			if (__instance.target == null) return false;
 
 			SideScreenSyncHelper.SyncThresholdChange(__instance.target, newValue);
+			return false;
 		}
 	}
 
@@ -33,14 +37,17 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(ThresholdSwitchSideScreen), nameof(ThresholdSwitchSideScreen.OnConditionButtonClicked))]
 	public static class ThresholdSwitchSideScreen_OnConditionButtonClicked_Patch
 	{
-		public static void Postfix(ThresholdSwitchSideScreen __instance, bool activate_above_threshold)
+		public static bool Prefix(ThresholdSwitchSideScreen __instance, bool activate_above_threshold)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (__instance.target == null) return;
+			if (ThresholdSwitchSideScreen_SetTarget_Patch.IsSettingTarget ||
+			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+				return true;
+			if (__instance.target == null) return false;
 
 			SideScreenSyncHelper.SyncThresholdDirection(__instance.target, activate_above_threshold);
+			return false;
 		}
 	}
 
@@ -50,13 +57,29 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(ThresholdSwitchSideScreen), nameof(ThresholdSwitchSideScreen.SetTarget))]
 	public static class ThresholdSwitchSideScreen_SetTarget_Patch
 	{
+		internal static bool IsSettingTarget;
+
+		public static void Prefix()
+		{
+			IsSettingTarget = true;
+		}
+
 		public static void Postfix(ThresholdSwitchSideScreen __instance, GameObject new_target)
 		{
 			using var _ = Profiler.Scope();
 
-			if (new_target == null) return;
-			var identity = new_target.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (new_target != null)
+			{
+				var identity = new_target.AddOrGet<NetworkIdentity>();
+				identity.RegisterIdentity();
+			}
+			IsSettingTarget = false;
+		}
+
+		public static System.Exception Finalizer(System.Exception __exception)
+		{
+			IsSettingTarget = false;
+			return __exception;
 		}
 	}
 }

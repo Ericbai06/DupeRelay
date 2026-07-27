@@ -9,54 +9,6 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class CosmeticsSyncTests
 	{
-		[UnitTest(name: "Cosmetic writes enforce verified request authority", category: "Sync")]
-		public static UnitTestResult AuthorityMarkers()
-		{
-			if (new OutfitWriteRequestPacket() is not IClientRelayable ||
-			    new OutfitStatePacket() is not IHostOnlyPacket)
-				return UnitTestResult.Fail("Outfit packet authority marker is missing");
-
-			var direct = new DispatchContext(13, false);
-			DispatchContext verified = direct.AsVerifiedHostBroadcast();
-			if (OutfitWriteRequestPacket.ShouldAccept(true, direct, true) ||
-			    OutfitWriteRequestPacket.ShouldAccept(true, verified, false) ||
-			    !OutfitWriteRequestPacket.ShouldAccept(true, verified, true))
-				return UnitTestResult.Fail("Outfit request provenance gate is incorrect");
-			if (!OutfitStatePacket.ShouldApply(false, true) || OutfitStatePacket.ShouldApply(true, true) ||
-			    OutfitStatePacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("Outfit state authority gate is incorrect");
-			return UnitTestResult.Pass("Outfit requests and states enforce transport authority");
-		}
-
-		[UnitTest(name: "Cosmetic outfit targets roundtrip without ambiguity", category: "Sync")]
-		public static UnitTestResult TargetRoundtrip()
-		{
-			var template = new OutfitWriteRequestPacket(new OutfitStateData
-			{
-				TargetKind = OutfitTargetKind.Template,
-				OutfitId = "Cold Weather",
-				OutfitType = ClothingOutfitUtility.OutfitType.Clothing,
-				ItemIds = new List<string> { "hat_warm", "top_warm" }
-			});
-			OutfitWriteRequestPacket templateCopy = Roundtrip(template, new OutfitWriteRequestPacket());
-			if (templateCopy.Data.TargetKind != OutfitTargetKind.Template ||
-			    templateCopy.Data.OutfitId != "Cold Weather" || templateCopy.Data.TargetNetId != 0 ||
-			    templateCopy.Data.ItemIds.Count != 2)
-				return UnitTestResult.Fail("Template outfit target did not roundtrip");
-
-			var minion = new OutfitStatePacket(new OutfitStateData
-			{
-				TargetKind = OutfitTargetKind.Minion,
-				TargetNetId = 88,
-				OutfitType = ClothingOutfitUtility.OutfitType.AtmoSuit
-			});
-			OutfitStatePacket minionCopy = Roundtrip(minion, new OutfitStatePacket());
-			if (minionCopy.Data.TargetKind != OutfitTargetKind.Minion || minionCopy.Data.TargetNetId != 88 ||
-			    minionCopy.Data.OutfitId != "")
-				return UnitTestResult.Fail("Minion outfit target did not roundtrip");
-			return UnitTestResult.Pass("Template IDs and minion NetIDs are unambiguous");
-		}
-
 		[UnitTest(name: "Cosmetic outfit lists are bounded and idempotent", category: "Sync")]
 		public static UnitTestResult BoundsAndIdempotence()
 		{
@@ -97,13 +49,10 @@ namespace ONI_Together.DebugTools.UnitTests
 			    copy.Data.OutfitId != "Old Uniform" || copy.Data.NewOutfitId != "New Uniform")
 				return UnitTestResult.Fail("Template rename request did not roundtrip");
 
-			var state = new OutfitTemplateMutationStatePacket(copy.Data);
-			if (state is not IHostOnlyPacket)
-				return UnitTestResult.Fail("Template mutation state is not host-only");
 			copy.Data.NewOutfitId = "";
 			if (copy.Data.IsWireValid())
 				return UnitTestResult.Fail("Rename without a destination was accepted");
-			return UnitTestResult.Pass("Template rename/delete use bounded request and host state packets");
+			return UnitTestResult.Pass("Template rename/delete requests are bounded");
 		}
 
 		private static T Roundtrip<T>(T input, T output) where T : IPacket

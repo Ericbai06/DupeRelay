@@ -13,43 +13,15 @@ namespace ONI_Together.Patches.World.SideScreen
 	/// Patches for LimitValve (Meter Valve) synchronization
 	/// </summary>
 
-	[HarmonyPatch(typeof(LimitValve), nameof(LimitValve.OnCopySettings))]
-	public static class LimitValve_OnCopySettings_Patch
-	{
-		public static void Postfix(LimitValve __instance)
-		{
-			using var _ = Profiler.Scope();
-
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("LimitValve"),
-				Value = __instance.Limit,
-				ConfigType = BuildingConfigType.Float
-			};
-
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
-		}
-	}
-
 	[HarmonyPatch(typeof(LimitValveSideScreen), nameof(LimitValveSideScreen.OnReleaseHandle))]
 	public static class LimitValveSideScreen_OnReleaseHandle_Patch
 	{
-		public static void Postfix(LimitValveSideScreen __instance)
+		public static bool Prefix(LimitValveSideScreen __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-			if (__instance.targetLimitValve == null) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (__instance.targetLimitValve == null) return false;
 
 			var identity = __instance.targetLimitValve.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -63,23 +35,22 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[LimitValveSideScreen_OnReleaseHandle] Synced Limit={__instance.targetLimit}");
+			DebugConsole.Log($"[LimitValveSideScreen_OnReleaseHandle] Scheduled Limit={__instance.targetLimit}");
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(LimitValveSideScreen), nameof(LimitValveSideScreen.ReceiveValueFromInput))]
 	public static class LimitValveSideScreen_ReceiveValueFromInput_Patch
 	{
-		public static void Postfix(LimitValveSideScreen __instance, float input)
+		public static bool Prefix(LimitValveSideScreen __instance, float input)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-			if (__instance.targetLimitValve == null) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (__instance.targetLimitValve == null) return false;
 
 			var identity = __instance.targetLimitValve.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -93,10 +64,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[LimitValveSideScreen_ReceiveValueFromInput] Synced Limit={input}");
+			DebugConsole.Log($"[LimitValveSideScreen_ReceiveValueFromInput] Scheduled Limit={input}");
+			return false;
 		}
 	}
 

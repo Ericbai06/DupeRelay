@@ -38,15 +38,15 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!ShouldAccept(MultiplayerSession.IsHost, PacketHandler.CurrentContext) ||
+			if (!ShouldAccept(PacketHandler.CurrentContext) ||
 			    !NetworkIdentityRegistry.TryGetComponent(TargetNetId, out CryoTank tank) ||
 			    !tank.HasDefrostedFriend())
 				return;
 			tank.ActivateChore();
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast;
+		internal static bool ShouldAccept(DispatchContext context)
+			=> context.IsDeterministicCommand;
 	}
 
 	public sealed class CryoTankStatePacket : IPacket, IHostOnlyPacket
@@ -101,8 +101,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!MultiplayerSession.IsHost && PacketHandler.CurrentContext.SenderIsHost)
-				CryoTankSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()

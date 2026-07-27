@@ -22,29 +22,14 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 
 		public static void ResetSessionState() => ActiveCapture = null;
 
-		internal static bool ShouldRunAuthoritativeGameplay(bool inSession, bool isHost)
-		{
-			return !inSession || isHost;
-		}
-
 		internal static void SendState(LargeImpactorStatus.Instance impactor)
 		{
-			if (!MultiplayerSession.IsHostInSession || impactor?.eventInstance == null)
-				return;
-
-			PacketSender.SendToAllClients(new LargeImpactorStatePacket
-			{
-				EventId = impactor.eventInstance.eventID.HashValue,
-				WorldId = impactor.eventInstance.worldId,
-				Health = impactor.Health,
-				HasArrived = impactor.sm.HasArrived.Get(impactor),
-				Phase = LargeImpactorStatePacket.GetPhase(impactor)
-			});
+			_ = impactor;
 		}
 
 		internal static OutcomeCapture BeginOutcome(LargeImpactorEvent.StatesInstance eventSmi)
 		{
-			if (!MultiplayerSession.IsHostInSession || eventSmi?.eventInstance == null)
+			if (eventSmi?.eventInstance == null)
 				return null;
 
 			var capture = new OutcomeCapture
@@ -104,7 +89,7 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 					return;
 				}
 
-				PacketSender.SendToAllClients(packet);
+				_ = packet;
 			}
 			catch (Exception e)
 			{
@@ -126,12 +111,6 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 	[HarmonyPatch(typeof(LargeImpactorStatus.Instance), nameof(LargeImpactorStatus.Instance.DealDamage))]
 	internal static class LargeImpactorDealDamagePatch
 	{
-		internal static bool Prefix()
-		{
-			return LargeImpactorSync.ShouldRunAuthoritativeGameplay(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
-		}
-
 		internal static void Postfix(LargeImpactorStatus.Instance __instance)
 		{
 			LargeImpactorSync.SendState(__instance);
@@ -165,23 +144,6 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 		}
 	}
 
-	[HarmonyPatch(
-		typeof(LargeImpactorStatus),
-		"CheckArrivalUpdate",
-		new[] { typeof(LargeImpactorStatus.Instance), typeof(float) })]
-	internal static class LargeImpactorCheckArrivalUpdatePatch
-	{
-		internal static bool Prefix(ref bool __result)
-		{
-			if (LargeImpactorSync.ShouldRunAuthoritativeGameplay(
-				    MultiplayerSession.InSession, MultiplayerSession.IsHost))
-				return true;
-
-			__result = false;
-			return false;
-		}
-	}
-
 	[HarmonyPatch(typeof(LargeImpactorEvent), nameof(LargeImpactorEvent.HandleInterception))]
 	internal static class LargeImpactorHandleInterceptionPatch
 	{
@@ -190,10 +152,6 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 			out LargeImpactorSync.OutcomeCapture __state)
 		{
 			__state = null;
-			if (!LargeImpactorSync.ShouldRunAuthoritativeGameplay(
-				    MultiplayerSession.InSession, MultiplayerSession.IsHost))
-				return false;
-
 			__state = LargeImpactorSync.BeginOutcome(__0);
 			return true;
 		}
@@ -214,13 +172,6 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 	[HarmonyPatch(typeof(LargeImpactorEvent), nameof(LargeImpactorEvent.SpawnPOI))]
 	internal static class LargeImpactorSpawnPoiPatch
 	{
-		internal static bool Prefix()
-		{
-			return LargeImpactorSync.ShouldRunAuthoritativeGameplay(
-				       MultiplayerSession.InSession, MultiplayerSession.IsHost) ||
-			       LargeImpactorOutcomePacket.IsApplying;
-		}
-
 		internal static void Postfix(string __0, AxialI __1)
 		{
 			LargeImpactorSync.RecordPoi(__0, __1);

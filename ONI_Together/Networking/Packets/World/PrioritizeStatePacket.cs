@@ -11,7 +11,7 @@ using ONI_Together.DebugTools;
 
 namespace ONI_Together.Networking.Packets.World
 {
-	public sealed class PrioritizeStatePacket : IPacket, IBulkablePacket, IHostOnlyPacket
+	public sealed class PrioritizeStatePacket : IPacket, IBulkablePacket
 	{
 		internal const int MaxPriorityCount = 64;
 		internal const string RevisionDomain = "priority";
@@ -52,10 +52,7 @@ namespace ONI_Together.Networking.Packets.World
 		private static readonly Dictionary<int, RevisionCursor> HostRevisions = [];
 		private static readonly Dictionary<int, RevisionCursor> ClientRevisions = [];
 		private static readonly Dictionary<int, ulong> PendingClientRequests = [];
-		private static readonly HashSet<ulong> SnapshotRecipients = [];
 		private static long nextClientRequestId;
-		private static int applyDepth;
-		private static int hostMutationDepth;
 
 		public struct PriorityData
 		{
@@ -69,8 +66,10 @@ namespace ONI_Together.Networking.Packets.World
 		public List<PriorityData> Priorities = new List<PriorityData>();
 		public ulong RequestSenderId;
 		public ulong ClientRequestId;
-		public static bool IsApplying => applyDepth > 0;
-		internal static bool IsHostMutationSuppressed => hostMutationDepth > 0;
+		public static bool IsApplying =>
+			Determinism.DeterministicCommandContext.IsApplying;
+		internal static bool IsHostMutationSuppressed =>
+			Determinism.DeterministicCommandContext.IsApplying;
 		public int MaxPackSize => 64;
 		public uint IntervalMs => 50;
 
@@ -120,26 +119,7 @@ namespace ONI_Together.Networking.Packets.World
 
 		public void OnDispatched()
 		{
-			using var _ = Profiler.Scope();
-
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				return;
-
-			AcknowledgeClientRequest();
-			try
-			{
-				applyDepth++;
-				foreach (var p in Priorities)
-					TryApplyEntry(p);
-			}
-			finally
-			{
-				applyDepth--;
-			}
 		}
-
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		private void ValidatePacket()
 		{
@@ -270,7 +250,10 @@ namespace ONI_Together.Networking.Packets.World
 		}
 
 		internal static bool IsCurrentHostIdentity(NetworkIdentity identity)
-			=> MultiplayerSession.IsHost && identity != null && identity.NetId != 0
+			=> MultiplayerSession.IsHost && IsCurrentIdentity(identity);
+
+		internal static bool IsCurrentIdentity(NetworkIdentity identity)
+			=> identity != null && identity.NetId != 0
 			   && identity.LifecycleRevision != 0 && !identity.IsLifecycleTerminal
 			   && NetworkIdentityRegistry.IsRegistered(identity, identity.NetId)
 			   && NetworkIdentityRegistry.GetLastLifecycleRevision(identity.NetId)
@@ -296,49 +279,9 @@ namespace ONI_Together.Networking.Packets.World
 			return packet;
 		}
 
-		internal static void PublishHostMutation(NetworkIdentity identity)
+		internal static bool ApplyDeterministicRequest(HostRequestContext request)
 		{
-			if (TryCaptureHostSnapshot(identity, new SnapshotCaptureContext
-			    {
-				    AdvanceRevision = true
-			    }, out PrioritizeStatePacket packet))
-			{
-#if DEBUG
-				LogHostPriorityEvidence(
-					packet.Priorities[0], "sync:f307ba1296c754fb5bffc5b1");
-#endif
-				SendToViewingClients(identity, packet, 0);
-			}
-		}
-
-		internal static bool ApplyHostRequest(HostRequestContext request)
-		{
-			try
-			{
-				hostMutationDepth++;
-				request.Prioritizable.SetMasterPriority(request.Setting);
-			}
-			finally
-			{
-				hostMutationDepth--;
-			}
-			if (!TryCaptureHostSnapshot(request.Identity, new SnapshotCaptureContext
-			    {
-				    AdvanceRevision = true,
-				    Receipt = request.Receipt
-			    }, out PrioritizeStatePacket ack))
-				return false;
-#if DEBUG
-			LogHostPriorityEvidence(
-				ack.Priorities[0], "sync:d9befe16f0438ee10c4e871f");
-#endif
-			PacketSender.SendToPlayer(request.Receipt.SenderId, ack);
-			PrioritizeStatePacket outcome = CreatePacket(request.Identity, new PacketBuildContext
-			{
-				Setting = request.Prioritizable.GetMasterPriority(),
-				StateRevision = ack.Priorities[0].StateRevision
-			});
-			SendToViewingClients(request.Identity, outcome, request.Receipt.SenderId);
+			request.Prioritizable.SetMasterPriority(request.Setting);
 			return true;
 		}
 
@@ -400,39 +343,6 @@ namespace ONI_Together.Networking.Packets.World
 		}
 #endif
 
-		internal static bool SendHostCorrection(
-			NetworkIdentity identity, ulong requesterId, ulong clientRequestId)
-		{
-			return TryCaptureHostSnapshot(identity, new SnapshotCaptureContext
-			       {
-				       Receipt = new RequestReceipt
-				       {
-					       SenderId = requesterId,
-					       RequestId = clientRequestId
-				       }
-			       }, out PrioritizeStatePacket packet)
-			       && PacketSender.SendToPlayer(requesterId, packet);
-		}
-
-		internal static void SendPeriodicSnapshot(NetworkIdentity identity)
-		{
-			if (TryCaptureHostSnapshot(
-				    identity, default, out PrioritizeStatePacket packet))
-				SendToViewingClients(identity, packet, 0);
-		}
-
-		private static void SendToViewingClients(
-			NetworkIdentity identity, PrioritizeStatePacket packet, ulong excludedId)
-		{
-			int cell = Grid.PosToCell(identity.gameObject);
-			if (!Grid.IsValidCell(cell) || WorldStateSyncer.Instance == null)
-				return;
-			WorldStateSyncer.Instance.GetClientsViewingCell(cell, SnapshotRecipients);
-			foreach (ulong playerId in SnapshotRecipients)
-				if (playerId != excludedId)
-					PacketSender.SendToPlayer(playerId, packet);
-		}
-
 		internal static void ResetClientRevisionState()
 		{
 			ClientRevisions.Clear();
@@ -443,10 +353,7 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			HostRevisions.Clear();
 			ResetClientRevisionState();
-			SnapshotRecipients.Clear();
 			Interlocked.Exchange(ref nextClientRequestId, 0);
-			applyDepth = 0;
-			hostMutationDepth = 0;
 		}
 	}
 }

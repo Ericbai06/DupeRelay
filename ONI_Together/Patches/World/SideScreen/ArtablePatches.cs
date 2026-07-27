@@ -26,16 +26,14 @@ namespace ONI_Together.Patches.World.SideScreen
     [HarmonyPatch(typeof(Artable), nameof(Artable.SetUserChosenTargetState))]
 	public static class Artable_SetUserChosenTargetState_Patch
 	{
-		public static void Postfix(Artable __instance, string stageID)
+		public static bool Prefix(Artable __instance, string stageID)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.GetComponent<NetworkIdentity>();
-			if (!identity)
-				return;
+			if (!identity) return false;
 
 			var packet = new BuildingConfigPacket
 			{
@@ -46,26 +44,24 @@ namespace ONI_Together.Patches.World.SideScreen
 				StringValue = stageID ?? ""
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[Artable_SetUserChosenTargetState_Patch] Synced art state={stageID} on {__instance.name}");
+			DebugConsole.Log($"[Artable_SetUserChosenTargetState_Patch] Scheduled art state={stageID} on {__instance.name}");
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(Artable), nameof(Artable.SetDefault))]
 	public static class Artable_SetDefault_Patch
 	{
-		public static void Postfix(Artable __instance)
+		public static bool Prefix(Artable __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.GetComponent<NetworkIdentity>();
-			if (!identity)
-				return;
+			if (!identity) return false;
 
 			var packet = new BuildingConfigPacket
 			{
@@ -76,10 +72,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				Value = 0f
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[Artable_SetDefault_Patch] Synced art reset on {__instance.name}");
+			DebugConsole.Log($"[Artable_SetDefault_Patch] Scheduled art reset on {__instance.name}");
+			return false;
 		}
 	}
 }

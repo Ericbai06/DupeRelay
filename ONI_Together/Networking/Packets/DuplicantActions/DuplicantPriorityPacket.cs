@@ -4,10 +4,11 @@ using ONI_Together.Networking.Packets.Architecture;
 using System.IO;
 using HarmonyLib;
 using Shared.Profiling;
+using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DuplicantActions
 {
-	public class DuplicantPriorityPacket : IPacket
+	public class DuplicantPriorityPacket : IPacket, IDeterministicGameCommand
 	{
 		internal const int MaxChoreGroupIdChars = 128;
 		public int NetId;
@@ -42,7 +43,10 @@ namespace ONI_Together.Networking.Packets.DuplicantActions
 
 			if (MultiplayerSession.IsHost)
 			{
-				if (PacketHandler.CurrentContext.SenderIsHost || !Apply())
+				bool deterministicHost = PacketHandler.CurrentContext.SenderIsHost
+				                         && Determinism.DeterministicSimulation.IsSimulating;
+				if (!deterministicHost
+				    && PacketHandler.CurrentContext.SenderIsHost || !Apply())
 					return;
 				PacketSender.SendToAllClients(this);
 			}

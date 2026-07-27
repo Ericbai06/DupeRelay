@@ -42,6 +42,7 @@ internal static class BuildAuthorityArchitectureContractTests
 
     internal static void Run()
     {
+		LegacyGameplayAuthorityContractTests.Run();
         IReadOnlyDictionary<string, string> sources = LoadProductionSources();
         RequiredBuildSymbolsAreDeclared(sources);
         BoundaryContainsNoUiOrToolReferences(sources);

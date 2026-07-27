@@ -65,20 +65,15 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool protocolVerified = MultiplayerSession.ConnectedPlayers.TryGetValue(
-				context.SenderId, out MultiplayerPlayer player) && player.ProtocolVerified;
-			if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified) ||
-			    !FossilMarkerSync.TryApply(Data))
-				return;
-
-			PacketSender.SendToAllClients(new FossilMarkerStatePacket(Data));
+			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
+			if (ShouldAccept(context, protocolVerified))
+				FossilMarkerSync.TryApply(Data);
 		}
 
 		internal static bool ShouldAccept(
-			bool localIsHost,
 			DispatchContext context,
 			bool senderProtocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast &&
+			=> context.IsDeterministicCommand &&
 			   senderProtocolVerified;
 	}
 
@@ -101,11 +96,7 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				FossilMarkerSync.TryApply(Data);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

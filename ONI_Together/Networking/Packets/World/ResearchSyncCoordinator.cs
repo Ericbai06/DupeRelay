@@ -28,6 +28,22 @@ namespace ONI_Together.Networking.Packets.World
 		internal static bool IsApplyingAuthoritativeState => _applyingAuthoritativeState;
 		internal static long AppliedResearchRevision => _appliedRevision;
 
+		internal static bool TryScheduleHostRequest(string techId)
+		{
+			if (!MultiplayerSession.IsTransportHost
+			    || !Determinism.DeterministicSimulation.Active
+			    || !IsKnownTech(techId) || _nextClientRequestId == ulong.MaxValue)
+				return false;
+			_nextClientRequestId++;
+			return Determinism.DeterministicSimulation.ScheduleHostCommand(
+				new ResearchRequestPacket
+				{
+					ClientRequestId = _nextClientRequestId,
+					BaseResearchRevision = Math.Max(1, _hostRevision),
+					TechId = techId
+				});
+		}
+
 		internal static bool TrySendRequest(string techId)
 		{
 			if (!MultiplayerSession.IsClient || !TrackCurrentResearch() || _appliedRevision <= 0
@@ -48,6 +64,12 @@ namespace ONI_Together.Networking.Packets.World
 
 		internal static void HandleRequest(ResearchRequestPacket packet)
 		{
+			DispatchContext context = PacketHandler.CurrentContext;
+			if (context.IsDeterministicCommand && context.SenderIsHost)
+			{
+				ApplyDeterministicRequest(packet.TechId);
+				return;
+			}
 			if (!MultiplayerSession.IsHost || !TrackCurrentResearch()
 			    || !TryAcceptRequestStream(packet.ClientRequestId, out ulong senderId))
 				return;
@@ -75,6 +97,16 @@ namespace ONI_Together.Networking.Packets.World
 				DebugConsole.LogWarning($"[ResearchRequest] Host mutation failed: {exception}");
 				SendCurrentSnapshot(senderId);
 			}
+		}
+
+		private static void ApplyDeterministicRequest(string techId)
+		{
+			if (!TrackCurrentResearch())
+				return;
+			Tech tech = Db.Get().Techs.TryGet(techId);
+			TechInstance instance = tech == null ? null : Research.Instance.Get(tech);
+			if (instance != null && !instance.IsComplete())
+				Research.Instance.SetActiveResearch(tech, true);
 		}
 
 		internal static void PublishHostState()

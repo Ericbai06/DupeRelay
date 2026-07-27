@@ -348,12 +348,6 @@ namespace ONI_Together.DebugTools
                 ImGui.Unindent();
             }
 
-            if (MultiplayerSession.IsHost)
-            {
-                ImGui.Separator();
-                if (ImGui.Button("Test Hard Sync"))
-                    GameServerHardSync.PerformHardSync();
-            }
         }
 
         private void DrawDebugTab()

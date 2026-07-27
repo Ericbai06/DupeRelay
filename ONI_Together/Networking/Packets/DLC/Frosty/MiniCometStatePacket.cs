@@ -60,8 +60,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				MiniCometSync.Receive(this);
 		}
 
 		internal bool IsWireValid()
@@ -71,9 +69,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 			   ValidFinite(Rotation) && Math.Abs(Rotation) <= 36000f &&
 			   Element != SimHashes.Vacuum && ValidFinite(Mass) && Mass >= 0f && Mass <= 1_000_000f &&
 			   ValidFinite(Temperature) && Temperature >= 0f && Temperature <= 10000f && DiseaseCount >= 0;
-
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		private static bool ValidVector(Vector3 value)
 			=> ValidFinite(value.x) && ValidFinite(value.y) && ValidFinite(value.z) &&

@@ -1,6 +1,7 @@
 using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Social;
 using Shared.Profiling;
@@ -15,14 +16,15 @@ namespace ONI_Together.Patches.Duplicant
 			public static bool Prefix()
 			{
 				using var _ = Profiler.Scope();
-				return !MultiplayerSession.IsClient;
+					return DeterministicSimulation.Active ||
+					       !MultiplayerSession.IsClient;
 			}
 
 			public static void Postfix(Dreamer.Instance smi)
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsHost)
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsHost)
 					return;
 
 				var dream = smi.currentDream;
@@ -64,14 +66,15 @@ namespace ONI_Together.Patches.Duplicant
 			public static bool Prefix()
 			{
 				using var _ = Profiler.Scope();
-				return !MultiplayerSession.IsClient;
+					return DeterministicSimulation.Active ||
+					       !MultiplayerSession.IsClient;
 			}
 
 			public static void Postfix(Dreamer.Instance smi)
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsHost)
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsHost)
 					return;
 
 				var go = smi.gameObject;
@@ -97,7 +100,8 @@ namespace ONI_Together.Patches.Duplicant
 			public static bool Prefix()
 			{
 				using var _ = Profiler.Scope();
-				return !MultiplayerSession.IsClient;
+					return DeterministicSimulation.Active ||
+					       !MultiplayerSession.IsClient;
 			}
 		}
 	}

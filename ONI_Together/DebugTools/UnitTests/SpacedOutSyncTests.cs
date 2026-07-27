@@ -32,21 +32,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			    new ClusterLocationFilterStatePacket() is not IHostOnlyPacket)
 				return UnitTestResult.Fail("An authoritative state packet is not host-only");
 
-			var directClient = new DispatchContext(42, false);
-			DispatchContext verifiedClient = directClient.AsVerifiedHostBroadcast();
-			if (RocketSettingsRequestPacket.ShouldAccept(true, directClient) ||
-			    ClusterLocationFilterRequestPacket.ShouldAccept(true, directClient) ||
-			    !RocketSettingsRequestPacket.ShouldAccept(true, verifiedClient) ||
-			    !ClusterLocationFilterRequestPacket.ShouldAccept(true, verifiedClient))
-				return UnitTestResult.Fail("Request provenance gate is incorrect");
-			if (!RocketSettingsStatePacket.ShouldApply(false, true) ||
-			    RocketSettingsStatePacket.ShouldApply(true, true) ||
-			    RocketSettingsStatePacket.ShouldApply(false, false) ||
-			    !ClusterLocationFilterStatePacket.ShouldApply(false, true) ||
-			    ClusterLocationFilterStatePacket.ShouldApply(true, true) ||
-			    ClusterLocationFilterStatePacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("State authority gate is incorrect");
-
 			bool nestedGuardWorked = false;
 			SpacedOutSyncGuard.Run(() =>
 			{
@@ -55,7 +40,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			if (!nestedGuardWorked || SpacedOutSyncGuard.IsApplying)
 				return UnitTestResult.Fail("Recursive apply guard did not unwind");
 
-			return UnitTestResult.Pass("Authority and recursive apply guards are enforced");
+			return UnitTestResult.Pass("Relayable request types and recursive apply guards are enforced");
 		}
 
 		[UnitTest(name: "Spaced Out rocket settings roundtrip absolute state", category: "Sync")]
@@ -286,10 +271,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			    requestCopy.TargetNetId != 101 || !requestCopy.DesiredMarked ||
 			    stateCopy.TargetNetId != 101 || !stateCopy.MarkedForStudy || stateCopy.Studied)
 				return UnitTestResult.Fail("Studyable request or absolute state did not roundtrip");
-			var direct = new DispatchContext(5, false);
-			if (StudyableRequestPacket.ShouldAccept(true, direct) ||
-			    !StudyableRequestPacket.ShouldAccept(true, direct.AsVerifiedHostBroadcast()))
-				return UnitTestResult.Fail("Studyable request provenance gate is incorrect");
 			if (!Matches(typeof(Studyable), nameof(Studyable.OnSidescreenButtonPressed), typeof(void)) ||
 			    !Matches(typeof(Studyable), "OnCompleteWork", typeof(void), typeof(WorkerBase)))
 				return UnitTestResult.Fail("Studyable Harmony target signature changed");
@@ -320,10 +301,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			    stateCopy.MinionLifecycleRevision != 114 ||
 			    stateCopy.EntityData.Name != "Nisbet")
 				return UnitTestResult.Fail("Cryo tank activation, phase or minion did not roundtrip");
-			var direct = new DispatchContext(6, false);
-			if (CryoTankActivationRequestPacket.ShouldAccept(true, direct) ||
-			    !CryoTankActivationRequestPacket.ShouldAccept(true, direct.AsVerifiedHostBroadcast()))
-				return UnitTestResult.Fail("Cryo tank request provenance gate is incorrect");
 			state.ArrivalTime = float.PositiveInfinity;
 			if (state.IsWireValid())
 				return UnitTestResult.Fail("Non-finite cryo arrival time was accepted");

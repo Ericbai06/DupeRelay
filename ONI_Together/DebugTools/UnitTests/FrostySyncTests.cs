@@ -33,9 +33,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			    GeothermalControllerRequestPacket.ShouldAccept(true, verified, false) ||
 			    !GeothermalControllerRequestPacket.ShouldAccept(true, verified, true))
 				return UnitTestResult.Fail("Controller request provenance gate is incorrect");
-			if (!MiniCometStatePacket.ShouldApply(false, true) ||
-			    MiniCometStatePacket.ShouldApply(true, true) || MiniCometStatePacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("Mini comet authority gate is incorrect");
 			return UnitTestResult.Pass("Frosty requests and outcomes enforce transport authority");
 		}
 
@@ -138,12 +135,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		[UnitTest(name: "Frosty ice kettle gameplay is host authoritative", category: "Sync")]
 		public static UnitTestResult IceKettleAuthority()
 		{
-			if (!IceKettleStatePacket.ShouldApply(false, true) ||
-			    IceKettleStatePacket.ShouldApply(true, true) || IceKettleStatePacket.ShouldApply(false, false) ||
-			    !IceKettleExhaustPacket.ShouldApply(false, true) ||
-			    IceKettleExhaustPacket.ShouldApply(true, true) ||
-			    IceKettleExhaustPacket.ShouldApply(false, false) ||
-			    !IceKettleSync.ShouldRunGameplay(false, false, false) ||
+			if (!IceKettleSync.ShouldRunGameplay(false, false, false) ||
 			    !IceKettleSync.ShouldRunGameplay(true, true, false) ||
 			    IceKettleSync.ShouldRunGameplay(true, false, false) ||
 			    !IceKettleSync.ShouldRunGameplay(true, false, true))

@@ -47,10 +47,8 @@ namespace ONI_Together.UI
 		FButton CopyLobbyCode;
 		LocText PlayerCountInfo;
 		FButton InviteFriends;
-		FButton PerformHardSync;
 		FButton EndSession;
 		GameObject CopyIconReg, CopyIconConfirmed;
-		LocText HardSyncText;
 
 		bool init = false;
 		static string lastScene = string.Empty;
@@ -70,9 +68,7 @@ namespace ONI_Together.UI
 			PlayerCountInfo = transform.Find("ConnectedPlayersState").gameObject.GetComponent<LocText>();
 			InviteFriends = transform.Find("InviteFriends").gameObject.AddOrGet<FButton>();
 			InviteFriends.OnClick += () => Steamworks.SteamFriends.ActivateGameOverlayInviteDialog(SteamLobby.CurrentLobby);
-			PerformHardSync = transform.Find("PerformSync").gameObject.AddOrGet<FButton>();
-			PerformHardSync.OnClick += DoHardSync;
-			HardSyncText = transform.Find("PerformSync/Text").gameObject.GetComponent<LocText>();
+			transform.Find("PerformSync").gameObject.SetActive(false);
 			EndSession = transform.Find("EndSession").gameObject.AddOrGet<FButton>();
 			EndSession.OnClick += DoEndSession;
 			CopyIconReg = transform.Find("LobbyCode/CopyLobbyCodeButton/Image").gameObject;
@@ -93,28 +89,6 @@ namespace ONI_Together.UI
 
 			GUIUtility.systemCopyBuffer = SteamLobby.CurrentLobbyCode;
 			SetLobbyCodeConfirmationIcon(true);
-		}
-		void DoHardSync()
-		{
-			using var _ = Profiler.Scope();
-
-			if (MultiplayerSession.ConnectedPlayers.Count > 0)
-			{
-				GameServerHardSync.PerformHardSync(true);
-			}
-			else
-			{
-				GameServerHardSync.hardSyncDoneThisCycle = true;
-			}
-			Show(false);
-		}
-		void RefreshHardSyncLabel()
-		{
-			using var _ = Profiler.Scope();
-
-			bool hardSyncAlreadyDone = GameServerHardSync.hardSyncDoneThisCycle;
-			HardSyncText.SetText(hardSyncAlreadyDone ? HARDSYNCNOTAVAILABLE.LABEL : DOHARDSYNC.LABEL);
-			PerformHardSync.SetInteractable(!hardSyncAlreadyDone);
 		}
 		void SetLobbyCodeConfirmationIcon(bool confirmed)
 		{
@@ -151,7 +125,6 @@ namespace ONI_Together.UI
 
 			LobbyCode.SetTextFromData((SteamLobby.CurrentLobbyCode));
 			SetLobbyCodeConfirmationIcon(false);
-			RefreshHardSyncLabel();
 			PlayerCountInfo.SetText(string.Format(SERVERBROWSER.CONNECTED_PLAYERS, MultiplayerSession.ConnectedPlayers.Count + 1));
 		}
 

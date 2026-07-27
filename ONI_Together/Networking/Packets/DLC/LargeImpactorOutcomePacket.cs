@@ -220,27 +220,8 @@ namespace ONI_Together.Networking.Packets.DLC
 
 		public void OnDispatched()
 		{
-			if (!IsValid || !ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				return;
-
-			bool previousApplying = IsApplying;
-			IsApplying = true;
-			try
-			{
-				ApplyPois();
-				ApplyDestinations();
-				ApplyEventCompletion();
-			}
-			finally
-			{
-				IsApplying = previousApplying;
-			}
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-		{
-			return !localIsHost && senderIsHost;
-		}
 
 		internal static string BuildPoiKey(int eventId, int worldId, LargeImpactorPoiOutcome poi)
 		{

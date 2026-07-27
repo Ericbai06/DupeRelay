@@ -43,7 +43,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("Priority Harmony targets match build 740622");
 		}
 
-		[UnitTest(name: "Priority requests require verified relay and outcomes require host", category: "Sync")]
+		[UnitTest(name: "Priority requests enter deterministic command submission", category: "Sync")]
 		public static UnitTestResult Authority()
 		{
 			var direct = new DispatchContext(9, false);
@@ -55,10 +55,9 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				if (new PrioritizePacket() is not IClientRelayable ||
 				    target is not IClientRelayable || target is not ISenderBoundRelay ||
-				    target is not IHostAuthoritativeRelay ||
 				    ((ISenderBoundRelay)target).RelaySenderId != target.SenderId ||
-				    new PrioritizeStatePacket() is not IHostOnlyPacket)
-					return UnitTestResult.Fail("Priority packet authority marker is missing");
+				    !HostBroadcastPacket.IsDeterministicCommand(target))
+					return UnitTestResult.Fail("Priority request is not a sender-bound deterministic command");
 				if (AcceptTarget(target, Gate(true, direct, true)) ||
 				    AcceptTarget(target, Gate(true, verified, false)) ||
 				    !AcceptTarget(target, Gate(true, verified, true)) ||
@@ -66,12 +65,9 @@ namespace ONI_Together.DebugTools.UnitTests
 				    PrioritizePacket.ShouldAccept(true, direct, true) ||
 				    PrioritizePacket.ShouldAccept(true, verified, false) ||
 				    !PrioritizePacket.ShouldAccept(true, verified, true) ||
-				    PrioritizePacket.ShouldAccept(false, verified, true) ||
-				    !PrioritizeStatePacket.ShouldApply(false, true) ||
-				    PrioritizeStatePacket.ShouldApply(true, true) ||
-				    PrioritizeStatePacket.ShouldApply(false, false))
+				    PrioritizePacket.ShouldAccept(false, verified, true))
 					return UnitTestResult.Fail("Priority authority gate is incorrect");
-				return UnitTestResult.Pass("Clients send verified requests and only host outcomes mutate peers");
+				return UnitTestResult.Pass("Clients submit verified priority commands into deterministic ordering");
 			}
 			finally { MultiplayerSession.IsHost = originalHost; }
 		}

@@ -1,7 +1,9 @@
 using HarmonyLib;
+using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.World;
 using Shared.Profiling;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace ONI_Together.Patches.World.SideScreen
@@ -16,19 +18,26 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(CapacityControlSideScreen), nameof(CapacityControlSideScreen.UpdateMaxCapacity))]
 	public static class CapacityControlSideScreen_UpdateMaxCapacity_Patch
 	{
-		public static void Postfix(CapacityControlSideScreen __instance, float newValue)
+		private static readonly ConditionalWeakTable<CapacityControlSideScreen, SideScreenTarget> Targets = new();
+
+		internal static void Bind(CapacityControlSideScreen screen, GameObject target)
+		{
+			Targets.Remove(screen);
+			Targets.Add(screen, new SideScreenTarget { GameObject = target });
+		}
+
+		internal static void Unbind(CapacityControlSideScreen screen) => Targets.Remove(screen);
+
+		public static bool Prefix(CapacityControlSideScreen __instance, float newValue)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (__instance.target == null) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (__instance.target == null) return false;
 
-			// Get the GameObject from the IUserControlledCapacity target
-			var targetComponent = __instance.target as Component;
-			if (targetComponent != null)
-			{
-				SideScreenSyncHelper.SyncCapacityChange(targetComponent.gameObject, newValue);
-			}
+			if (!Targets.TryGetValue(__instance, out SideScreenTarget target)) return true;
+			SideScreenSyncHelper.SyncCapacityChange(target.GameObject, newValue);
+			return false;
 		}
 	}
 
@@ -38,6 +47,9 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(CapacityControlSideScreen), nameof(CapacityControlSideScreen.SetTarget))]
 	public static class CapacityControlSideScreen_SetTarget_Patch
 	{
+		public static void Prefix(CapacityControlSideScreen __instance)
+			=> CapacityControlSideScreen_UpdateMaxCapacity_Patch.Unbind(__instance);
+
 		public static void Postfix(CapacityControlSideScreen __instance, GameObject new_target)
 		{
 			using var _ = Profiler.Scope();
@@ -45,6 +57,7 @@ namespace ONI_Together.Patches.World.SideScreen
 			if (new_target == null) return;
 			var identity = new_target.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
+			CapacityControlSideScreen_UpdateMaxCapacity_Patch.Bind(__instance, new_target);
 		}
 	}
 }

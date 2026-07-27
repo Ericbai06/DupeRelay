@@ -61,7 +61,7 @@ namespace ONI_Together.Networking.Packets.World
 		}
 	}
 
-	public class PlantGrowthStatePacket : IPacket, Shared.Interfaces.Networking.IHostOnlyPacket
+	public class PlantGrowthStatePacket : IPacket
 	{
 		internal const int MaxPlantCount = 65536;
 		public ulong SnapshotRevision;
@@ -101,11 +101,6 @@ namespace ONI_Together.Networking.Packets.World
 
 		public void OnDispatched()
 		{
-			using var _ = Profiler.Scope();
-
-			if (MultiplayerSession.IsHost) return;
-
-			PlantGrowthSyncer.Instance?.OnPlantStateReceived(this);
 		}
 	}
 }

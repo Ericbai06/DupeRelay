@@ -7,24 +7,13 @@ using Shared.Profiling;
 
 namespace ONI_Together.Patches.Social
 {
-	[HarmonyPatch(typeof(Schedule), nameof(Schedule.Assign))]
-	public static class ScheduleAssignPatch
-	{
-		public static void Postfix()
-		{
-			using var _ = Profiler.Scope();
-			ScheduleSyncCoordinator.PublishHostMutation();
-		}
-	}
-
 	[HarmonyPatch(typeof(ScheduleMinionWidget), nameof(ScheduleMinionWidget.ChangeAssignment))]
 	public static class ScheduleChangeAssignmentPatch
 	{
 		public static bool Prefix(Schedule targetSchedule, Schedulable schedulable)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || MultiplayerSession.IsHost ||
-			    ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation)
+			if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
 				return true;
 			if (targetSchedule == null || schedulable == null || targetSchedule.IsAssigned(schedulable))
 				return false;
@@ -33,7 +22,7 @@ namespace ONI_Together.Patches.Social
 			int netId = schedulable.GetNetId();
 			if (scheduleIndex < 0 || netId == 0)
 				return false;
-			ScheduleSyncCoordinator.SendClientRequest(new ScheduleAssignmentPacket
+			ScheduleSyncCoordinator.SubmitCommand(new ScheduleAssignmentPacket
 			{
 				NetId = netId,
 				ScheduleIndex = scheduleIndex
@@ -52,8 +41,7 @@ namespace ONI_Together.Patches.Social
 			ref bool __result)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || MultiplayerSession.IsHost ||
-			    ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation)
+			if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
 				return true;
 
 			int rowCount = __instance?.blocks?.Count / ScheduleSyncProtocol.BlocksPerTimetable ?? 0;
@@ -64,7 +52,7 @@ namespace ONI_Together.Patches.Social
 			             !(!up && timetableToShiftIdx == rowCount - 1);
 			if (valid)
 			{
-				ScheduleSyncCoordinator.SendClientRequest(new ScheduleRowPacket
+				ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
 				{
 					ScheduleIndex = scheduleIndex,
 					Action = up
@@ -77,11 +65,6 @@ namespace ONI_Together.Patches.Social
 			return false;
 		}
 
-		public static void Postfix(bool __result)
-		{
-			if (__result)
-				ScheduleSyncCoordinator.PublishHostMutation();
-		}
 	}
 
 	[HarmonyPatch(typeof(Schedule), nameof(Schedule.RotateBlocks))]
@@ -90,15 +73,14 @@ namespace ONI_Together.Patches.Social
 		public static bool Prefix(Schedule __instance, bool directionLeft, int timetableToRotateIdx)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || MultiplayerSession.IsHost ||
-			    ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation)
+			if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
 				return true;
 
 			int rowCount = __instance?.blocks?.Count / ScheduleSyncProtocol.BlocksPerTimetable ?? 0;
 			int scheduleIndex = __instance?.GetScheduleIndex() ?? -1;
 			if (scheduleIndex < 0 || timetableToRotateIdx < 0 || timetableToRotateIdx >= rowCount)
 				return false;
-			ScheduleSyncCoordinator.SendClientRequest(new ScheduleRowPacket
+			ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
 			{
 				ScheduleIndex = scheduleIndex,
 				Action = directionLeft
@@ -109,9 +91,5 @@ namespace ONI_Together.Patches.Social
 			return false;
 		}
 
-		public static void Postfix()
-		{
-			ScheduleSyncCoordinator.PublishHostMutation();
-		}
 	}
 }

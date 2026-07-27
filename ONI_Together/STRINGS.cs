@@ -30,7 +30,6 @@ namespace ONI_Together
 
 						public class SERVER_SETTINGS
 						{
-							public static LocString HARD_SYNC_AT_CYCLE_START = "Hard Sync On Cycle Start";
 							public static LocString TIMEOUT_SECONDS = "Connection Timeout (seconds)";
 							public static LocString PAUSE_SIM_ON_PLAYER_DISCONNECT = "Pause Simulation On Player Disconnect";
 						}
@@ -69,7 +68,6 @@ namespace ONI_Together
 
                         public class SERVER_SETTINGS
                         {
-                            public static LocString HARD_SYNC_AT_CYCLE_START = "Perform a hard sync at the start of every new cycle\n\nDoes not use up your one hard sync per cycle";
                             public static LocString TIMEOUT_SECONDS = "How long the server waits (in seconds) for a response from a connecting or loading client before timing out.\nIncrease this if your friends take a long time to load into the game.\n\nMinimum: 30. (default: 30)";
                             public static LocString PAUSE_SIM_ON_PLAYER_DISCONNECT = "Automatically pauses the simulation when a player disconnects from the server.";
                         }
@@ -306,14 +304,6 @@ namespace ONI_Together
 				{
 					public static LocString LABEL = "Invite Friends";
 				}
-				public class DOHARDSYNC
-				{
-					public static LocString LABEL = "Perform Hard Sync";
-				}
-				public class HARDSYNCNOTAVAILABLE
-				{
-					public static LocString LABEL = "Already hard synced this cycle!";
-				}
 				public class ENDSESSION
 				{
 					public static LocString LABEL = "End Session";
@@ -424,7 +414,6 @@ namespace ONI_Together
 				}
 				public class SYNC
 				{
-					public static LocString HARDSYNC_INPROGRESS = "Hard sync in progress!";
 					public static LocString FINALIZING_SYNC = "All players are ready!\nPlease wait...";
 					public static LocString WAITING_FOR_PLAYERS_SYNC = "Waiting for players ({0}/{1} ready)...\n";
 

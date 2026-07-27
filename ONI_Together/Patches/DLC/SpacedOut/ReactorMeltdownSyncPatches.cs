@@ -5,6 +5,7 @@ using System.Reflection;
 using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.DLC.SpacedOut;
 using Shared.Interfaces.Networking;
 using UnityEngine;
@@ -216,9 +217,10 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 				.FirstOrDefault(method => IsMeltdownUpdate(method, field.MetadataToken));
 		}
 
-		internal static bool Prefix(Reactor.StatesInstance smi, float dt)
-		{
-			if (ShouldRunOriginal(MultiplayerSession.InSession)) return true;
+			internal static bool Prefix(Reactor.StatesInstance smi, float dt)
+			{
+				if (DeterministicSimulation.IsSimulating) return true;
+				if (ShouldRunOriginal(MultiplayerSession.InSession)) return true;
 			if (MultiplayerSession.IsHost) ReactorMeltdownSync.UpdateHost(smi, dt);
 			return false;
 		}
@@ -244,8 +246,9 @@ namespace ONI_Together.Patches.DLC.SpacedOut
 	[HarmonyPatch(typeof(Comet), nameof(Comet.Sim33ms))]
 	internal static class ReactorMeltdownCometSimulationPatch
 	{
-		internal static bool Prefix(Comet __instance)
-			=> !MultiplayerSession.InSession || !MultiplayerSession.IsClient ||
-			   __instance.GetComponent<ReactorMeltdownCometMarker>() == null;
+			internal static bool Prefix(Comet __instance)
+				=> DeterministicSimulation.IsSimulating ||
+				   !MultiplayerSession.InSession || !MultiplayerSession.IsClient ||
+				   __instance.GetComponent<ReactorMeltdownCometMarker>() == null;
 	}
 }

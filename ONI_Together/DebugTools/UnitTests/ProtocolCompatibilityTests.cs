@@ -36,17 +36,17 @@ namespace ONI_Together.DebugTools.UnitTests
 			public override void OnMessageRecieved() { }
 			public override void KickClient(ulong clientId) => KickCount++;
 		}
-		[UnitTest(name: "Protocol version: presentation wire is current v11 only", category: "Networking")]
+		[UnitTest(name: "Protocol version: deterministic wire is current v12 only", category: "Networking")]
 		public static UnitTestResult PresentationWireIsCurrentVersionOnly()
 		{
-			const int expectedProtocolVersion = 11;
+			const int expectedProtocolVersion = 12;
 			return ProtocolCompatibility.CurrentProtocolVersion == expectedProtocolVersion
 			       && ProtocolCompatibility.SupportsVersion(expectedProtocolVersion)
 			       && !ProtocolCompatibility.SupportsVersion(expectedProtocolVersion - 1)
 			       && !ProtocolCompatibility.SupportsVersion(expectedProtocolVersion + 1)
-				? UnitTestResult.Pass("Protocol v11 rejects every non-current wire version")
+				? UnitTestResult.Pass("Protocol v12 rejects every non-current wire version")
 				: UnitTestResult.Fail(
-					$"Expected current v11-only protocol, got {ProtocolCompatibility.CurrentProtocolVersion}");
+					$"Expected current v12-only protocol, got {ProtocolCompatibility.CurrentProtocolVersion}");
 		}
 
 		[UnitTest(name: "Protocol rejection ACK: sender and generation are bound", category: "Networking")]

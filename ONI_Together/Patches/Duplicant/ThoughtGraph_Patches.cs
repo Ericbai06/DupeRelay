@@ -1,6 +1,7 @@
 using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Social;
 using Shared.Profiling;
@@ -16,7 +17,7 @@ namespace ONI_Together.Patches.Duplicant
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsClient)
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsClient)
 					return true;
 
 				__instance.thoughts?.Clear();
@@ -32,7 +33,8 @@ namespace ONI_Together.Patches.Duplicant
 			{
 				using var _ = Profiler.Scope();
 
-				return !MultiplayerSession.IsClient;
+					return DeterministicSimulation.Active ||
+					       !MultiplayerSession.IsClient;
 			}
 		}
 
@@ -43,7 +45,7 @@ namespace ONI_Together.Patches.Duplicant
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsClient)
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsClient)
 					return true;
 
 				__instance.thoughts?.Clear();
@@ -59,7 +61,8 @@ namespace ONI_Together.Patches.Duplicant
 			{
 				using var _ = Profiler.Scope();
 
-				return !MultiplayerSession.IsClient;
+					return DeterministicSimulation.Active ||
+					       !MultiplayerSession.IsClient;
 			}
 		}
 
@@ -70,7 +73,7 @@ namespace ONI_Together.Patches.Duplicant
 			{
 				using var _ = Profiler.Scope();
 
-				if (MultiplayerSession.IsClient)
+					if (!DeterministicSimulation.Active && MultiplayerSession.IsClient)
 				{
 					__instance.thoughts?.Clear();
 					return false;
@@ -82,7 +85,7 @@ namespace ONI_Together.Patches.Duplicant
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsHost)
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsHost)
 					return;
 
 				var thought = __instance.currentThought;
@@ -119,14 +122,15 @@ namespace ONI_Together.Patches.Duplicant
 			{
 				using var _ = Profiler.Scope();
 
-				return !MultiplayerSession.IsClient;
+					return DeterministicSimulation.Active ||
+					       !MultiplayerSession.IsClient;
 			}
 
 			public static void Postfix(ThoughtGraph.Instance __instance)
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsHost)
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsHost)
 					return;
 
 				var go = __instance.master.gameObject;

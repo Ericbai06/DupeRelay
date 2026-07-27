@@ -20,12 +20,9 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				LocationQ = 8, LocationR = -3, Revealed = true, Open = true
 			}, new TemporalTearStatePacket());
-			var direct = new DispatchContext(4, false);
 			if (request is not IClientRelayable || state is not IHostOnlyPacket ||
 			    request.OpenerNetId != 17 || state.LocationQ != 8 || state.LocationR != -3 ||
-			    !state.Revealed || !state.Open ||
-			    TemporalTearRequestPacket.ShouldAccept(true, direct) ||
-			    !TemporalTearRequestPacket.ShouldAccept(true, direct.AsVerifiedHostBroadcast()))
+			    !state.Revealed || !state.Open)
 				return UnitTestResult.Fail("Temporal tear authority or roundtrip is incorrect");
 			if (TemporalTearStatePacket.NeedsApply(true, true, state) ||
 			    !TemporalTearStatePacket.NeedsApply(false, false, state))

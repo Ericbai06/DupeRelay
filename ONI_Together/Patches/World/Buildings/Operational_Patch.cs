@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.World.Buildings;
 using ONI_Together.Scripts.Buildings;
 using Shared.Profiling;
@@ -13,7 +14,8 @@ namespace ONI_Together.Patches.World.Buildings
 
 		private static void BroadcastState(Operational operational)
 		{
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost
+			if (DeterministicSimulation.Active ||
+			    !MultiplayerSession.InSession || !MultiplayerSession.IsHost
 			    || operational.IsNullOrDestroyed())
 				return;
 			if (OperationalStatePacket.TryCreate(
@@ -69,7 +71,7 @@ namespace ONI_Together.Patches.World.Buildings
             {
 	            using var _ = Profiler.Scope();
 
-                if (!MultiplayerSession.IsClient)
+                if (DeterministicSimulation.Active || !MultiplayerSession.IsClient)
                     return true;
 				if (ShouldShortCircuitDestroyedClient(
 					    MultiplayerSession.IsClient, __instance.IsNullOrDestroyed()))
@@ -95,7 +97,7 @@ namespace ONI_Together.Patches.World.Buildings
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsClient)
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsClient)
 					return true;
 				if (ShouldShortCircuitDestroyedClient(
 					    MultiplayerSession.IsClient, __instance.IsNullOrDestroyed()))
@@ -119,7 +121,7 @@ namespace ONI_Together.Patches.World.Buildings
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsClient)
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsClient)
 					return true;
 				if (ShouldShortCircuitDestroyedClient(
 					    MultiplayerSession.IsClient, __instance.IsNullOrDestroyed()))

@@ -51,8 +51,12 @@ namespace ONI_Together.DebugTools
 				    out Schedule target, out int index))
 				return ScenarioActionTargets.Fail(command, "schedule-id-not-found");
 			bool previous = target.alarmActivated;
-			target.alarmActivated = !previous;
-			ScheduleSyncCoordinator.PublishHostMutation();
+			ScheduleSyncCoordinator.SubmitCommand(new ScheduleDetailsUpdatePacket
+			{
+				ScheduleIndex = index,
+				UpdateType = ScheduleDetailsUpdatePacket.DetailsUpdateType.ALARM_STATE,
+				AlarmActivated = !previous
+			});
 			return ScenarioActionTargets.Arm(command, cleanup =>
 				RestoreSchedule(cleanup, target, index, previous));
 		}
@@ -89,8 +93,12 @@ namespace ONI_Together.DebugTools
 			if (schedules == null || index < 0 || index >= schedules.Count
 			    || !ReferenceEquals(schedules[index], target))
 				return ScenarioActionTargets.Fail(command, "schedule-runtime-changed");
-			target.alarmActivated = previous;
-			ScheduleSyncCoordinator.PublishHostMutation();
+			ScheduleSyncCoordinator.SubmitCommand(new ScheduleDetailsUpdatePacket
+			{
+				ScheduleIndex = index,
+				UpdateType = ScheduleDetailsUpdatePacket.DetailsUpdateType.ALARM_STATE,
+				AlarmActivated = previous
+			});
 			return ScenarioActionTargets.Restored(command);
 		}
 

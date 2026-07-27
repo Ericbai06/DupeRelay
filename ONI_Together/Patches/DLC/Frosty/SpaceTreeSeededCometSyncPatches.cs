@@ -3,6 +3,7 @@ using System.Reflection;
 using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.DLC.Frosty;
 using UnityEngine;
 
@@ -111,11 +112,13 @@ namespace ONI_Together.Patches.DLC.Frosty
 	[HarmonyPatch(typeof(SpaceTreeSeededComet), "DepositTiles")]
 	internal static class SpaceTreeSeededCometDepositPatch
 	{
-		internal static bool Prefix(SpaceTreeSeededComet __instance, int cell, Element element,
-			int world, int prev_cell, float temperature)
-		{
-			if (!SpaceTreeSeededCometSync.ShouldRunGameplay(
-			    MultiplayerSession.InSession, MultiplayerSession.IsHost, false))
+			internal static bool Prefix(SpaceTreeSeededComet __instance, int cell, Element element,
+				int world, int prev_cell, float temperature)
+			{
+				if (DeterministicSimulation.IsSimulating)
+					return true;
+				if (!SpaceTreeSeededCometSync.ShouldRunGameplay(
+				    MultiplayerSession.InSession, MultiplayerSession.IsHost, false))
 				return false;
 			if (MultiplayerSession.IsHostInSession && SpaceTreeSeededCometSync.TryCapture(
 			    __instance, cell, element, world, prev_cell, temperature, out SpaceTreeImpactPacket packet))

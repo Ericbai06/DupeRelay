@@ -17,33 +17,31 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(FlatTagFilterable), nameof(FlatTagFilterable.ToggleTag))]
 	public static class FlatTagFilterable_ToggleTag_Patch
 	{
-		public static void Postfix(FlatTagFilterable __instance, Tag tag)
+		public static bool Prefix(FlatTagFilterable __instance, Tag tag)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
 
-			// Check if tag is now selected or not
-			bool isSelected = __instance.selectedTags.Contains(tag);
+			bool shouldBeSelected = !__instance.selectedTags.Contains(tag);
 
 			var packet = new BuildingConfigPacket
 			{
 				NetId = identity.NetId,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("FlatTagFilter"),
-				Value = isSelected ? 1f : 0f,
+				Value = shouldBeSelected ? 1f : 0f,
 				ConfigType = BuildingConfigType.String,
 				StringValue = tag.Name
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[FlatTagFilterable_ToggleTag_Patch] Synced tag={tag.Name}, selected={isSelected} on {__instance.name}");
+			DebugConsole.Log($"[FlatTagFilterable_ToggleTag_Patch] Scheduled tag={tag.Name}, selected={shouldBeSelected} on {__instance.name}");
+			return false;
 		}
 	}
 }

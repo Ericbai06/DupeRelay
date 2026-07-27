@@ -32,10 +32,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			    output.Sequence != 7 || output.Mass != 0.2f || output.Temperature != 295f ||
 			    stream.Position != stream.Length || output is not IHostOnlyPacket)
 				return UnitTestResult.Fail("OxyCoral bubble outcome did not roundtrip");
-			if (!OxyCoralBubblePacket.ShouldApply(false, true) ||
-			    OxyCoralBubblePacket.ShouldApply(true, true) ||
-			    OxyCoralBubblePacket.ShouldApply(false, false) ||
-			    OxyCoralSync.ShouldRunProduction(true, false))
+			if (OxyCoralSync.ShouldRunProduction(true, false))
 				return UnitTestResult.Fail("OxyCoral authority gate is incorrect");
 
 			input.Mass = OxyCoralBubblePacket.MaxMass + 1f;

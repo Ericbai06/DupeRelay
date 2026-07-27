@@ -121,14 +121,12 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("Spaced Out discovery and shared RocketSettings guard start fresh");
 		}
 
-		[UnitTest(name: "Session reset clears subscriptions and sync flags", category: "Networking")]
+		[UnitTest(name: "Session reset clears subscriptions and apply flags", category: "Networking")]
 		public static UnitTestResult ClearsSubscriptionsAndSyncFlags()
 		{
 			SessionStateReset.Reset();
 			DuplicantChoreBroadcaster.SetSubscription(101, 7, true);
 			StatusBroadcaster.SetSubscription(101, 8, true);
-			GameServerHardSync.hardSyncDoneThisCycle = true;
-			GameServerHardSync.IsHardSyncInProgress = true;
 			SpacedOutSyncGuard.Begin();
 			if (!SpacedOutSyncGuard.IsApplying)
 				return UnitTestResult.Fail("Spaced Out guard did not enter applying state");
@@ -139,11 +137,10 @@ namespace ONI_Together.DebugTools.UnitTests
 			    StatusBroadcaster.SubscribedNetIds.Count != 0 ||
 			    StatusBroadcaster.PendingImmediate.Count != 0)
 				return UnitTestResult.Fail("Subscription state survived session reset");
-			if (GameServerHardSync.hardSyncDoneThisCycle ||
-			    GameServerHardSync.IsHardSyncInProgress || SpacedOutSyncGuard.IsApplying)
+			if (SpacedOutSyncGuard.IsApplying)
 				return UnitTestResult.Fail("Sync lifecycle flags survived session reset");
 
-			return UnitTestResult.Pass("Subscriptions and lifecycle flags start clean");
+			return UnitTestResult.Pass("Subscriptions and apply flags start clean");
 		}
 
 			[UnitTest(name: "Session reset restores packet processing guards",

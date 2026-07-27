@@ -197,15 +197,14 @@ namespace ONI_Together.DebugTools
 			}
 			if (_pendingFenceClients.Count != 0)
 				return;
-			if (RequiresAuthoritativeHardSync(ack.KeyframeApplied))
+			if (KeyframeApplyFailed(ack.KeyframeApplied))
 			{
 				_keyframeApplyFailureSeen = true;
 				if (_firstKeyframeApplyFailureSample == 0)
 					_firstKeyframeApplyFailureSample = _sampleId;
 				DebugConsole.LogWarning(
 					$"[SoakHash][KEYFRAME_APPLY_FAILED] sample={_sampleId}");
-				AbortAndHardSync(
-					"client keyframe apply failed; authoritative hard sync required");
+				Abort("client keyframe apply failed");
 				return;
 			}
 			DebugConsole.Log($"[SoakHash][FENCE_ACK] sample={_sampleId} clients={_pendingClients.Count} " +
@@ -214,7 +213,7 @@ namespace ONI_Together.DebugTools
 			RecordCheckpoint();
 		}
 
-		internal static bool RequiresAuthoritativeHardSync(bool keyframeApplied)
+		internal static bool KeyframeApplyFailed(bool keyframeApplied)
 			=> !keyframeApplied;
 
 		private void TryReachCausalFence()

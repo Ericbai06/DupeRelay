@@ -16,12 +16,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(GeoTuner.Instance), nameof(GeoTuner.Instance.AssignFutureGeyser))]
 	public static class GeoTuner_Instance_AssignFutureGeyser_Patch
 	{
-		public static void Postfix(GeoTuner.Instance __instance, Geyser newFutureGeyser)
+		public static bool Prefix(GeoTuner.Instance __instance, Geyser newFutureGeyser)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -37,10 +36,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[GeoTuner] Synced geyser assignment: cell={geyserCell}");
+			DebugConsole.Log($"[GeoTuner] Scheduled geyser assignment: cell={geyserCell}");
+			return false;
 		}
 	}
 
@@ -59,12 +58,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(MissileLauncher.Instance), nameof(MissileLauncher.Instance.ChangeAmmunition))]
 	public static class MissileLauncher_Instance_ChangeAmmunition_Patch
 	{
-		public static void Postfix(MissileLauncher.Instance __instance, Tag tag, bool allowed)
+		public static bool Prefix(MissileLauncher.Instance __instance, Tag tag, bool allowed)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -79,10 +77,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				StringValue = tag.Name
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[MissileLauncher] Synced ammo: tag={tag.Name}, allowed={allowed}");
+			DebugConsole.Log($"[MissileLauncher] Scheduled ammo: tag={tag.Name}, allowed={allowed}");
+			return false;
 		}
 	}
 
@@ -101,12 +99,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(Gantry), nameof(Gantry.Toggle))]
 	public static class Gantry_Toggle_Patch
 	{
-		public static void Postfix(Gantry __instance)
+		public static bool Prefix(Gantry __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -116,12 +113,12 @@ namespace ONI_Together.Patches.World.SideScreen
 				NetId = identity.NetId,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("GantryToggle"),
-				Value = __instance.IsSwitchedOn ? 1f : 0f,
+				Value = __instance.IsSwitchedOn ? 0f : 1f,
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 }

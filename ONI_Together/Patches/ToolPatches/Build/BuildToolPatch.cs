@@ -26,10 +26,7 @@ namespace ONI_Together.Patches.ToolPatches.Build
 				if (!CanIssueClientRequest(__instance, cell) ||
 					!TryCapture(__instance, cell, out BuildRequest request))
 					return false;
-				if (MultiplayerSession.IsHost)
-					ExecuteHost(request);
-				else
-					PacketSender.SendToAllOtherPeers(new BuildRequestPacket(request));
+				PacketSender.SendToAllOtherPeers(new BuildRequestPacket(request));
 				AdvanceClientToolState(__instance, cell);
 			}
 			catch (Exception exception)
@@ -70,16 +67,6 @@ namespace ONI_Together.Patches.ToolPatches.Build
 				Math.Max(1L, PacketHandler.ClientSessionEpoch),
 				Math.Max(1UL, MultiplayerSession.LocalUserID),
 				unchecked((ulong)Interlocked.Increment(ref nextSequence)));
-
-		private static void ExecuteHost(BuildRequest request)
-		{
-			AuthoritativeBuildExecutor.SetSessionEpoch(request.OperationId.SessionEpoch);
-			if (AuthoritativeBuildExecutor.Execute(request, HostBuildPolicyProvider.Current,
-				out BuildCommit commit, out BuildRejected rejection))
-				BuildPublisher.Publish(commit);
-			else
-				BuildPublisher.Publish(rejection);
-		}
 
 		private static bool CanIssueClientRequest(BuildTool tool, int cell)
 		{

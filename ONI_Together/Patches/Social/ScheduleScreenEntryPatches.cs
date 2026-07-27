@@ -17,14 +17,12 @@ namespace ONI_Together.Patches.Social
 			{
 				using var _ = Profiler.Scope();
 				if (!MultiplayerSession.InSession ||
-				    ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation)
+				    ScheduleSyncCoordinator.IsApplyingCommand)
 					return true;
 				if (!TryGetSchedule(__instance, out Schedule schedule, out int index) ||
 				    !ScheduleSyncCoordinator.CanDuplicateSchedule(schedule))
 					return false;
-				if (MultiplayerSession.IsHost)
-					return true;
-				ScheduleSyncCoordinator.SendClientRequest(new ScheduleAddPacket
+				ScheduleSyncCoordinator.SubmitCommand(new ScheduleAddPacket
 				{
 					Duplicated = true,
 					SourceScheduleIndex = index
@@ -54,16 +52,14 @@ namespace ONI_Together.Patches.Social
 			{
 				using var _ = Profiler.Scope();
 				if (!MultiplayerSession.InSession ||
-				    ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation)
+				    ScheduleSyncCoordinator.IsApplyingCommand)
 					return true;
 				if (!TryGetSchedule(__instance, out Schedule schedule, out int index) ||
 				    sourceTimetableIdx < 0 ||
 				    sourceTimetableIdx >= schedule.blocks.Count / ScheduleSyncProtocol.BlocksPerTimetable ||
 				    !ScheduleSyncCoordinator.CanDuplicateRow(schedule))
 					return false;
-				if (MultiplayerSession.IsHost)
-					return true;
-				ScheduleSyncCoordinator.SendClientRequest(new ScheduleRowPacket
+				ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
 				{
 					ScheduleIndex = index,
 					Action = ScheduleRowPacket.RowAction.DUPLICATE,
@@ -72,10 +68,6 @@ namespace ONI_Together.Patches.Social
 				return false;
 			}
 
-			public static void Postfix()
-			{
-				ScheduleSyncCoordinator.PublishHostMutation();
-			}
 		}
 
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.RemoveTimetableRow))]
@@ -85,13 +77,12 @@ namespace ONI_Together.Patches.Social
 			{
 				using var _ = Profiler.Scope();
 				__state = __instance?.timetableRows?.IndexOf(row) ?? -1;
-				if (!MultiplayerSession.InSession || MultiplayerSession.IsHost ||
-				    ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation)
+				if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
 					return true;
 				if (!TryGetSchedule(__instance, out Schedule schedule, out int index) ||
 				    __state < 0 || schedule.blocks.Count <= ScheduleSyncProtocol.BlocksPerTimetable)
 					return false;
-				ScheduleSyncCoordinator.SendClientRequest(new ScheduleRowPacket
+				ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
 				{
 					ScheduleIndex = index,
 					Action = ScheduleRowPacket.RowAction.DELETE,
@@ -100,11 +91,6 @@ namespace ONI_Together.Patches.Social
 				return false;
 			}
 
-			public static void Postfix(int __state)
-			{
-				if (__state >= 0)
-					ScheduleSyncCoordinator.PublishHostMutation();
-			}
 		}
 
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.OnNameChanged))]
@@ -117,11 +103,11 @@ namespace ONI_Together.Patches.Social
 					return true;
 				if (!ScheduleSyncCoordinator.IsValidName(newName))
 					return false;
-				if (MultiplayerSession.IsHost || ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation)
+				if (ScheduleSyncCoordinator.IsApplyingCommand)
 					return true;
 				if (!TryGetSchedule(__instance, out Schedule unused, out int index))
 					return false;
-				ScheduleSyncCoordinator.SendClientRequest(new ScheduleDetailsUpdatePacket
+				ScheduleSyncCoordinator.SubmitCommand(new ScheduleDetailsUpdatePacket
 				{
 					ScheduleIndex = index,
 					Name = newName,
@@ -130,10 +116,6 @@ namespace ONI_Together.Patches.Social
 				return false;
 			}
 
-			public static void Postfix()
-			{
-				ScheduleSyncCoordinator.PublishHostMutation();
-			}
 		}
 
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.OnAlarmClicked))]
@@ -142,11 +124,11 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!ShouldRequestFromClient())
+				if (!ShouldSubmitCommand())
 					return true;
 				if (!TryGetSchedule(__instance, out Schedule schedule, out int index))
 					return false;
-				ScheduleSyncCoordinator.SendClientRequest(new ScheduleDetailsUpdatePacket
+				ScheduleSyncCoordinator.SubmitCommand(new ScheduleDetailsUpdatePacket
 				{
 					ScheduleIndex = index,
 					AlarmActivated = !schedule.alarmActivated,
@@ -155,10 +137,6 @@ namespace ONI_Together.Patches.Social
 				return false;
 			}
 
-			public static void Postfix()
-			{
-				ScheduleSyncCoordinator.PublishHostMutation();
-			}
 		}
 
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.PaintBlock))]
@@ -170,18 +148,12 @@ namespace ONI_Together.Patches.Social
 				ref bool __result)
 			{
 				using var _ = Profiler.Scope();
-				if (!MultiplayerSession.InSession || MultiplayerSession.IsHost ||
-				    ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation)
+				if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
 					return true;
 				__result = TrySendPaintRequest(__instance, blockButton);
 				return false;
 			}
 
-			public static void Postfix(bool __result)
-			{
-				if (__result)
-					ScheduleSyncCoordinator.PublishHostMutation();
-			}
 		}
 
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.OnResetClicked))]
@@ -190,11 +162,11 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!ShouldRequestFromClient())
+				if (!ShouldSubmitCommand())
 					return true;
 				if (!TryGetSchedule(__instance, out Schedule unused, out int index))
 					return false;
-				ScheduleSyncCoordinator.SendClientRequest(new ScheduleRowPacket
+				ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
 				{
 					ScheduleIndex = index,
 					Action = ScheduleRowPacket.RowAction.RESET_DEFAULT,
@@ -203,21 +175,17 @@ namespace ONI_Together.Patches.Social
 				return false;
 			}
 
-			public static void Postfix()
-			{
-				ScheduleSyncCoordinator.PublishHostMutation();
-			}
 		}
 
 		private static bool RequestDeleteOrRun(ScheduleScreenEntry entry)
 		{
 			using var _ = Profiler.Scope();
-			if (!ShouldRequestFromClient())
+			if (!ShouldSubmitCommand())
 				return true;
 			if (!TryGetSchedule(entry, out Schedule unused, out int index) ||
 			    ScheduleManager.Instance.schedules.Count <= 1)
 				return false;
-			ScheduleSyncCoordinator.SendClientRequest(new ScheduleDeletePacket { ScheduleIndex = index });
+			ScheduleSyncCoordinator.SubmitCommand(new ScheduleDeletePacket { ScheduleIndex = index });
 			return false;
 		}
 
@@ -244,7 +212,7 @@ namespace ONI_Together.Patches.Social
 					if (row < 0 || blockIndex < 0 || blockIndex >= schedule.blocks.Count ||
 					    schedule.blocks[blockIndex].GroupId == group.Id)
 						return false;
-					ScheduleSyncCoordinator.SendClientRequest(new ScheduleBlockUpdatePacket
+					ScheduleSyncCoordinator.SubmitCommand(new ScheduleBlockUpdatePacket
 					{
 						ScheduleIndex = scheduleIndex,
 						BlockIndex = blockIndex,
@@ -266,8 +234,7 @@ namespace ONI_Together.Patches.Social
 			return schedule != null && scheduleIndex >= 0;
 		}
 
-		private static bool ShouldRequestFromClient()
-			=> MultiplayerSession.InSession && MultiplayerSession.IsClient &&
-			   !ScheduleSyncCoordinator.IsApplyingAuthoritativeMutation;
+		private static bool ShouldSubmitCommand()
+			=> MultiplayerSession.InSession && !ScheduleSyncCoordinator.IsApplyingCommand;
 	}
 }

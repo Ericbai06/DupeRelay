@@ -91,16 +91,13 @@ namespace ONI_Together.Networking.Packets.World
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool verified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
-			if (!ShouldAccept(MultiplayerSession.IsHost, context, verified) ||
-			    !AssignmentSync.TryApply(Data, enforceCanAssign: true, out Assignable assignable) ||
-			    !AssignmentSync.TryCapture(assignable, out AssignmentData state))
-				return;
-			PacketSender.SendToAllClients(new AssignmentPacket(state));
+			bool verified = PacketHandler.IsVerifiedCommandSender(context);
+			if (ShouldAccept(context, verified))
+				AssignmentSync.TryApply(Data, enforceCanAssign: true, out _);
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+		internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
+			=> context.IsDeterministicCommand && protocolVerified;
 	}
 
 	public sealed class AssignmentPacket : IPacket, IHostOnlyPacket
@@ -119,12 +116,7 @@ namespace ONI_Together.Networking.Packets.World
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				AssignmentSync.TryApply(Data, enforceCanAssign: false, out _);
 		}
-
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 
 	internal static class AssignmentSync

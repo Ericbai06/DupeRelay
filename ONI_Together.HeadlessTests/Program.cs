@@ -234,8 +234,12 @@ internal static partial class Program
         True(scan.Packets.All(packet => packet.Direction is
                 "host_to_clients" or "client_relay" or "bidirectional_direct"),
             "production packet registration contains an invalid direction");
-        True(scan.HarmonyPatches.All(patch => patch.Entrypoints.Count > 0),
-            "production Harmony patch has no executable entrypoint");
+        string[] missingEntrypoints = scan.HarmonyPatches
+            .Where(patch => patch.Entrypoints.Count == 0)
+            .Select(patch => patch.Name)
+            .ToArray();
+        True(missingEntrypoints.Length == 0,
+            $"production Harmony patch has no executable entrypoint: {string.Join(", ", missingEntrypoints)}");
         Equal(0, scan.Errors.Count);
     }
 

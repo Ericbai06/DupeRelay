@@ -42,15 +42,14 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(ClusterCometDetector.Instance), nameof(ClusterCometDetector.Instance.SetDetectorState))]
 	public static class ClusterCometDetector_SetDetectorState_Patch
 	{
-		public static void Postfix(ClusterCometDetector.Instance __instance, ClusterCometDetector.Instance.ClusterCometDetectorState newState)
+		public static bool Prefix(ClusterCometDetector.Instance __instance, ClusterCometDetector.Instance.ClusterCometDetectorState newState)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var go = __instance.gameObject;
-			if (go == null) return;
+			if (go == null) return false;
 
 			var identity = go.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -64,10 +63,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[ClusterCometDetector_SetDetectorState_Patch] Synced state={newState} on {go.name}");
+			DebugConsole.Log($"[ClusterCometDetector_SetDetectorState_Patch] Scheduled state={newState} on {go.name}");
+			return false;
 		}
 	}
 
@@ -77,22 +76,21 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(ClusterCometDetector.Instance), nameof(ClusterCometDetector.Instance.SetClustercraftTarget))]
 	public static class ClusterCometDetector_SetClustercraftTarget_Patch
 	{
-		public static void Postfix(ClusterCometDetector.Instance __instance, Clustercraft target)
+		public static bool Prefix(ClusterCometDetector.Instance __instance, Clustercraft target)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var go = __instance.gameObject;
-			if (go == null) return;
+			if (go == null) return false;
 
 			var identity = go.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
 
 			// Get the clustercraft NetId if available
 			int targetNetId = CometDetectorTargetIdentity.GetClustercraftNetId(target);
-			if (target != null && targetNetId == 0) return;
+			if (target != null && targetNetId == 0) return false;
 
 			var packet = new BuildingConfigPacket
 			{
@@ -104,10 +102,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[ClusterCometDetector_SetClustercraftTarget_Patch] Synced target={target?.Name ?? "null"} (NetId={targetNetId}) on {go.name}");
+			DebugConsole.Log($"[ClusterCometDetector_SetClustercraftTarget_Patch] Scheduled target={target?.Name ?? "null"} (NetId={targetNetId}) on {go.name}");
+			return false;
 		}
 	}
 
@@ -119,22 +117,21 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(CometDetector.Instance), nameof(CometDetector.Instance.SetTargetCraft))]
 	public static class CometDetector_SetTargetCraft_Patch
 	{
-		public static void Postfix(CometDetector.Instance __instance, LaunchConditionManager target)
+		public static bool Prefix(CometDetector.Instance __instance, LaunchConditionManager target)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var go = __instance.gameObject;
-			if (go == null) return;
+			if (go == null) return false;
 
 			var identity = go.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
 
 			// Get the target craft NetId if available
 			int targetNetId = CometDetectorTargetIdentity.GetLaunchManagerNetId(target);
-			if (target != null && targetNetId == 0) return;
+			if (target != null && targetNetId == 0) return false;
 
 			var packet = new BuildingConfigPacket
 			{
@@ -146,10 +143,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[CometDetector_SetTargetCraft_Patch] Synced target NetId={targetNetId} on {go.name}");
+			DebugConsole.Log($"[CometDetector_SetTargetCraft_Patch] Scheduled target NetId={targetNetId} on {go.name}");
+			return false;
 		}
 	}
 }

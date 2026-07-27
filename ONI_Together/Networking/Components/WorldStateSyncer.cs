@@ -235,7 +235,7 @@ namespace ONI_Together.Networking.Components
 					switch (_syncCycleIndex++ % 6)
 					{
 						case 0: SyncDigging(); break;
-						case 1: SyncChores(); break;
+						case 1: break;
 						case 2: SyncResearchProgress(); break;
 						case 3: SyncResearch(); break;
 						case 4: SyncPriorities(); break;
@@ -365,78 +365,6 @@ namespace ONI_Together.Networking.Components
 
 		public void OnChoreStateReceived(ChoreStatePacket packet)
 		{
-			using var _ = Profiler.Scope();
-
-			try
-			{
-				// Reconcile Mops
-				var localMops = new HashSet<int>();
-				var toRemove = new List<GameObject>();
-
-				lock (MopTracker.MopPlacers)
-				{
-					// Identification Phase
-					foreach (var go in MopTracker.MopPlacers)
-					{
-						if (go == null) continue;
-						int cell = Grid.PosToCell(go);
-						localMops.Add(cell);
-
-						// Check if phantom
-						bool existsRemote = false;
-						foreach (var c in packet.Chores)
-						{
-							if (c.Cell == cell && c.Type == SyncedChoreType.Mop)
-							{
-								existsRemote = true;
-								break;
-							}
-						}
-
-						if (!existsRemote)
-						{
-							toRemove.Add(go);
-						}
-					}
-				}
-
-				// Removal Phase
-				foreach (var go in toRemove)
-				{
-					go.DeleteObject();
-					// MopTracker will update via OnCleanUp patch automatically
-				}
-
-				// Addition Phase
-				foreach (var c in packet.Chores)
-				{
-					if (c.Type == SyncedChoreType.Mop && !localMops.Contains(c.Cell))
-					{
-						// Spawn Mop Placer
-						if (Grid.IsValidCell(c.Cell))
-						{
-							var mopPrefab = Assets.GetPrefab(new Tag("MopPlacer"));
-							if (mopPrefab != null)
-							{
-								GameObject placer = Util.KInstantiate(mopPrefab);
-								Vector3 position = Grid.CellToPosCBC(c.Cell, MopTool.Instance.visualizerLayer);
-								position.z -= 0.15f;
-								placer.transform.SetPosition(position);
-								placer.SetActive(true);
-
-								// Set standard priority if possible (default 5)
-								var prioritizable = placer.GetComponent<Prioritizable>();
-								if (prioritizable != null && ToolMenu.Instance != null)
-									prioritizable.SetMasterPriority(ToolMenu.Instance.PriorityScreen.GetLastSelectedPriority());
-							}
-						}
-					}
-				}
-			}
-			catch (System.Exception ex)
-			{
-				DebugConsole.LogError($"[WorldStateSyncer] Error in OnChoreStateReceived: {ex.Message}");
-			}
 		}
 
 	}

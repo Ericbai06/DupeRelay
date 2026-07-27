@@ -22,6 +22,8 @@ namespace ONI_Together.Networking
 		{
 			using var _ = Profiler.Scope();
 
+			if (Determinism.DeterministicSimulation.SuppressDuplicateCommandOutput(packet))
+				return true;
 			// Prevent host from sending packets to itself (can cause loops and errors)
 			if (MultiplayerSession.IsHost && steamID == MultiplayerSession.HostUserID)
 			{
@@ -97,6 +99,8 @@ namespace ONI_Together.Networking
 		{
 			using var _ = Profiler.Scope();
 
+			if (Determinism.DeterministicSimulation.SuppressDuplicateCommandOutput(packet))
+				return true;
 			if (!MultiplayerSession.IsHost
 			    && !PacketHandler.CanSendClientPacket(packet, GameClient.State))
 				return false;
@@ -146,6 +150,8 @@ namespace ONI_Together.Networking
 		public static void SendToAll(IPacket packet, ulong? exclude = null, PacketSendMode sendType = PacketSendMode.Reliable)
 		{
 			using var _ = Profiler.Scope();
+			if (Determinism.DeterministicSimulation.SuppressDuplicateCommandOutput(packet))
+				return;
 			MultiplayerPlayer[] players = MultiplayerSession.ConnectedPlayers.Values.ToArray();
 
 			// Only send this packet if its being observed by a someone
@@ -178,6 +184,8 @@ namespace ONI_Together.Networking
 		{
 			using var _ = Profiler.Scope();
 
+			if (Determinism.DeterministicSimulation.SuppressDuplicateCommandOutput(packet))
+				return;
 			if (!MultiplayerSession.IsHost)
 			{
 				DebugConsole.LogWarning("[PacketSender] Only the host can send to all clients. Tried sending: " + packet.GetType());
@@ -189,6 +197,8 @@ namespace ONI_Together.Networking
 		public static void SendToAllExcluding(IPacket packet, HashSet<ulong> excludedIds, PacketSendMode sendType = PacketSendMode.Reliable)
 		{
 			using var _ = Profiler.Scope();
+			if (Determinism.DeterministicSimulation.SuppressDuplicateCommandOutput(packet))
+				return;
 			MultiplayerPlayer[] players = MultiplayerSession.ConnectedPlayers.Values.ToArray();
 
 			if (packet is IViewportCullable vp && WorldStateSyncer.Instance != null)
@@ -240,9 +250,12 @@ namespace ONI_Together.Networking
 			if (packet is PlayerCursorPacket cursor
 			    && !HostBroadcastPacket.TryFitUnreliableRelay(cursor))
 				return;
-			PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
-			if (MultiplayerSession.IsHost)
-				SendToAllClients(packet, sendMode);
+				PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
+				if (MultiplayerSession.IsHost)
+				{
+					if (!Determinism.DeterministicSimulation.ScheduleHostCommand(packet))
+						SendToAllClients(packet, sendMode);
+				}
 			else
 				SendClientRelay(packet, sendMode);
 		}
@@ -292,9 +305,12 @@ namespace ONI_Together.Networking
 			if (packet is PlayerCursorPacket cursor
 			    && !HostBroadcastPacket.TryFitUnreliableRelay(cursor))
 				return;
-			PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
-			if (MultiplayerSession.IsHost)
-				SendToAllClients(packet, sendMode);
+				PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
+				if (MultiplayerSession.IsHost)
+				{
+					if (!Determinism.DeterministicSimulation.ScheduleHostCommand(packet))
+						SendToAllClients(packet, sendMode);
+				}
 			else if (packet is IBulkablePacket && packet is not IClientRelayable)
 				SendToHost(packet, sendMode);
 			else

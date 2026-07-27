@@ -23,24 +23,14 @@ namespace ONI_Together.Patches.Critters
 			public static void Postfix(GameObject __result)
 			{
 				using var _ = Profiler.Scope();
-				try
-				{
-					if (__result == null)
-						return;
-
-					if (!AnimSyncEligibility.IsAnimatedCritter(__result))
-						return;
-
-					__result.AddOrGet<RemoteMotionPresenter>();
-					__result.AddOrGet<NetworkIdentity>();
-					__result.GetComponent<SaveLoadRoot>()?.TryDeclareOptionalComponent<NetworkIdentity>();
-					__result.AddOrGet<AnimStateSyncer>();
-					__result.AddOrGet<CreatureMultiplayerInitializer>();
-				}
-				catch (Exception ex)
-				{
-					DebugConsole.LogError($"[EntityTemplatesPatch.ExtendEntityToBasicCreature_Patch] {ex}");
-				}
+				if (__result == null || !AnimSyncEligibility.IsAnimatedCritter(__result))
+					return;
+				__result.AddOrGet<RemoteMotionPresenter>();
+				__result.AddOrGet<NetworkIdentity>();
+				__result.GetComponent<SaveLoadRoot>()
+					?.TryDeclareOptionalComponent<NetworkIdentity>();
+				__result.AddOrGet<AnimStateSyncer>();
+				__result.AddOrGet<CreatureMultiplayerInitializer>();
 			}
 		}
 	}

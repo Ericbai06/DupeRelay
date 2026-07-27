@@ -145,7 +145,8 @@ namespace ONI_Together.Patches.DLC.Frosty
 
 		private static void ScheduleRetry()
 		{
-			if (retryScheduled || GameScheduler.Instance == null)
+			if (Networking.Determinism.DeterministicSimulation.Active
+			    || retryScheduled || GameScheduler.Instance == null)
 				return;
 			retryScheduled = true;
 			int generation = retryGeneration;

@@ -7,6 +7,7 @@ using ONI_Together.Networking.States;
 using System.IO;
 using System.Collections;
 using Shared.Profiling;
+using ONI_Together.Networking.Determinism;
 
 namespace ONI_Together.Networking.Components
 {
@@ -289,6 +290,11 @@ namespace ONI_Together.Networking.Components
 		{
 			if (IsUnavailableForBinding)
 				return;
+			if (DeterministicSimulation.IsSimulating)
+			{
+				spawnBroadcastSent = true;
+				return;
+			}
 			bool registered = NetworkIdentityRegistry.IsRegistered(this, NetId);
 			if (!ShouldBroadcastAuthoritativeSpawn(
 				    MultiplayerSession.InSession, MultiplayerSession.IsHost,
@@ -362,7 +368,10 @@ namespace ONI_Together.Networking.Components
 			bool isRegistered = NetworkIdentityRegistry.IsRegistered(this, NetId);
 			bool constructionTransition = IsManagedConstructionTransition(
 				IsManagedSpawnSuppressed, GetComponent<Constructable>() != null);
-			if (!lifecycleTerminal && MultiplayerSession.IsHost
+			if (!lifecycleTerminal && isRegistered
+			    && DeterministicSimulation.IsSimulating)
+				NetworkIdentityRegistry.EndLifecycle(NetId);
+			else if (!lifecycleTerminal && MultiplayerSession.IsHost
 			    && MultiplayerSession.InSession && isRegistered
 			    && !constructionTransition)
 				SendAuthoritativeCleanup();

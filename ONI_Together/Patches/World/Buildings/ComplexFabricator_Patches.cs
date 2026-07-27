@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.Packets.World.Buildings;
 using Shared.Profiling;
@@ -20,7 +21,8 @@ namespace ONI_Together.Patches.World.Buildings
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsHost || !MultiplayerSession.InSession || __instance.IsNullOrDestroyed())
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsHost ||
+					    !MultiplayerSession.InSession || __instance.IsNullOrDestroyed())
 					return;
 
 				if (!__instance.TryGetComponent<ComplexFabricator>(out var fabricator) || fabricator == null || fabricator.IsNullOrDestroyed())
@@ -50,7 +52,8 @@ namespace ONI_Together.Patches.World.Buildings
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.IsHost || !MultiplayerSession.InSession || __instance.IsNullOrDestroyed())
+					if (DeterministicSimulation.Active || !MultiplayerSession.IsHost ||
+					    !MultiplayerSession.InSession || __instance.IsNullOrDestroyed())
 					return;
 
 				if (WorkableProgressPacket.TryCreateComplexFabricator(
@@ -66,14 +69,16 @@ namespace ONI_Together.Patches.World.Buildings
 		{
 			public static bool Prefix()
 			{
-				return !MultiplayerSession.InSession || !MultiplayerSession.IsClient;
+					return DeterministicSimulation.Active ||
+					       !MultiplayerSession.InSession || !MultiplayerSession.IsClient;
 			}
 
 			public static void Postfix(ComplexFabricator __instance)
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.InSession || !MultiplayerSession.IsHost)
+					if (DeterministicSimulation.Active ||
+					    !MultiplayerSession.InSession || !MultiplayerSession.IsHost)
 					return;
 
 				if (WorkableProgressPacket.TryCreateComplexFabricator(

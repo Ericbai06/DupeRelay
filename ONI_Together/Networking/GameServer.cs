@@ -9,6 +9,8 @@ using Steamworks;
 using System;
 using System.Runtime.InteropServices;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
+using System.Security.Cryptography;
 
 namespace ONI_Together.Networking
 {
@@ -42,6 +44,13 @@ namespace ONI_Together.Networking
 			SetState(ServerState.Starting);
 
 			MultiplayerSession.IsHost = true;
+			if (DeterministicSaveState.TryRestoreCurrent(
+				    out DeterministicBaseline persistedBaseline))
+				DeterministicSimulation.StartHost(persistedBaseline);
+			else
+				DeterministicSimulation.StartHost(
+					CreateDeterministicSeed(),
+					PresentationTickClock.CurrentTick);
 			NetworkConfig.TransportServer.Start();
 
 			DebugConsole.Log("[GameServer] Game Server started!");
@@ -51,6 +60,15 @@ namespace ONI_Together.Networking
 			//MultiplayerOverlay.Close();
 
 			SetState(ServerState.Started);
+		}
+
+		private static ulong CreateDeterministicSeed()
+		{
+			var bytes = new byte[sizeof(ulong)];
+			using (RandomNumberGenerator generator = RandomNumberGenerator.Create())
+				generator.GetBytes(bytes);
+			ulong seed = BitConverter.ToUInt64(bytes, 0);
+			return seed == 0 ? 1UL : seed;
 		}
 
 		public static void Shutdown()

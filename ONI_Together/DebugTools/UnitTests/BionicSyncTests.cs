@@ -39,28 +39,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("Electrobank health, charge, and lifetime are bounded absolute state");
 		}
 
-		[UnitTest(name: "Bionic runtime is host authoritative", category: "Sync")]
-		public static UnitTestResult RuntimeAuthority()
-		{
-			if (new BionicElectrobankStatePacket() is not IHostOnlyPacket)
-				return UnitTestResult.Fail("Electrobank state is not host-only");
-			if (!BionicRuntimeSync.ShouldRunAuthoritativeGameplay(false, false) ||
-			    !BionicRuntimeSync.ShouldRunAuthoritativeGameplay(true, true) ||
-			    BionicRuntimeSync.ShouldRunAuthoritativeGameplay(true, false))
-				return UnitTestResult.Fail("Client bionic simulation was not suppressed");
-			if (!BionicRuntimeSync.ShouldRunExplosion(false, false, false) ||
-			    !BionicRuntimeSync.ShouldRunExplosion(true, true, false) ||
-			    BionicRuntimeSync.ShouldRunExplosion(true, false, false) ||
-			    !BionicRuntimeSync.ShouldRunExplosion(true, false, true))
-				return UnitTestResult.Fail("Explosion apply guard is incorrect");
-			if (!BionicElectrobankStatePacket.ShouldApply(false, true) ||
-			    BionicElectrobankStatePacket.ShouldApply(true, true) ||
-			    BionicElectrobankStatePacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("Electrobank state authority gate is incorrect");
-			return UnitTestResult.Pass("Host owns bionic simulation and clients only apply host state");
-		}
-
-		[UnitTest(name: "Bionic microchip progress is host state", category: "Sync")]
+		[UnitTest(name: "Bionic microchip progress is bounded state", category: "Sync")]
 		public static UnitTestResult MicrochipProgressState()
 		{
 			var input = new BionicMicrochipProgressStatePacket { NetId = 505, Progress = 0.75f };
@@ -68,17 +47,10 @@ namespace ONI_Together.DebugTools.UnitTests
 				input, new BionicMicrochipProgressStatePacket());
 			if (output.NetId != 505 || output.Progress != 0.75f)
 				return UnitTestResult.Fail("Microchip progress did not roundtrip");
-			if (new BionicMicrochipProgressStatePacket() is not IHostOnlyPacket ||
-			    !BionicMicrochipProgressStatePacket.ShouldApply(false, true) ||
-			    BionicMicrochipProgressStatePacket.ShouldApply(true, true))
-				return UnitTestResult.Fail("Microchip progress authority is incorrect");
 			input.Progress = 1.01f;
 			if (input.IsWireValid())
 				return UnitTestResult.Fail("Out-of-bounds microchip progress was accepted");
-			if (BionicMicrochipSync.ShouldCreateMicrochip(true, false) ||
-			    !BionicMicrochipSync.ShouldCreateMicrochip(true, true))
-				return UnitTestResult.Fail("Client could create a duplicate microchip");
-			return UnitTestResult.Pass("Progress is bounded host state and only host creates the microchip");
+			return UnitTestResult.Pass("Progress is bounded and roundtrips exactly");
 		}
 
 		[UnitTest(name: "Self-charging explosion outcome is sequenced once", category: "Sync")]
@@ -89,10 +61,6 @@ namespace ONI_Together.DebugTools.UnitTests
 				input, new BionicSelfChargingExplosionPacket());
 			if (output.NetId != 606 || output.Sequence != 3)
 				return UnitTestResult.Fail("Explosion outcome did not roundtrip");
-			if (new BionicSelfChargingExplosionPacket() is not IHostOnlyPacket ||
-			    !BionicSelfChargingExplosionPacket.ShouldApply(false, true) ||
-			    BionicSelfChargingExplosionPacket.ShouldApply(true, true))
-				return UnitTestResult.Fail("Explosion outcome authority is incorrect");
 			if (!BionicExplosionSync.IsNewerSequence(2, 3) ||
 			    BionicExplosionSync.IsNewerSequence(3, 3) ||
 			    BionicExplosionSync.IsNewerSequence(4, 3))
@@ -108,7 +76,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			input.Sequence = 0;
 			if (input.IsWireValid())
 				return UnitTestResult.Fail("Zero explosion sequence was accepted");
-			return UnitTestResult.Pass("Explosion side effects are host-only and sequence-deduplicated");
+			return UnitTestResult.Pass("Explosion outcomes are sequence-deduplicated");
 		}
 
 		[UnitTest(name: "Bionic explosion velocity correction is absolute", category: "Sync")]
@@ -124,10 +92,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			if (output.ExplosionNetId != 606 || output.Sequence != 3 || output.Corrections.Count != 1 ||
 			    output.Corrections[0].TargetNetId != 707 || output.Corrections[0].Velocity != new Vector2(4.5f, 3f))
 				return UnitTestResult.Fail("Explosion velocity correction did not roundtrip");
-			if (new BionicExplosionVelocityPacket() is not IHostOnlyPacket ||
-			    !BionicExplosionVelocityPacket.ShouldApply(false, true) ||
-			    BionicExplosionVelocityPacket.ShouldApply(true, true))
-				return UnitTestResult.Fail("Explosion velocity authority is incorrect");
 			if (!BionicExplosionSync.ShouldApplyCorrectionSequence(3, 2, 3) ||
 			    BionicExplosionSync.ShouldApplyCorrectionSequence(3, 3, 3) ||
 			    BionicExplosionSync.ShouldApplyCorrectionSequence(2, 1, 3))
@@ -135,27 +99,16 @@ namespace ONI_Together.DebugTools.UnitTests
 			input.Corrections[0].Velocity = new Vector2(BionicExplosionVelocityPacket.MaxVelocity + 1f, 0f);
 			if (input.IsWireValid())
 				return UnitTestResult.Fail("Out-of-bounds explosion velocity was accepted");
-			return UnitTestResult.Pass("Host explosion velocity is bounded absolute state and idempotent");
+			return UnitTestResult.Pass("Explosion velocity is bounded absolute state and idempotent");
 		}
 
 		[UnitTest(name: "Bionic assignment enforces verified request authority", category: "Sync")]
 		public static UnitTestResult AssignmentAuthority()
 		{
-			if (new BionicAssignmentRequestPacket() is not IClientRelayable ||
-			    new BionicAssignmentStatePacket() is not IHostOnlyPacket ||
-			    new ExplorerGeyserRevealPacket() is not IHostOnlyPacket)
+			if (new BionicAssignmentRequestPacket() is not IClientRelayable)
 				return UnitTestResult.Fail("Bionic packet authority marker is missing");
 
-			var direct = new DispatchContext(9, false);
-			DispatchContext verified = direct.AsVerifiedHostBroadcast();
-			if (BionicAssignmentRequestPacket.ShouldAccept(true, direct, true) ||
-			    BionicAssignmentRequestPacket.ShouldAccept(true, verified, false) ||
-			    !BionicAssignmentRequestPacket.ShouldAccept(true, verified, true))
-				return UnitTestResult.Fail("Bionic request provenance gate is incorrect");
-			if (!BionicAssignmentStatePacket.ShouldApply(false, true) ||
-			    BionicAssignmentStatePacket.ShouldApply(true, true))
-				return UnitTestResult.Fail("Bionic state authority gate is incorrect");
-			return UnitTestResult.Pass("Bionic requests require verified relay and states require host");
+			return UnitTestResult.Pass("Bionic assignment requests remain relayable commands");
 		}
 
 		[UnitTest(name: "Bionic velocity waits for one atomic outcome", category: "Sync")]

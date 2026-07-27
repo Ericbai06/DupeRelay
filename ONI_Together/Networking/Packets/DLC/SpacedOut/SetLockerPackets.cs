@@ -40,17 +40,15 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!ShouldAccept(MultiplayerSession.IsHost, PacketHandler.CurrentContext) ||
-			    !SetLockerSync.TrySetPending(TargetNetId, ExpectedPending, DesiredPending))
-				return;
-			SetLockerSync.Broadcast(TargetNetId);
+			if (ShouldAccept(PacketHandler.CurrentContext))
+				SetLockerSync.TrySetPending(TargetNetId, ExpectedPending, DesiredPending);
 		}
 
 		internal bool IsWireValid()
 			=> TargetNetId != 0 && ExpectedPending != DesiredPending;
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast;
+		internal static bool ShouldAccept(DispatchContext context)
+			=> context.IsDeterministicCommand;
 	}
 
 	public sealed class SetLockerStatePacket : IPacket, IHostOnlyPacket
@@ -99,8 +97,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				SetLockerSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -117,7 +113,5 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		private static bool ValidId(string id)
 			=> !string.IsNullOrEmpty(id) && id.Length <= MaxIdLength;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

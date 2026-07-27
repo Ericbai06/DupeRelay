@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Tools.Move;
 using Shared.Profiling;
@@ -14,7 +15,8 @@ namespace ONI_Together.Patches.ToolPatches.Move
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.InSession || MultiplayerSession.IsHost) return true; // Run like normal
+			if (!MultiplayerSession.InSession
+			    || DeterministicSimulation.IsSimulating) return true;
 
 			var nav = __instance.targetNavigator;
 			var movable = __instance.targetMovable;
@@ -33,7 +35,10 @@ namespace ONI_Together.Patches.ToolPatches.Move
 				TargetNetId = identity.NetId
 			};
 
-			PacketSender.SendToHost(packet);
+			if (MultiplayerSession.IsTransportHost)
+				DeterministicSimulation.ScheduleHostCommand(packet);
+			else
+				PacketSender.SendToHost(packet);
 			DebugConsole.Log($"[Client] Sent MoveToLocationPacket to host for NetId {identity.NetId} to move to {target_cell}");
 
 			return false; // Block normal executing on clients

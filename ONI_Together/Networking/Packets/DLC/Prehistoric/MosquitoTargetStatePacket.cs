@@ -31,14 +31,10 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				MosquitoHungerSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
 			=> MosquitoNetId != 0 && (HasVictim ? VictimNetId != 0 : VictimNetId == 0);
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

@@ -80,11 +80,6 @@ msgstr ""
 "Alle Mitspieler sind bereit!\n"
 "Bitte warten..."
 
-#. ONI_Together.MP_STRINGS.UI.MP_OVERLAY.SYNC.HARDSYNC_INPROGRESS
-msgctxt "ONI_Together.MP_STRINGS.UI.MP_OVERLAY.SYNC.HARDSYNC_INPROGRESS"
-msgid "Hard sync in progress!"
-msgstr "Hart-Synchronisation läuft!"
-
 #. ONI_Together.MP_STRINGS.UI.MP_OVERLAY.SYNC.READYSTATE.READY
 msgctxt "ONI_Together.MP_STRINGS.UI.MP_OVERLAY.SYNC.READYSTATE.READY"
 msgid "Ready"
@@ -105,20 +100,10 @@ msgctxt "ONI_Together.MP_STRINGS.UI.MP_OVERLAY.SYNC.WAITING_FOR_PLAYERS_SYNC"
 msgid "Waiting for players ({0}/{1} ready)...\n"
 msgstr "Warten auf Mitspieler ({0}/{1} bereit)...\n"
 
-#. ONI_Together.MP_STRINGS.UI.PAUSESCREEN.DOHARDSYNC.LABEL
-msgctxt "ONI_Together.MP_STRINGS.UI.PAUSESCREEN.DOHARDSYNC.LABEL"
-msgid "Perform Hard Sync"
-msgstr "Hart-Synchronisation durchführen"
-
 #. ONI_Together.MP_STRINGS.UI.PAUSESCREEN.ENDSESSION.LABEL
 msgctxt "ONI_Together.MP_STRINGS.UI.PAUSESCREEN.ENDSESSION.LABEL"
 msgid "End Multiplayer Session"
 msgstr "Mehrspieler-Sitzung beenden"
-
-#. ONI_Together.MP_STRINGS.UI.PAUSESCREEN.HARDSYNCNOTAVAILABLE.LABEL
-msgctxt "ONI_Together.MP_STRINGS.UI.PAUSESCREEN.HARDSYNCNOTAVAILABLE.LABEL"
-msgid "Already hard synced this cycle!"
-msgstr "Es wurde diesen Zyklus bereits eine Synchronisation durchgeführt!"
 
 #. ONI_Together.MP_STRINGS.UI.PAUSESCREEN.HOSTGAME.LABEL
 msgctxt "ONI_Together.MP_STRINGS.UI.PAUSESCREEN.HOSTGAME.LABEL"

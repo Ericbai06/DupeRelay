@@ -1,5 +1,6 @@
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.World;
 using UnityEngine;
 
@@ -16,8 +17,8 @@ public static class SpawnUtils
     }
     
     /// <summary>
-    /// Spawns a prefab by <see cref="GameObject"/> on the host, assigns it a <see cref="NetworkIdentity"/>,
-    /// and broadcasts a <see cref="SpawnPrefabPacket"/> to all clients so they replicate the spawn.
+    /// Spawns a prefab on every peer during a deterministic tick. Outside lockstep,
+    /// the host-only lifecycle packet path remains available for snapshot/bootstrap work.
     /// Uses <c>Util.KInstantiate</c> under the hood with network sync built in.
     /// </summary>
     /// <param name="tag">The prefab tag to spawn.</param>
@@ -25,21 +26,24 @@ public static class SpawnUtils
     /// <returns>The spawned GameObject on the host, or <c>null</c> if not host or prefab not found.</returns>
     public static GameObject KNetInstantiate(GameObject prefab, Vector3 position, bool isActive = true)
     {
-        if (!MultiplayerSession.IsHost) return null;
+        if (!DeterministicSimulation.IsSimulating && !MultiplayerSession.IsHost) return null;
         
         var go = Util.KInstantiate(prefab, position);
         go.SetActive(isActive);
         var identity = AssignIdentity(go);
 
-        SpawnPrefabPacket packet = new SpawnPrefabPacket(identity.NetId, go.PrefabID().GetHashCode(), position);
-        packet.IsActive = isActive;
-        PacketSender.SendToAllClients(packet);
+        if (!DeterministicSimulation.IsSimulating)
+        {
+            SpawnPrefabPacket packet =
+                new SpawnPrefabPacket(identity.NetId, go.PrefabID().GetHashCode(), position);
+            packet.IsActive = isActive;
+            PacketSender.SendToAllClients(packet);
+        }
         return go;
     }
 
     /// <summary>
-    /// Spawns an element resource (e.g. ore from digging) on the host, assigns it a
-    /// <see cref="NetworkIdentity"/>, and broadcasts a <see cref="SpawnPrefabPacket"/> to all clients.
+    /// Spawns an element resource on every peer during a deterministic tick.
     /// Uses <c>element.substance.SpawnResource</c> under the hood so temperature, mass, and disease
     /// data are preserved identically on both sides.
     /// </summary>
@@ -52,7 +56,7 @@ public static class SpawnUtils
     /// <returns>The spawned GameObject on the host, or <c>null</c> if not host or element not found.</returns>
     public static GameObject KNetInstantiate(int elementHash, Vector3 position, float mass, float temperature, byte diseaseIdx, int diseaseCount)
     {
-        if (!MultiplayerSession.IsHost) return null;
+        if (!DeterministicSimulation.IsSimulating && !MultiplayerSession.IsHost) return null;
 
         Element element = ElementLoader.GetElement(new Tag(elementHash));
         if (element == null) return null;
@@ -60,8 +64,13 @@ public static class SpawnUtils
         var go = element.substance.SpawnResource(position, mass, temperature, diseaseIdx, diseaseCount);
         var identity = AssignIdentity(go);
 
-        SpawnPrefabPacket packet = new SpawnPrefabPacket(identity.NetId, elementHash, position, mass, temperature, diseaseIdx, diseaseCount);
-        PacketSender.SendToAllClients(packet);
+        if (!DeterministicSimulation.IsSimulating)
+        {
+            SpawnPrefabPacket packet = new SpawnPrefabPacket(
+                identity.NetId, elementHash, position, mass,
+                temperature, diseaseIdx, diseaseCount);
+            PacketSender.SendToAllClients(packet);
+        }
         return go;
     }
 }

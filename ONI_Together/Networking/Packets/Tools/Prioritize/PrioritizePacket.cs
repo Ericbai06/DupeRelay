@@ -35,7 +35,7 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 		public override void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool protocolVerified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
+			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
 			if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified) ||
 			    !PriorityAuthority.IsValidToolRequest(cell, distFromOrigin, Priority))
 				return;
@@ -47,7 +47,7 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 			bool localIsHost,
 			DispatchContext context,
 			bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+			=> localIsHost && context.IsDeterministicCommand && protocolVerified;
     }
 
 	internal static class PriorityAuthority
@@ -80,7 +80,7 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 	}
 
 	public sealed class PrioritizeTargetRequestPacket : IPacket, IClientRelayable,
-		ISenderBoundRelay, IHostAuthoritativeRelay
+		ISenderBoundRelay
 	{
 		public ulong SenderId;
 		ulong ISenderBoundRelay.RelaySenderId => SenderId;
@@ -118,30 +118,21 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool protocolVerified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
-			if (!ShouldAccept(MultiplayerSession.IsHost, context, protocolVerified) ||
+			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
+			if (!ShouldAccept(context, protocolVerified) ||
 			    !NetworkIdentityRegistry.TryGet(NetId, out NetworkIdentity identity) ||
-			    !PrioritizeStatePacket.IsCurrentHostIdentity(identity) ||
+			    !PrioritizeStatePacket.IsCurrentIdentity(identity) ||
 			    !identity.TryGetComponent(out Prioritizable prioritizable) ||
 			    !prioritizable.IsPrioritizable())
 				return;
 
-			ulong hostRevision = PrioritizeStatePacket.GetHostRevision(
-				NetId, identity.LifecycleRevision);
 			if (identity.LifecycleRevision != TargetLifecycleRevision
-			    || NetworkIdentityRegistry.IsLifecycleTombstoned(NetId)
-			    || BasePriorityRevision != hostRevision)
-			{
-				PrioritizeStatePacket.SendHostCorrection(identity, SenderId, ClientRequestId);
+			    || NetworkIdentityRegistry.IsLifecycleTombstoned(NetId))
 				return;
-			}
 			var priority = new PrioritySetting((PriorityScreen.PriorityClass)PriorityClass, PriorityValue);
 			if (prioritizable.GetMasterPriority().Equals(priority))
-			{
-				PrioritizeStatePacket.SendHostCorrection(identity, SenderId, ClientRequestId);
 				return;
-			}
-			PrioritizeStatePacket.ApplyHostRequest(new PrioritizeStatePacket.HostRequestContext
+			PrioritizeStatePacket.ApplyDeterministicRequest(new PrioritizeStatePacket.HostRequestContext
 			{
 				Identity = identity,
 				Prioritizable = prioritizable,
@@ -155,12 +146,10 @@ namespace ONI_Together.Networking.Packets.Tools.Prioritize
 		}
 
 		private bool ShouldAccept(
-			bool localIsHost,
 			DispatchContext context,
 			bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast
-			   && protocolVerified && SenderId != 0 && SenderId == context.SenderId
-			   && PacketHandler.IsCurrentDispatchContext(context);
+			=> context.IsDeterministicCommand && protocolVerified
+			   && SenderId != 0 && SenderId == context.SenderId;
 
 		internal static bool TryCreateClientRequest(
 			NetworkIdentity identity, PrioritySetting priority,

@@ -13,17 +13,16 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class ChatOrderingTests
 	{
-		[UnitTest(name: "Chat relay declares host authority and sender binding", category: "Networking", liveSafe: true)]
+		[UnitTest(name: "Chat submission binds sender for deterministic transport", category: "Networking", liveSafe: true)]
 		public static UnitTestResult AuthorityContract()
 		{
 			var packet = new ChatMessagePacket { SenderId = 17 };
 			bool valid = packet is IClientRelayable
 			             && packet is ISenderBoundRelay
-			             && packet is IHostAuthoritativeRelay
 			             && ((ISenderBoundRelay)packet).RelaySenderId == 17;
 			return valid
-				? UnitTestResult.Pass("Chat relay binds its sender and requires host authority")
-				: UnitTestResult.Fail("Chat relay is missing sender binding or host-authority marker");
+				? UnitTestResult.Pass("Chat submission binds its transport sender before deterministic ordering")
+				: UnitTestResult.Fail("Chat submission is missing deterministic sender binding");
 		}
 
 		[UnitTest(name: "Host chat sequence is globally monotonic", category: "Networking")]

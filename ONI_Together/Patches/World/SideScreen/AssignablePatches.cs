@@ -31,7 +31,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		}
 
 		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool isApplying)
-			=> !inSession || isHost || isApplying;
+			=> !inSession || isApplying;
 	}
 
 	[HarmonyPatch(typeof(Assignable), nameof(Assignable.Assign), typeof(IAssignableIdentity),
@@ -47,12 +47,6 @@ namespace ONI_Together.Patches.World.SideScreen
 				return true;
 			AssignmentSync.SendRequest(__instance, new_assignee, specificSlotInstance);
 			return false;
-		}
-
-		internal static void Postfix(Assignable __instance)
-		{
-			using var _ = Profiler.Scope();
-			AssignmentSync.Broadcast(__instance);
 		}
 
 		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool isApplying)
@@ -72,11 +66,6 @@ namespace ONI_Together.Patches.World.SideScreen
 			return false;
 		}
 
-		public static void Postfix(Assignable __instance)
-		{
-			using var _ = Profiler.Scope();
-			AssignmentSync.Broadcast(__instance);
-		}
 	}
 
 	[HarmonyPatch(typeof(Assignable), nameof(Assignable.CanAssignTo))]

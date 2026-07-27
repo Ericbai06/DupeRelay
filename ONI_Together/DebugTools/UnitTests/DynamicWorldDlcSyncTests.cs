@@ -45,9 +45,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			    copy.BranchNumber != 1 || copy.Growth != 0.625f || copy.FruitGrowth != 0.25f ||
 			    copy.OldAge != 0.125f)
 				return UnitTestResult.Fail("Vine relationship or growth did not roundtrip");
-			if (!VineBranchStatePacket.ShouldApply(false, true) ||
-			    VineBranchStatePacket.ShouldApply(true, true) || VineBranchStatePacket.ShouldApply(false, false) ||
-			    !VineBranchSync.ShouldRunGameplay(false, false, false) ||
+			if (!VineBranchSync.ShouldRunGameplay(false, false, false) ||
 			    !VineBranchSync.ShouldRunGameplay(true, true, false) ||
 			    VineBranchSync.ShouldRunGameplay(true, false, false) ||
 			    !VineBranchSync.ShouldRunGameplay(true, false, true))

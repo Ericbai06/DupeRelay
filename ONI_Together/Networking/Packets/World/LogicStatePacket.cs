@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace ONI_Together.Networking.Packets.World
 {
-    public class LogicStatePacket : IPacket, Shared.Interfaces.Networking.IHostOnlyPacket
+    public class LogicStatePacket : IPacket
     {
         internal const int MaxOptionalValueCount = 256;
         internal const int MaxOptionalBlobBytes = 1024 * 1024;
@@ -134,11 +134,6 @@ namespace ONI_Together.Networking.Packets.World
 
         public void OnDispatched()
         {
-            using var _ = Profiler.Scope();
-
-            if (MultiplayerSession.IsHost) return;
-
-            LogicStateSyncer.Instance?.TryHandlePacket(this);
         }
 
         public static bool VariantValueChanged(Variant a, Variant b, float epsilon = 0.01f)

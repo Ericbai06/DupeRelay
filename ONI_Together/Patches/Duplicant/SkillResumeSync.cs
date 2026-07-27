@@ -6,6 +6,7 @@ using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.DuplicantActions;
 
@@ -53,10 +54,13 @@ internal static class SkillResumeSync
 	}
 
 	internal static bool ShouldRunLocally(bool inSession, bool isHost, bool applyingSnapshot)
-		=> !inSession || isHost || applyingSnapshot;
+		=> DeterministicSimulation.Active || !inSession || isHost || applyingSnapshot;
 
 	internal static bool ShouldSendMasteryRequest(bool inSession, bool isHost, bool applyingSnapshot)
-		=> inSession && !isHost && !applyingSnapshot;
+		=> inSession && !applyingSnapshot &&
+		   (DeterministicSimulation.Active
+			   ? !DeterministicCommandContext.IsApplying
+			   : !isHost);
 
 	internal static bool IsNewerRevision(ulong appliedRevision, ulong incomingRevision)
 		=> incomingRevision != 0 && incomingRevision > appliedRevision;
@@ -75,7 +79,9 @@ internal static class SkillResumeSync
 
 	internal static SkillResumeMutationScope BeginHostMutation(MinionResume resume)
 	{
-		if (resume == null || !MultiplayerSession.InSession || !MultiplayerSession.IsHost || IsApplyingSnapshot)
+		if (DeterministicSimulation.Active || resume == null ||
+		    !MultiplayerSession.InSession || !MultiplayerSession.IsHost ||
+		    IsApplyingSnapshot)
 			return default;
 
 		ResumeRuntimeState state = RuntimeStates.GetOrCreateValue(resume);

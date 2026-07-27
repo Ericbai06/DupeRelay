@@ -16,12 +16,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(SuitLocker), nameof(SuitLocker.ConfigRequestSuit))]
 	public static class SuitLocker_ConfigRequestSuit_Patch
 	{
-		public static void Postfix(SuitLocker __instance)
+		public static bool Prefix(SuitLocker __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -35,22 +34,21 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[SuitLocker_ConfigRequestSuit_Patch] Synced ConfigRequestSuit on {__instance.name}");
+			DebugConsole.Log($"[SuitLocker_ConfigRequestSuit_Patch] Scheduled ConfigRequestSuit on {__instance.name}");
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(SuitLocker), nameof(SuitLocker.ConfigNoSuit))]
 	public static class SuitLocker_ConfigNoSuit_Patch
 	{
-		public static void Postfix(SuitLocker __instance)
+		public static bool Prefix(SuitLocker __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -64,22 +62,21 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[SuitLocker_ConfigNoSuit_Patch] Synced ConfigNoSuit on {__instance.name}");
+			DebugConsole.Log($"[SuitLocker_ConfigNoSuit_Patch] Scheduled ConfigNoSuit on {__instance.name}");
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(SuitLocker), nameof(SuitLocker.DropSuit))]
 	public static class SuitLocker_DropSuit_Patch
 	{
-		public static void Postfix(SuitLocker __instance)
+		public static bool Prefix(SuitLocker __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -93,10 +90,10 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[SuitLocker_DropSuit_Patch] Synced DropSuit on {__instance.name}");
+			DebugConsole.Log($"[SuitLocker_DropSuit_Patch] Scheduled DropSuit on {__instance.name}");
+			return false;
 		}
 	}
 }

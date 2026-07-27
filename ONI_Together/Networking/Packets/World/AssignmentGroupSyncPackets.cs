@@ -24,15 +24,13 @@ namespace ONI_Together.Networking.Packets.World
 		public void OnDispatched()
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool verified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
-			if (!ShouldAccept(MultiplayerSession.IsHost, context, verified) ||
-			    !AssignmentGroupMemberSync.TryApply(ControllerNetId, Cell, MinionNetId, IsMember))
-				return;
-			AssignmentGroupMemberSync.Broadcast(ControllerNetId, Cell, MinionNetId);
+			bool verified = PacketHandler.IsVerifiedCommandSender(context);
+			if (ShouldAccept(context, verified))
+				AssignmentGroupMemberSync.TryApply(ControllerNetId, Cell, MinionNetId, IsMember);
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+		internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
+			=> context.IsDeterministicCommand && protocolVerified;
 
 		private bool IsWireValid()
 			=> ControllerNetId != 0 && MinionNetId != 0 && Cell >= 0 && Cell < AssignmentData.MaxCell;
@@ -85,15 +83,11 @@ namespace ONI_Together.Networking.Packets.World
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				AssignmentGroupMemberSync.TryApply(ControllerNetId, Cell, MinionNetId, IsMember);
 		}
 
 		internal bool IsWireValid()
 			=> ControllerNetId != 0 && MinionNetId != 0 && Cell >= 0 && Cell < AssignmentData.MaxCell;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 
 	internal static class AssignmentGroupMemberSync

@@ -43,20 +43,20 @@ namespace ONI_Together.Networking.Components
 		}
 
         private const float SoftSyncInterval = 0.5f;
-        private const float HardSyncInterval = 5f;
+        private const float FullRefreshInterval = 5f;
 
         [MyCmpGet] private NetworkIdentity identity;
         [MyCmpGet] private KSelectable selectable;
 
         private float timeSinceLastSoftSync;
-        private float timeSinceHardSync;
+        private float timeSinceFullRefresh;
 
         public override void OnSpawn()
         {
             using var _ = Profiler.Scope();
             base.OnSpawn();
             timeSinceLastSoftSync = 0f;
-            timeSinceHardSync = 0f;
+            timeSinceFullRefresh = 0f;
         }
 
         public void Render200ms(float dt)
@@ -66,17 +66,17 @@ namespace ONI_Together.Networking.Components
             if (identity == null || selectable == null) return;
 
             timeSinceLastSoftSync += dt;
-            timeSinceHardSync += dt;
+            timeSinceFullRefresh += dt;
 
             bool isSubscribed = SubscribedNetIds.Contains(identity.NetId);
             bool doSoftSync = isSubscribed && timeSinceLastSoftSync >= SoftSyncInterval;
-            bool doHardSync = timeSinceHardSync >= HardSyncInterval;
+            bool doFullRefresh = timeSinceFullRefresh >= FullRefreshInterval;
             bool immediate = PendingImmediate.Remove(identity.NetId);
 
-            if (immediate || doSoftSync || doHardSync)
+            if (immediate || doSoftSync || doFullRefresh)
             {
                 if (doSoftSync || immediate) timeSinceLastSoftSync = 0f;
-                if (doHardSync) timeSinceHardSync = 0f;
+                if (doFullRefresh) timeSinceFullRefresh = 0f;
 
                 try
                 {

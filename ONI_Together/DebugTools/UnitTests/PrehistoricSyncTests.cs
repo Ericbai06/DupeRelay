@@ -33,22 +33,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			if (new FossilMarkerRequestPacket() is not IClientRelayable)
 				return UnitTestResult.Fail("Fossil request is not client-relayable");
-			if (new FossilMarkerStatePacket() is not IHostOnlyPacket)
-				return UnitTestResult.Fail("Fossil state is not host-only");
-
-			var directClient = new DispatchContext(42, false);
-			DispatchContext verifiedClient = directClient.AsVerifiedHostBroadcast();
-			if (FossilMarkerRequestPacket.ShouldAccept(true, directClient, true) ||
-			    FossilMarkerRequestPacket.ShouldAccept(true, verifiedClient, false) ||
-			    !FossilMarkerRequestPacket.ShouldAccept(true, verifiedClient, true) ||
-			    FossilMarkerRequestPacket.ShouldAccept(false, verifiedClient, true))
-				return UnitTestResult.Fail("Fossil request transport/protocol gate is incorrect");
-			if (!FossilMarkerStatePacket.ShouldApply(false, true) ||
-			    FossilMarkerStatePacket.ShouldApply(true, true) ||
-			    FossilMarkerStatePacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("Fossil state authority gate is incorrect");
-
-			return UnitTestResult.Pass("Requests require verified clients and states require the host");
+			return UnitTestResult.Pass("Fossil requests remain relayable commands");
 		}
 
 		[UnitTest(name: "Prehistoric fossil marker payload is bounded absolute state", category: "Sync")]
@@ -117,20 +102,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("Major fossil marker roundtrips as absolute state");
 		}
 
-		[UnitTest(name: "Prehistoric gameplay advances only on host", category: "Sync")]
-		public static UnitTestResult HostOnlyGameplay()
-		{
-			if (!FossilMarkerSync.ShouldRunAuthoritativeGameplay(false, false) ||
-			    !FossilMarkerSync.ShouldRunAuthoritativeGameplay(true, true) ||
-			    FossilMarkerSync.ShouldRunAuthoritativeGameplay(true, false) ||
-			    !LargeImpactorSync.ShouldRunAuthoritativeGameplay(false, false) ||
-			    !LargeImpactorSync.ShouldRunAuthoritativeGameplay(true, true) ||
-			    LargeImpactorSync.ShouldRunAuthoritativeGameplay(true, false))
-				return UnitTestResult.Fail("Client gameplay authority gate is incorrect");
-
-			return UnitTestResult.Pass("Client loot and impactor arrival updates are suppressed in-session");
-		}
-
 		[UnitTest(name: "Prehistoric mosquito target is bounded host state", category: "Sync")]
 		public static UnitTestResult MosquitoTargetState()
 		{
@@ -149,18 +120,13 @@ namespace ONI_Together.DebugTools.UnitTests
 			output.Deserialize(reader);
 
 			if (output.MosquitoNetId != -71 || !output.HasVictim || output.VictimNetId != 72 ||
-			    stream.Position != stream.Length || output is not IHostOnlyPacket)
+			    stream.Position != stream.Length)
 				return UnitTestResult.Fail("Mosquito target state did not roundtrip");
-			if (!MosquitoTargetStatePacket.ShouldApply(false, true) ||
-			    MosquitoTargetStatePacket.ShouldApply(true, true) ||
-			    MosquitoTargetStatePacket.ShouldApply(false, false) ||
-			    MosquitoHungerSync.ShouldRunSelection(true, false))
-				return UnitTestResult.Fail("Mosquito target authority gate is incorrect");
 
 			input.HasVictim = false;
 			if (input.IsWireValid())
 				return UnitTestResult.Fail("Mosquito target accepted a victim ID while cleared");
-			return UnitTestResult.Pass("Mosquito selection is bounded host-only absolute state");
+			return UnitTestResult.Pass("Mosquito target state is bounded and absolute");
 		}
 
 		[UnitTest(name: "Carnivorous plant pending state is best-effort and expires", category: "Sync")]

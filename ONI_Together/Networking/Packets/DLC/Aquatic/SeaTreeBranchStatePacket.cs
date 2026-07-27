@@ -64,9 +64,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				return;
-			SeaTreeBranchSync.Receive(this);
 		}
 
 		internal bool IsWireValid()
@@ -79,8 +76,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 			       ValidAmount(FruitMaturity) && ValidAmount(OldAge);
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal static bool IsNewFruitSequence(int previous, int candidate)
 			=> candidate > previous;

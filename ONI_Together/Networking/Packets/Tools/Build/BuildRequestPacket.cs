@@ -101,7 +101,7 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 		{
 			using var _ = Profiler.Scope();
 			DispatchContext context = PacketHandler.CurrentContext;
-			bool verified = MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified == true;
+			bool verified = PacketHandler.IsVerifiedCommandSender(context);
 			if (!ShouldAccept(MultiplayerSession.IsHost, context, verified))
 				return;
 			if (OperationId.SenderId != context.SenderId)
@@ -121,7 +121,7 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 		}
 
 		internal static bool ShouldAccept(bool localIsHost, DispatchContext context, bool protocolVerified)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast && protocolVerified;
+			=> localIsHost && context.IsDeterministicCommand && protocolVerified;
 
 		internal BuildRequest ToDomain()
 		{

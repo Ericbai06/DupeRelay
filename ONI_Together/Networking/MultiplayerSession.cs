@@ -49,9 +49,19 @@ namespace ONI_Together.Networking
 		public static bool SessionHasPlayers => InSession && ConnectedPlayers.Count > 1;
 		public static bool NotInSession => !InSession;
 
-		public static bool IsHost { get; set; } //HostUserID == LocalUserID;
+		private static bool isTransportHost;
 
-		public static bool IsClient => ResolveClientRole(IsHost, InSession);
+		public static bool IsHost
+		{
+			get => isTransportHost || Determinism.DeterministicSimulation.IsSimulating;
+			set => isTransportHost = value;
+		}
+
+		internal static bool IsTransportHost => isTransportHost;
+
+		public static bool IsClient
+			=> ResolveClientRole(isTransportHost, InSession)
+			   && !Determinism.DeterministicSimulation.IsSimulating;
 
 		public static bool IsHostInSession => IsHost && InSession;
 

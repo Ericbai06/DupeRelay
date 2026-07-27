@@ -102,8 +102,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				RailGunPayloadSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -126,7 +124,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			return true;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost) => !localIsHost && senderIsHost;
 
 		private static bool ValidVector(Vector3 value)
 			=> IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z) &&

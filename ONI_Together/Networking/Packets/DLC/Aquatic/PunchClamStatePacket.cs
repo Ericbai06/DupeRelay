@@ -38,8 +38,6 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				PunchClamSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -51,7 +49,5 @@ namespace ONI_Together.Networking.Packets.DLC.Aquatic
 			return !HasClamState || ClamNetId != 0;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

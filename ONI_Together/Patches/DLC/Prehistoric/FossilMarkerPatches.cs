@@ -1,6 +1,7 @@
 using System;
 using HarmonyLib;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.DLC.Prehistoric;
 
 namespace ONI_Together.Patches.DLC.Prehistoric
@@ -10,12 +11,6 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 		internal static bool IsApplying { get; private set; }
 
 		public static void ResetSessionState() => IsApplying = false;
-
-		internal static bool ShouldRunAuthoritativeGameplay(bool inSession, bool isHost)
-			=> !inSession || isHost;
-
-		internal static bool ShouldRunMarkerAction(bool inSession, bool isHost, bool isApplying)
-			=> !inSession || isHost || isApplying;
 
 		internal static bool NeedsApply(bool current, bool target) => current != target;
 
@@ -111,12 +106,6 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 			PacketSender.SendToAllOtherPeers(new FossilMarkerRequestPacket(data));
 		}
 
-		internal static void SendState(FossilMarkerPacketData data)
-		{
-			if (!IsApplying && MultiplayerSession.IsHostInSession)
-				PacketSender.SendToAllClients(new FossilMarkerStatePacket(data));
-		}
-
 		private static void RunApplying(System.Action action)
 		{
 			bool previous = IsApplying;
@@ -137,19 +126,13 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 	{
 		internal static bool Prefix(FossilBits __instance)
 		{
-			if (FossilMarkerSync.ShouldRunMarkerAction(
-				    MultiplayerSession.InSession, MultiplayerSession.IsHost, FossilMarkerSync.IsApplying))
+			if (!DeterministicSimulation.ControlsSimulation || DeterministicSimulation.IsSimulating)
 				return true;
 			if (FossilMarkerSync.TryCapture(__instance, out FossilMarkerPacketData data))
 				FossilMarkerSync.SendRequest(data);
 			return false;
 		}
 
-		internal static void Postfix(FossilBits __instance)
-		{
-			if (FossilMarkerSync.TryCapture(__instance, out FossilMarkerPacketData data))
-				FossilMarkerSync.SendState(data);
-		}
 	}
 
 	[HarmonyPatch(typeof(MinorFossilDigSite.Instance), "OnExcavateButtonPressed", new Type[0])]
@@ -157,19 +140,13 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 	{
 		internal static bool Prefix(MinorFossilDigSite.Instance __instance)
 		{
-			if (FossilMarkerSync.ShouldRunMarkerAction(
-				    MultiplayerSession.InSession, MultiplayerSession.IsHost, FossilMarkerSync.IsApplying))
+			if (!DeterministicSimulation.ControlsSimulation || DeterministicSimulation.IsSimulating)
 				return true;
 			if (FossilMarkerSync.TryCapture(__instance, out FossilMarkerPacketData data))
 				FossilMarkerSync.SendRequest(data);
 			return false;
 		}
 
-		internal static void Postfix(MinorFossilDigSite.Instance __instance)
-		{
-			if (FossilMarkerSync.TryCapture(__instance, out FossilMarkerPacketData data))
-				FossilMarkerSync.SendState(data);
-		}
 	}
 
 	[HarmonyPatch(typeof(MajorFossilDigSite.Instance), "OnExcavateButtonPressed", new Type[0])]
@@ -177,37 +154,13 @@ namespace ONI_Together.Patches.DLC.Prehistoric
 	{
 		internal static bool Prefix(MajorFossilDigSite.Instance __instance)
 		{
-			if (FossilMarkerSync.ShouldRunMarkerAction(
-				    MultiplayerSession.InSession, MultiplayerSession.IsHost, FossilMarkerSync.IsApplying))
+			if (!DeterministicSimulation.ControlsSimulation || DeterministicSimulation.IsSimulating)
 				return true;
 			if (FossilMarkerSync.TryCapture(__instance, out FossilMarkerPacketData data))
 				FossilMarkerSync.SendRequest(data);
 			return false;
 		}
 
-		internal static void Postfix(MajorFossilDigSite.Instance __instance)
-		{
-			if (FossilMarkerSync.TryCapture(__instance, out FossilMarkerPacketData data))
-				FossilMarkerSync.SendState(data);
-		}
 	}
 
-	[HarmonyPatch(typeof(FossilBits), "DropLoot", new Type[0])]
-	internal static class FossilBitsDropLootPatch
-	{
-		internal static bool Prefix()
-			=> FossilMarkerSync.ShouldRunAuthoritativeGameplay(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
-	}
-
-	[HarmonyPatch(
-		typeof(MinorFossilDigSite),
-		"DropLoot",
-		new[] { typeof(MinorFossilDigSite.Instance) })]
-	internal static class MinorFossilDropLootPatch
-	{
-		internal static bool Prefix()
-			=> FossilMarkerSync.ShouldRunAuthoritativeGameplay(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
-	}
 }

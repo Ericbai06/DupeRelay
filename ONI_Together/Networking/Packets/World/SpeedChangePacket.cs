@@ -9,7 +9,7 @@ using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.World
 {
-	public class SpeedChangePacket : IPacket, IClientRelayable, IHostAuthoritativeRelay
+	public class SpeedChangePacket : IPacket, IClientRelayable
 	{
 		public enum SpeedState : int
 		{

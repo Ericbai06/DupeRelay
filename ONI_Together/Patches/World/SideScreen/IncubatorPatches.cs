@@ -13,33 +13,6 @@ namespace ONI_Together.Patches.World.SideScreen
 	/// Patches for EggIncubator and IncubatorSideScreen synchronization
 	/// </summary>
 
-	[HarmonyPatch(typeof(EggIncubator), nameof(EggIncubator.OnCopySettings))]
-	public static class EggIncubator_OnCopySettings_Patch
-	{
-		public static void Postfix(EggIncubator __instance)
-		{
-			using var _ = Profiler.Scope();
-
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("IncubatorAutoReplace"),
-				Value = __instance.autoReplaceEntity ? 1f : 0f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
-		}
-	}
-
 	[HarmonyPatch(typeof(IncubatorSideScreen), nameof(IncubatorSideScreen.SetTarget))]
 	public static class IncubatorSideScreen_SetTarget_Patch
 	{
@@ -56,10 +29,11 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			__instance.continuousToggle.onClick = delegate
 			{
-				originalOnClick?.Invoke();
-
-				if (BuildingConfigPacket.IsApplyingPacket) return;
-				if (!MultiplayerSession.InSession) return;
+				if (!MultiplayerSession.InSession)
+				{
+					originalOnClick?.Invoke();
+					return;
+				}
 
 				var identity = incubator.gameObject.AddOrGet<NetworkIdentity>();
 				identity.RegisterIdentity();
@@ -69,14 +43,13 @@ namespace ONI_Together.Patches.World.SideScreen
 					NetId = identity.NetId,
 					Cell = Grid.PosToCell(incubator.gameObject),
 					ConfigHash = NetworkingHash.ForConfigKey("IncubatorAutoReplace"),
-					Value = incubator.autoReplaceEntity ? 1f : 0f,
+					Value = incubator.autoReplaceEntity ? 0f : 1f,
 					ConfigType = BuildingConfigType.Boolean
 				};
 
-				if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-				else PacketSender.SendToHost(packet);
+				BuildingConfigPacket.SubmitCommand(packet);
 
-				DebugConsole.Log($"[IncubatorSideScreen] Synced autoReplaceEntity={incubator.autoReplaceEntity}");
+				DebugConsole.Log($"[IncubatorSideScreen] Scheduled autoReplaceEntity={packet.Value > 0.5f}");
 			};
 		}
 	}

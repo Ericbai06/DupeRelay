@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.DLC.Frosty;
 using UnityEngine;
@@ -107,7 +108,7 @@ namespace ONI_Together.Patches.DLC.Frosty
 
 		internal static void BroadcastBranches(PlantBranchGrower.Instance trunk)
 		{
-			if (!MultiplayerSession.IsHostInSession || trunk == null)
+			if (!MultiplayerSession.IsHostInSession || DeterministicSimulation.Active || trunk == null)
 				return;
 			int trunkNetId = EnsureNetId(trunk.gameObject);
 			for (int slot = 0; slot < trunk.def.BRANCH_OFFSETS.Length; slot++)
@@ -189,7 +190,8 @@ namespace ONI_Together.Patches.DLC.Frosty
 
 		private static void ScheduleRetry()
 		{
-			if (retryScheduled || GameScheduler.Instance == null)
+			if (DeterministicSimulation.Active
+			    || retryScheduled || GameScheduler.Instance == null)
 				return;
 			retryScheduled = true;
 			int generation = retryGeneration;
@@ -206,12 +208,14 @@ namespace ONI_Together.Patches.DLC.Frosty
 	[HarmonyPatch(typeof(PlantBranchGrower.Instance), nameof(PlantBranchGrower.Instance.SpawnRandomBranch))]
 	internal static class SpaceTreeSpawnRandomBranchPatch
 	{
-		internal static bool Prefix(PlantBranchGrower.Instance __instance)
-		{
-			if (MultiplayerSession.IsClient)
-				SpaceTreeBranchSync.RetryPending();
-			return SpaceTreeBranchSync.ShouldRunGameplay(
-				MultiplayerSession.InSession, MultiplayerSession.IsHost);
+			internal static bool Prefix(PlantBranchGrower.Instance __instance)
+			{
+				if (MultiplayerSession.IsClient)
+					SpaceTreeBranchSync.RetryPending();
+				if (DeterministicSimulation.IsSimulating)
+					return true;
+				return SpaceTreeBranchSync.ShouldRunGameplay(
+					MultiplayerSession.InSession, MultiplayerSession.IsHost);
 		}
 
 		internal static void Postfix(PlantBranchGrower.Instance __instance, bool __result)

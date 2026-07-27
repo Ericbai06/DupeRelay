@@ -9,17 +9,18 @@ namespace ONI_Together.Patches.ToolPatches.Cancel
 	[HarmonyPatch(typeof(CancelTool), nameof(CancelTool.OnDragTool))]
 	public static class CancelToolPatch
 	{
-		public static void Postfix(int cell, int distFromOrigin)
+		public static bool Prefix(int cell, int distFromOrigin)
 		{
 			using var _ = Profiler.Scope();
 
 			if (!MultiplayerSession.InSession)
-				return;
+				return true;
 
 			//prevent recursion
 			if (CancelPacket.ProcessingIncoming)
-				return;
+				return true;
 			PacketSender.SendToAllOtherPeers(new CancelPacket() { cell = cell, distFromOrigin = distFromOrigin });
+			return false;
 		}
 	}
 }

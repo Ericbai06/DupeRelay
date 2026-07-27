@@ -15,16 +15,15 @@ namespace ONI_Together.Patches.World.SideScreen
 		internal const string ConfigKey = "SpiceGrinderOption";
 		internal static readonly int ConfigHash = NetworkingHash.ForConfigKey(ConfigKey);
 
-		public static void Postfix(SpiceGrinderWorkable __instance, IConfigurableConsumerOption option)
+		public static bool Prefix(SpiceGrinderWorkable __instance, IConfigurableConsumerOption option)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession || option == null)
-				return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (option == null) return false;
 
 			string optionId = option.GetID().Name;
-			if (string.IsNullOrEmpty(optionId))
-				return;
+			if (string.IsNullOrEmpty(optionId)) return false;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -38,10 +37,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				StringValue = optionId
 			};
 
-			if (MultiplayerSession.IsHost)
-				PacketSender.SendToAllClients(packet);
-			else
-				PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 
 		internal static bool ShouldApplyOption(string currentId, string requestedId)

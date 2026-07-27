@@ -171,15 +171,13 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 			return;
 		}
 #endif
-		ApplyRuntimePacket();
 	}
 
 	private void ApplyRuntimePacket()
     {
         ulong lastRevision = NetworkIdentityRegistry.GetLastLifecycleRevision(NetId);
 		bool entityExists = NetworkIdentityRegistry.Exists(NetId);
-        if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost,
-		        entityExists, lastRevision, Revision,
+        if (!ShouldAcceptLifecycle(entityExists, lastRevision, Revision,
 		        NetworkIdentityRegistry.IsLifecycleTombstoned(NetId)))
             return;
 		GroundItemPickedUpPacket.ReleaseForNewLifecycle(NetId, Revision);
@@ -286,18 +284,12 @@ public partial class SpawnPrefabPacket : IPacket, IHostOnlyPacket
 		Util.KDestroyGameObject(gameObject);
 	}
 
-    internal static bool ShouldApply(bool localIsHost, bool senderIsHost, bool entityExists)
-		=> !localIsHost && senderIsHost;
-
-	internal static bool ShouldApply(
-		bool localIsHost,
-		bool senderIsHost,
+	internal static bool ShouldAcceptLifecycle(
 		bool entityExists,
 		ulong lastRevision,
 		ulong incomingRevision,
 		bool tombstoned)
-		=> ShouldApply(localIsHost, senderIsHost, entityExists)
-		   && HasValidLifecycleMetadata(1, incomingRevision, 1)
+		=> HasValidLifecycleMetadata(1, incomingRevision, 1)
 		   && incomingRevision >= lastRevision
 		   && (incomingRevision > lastRevision || !entityExists && !tombstoned);
 

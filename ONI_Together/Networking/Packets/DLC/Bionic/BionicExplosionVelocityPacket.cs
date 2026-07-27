@@ -64,8 +64,6 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				BionicExplosionSync.TryApplyVelocities(this);
 		}
 
 		internal bool IsWireValid()
@@ -83,7 +81,5 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 			return true;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

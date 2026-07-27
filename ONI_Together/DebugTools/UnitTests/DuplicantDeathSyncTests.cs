@@ -28,10 +28,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			    || copy.Revision != source.Revision
 			    || copy.DeathId != source.DeathId)
 				return UnitTestResult.Fail("Death packet did not round-trip its authoritative state");
-			if (!DuplicantDeathStatePacket.ShouldApply(false, true)
-			    || DuplicantDeathStatePacket.ShouldApply(true, true)
-			    || DuplicantDeathStatePacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("Death packet authority gate is incorrect");
 			if (!ThrowsInvalidData(new DuplicantDeathStatePacket
 			    { NetId = 0, LifecycleRevision = 1, Revision = 2, DeathId = "Generic" }))
 				return UnitTestResult.Fail("Death packet accepted an invalid NetId");
@@ -45,7 +41,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				return UnitTestResult.Fail("Death packet accepted an oversized death id");
 			if (!RejectsDeclaredDeathByteLength(DuplicantDeathWire.MaxDeathIdBytes + 1))
 				return UnitTestResult.Fail("Death packet allocated an oversized declared death id");
-			return UnitTestResult.Pass("Death packet wire and authority checks are enforced");
+			return UnitTestResult.Pass("Death packet wire checks are enforced");
 		}
 
 		[UnitTest(name: "Duplicant death pending is lifecycle-bound and bounded", category: "Networking")]

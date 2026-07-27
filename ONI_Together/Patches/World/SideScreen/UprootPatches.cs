@@ -28,28 +28,11 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession
-			    || MultiplayerSession.IsHost)
-				return true;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 			if (__instance.IsNullOrDestroyed()) return false;
 
 			Send(__instance);
 			return false;
-		}
-
-		public static void Postfix(Uprootable __instance)
-		{
-			using var _ = Profiler.Scope();
-
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession
-			    || !MultiplayerSession.IsHost || __instance.IsNullOrDestroyed())
-				return;
-#if DEBUG
-			if (UprootProfileRuntime.IsApplyingProfileMutation)
-				return;
-#endif
-
-			Send(__instance);
 		}
 
 		private static void Send(Uprootable uprootable)
@@ -69,8 +52,7 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 		}
 	}
 }

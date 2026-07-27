@@ -79,8 +79,6 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				VineBranchSync.Receive(this);
 		}
 
 		internal bool IsWireValid()
@@ -93,8 +91,6 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 			   BranchNumber >= 1 && BranchNumber <= 12 && ValidPosition(Position) &&
 			   ValidPercent(Growth) && ValidPercent(FruitGrowth) && ValidPercent(OldAge);
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		private static bool ValidPosition(Vector3 value)
 			=> ValidFinite(value.x) && ValidFinite(value.y) && ValidFinite(value.z) &&

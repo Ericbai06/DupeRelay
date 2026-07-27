@@ -26,23 +26,15 @@ namespace ONI_Together.Patches.World.SideScreen
     [HarmonyPatch(typeof(SingleEntityReceptacle), nameof(SingleEntityReceptacle.CreateOrder))]
 	public static class SingleEntityReceptacle_CreateOrder_Patch
 	{
-		public static bool Prefix()
-		{
-			return !MultiplayerSession.InSession || MultiplayerSession.IsHost
-			       || BuildingConfigPacket.IsApplyingPacket;
-		}
-
-		public static void Postfix(SingleEntityReceptacle __instance, Tag entityTag, Tag additionalFilterTag)
+		public static bool Prefix(SingleEntityReceptacle __instance, Tag entityTag, Tag additionalFilterTag)
 		{
 			using var _ = Profiler.Scope();
 
-            if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-			if (__instance.IsNullOrDestroyed()) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (__instance.IsNullOrDestroyed()) return false;
 
             var identity = __instance.gameObject.GetComponent<NetworkIdentity>();
-			if (!identity)
-				return;
+			if (!identity) return false;
 
 			var packet = new BuildingConfigPacket
 			{
@@ -55,31 +47,23 @@ namespace ONI_Together.Patches.World.SideScreen
 				SecondaryStringValue = additionalFilterTag.IsValid ? additionalFilterTag.Name : ""
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
         }
     }
 
 	[HarmonyPatch(typeof(SingleEntityReceptacle), nameof(SingleEntityReceptacle.CancelActiveRequest))]
 	public static class SingleEntityReceptacle_CancelActiveRequest_Patch
 	{
-		public static bool Prefix()
-		{
-			return !MultiplayerSession.InSession || MultiplayerSession.IsHost
-			       || BuildingConfigPacket.IsApplyingPacket;
-		}
-
-		public static void Postfix(SingleEntityReceptacle __instance)
+		public static bool Prefix(SingleEntityReceptacle __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-			if (__instance.IsNullOrDestroyed()) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (__instance.IsNullOrDestroyed()) return false;
 
             var identity = __instance.gameObject.GetComponent<NetworkIdentity>();
-			if (!identity)
-				return;
+			if (!identity) return false;
 
             var packet = new BuildingConfigPacket
 			{
@@ -90,8 +74,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-            if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
         }
     }
 }

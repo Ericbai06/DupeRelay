@@ -75,6 +75,19 @@ namespace ONI_Together.Networking
 
 		public static int Count => identities?.Count ?? 0;
 
+		internal static (int NextNetId, ulong NextAuthorityRevision)
+			CaptureDeterministicAllocatorState()
+			=> (nextAllocatedNetId, nextAuthorityRevision);
+
+		internal static void RestoreDeterministicAllocatorState(
+			int nextNetId, ulong authorityRevision)
+		{
+			if (nextNetId <= 0)
+				throw new ArgumentOutOfRangeException(nameof(nextNetId));
+			nextAllocatedNetId = nextNetId;
+			nextAuthorityRevision = authorityRevision;
+		}
+
 		internal static NetworkIdentity[] GetUnassignedLiveSnapshot()
 		{
 			return unassigned.Keys.Where(identity =>

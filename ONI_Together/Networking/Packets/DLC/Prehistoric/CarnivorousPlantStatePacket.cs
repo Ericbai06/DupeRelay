@@ -45,8 +45,6 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				CarnivorousPlantSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -59,7 +57,5 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 				: VictimNetId == 0 && LastConsumedPrefabId.Length == 0;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

@@ -27,7 +27,8 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 			// Handle single slider control
 			if (hash == NetworkingHash.ForConfigKey("Slider"))
 			{
-				var singleSlider = go.GetComponent<ISingleSliderControl>();
+				var singleSlider = go.GetComponent<ISingleSliderControl>() ??
+				                   go.GetSMI<ISingleSliderControl>();
 				if (singleSlider != null)
 				{
 					try
@@ -51,7 +52,8 @@ namespace ONI_Together.Networking.Packets.World.Handlers
 			// Handle indexed slider control
 			if (hash == NetworkingHash.ForConfigKey("SliderIndex") && packet.ConfigType == BuildingConfigType.SliderIndex)
 			{
-				var sliderControl = go.GetComponent<ISliderControl>();
+				var sliderControl = go.GetComponent<ISliderControl>() ??
+				                    go.GetSMI<ISliderControl>();
 				if (sliderControl != null)
 				{
 					try

@@ -90,9 +90,6 @@ namespace ONI_Together.DebugTools
 				if (TryParseNetworkBuildCommand(
 					    command, out string prefabId, out int cell, out string materialTag))
 					return ExecuteNetworkBuild(prefabId, cell, materialTag);
-				if (TryParseReadyReplayLoadCommand(
-					    command, out int frameCount, out int payloadBytes))
-					return ExecuteReadyReplayLoad(frameCount, payloadBytes);
 				if (TryParseSteamJoinCommand(command, out string lobbyCode))
 					return StartConfiguredSteamJoin(lobbyCode);
 				if (command?.StartsWith("steam-join", StringComparison.Ordinal) == true)
@@ -106,8 +103,6 @@ namespace ONI_Together.DebugTools
 					"join" => StartConfiguredLanJoin(),
 					"steam-host" => StartConfiguredSteamHost(),
 					"status" => GetIntegrationStatus(),
-					"checkpoint" => StartProductionCheckpoint(),
-					"hard-sync" => StartIntegrationHardSync(),
 					"pause" => PauseConfiguredHost(),
 					"soak" => SoakStateHashProbe.Start(),
 					"reconnect-evidence" => ArmReconnectEvidence(),

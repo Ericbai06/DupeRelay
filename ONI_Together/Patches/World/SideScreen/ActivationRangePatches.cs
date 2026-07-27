@@ -20,6 +20,13 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(ActiveRangeSideScreen), nameof(ActiveRangeSideScreen.SetTarget))]
 	public static class ActiveRangeSideScreen_SetTarget_Patch
 	{
+		internal static bool IsSettingTarget;
+
+		public static void Prefix()
+		{
+			IsSettingTarget = true;
+		}
+
 		public static void Postfix(ActiveRangeSideScreen __instance, GameObject new_target)
 		{
 			using var _ = Profiler.Scope();
@@ -45,6 +52,13 @@ namespace ONI_Together.Patches.World.SideScreen
 			__instance.RefreshTooltips();
 
 			DebugConsole.Log("[ActiveRangeSideScreen_SetTarget] Updated sliders and labels");
+			IsSettingTarget = false;
+		}
+
+		public static System.Exception Finalizer(System.Exception __exception)
+		{
+			IsSettingTarget = false;
+			return __exception;
 		}
 	}
 
@@ -54,12 +68,13 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(MassageTable), "ActivateValue", MethodType.Setter)]
 	public static class MassageTable_ActivateValue_Patch
 	{
-		public static void Postfix(MassageTable __instance, float value)
+		public static bool Prefix(MassageTable __instance, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
+			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+				return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -73,8 +88,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -84,12 +99,13 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(MassageTable), "DeactivateValue", MethodType.Setter)]
 	public static class MassageTable_DeactivateValue_Patch
 	{
-		public static void Postfix(MassageTable __instance, float value)
+		public static bool Prefix(MassageTable __instance, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
+			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+				return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -103,8 +119,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -116,12 +132,13 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(BatterySmart), "ActivateValue", MethodType.Setter)]
 	public static class BatterySmart_ActivateValue_Patch
 	{
-		public static void Postfix(BatterySmart __instance, float value)
+		public static bool Prefix(BatterySmart __instance, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
+			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+				return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -135,8 +152,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -146,12 +163,13 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(BatterySmart), "DeactivateValue", MethodType.Setter)]
 	public static class BatterySmart_DeactivateValue_Patch
 	{
-		public static void Postfix(BatterySmart __instance, float value)
+		public static bool Prefix(BatterySmart __instance, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
+			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+				return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -165,8 +183,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -180,12 +198,13 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(SmartReservoir), "ActivateValue", MethodType.Setter)]
 	public static class SmartReservoir_ActivateValue_Patch
 	{
-		public static void Postfix(SmartReservoir __instance, float value)
+		public static bool Prefix(SmartReservoir __instance, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
+			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+				return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -199,8 +218,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
@@ -210,12 +229,13 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(SmartReservoir), "DeactivateValue", MethodType.Setter)]
 	public static class SmartReservoir_DeactivateValue_Patch
 	{
-		public static void Postfix(SmartReservoir __instance, float value)
+		public static bool Prefix(SmartReservoir __instance, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
+			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+				return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -229,8 +249,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 

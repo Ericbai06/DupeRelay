@@ -172,19 +172,19 @@ namespace ONI_Together.DebugTools
 				return;
 			if (result == SoakKeyframeProgressResult.Invalid)
 			{
-				AbortAndHardSync("client sent invalid keyframe progress");
+				Abort("client sent invalid keyframe progress");
 				return;
 			}
 			_keyframeAcknowledgedEntries = progress.ReceivedEntries;
 			_keyframeLastProgressAt = Time.realtimeSinceStartup;
 			if (result == SoakKeyframeProgressResult.Advanced)
 			{
-				AbortAndHardSync("empty keyframe stream advanced unexpectedly");
+				Abort("empty keyframe stream advanced unexpectedly");
 				return;
 			}
 			if (!progress.ApplySucceeded)
 			{
-				AbortAndHardSync("client keyframe apply failed");
+				Abort("client keyframe apply failed");
 				return;
 			}
 			DebugConsole.Log($"[SoakHash][KEYFRAME_STREAM_COMPLETE] sample={_sampleId} " +
@@ -221,7 +221,7 @@ namespace ONI_Together.DebugTools
 				return;
 			if (result == SoakKeyframePageProgressResult.Invalid)
 			{
-				AbortAndHardSync("client sent invalid keyframe page progress");
+				Abort("client sent invalid keyframe page progress");
 				return;
 			}
 
@@ -264,7 +264,7 @@ namespace ONI_Together.DebugTools
 				return;
 			if (result == SoakKeyframeBatchProgressResult.Invalid)
 			{
-				AbortAndHardSync("client sent invalid keyframe batch progress");
+				Abort("client sent invalid keyframe batch progress");
 				return;
 			}
 			AdvanceAcceptedKeyframeBatch(progress);
@@ -311,7 +311,7 @@ namespace ONI_Together.DebugTools
 		{
 			if (!applySucceeded)
 			{
-				AbortAndHardSync("client keyframe apply failed");
+				Abort("client keyframe apply failed");
 				return;
 			}
 			DebugConsole.Log(
@@ -344,7 +344,7 @@ namespace ONI_Together.DebugTools
 			float now = Time.realtimeSinceStartup;
 			if (KeyframeProgressTimedOut(
 				    now - _keyframeLastProgressAt, now - _keyframeStreamStartedAt))
-				AbortAndHardSync("keyframe progress timeout");
+				Abort("keyframe progress timeout");
 		}
 
 		internal static bool KeyframeProgressTimedOut(

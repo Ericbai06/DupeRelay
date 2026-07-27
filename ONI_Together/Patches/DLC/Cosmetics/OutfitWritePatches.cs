@@ -115,14 +115,6 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 				PacketSender.SendToAllOtherPeers(new OutfitWriteRequestPacket(data));
 		}
 
-		internal static void SendState(ClothingOutfitTarget target)
-		{
-			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession || !MultiplayerSession.IsHost ||
-			    !TryCapture(target, out OutfitStateData data))
-				return;
-			PacketSender.SendToAllClients(new OutfitStatePacket(data));
-		}
-
 		private static bool TryIdentifyTarget(
 			ClothingOutfitTarget target,
 			out OutfitTargetKind targetKind,
@@ -183,13 +175,6 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 				PacketSender.SendToAllOtherPeers(new OutfitTemplateMutationRequestPacket(data));
 		}
 
-		internal static void SendState(OutfitTemplateMutationData data)
-		{
-			if (!CosmeticsSyncGuard.IsApplying && MultiplayerSession.IsHostInSession &&
-			    data?.IsWireValid() == true)
-				PacketSender.SendToAllClients(new OutfitTemplateMutationStatePacket(data));
-		}
-
 		private static void Apply(ClothingOutfitTarget target, OutfitTemplateMutationData data)
 		{
 			if (data.Kind == OutfitTemplateMutationKind.Rename)
@@ -216,16 +201,10 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 			ClothingOutfitUtility.OutfitType outfitType,
 			string[] items)
 		{
-			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession || MultiplayerSession.IsHost)
+			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession)
 				return true;
 			OutfitWriteSync.SendRequest(__instance, outfitType, items);
 			return false;
-		}
-
-		internal static void Postfix(ClothingOutfitTarget __instance)
-		{
-			if (MultiplayerSession.IsHost)
-				OutfitWriteSync.SendState(__instance);
 		}
 	}
 
@@ -244,15 +223,12 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 		{
 			__state = OutfitTemplateMutationPatchHelper.BuildState(
 				__instance, OutfitTemplateMutationKind.Rename, name);
-			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession || MultiplayerSession.IsHost)
+			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession)
 				return true;
 			if (__state?.Data != null)
 				OutfitTemplateMutationSync.SendRequest(__state.Data);
 			return false;
 		}
-
-		internal static void Postfix(OutfitTemplateMutationPatchState __state)
-			=> OutfitTemplateMutationSync.SendState(__state?.Data);
 	}
 
 	[HarmonyPatch(typeof(ClothingOutfitTarget), nameof(ClothingOutfitTarget.Delete))]
@@ -264,15 +240,12 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 		{
 			__state = OutfitTemplateMutationPatchHelper.BuildState(
 				__instance, OutfitTemplateMutationKind.Delete, "");
-			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession || MultiplayerSession.IsHost)
+			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession)
 				return true;
 			if (__state?.Data != null)
 				OutfitTemplateMutationSync.SendRequest(__state.Data);
 			return false;
 		}
-
-		internal static void Postfix(OutfitTemplateMutationPatchState __state)
-			=> OutfitTemplateMutationSync.SendState(__state?.Data);
 	}
 
 	internal static class OutfitTemplateMutationPatchHelper

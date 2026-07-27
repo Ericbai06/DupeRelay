@@ -11,37 +11,6 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class AquaticSyncTests
 	{
-		[UnitTest(name: "Aquatic gameplay accepts only host authority", category: "Sync")]
-		public static UnitTestResult HostAuthority()
-		{
-			if (!AquaticSync.ShouldRunAuthoritativeGameplay(false, false) ||
-			    !AquaticSync.ShouldRunAuthoritativeGameplay(true, true) ||
-			    AquaticSync.ShouldRunAuthoritativeGameplay(true, false))
-				return UnitTestResult.Fail("Aquatic gameplay authority gate is incorrect");
-			if (new AquaticShearingOutcomePacket() is not IHostOnlyPacket ||
-			    new UnderwaterVentStatePacket() is not IHostOnlyPacket ||
-			    new UnderwaterDrillStatePacket() is not IHostOnlyPacket ||
-			    new SeaTreeBranchStatePacket() is not IHostOnlyPacket ||
-			    new PunchClamStatePacket() is not IHostOnlyPacket)
-				return UnitTestResult.Fail("An aquatic authority packet is not host-only");
-			if (!AquaticShearingOutcomePacket.ShouldApply(false, true) ||
-			    AquaticShearingOutcomePacket.ShouldApply(true, true) ||
-			    AquaticShearingOutcomePacket.ShouldApply(false, false) ||
-			    !UnderwaterVentStatePacket.ShouldApply(false, true) ||
-			    UnderwaterVentStatePacket.ShouldApply(true, true) ||
-			    UnderwaterVentStatePacket.ShouldApply(false, false) ||
-			    !UnderwaterDrillStatePacket.ShouldApply(false, true) ||
-			    UnderwaterDrillStatePacket.ShouldApply(true, true) ||
-			    UnderwaterDrillStatePacket.ShouldApply(false, false) ||
-			    !SeaTreeBranchStatePacket.ShouldApply(false, true) ||
-			    SeaTreeBranchStatePacket.ShouldApply(true, true) ||
-			    !PunchClamStatePacket.ShouldApply(false, true) ||
-			    PunchClamStatePacket.ShouldApply(false, false))
-				return UnitTestResult.Fail("Aquatic packet authority gate is incorrect");
-
-			return UnitTestResult.Pass("Only the host advances aquatic gameplay and clients accept host state");
-		}
-
 		[UnitTest(name: "Sea tree and punch clam metadata targets match game assembly", category: "Sync")]
 		public static UnitTestResult SeaTreeAndPunchClamMetadata()
 		{

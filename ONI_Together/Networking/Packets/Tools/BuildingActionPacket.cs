@@ -17,7 +17,7 @@ namespace ONI_Together.Networking.Packets.Tools
 	}
 
 	public sealed class BuildingActionPacket : IPacket, IClientRelayable,
-		ISenderBoundRelay, IHostAuthoritativeRelay
+		ISenderBoundRelay
 	{
 		private static readonly Dictionary<int, ulong> ClientRevisions = [];
 		private static long _clientEpoch;
@@ -111,7 +111,7 @@ namespace ONI_Together.Networking.Packets.Tools
 		}
 
 		private bool IsValidClientRequest(DispatchContext context)
-			=> !context.SenderIsHost && context.IsVerifiedHostBroadcast
+			=> context.IsDeterministicCommand
 			   && context.SenderId == SenderId && Revision == 0
 			   && PacketHandler.IsCurrentDispatchContext(context)
 			   && IsCurrentLifecycle();

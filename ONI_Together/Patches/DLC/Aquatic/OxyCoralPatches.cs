@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.DLC.Aquatic;
 using UnityEngine;
 
@@ -58,12 +59,14 @@ namespace ONI_Together.Patches.DLC.Aquatic
 	[HarmonyPatch(typeof(OxyCoral.Instance), nameof(OxyCoral.Instance.ProduceOxygenUpdate), typeof(float))]
 	internal static class OxyCoralProduceOxygenPatch
 	{
-		internal static bool Prefix(OxyCoral.Instance __instance, float dt)
-		{
-			if (!MultiplayerSession.InSession)
-				return true;
-			if (MultiplayerSession.IsHost)
-				OxyCoralSync.ProduceAndBroadcast(__instance, dt);
+			internal static bool Prefix(OxyCoral.Instance __instance, float dt)
+			{
+				if (!MultiplayerSession.InSession)
+					return true;
+				if (DeterministicSimulation.IsSimulating)
+					return true;
+				if (MultiplayerSession.IsHost)
+					OxyCoralSync.ProduceAndBroadcast(__instance, dt);
 			return false;
 		}
 	}

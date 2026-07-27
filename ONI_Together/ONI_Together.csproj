@@ -11,7 +11,7 @@
 	<!-- Mod Info, used to generate yaml files on the fly -->
 	<PropertyGroup>
 		<ModName>ONI ONLINE</ModName>
-		<ModDescription>Independent host-authoritative multiplayer fork based on ONI Together.</ModDescription>
+		<ModDescription>Independent deterministic lockstep multiplayer fork based on ONI Together.</ModDescription>
 		<MinimumSupportedBuild>$(TargetGameVersion)</MinimumSupportedBuild>
 		<APIVersion>2</APIVersion>
 	</PropertyGroup>

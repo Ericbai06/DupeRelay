@@ -271,7 +271,8 @@ namespace ONI_Together.Patches.DLC.Bionic
 
 		private static void ScheduleRetry()
 		{
-			if (_retryScheduled || GameScheduler.Instance == null)
+			if (Networking.Determinism.DeterministicSimulation.Active
+			    || _retryScheduled || GameScheduler.Instance == null)
 				return;
 			_retryScheduled = true;
 			int generation = _retryGeneration;

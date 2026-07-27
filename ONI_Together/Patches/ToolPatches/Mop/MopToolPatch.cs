@@ -8,20 +8,21 @@ namespace ONI_Together.Patches.ToolPatches.Mop
 	[HarmonyPatch(typeof(MopTool), "OnDragTool")]
 	public static class MoptoolPatch
 	{
-		public static void Prefix(int cell, int distFromOrigin)
+		public static bool Prefix(int cell, int distFromOrigin)
 		{
 			using var _ = Profiler.Scope();
 
 			if (!MultiplayerSession.InSession)
-				return;
+				return true;
 
 			if (!Grid.IsValidCell(cell))
-				return;
+				return false;
 
 			if (MopToolPacket.ProcessingIncoming)
-				return;
+				return true;
 
 			PacketSender.SendToAllOtherPeers(new MopToolPacket { cell = cell, distFromOrigin = distFromOrigin });
+			return false;
 		}
 	}
 

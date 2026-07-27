@@ -15,12 +15,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	[HarmonyPatch(typeof(BottleEmptier), nameof(BottleEmptier.OnChangeAllowManualPumpingStationFetching))]
 	public static class BottleEmptier_ManualPump_Patch
 	{
-		public static void Postfix(BottleEmptier __instance)
+		public static bool Prefix(BottleEmptier __instance)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -30,24 +29,23 @@ namespace ONI_Together.Patches.World.SideScreen
 				NetId = identity.NetId,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("BottleEmptierAllowManualPump"),
-				Value = __instance.allowManualPumpingStationFetching ? 1f : 0f,
+				Value = __instance.allowManualPumpingStationFetching ? 0f : 1f,
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(Automatable), nameof(Automatable.SetAutomationOnly))]
 	public static class Automatable_SetAutomationOnly_Patch
 	{
-		public static void Postfix(Automatable __instance, bool only)
+		public static bool Prefix(Automatable __instance, bool only)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -61,22 +59,21 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Boolean
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[Automatable] Synced AutomationOnly={only} for {__instance.name}");
+			DebugConsole.Log($"[Automatable] Scheduled AutomationOnly={only} for {__instance.name}");
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(DirectionControl), nameof(DirectionControl.SetAllowedDirection))]
 	public static class DirectionControl_SetAllowedDirection_Patch
 	{
-		public static void Postfix(DirectionControl __instance, WorkableReactable.AllowedDirection new_direction)
+		public static bool Prefix(DirectionControl __instance, WorkableReactable.AllowedDirection new_direction)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -90,22 +87,21 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.Float
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
 
-			DebugConsole.Log($"[DirectionControl] Synced direction={new_direction} for {__instance.name}");
+			DebugConsole.Log($"[DirectionControl] Scheduled direction={new_direction} for {__instance.name}");
+			return false;
 		}
 	}
 
 	[HarmonyPatch(typeof(IceMachine), nameof(IceMachine.OnOptionSelected))]
 	public static class IceMachine_OnOptionSelected_Patch
 	{
-		public static void Postfix(IceMachine __instance, FewOptionSideScreen.IFewOptionSideScreen.Option option)
+		public static bool Prefix(IceMachine __instance, FewOptionSideScreen.IFewOptionSideScreen.Option option)
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
 
 			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
 			identity.RegisterIdentity();
@@ -119,8 +115,8 @@ namespace ONI_Together.Patches.World.SideScreen
 				ConfigType = BuildingConfigType.String
 			};
 
-			if (MultiplayerSession.IsHost) PacketSender.SendToAllClients(packet);
-			else PacketSender.SendToHost(packet);
+			BuildingConfigPacket.SubmitCommand(packet);
+			return false;
 		}
 	}
 }

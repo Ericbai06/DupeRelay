@@ -53,24 +53,6 @@ namespace ONI_Together.Networking.Components
 
 		public void OnPlantStateReceived(PlantGrowthStatePacket packet)
 		{
-			using var _ = Profiler.Scope();
-			if (MultiplayerSession.IsHost || Grid.WidthInCells == 0
-			    || !ShouldApplySnapshotRevision(_lastAppliedSnapshotRevision, packet.SnapshotRevision))
-				return;
-			try
-			{
-				IsApplyingState = true;
-				ApplyPlantSnapshot(packet);
-				_lastAppliedSnapshotRevision = packet.SnapshotRevision;
-			}
-			catch (System.Exception ex)
-			{
-				DebugConsole.LogError($"[PlantGrowthSyncer] Error in OnPlantStateReceived: {ex.Message}");
-			}
-			finally
-			{
-				IsApplyingState = false;
-			}
 		}
 
 		private void ApplyPlantSnapshot(PlantGrowthStatePacket packet)

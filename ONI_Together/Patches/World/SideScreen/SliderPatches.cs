@@ -1,58 +1,42 @@
 using HarmonyLib;
 using ONI_Together.Networking.Components;
-using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Shared.Profiling;
 using UnityEngine;
 using ONI_Together.DebugTools;
+using ONI_Together.Networking;
+using ONI_Together.Networking.Packets.World;
 
 namespace ONI_Together.Patches.World.SideScreen
 {
-	internal sealed class SliderUiBinding
+	internal sealed class SideScreenTarget
 	{
-		public KSlider Slider;
-		public KNumberInputField NumberInput;
-		public System.Action Release;
-		public System.Action EndEdit;
-
-		public void Unbind()
-		{
-			if (Slider != null && Release != null) Slider.onReleaseHandle -= Release;
-			if (NumberInput != null && EndEdit != null) NumberInput.onEndEdit -= EndEdit;
-		}
+		public GameObject GameObject;
 	}
 
-	[HarmonyPatch(typeof(SingleSliderSideScreen), "SetTarget")]
-	public static class SingleSliderSideScreen_SetTarget_Patch
+	[HarmonyPatch(typeof(SliderSet), "SetValue")]
+	public static class SliderSet_SetValue_Patch
 	{
-		private static readonly ConditionalWeakTable<SingleSliderSideScreen, List<SliderUiBinding>> Bindings = new();
+		private static readonly ConditionalWeakTable<SliderSet, SideScreenTarget> Targets = new();
 
-		public static void Postfix(SingleSliderSideScreen __instance, GameObject new_target)
+		internal static void Bind(SliderSet sliderSet, GameObject target)
+		{
+			Targets.Remove(sliderSet);
+			Targets.Add(sliderSet, new SideScreenTarget { GameObject = target });
+		}
+
+		internal static void Unbind(SliderSet sliderSet) => Targets.Remove(sliderSet);
+
+		public static bool Prefix(SliderSet __instance, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			ClearBindings(__instance);
-			if (new_target == null) return;
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (!Targets.TryGetValue(__instance, out SideScreenTarget target)) return true;
 
-			new_target.AddOrGet<NetworkIdentity>().RegisterIdentity();
-			var bindings = BindControls(__instance.sliderSets, new_target, SendSlider, SendInput);
-			Bindings.Add(__instance, bindings);
-		}
-
-		private static void SendSlider(GameObject target, KSlider slider, int index)
-		{
-			float value = slider.value;
-			if (ShouldRoundValue(target)) value = Mathf.Round(value);
-			Send(target, value, index);
-		}
-
-		private static void SendInput(GameObject target, KNumberInputField input, int index)
-		{
-			float value = input.currentValue;
-			if (ShouldRoundValue(target)) value = Mathf.Round(value);
-			Send(target, value, index);
+			if (ShouldRoundValue(target.GameObject)) value = Mathf.Round(value);
+			SideScreenSyncHelper.SyncSliderChange(target.GameObject, value, __instance.index);
+			return false;
 		}
 
 		private static bool ShouldRoundValue(GameObject target)
@@ -67,124 +51,83 @@ namespace ONI_Together.Patches.World.SideScreen
 			       || target.GetComponent<EnergyGenerator>() != null
 			       || target.GetComponent<SpaceHeater>() != null;
 		}
+	}
 
-		private static void Send(GameObject target, float value, int index)
+	[HarmonyPatch(typeof(SingleSliderSideScreen), "SetTarget")]
+	public static class SingleSliderSideScreen_SetTarget_Patch
+	{
+		public static void Prefix(SingleSliderSideScreen __instance)
 		{
-			if (target == null) return;
-			Component component = target.GetComponent<ISliderControl>() as Component
-			                      ?? target.GetComponent<ISingleSliderControl>() as Component;
-			if (component != null) SideScreenSyncHelper.SyncSliderChange(component, value, index);
+			foreach (SliderSet sliderSet in __instance.sliderSets)
+				SliderSet_SetValue_Patch.Unbind(sliderSet);
 		}
 
-		private static void ClearBindings(SingleSliderSideScreen screen)
+		public static void Postfix(SingleSliderSideScreen __instance, GameObject new_target)
 		{
-			if (!Bindings.TryGetValue(screen, out List<SliderUiBinding> bindings)) return;
-			foreach (SliderUiBinding binding in bindings) binding.Unbind();
-			Bindings.Remove(screen);
-		}
+			using var _ = Profiler.Scope();
 
-		internal static List<SliderUiBinding> BindControls(
-			IList sliderSets,
-			GameObject target,
-			System.Action<GameObject, KSlider, int> sliderAction,
-			System.Action<GameObject, KNumberInputField, int> inputAction)
-		{
-			var bindings = new List<SliderUiBinding>();
-			if (sliderSets == null) return bindings;
+			if (new_target == null) return;
 
-			for (int i = 0; i < sliderSets.Count; i++)
-			{
-				object sliderSet = sliderSets[i];
-				KSlider slider = Traverse.Create(sliderSet).Field("valueSlider").GetValue<KSlider>();
-				KNumberInputField input = Traverse.Create(sliderSet).Field("numberInput").GetValue<KNumberInputField>();
-				int index = i;
-				var binding = new SliderUiBinding { Slider = slider, NumberInput = input };
-				if (slider != null)
-				{
-					binding.Release = () => sliderAction(target, slider, index);
-					slider.onReleaseHandle += binding.Release;
-				}
-				if (input != null)
-				{
-					binding.EndEdit = () => inputAction(target, input, index);
-					input.onEndEdit += binding.EndEdit;
-				}
-				bindings.Add(binding);
-			}
-
-			return bindings;
+			new_target.AddOrGet<NetworkIdentity>().RegisterIdentity();
+			foreach (SliderSet sliderSet in __instance.sliderSets)
+				SliderSet_SetValue_Patch.Bind(sliderSet, new_target);
 		}
 	}
 
 	[HarmonyPatch(typeof(IntSliderSideScreen), "SetTarget")]
 	public static class IntSliderSideScreen_SetTarget_Patch
 	{
-		private static readonly ConditionalWeakTable<IntSliderSideScreen, List<SliderUiBinding>> Bindings = new();
+		public static void Prefix(IntSliderSideScreen __instance)
+		{
+			foreach (SliderSet sliderSet in __instance.sliderSets)
+				SliderSet_SetValue_Patch.Unbind(sliderSet);
+		}
 
 		public static void Postfix(IntSliderSideScreen __instance, GameObject new_target)
 		{
 			using var _ = Profiler.Scope();
 
-			ClearBindings(__instance);
 			if (new_target == null) return;
 
 			new_target.AddOrGet<NetworkIdentity>().RegisterIdentity();
-			var bindings = SingleSliderSideScreen_SetTarget_Patch.BindControls(
-				__instance.sliderSets,
-				new_target,
-				(target, slider, index) => Send(target, Mathf.Round(slider.value), index),
-				(target, input, index) => Send(target, Mathf.Round(input.currentValue), index));
-			Bindings.Add(__instance, bindings);
-		}
-
-		private static void Send(GameObject target, float value, int index)
-		{
-			Component component = target?.GetComponent<ISliderControl>() as Component
-			                      ?? target?.GetComponent<ISingleSliderControl>() as Component;
-			if (component != null) SideScreenSyncHelper.SyncSliderChange(component, value, index);
-		}
-
-		private static void ClearBindings(IntSliderSideScreen screen)
-		{
-			if (!Bindings.TryGetValue(screen, out List<SliderUiBinding> bindings)) return;
-			foreach (SliderUiBinding binding in bindings) binding.Unbind();
-			Bindings.Remove(screen);
+			foreach (SliderSet sliderSet in __instance.sliderSets)
+				SliderSet_SetValue_Patch.Bind(sliderSet, new_target);
 		}
 	}
 
 	[HarmonyPatch(typeof(SingleCheckboxSideScreen), nameof(SingleCheckboxSideScreen.SetTarget))]
 	public static class SingleCheckboxSideScreen_SetTarget_Patch
 	{
-		private sealed class Binding
-		{
-			public KToggle Toggle;
-			public System.Action<bool> Handler;
-		}
+		private static readonly ConditionalWeakTable<SingleCheckboxSideScreen, SideScreenTarget> Targets = new();
 
-		private static readonly ConditionalWeakTable<SingleCheckboxSideScreen, Binding> Bindings = new();
+		public static void Prefix(SingleCheckboxSideScreen __instance) => Targets.Remove(__instance);
 
 		public static void Postfix(SingleCheckboxSideScreen __instance, GameObject target)
 		{
 			using var _ = Profiler.Scope();
 
-			ClearBinding(__instance);
 			if (target == null) return;
 
 			target.AddOrGet<NetworkIdentity>().RegisterIdentity();
-			KToggle toggle = __instance.toggle;
-			if (toggle == null) return;
-
-			System.Action<bool> handler = value => SideScreenSyncHelper.SyncCheckboxChange(target, value);
-			toggle.onValueChanged += handler;
-			Bindings.Add(__instance, new Binding { Toggle = toggle, Handler = handler });
+			Targets.Remove(__instance);
+			Targets.Add(__instance, new SideScreenTarget { GameObject = target });
 		}
 
-		private static void ClearBinding(SingleCheckboxSideScreen screen)
+		internal static bool TryGetTarget(SingleCheckboxSideScreen screen, out SideScreenTarget target)
+			=> Targets.TryGetValue(screen, out target);
+	}
+
+	[HarmonyPatch(typeof(SingleCheckboxSideScreen), "OnValueChanged")]
+	public static class SingleCheckboxSideScreen_OnValueChanged_Patch
+	{
+		public static bool Prefix(SingleCheckboxSideScreen __instance, bool value)
 		{
-			if (!Bindings.TryGetValue(screen, out Binding binding)) return;
-			if (binding.Toggle != null && binding.Handler != null)
-				binding.Toggle.onValueChanged -= binding.Handler;
-			Bindings.Remove(screen);
+			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (!SingleCheckboxSideScreen_SetTarget_Patch.TryGetTarget(
+				    __instance, out SideScreenTarget target))
+				return true;
+			SideScreenSyncHelper.SyncCheckboxChange(target.GameObject, value);
+			return false;
 		}
 	}
 }

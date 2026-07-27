@@ -2,6 +2,7 @@ using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Social;
 using ONI_Together.Networking.Packets.World;
 using System.Collections.Generic;
@@ -14,7 +15,8 @@ namespace ONI_Together.Patches.GamePatches
 	{
 		internal static void Begin(out bool active)
 		{
-			active = MultiplayerSession.IsHostInSession;
+			active = DeterministicSimulation.Active ||
+			         MultiplayerSession.IsHostInSession;
 			if (active)
 				NetworkIdentity.BeginManagedSpawn();
 		}
@@ -56,7 +58,6 @@ namespace ONI_Together.Patches.GamePatches
 			using var _ = Profiler.Scope();
 
 			if (!MultiplayerSession.InSession) return;
-			if (!MultiplayerSession.IsHost) return;
 			if (__result == null) return;
 
 			try
@@ -66,6 +67,10 @@ namespace ONI_Together.Patches.GamePatches
 
 				ulong revision = ManagedDeliverScope.EnsureLifecycle(identity);
 				if (identity.NetId == 0 || revision == 0)
+					return;
+				if (DeterministicSimulation.Active)
+					return;
+				if (!MultiplayerSession.IsHost)
 					return;
 				// Send EntitySpawnPacket to clients
 				var packet = new TelepadEntitySpawnPacket
@@ -102,7 +107,6 @@ namespace ONI_Together.Patches.GamePatches
 			using var _ = Profiler.Scope();
 
 			if (!MultiplayerSession.InSession) return;
-			if (!MultiplayerSession.IsHost) return;
 			if (__result == null) return;
 
 			try
@@ -112,6 +116,10 @@ namespace ONI_Together.Patches.GamePatches
 
 				ulong revision = ManagedDeliverScope.EnsureLifecycle(identity);
 				if (identity.NetId == 0 || revision == 0)
+					return;
+				if (DeterministicSimulation.Active)
+					return;
+				if (!MultiplayerSession.IsHost)
 					return;
 
 				// Send EntitySpawnPacket to clients

@@ -25,12 +25,12 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldAccept(MultiplayerSession.IsHost, PacketHandler.CurrentContext))
+			if (ShouldAccept(PacketHandler.CurrentContext))
 				TemporalTearSync.TryFire(OpenerNetId);
 		}
 
-		internal static bool ShouldAccept(bool localIsHost, DispatchContext context)
-			=> localIsHost && !context.SenderIsHost && context.IsVerifiedHostBroadcast;
+		internal static bool ShouldAccept(DispatchContext context)
+			=> context.IsDeterministicCommand;
 	}
 
 	public sealed class TemporalTearStatePacket : IPacket, IHostOnlyPacket
@@ -62,8 +62,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!MultiplayerSession.IsHost && PacketHandler.CurrentContext.SenderIsHost)
-				TemporalTearSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()

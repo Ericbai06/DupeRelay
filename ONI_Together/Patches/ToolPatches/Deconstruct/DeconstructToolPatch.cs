@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Tools;
 using ONI_Together.Networking.Packets.Tools.Deconstruct;
@@ -19,23 +20,17 @@ namespace ONI_Together.Patches.ToolPatches.Deconstruct
 			if (!MultiplayerSession.InSession || DragToolPacket.ProcessingIncoming)
 				return true;
 
-			if (MultiplayerSession.IsClient)
-			{
-				DeconstructPacket packet = DeconstructPacket.CreateLocal(cell, distFromOrigin);
-				PacketSender.SendToAllOtherPeers(packet);
+			DeconstructPacket packet = DeconstructPacket.CreateLocal(cell, distFromOrigin);
+			PacketSender.SendToAllOtherPeers(packet);
 #if DEBUG
-				packet.LogOriginalBlocked("sync:cf4cb1fd5a23fdf78e8e377f");
+			packet.LogOriginalBlocked("sync:cf4cb1fd5a23fdf78e8e377f");
 #endif
-				return false;
-			}
-
-			ProcessingLocalDrag = true;
-			return true;
+			return false;
 		}
 
 		public static void Postfix(int cell, int distFromOrigin)
 		{
-			if (!ProcessingLocalDrag)
+			if (DeterministicSimulation.Active || !ProcessingLocalDrag)
 				return;
 			ProcessingLocalDrag = false;
 			DeconstructPacket packet = DeconstructPacket.CreateLocal(cell, distFromOrigin);

@@ -1,6 +1,8 @@
 ﻿using ONI_Together.DebugTools;
 using ONI_Together.Misc.World;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Determinism;
+using ONI_Together.Networking.Packets.Core;
 using System.Collections.Generic;
 using System.IO;
 using Shared.Profiling;
@@ -14,6 +16,7 @@ namespace ONI_Together.Networking.Packets.World
 		internal const PacketSendMode BaselinePartSendMode = PacketSendMode.ReliableImmediate;
 		private static int _rejectedPackets;
 		private static readonly Dictionary<ulong, ActiveTransfer> ActiveTransfers = new();
+		private static readonly Dictionary<ulong, long> DeferredTransfers = new();
 		public ulong SenderId;
 		public long SnapshotGeneration;
 
@@ -63,16 +66,43 @@ namespace ONI_Together.Networking.Packets.World
 				return;
 			}
 
-			// Immediately send full world data back to the requester.
-			if (!SendWorldData(SenderId, SnapshotGeneration))
+			if (DeterministicBaselineReadiness.IsBusy)
 			{
-				DebugConsole.LogError(
-					$"[WorldDataRequestPacket] Failed world baseline for {SenderId}; aborting sync");
-				ReadyManager.AbortSyncBarrier(SenderId);
-				if (MultiplayerSession.ConnectedPlayers.TryGetValue(SenderId, out MultiplayerPlayer player))
-					player.CompleteSaveTransfer();
-				NetworkConfig.TransportServer?.KickClient(SenderId);
+				DeferredTransfers[SenderId] = SnapshotGeneration;
+				DebugConsole.Log(
+					$"[WorldDataRequestPacket] Deferred baseline {SnapshotGeneration} " +
+					$"for {SenderId} until deterministic gameplay is quiescent");
+				return;
 			}
+			if (!SendOrAbort(SenderId, SnapshotGeneration))
+				return;
+		}
+
+		internal static void SendDeferredReady()
+		{
+			if (!MultiplayerSession.IsTransportHost
+			    || DeterministicBaselineReadiness.IsBusy)
+				return;
+			foreach (KeyValuePair<ulong, long> entry in
+			         new Dictionary<ulong, long>(DeferredTransfers))
+			{
+				DeferredTransfers.Remove(entry.Key);
+				SendOrAbort(entry.Key, entry.Value);
+			}
+		}
+
+		private static bool SendOrAbort(ulong target, long generation)
+		{
+			if (SendWorldData(target, generation))
+				return true;
+			DebugConsole.LogError(
+				$"[WorldDataRequestPacket] Failed world baseline for {target}; aborting sync");
+			ReadyManager.AbortSyncBarrier(target);
+			if (MultiplayerSession.ConnectedPlayers.TryGetValue(
+				    target, out MultiplayerPlayer player))
+				player.CompleteSaveTransfer();
+			NetworkConfig.TransportServer?.KickClient(target);
+			return false;
 		}
 
 		public static bool SendWorldData(ulong target, long snapshotGeneration)
@@ -88,6 +118,16 @@ namespace ONI_Together.Networking.Packets.World
 			}
 			if (!ResearchSyncCoordinator.SendBaselineSnapshot(target))
 				return false;
+			DeterministicBaseline baseline = DeterministicSimulation.CaptureBaseline();
+			DeterministicSimulation.RegisterClientBaselineTick(target, baseline.Tick);
+			if (!PacketSender.SendToPlayer(
+				    target,
+				    DeterministicBaselinePacket.Create(snapshotGeneration, baseline),
+				    PacketSendMode.ReliableImmediate))
+			{
+				DeterministicSimulation.ForgetClientTick(target);
+				return false;
+			}
 
 			DebugConsole.Log($"[WorldDataRequestPacket] Sending world data to {target}");
 			WorldUpdateBatcher.Flush();
@@ -111,7 +151,10 @@ namespace ONI_Together.Networking.Packets.World
 				worldUpdateForegroundBaseline, worldUpdateRevisionBaseline,
 				worldUpdateRepairSequenceBaseline);
 			if (packets.Count == 0)
+			{
+				DeterministicSimulation.ForgetClientTick(target);
 				return false;
+			}
 			var transfer = new ActiveTransfer
 			{
 				Generation = snapshotGeneration,
@@ -122,6 +165,7 @@ namespace ONI_Together.Networking.Packets.World
 			if (!TrySendAvailable(target, transfer))
 			{
 				ActiveTransfers.Remove(target);
+				DeterministicSimulation.ForgetClientTick(target);
 				return false;
 			}
 			DebugConsole.Log(
@@ -167,11 +211,16 @@ namespace ONI_Together.Networking.Packets.World
 		}
 
 		internal static void CancelTransfer(ulong target)
-			=> ActiveTransfers.Remove(target);
+		{
+			ActiveTransfers.Remove(target);
+			DeferredTransfers.Remove(target);
+			DeterministicSimulation.ForgetClientTick(target);
+		}
 
 		internal static void ResetSessionState()
 		{
 			ActiveTransfers.Clear();
+			DeferredTransfers.Clear();
 			_rejectedPackets = 0;
 			WorldDataPacket.ResetSessionState();
 		}

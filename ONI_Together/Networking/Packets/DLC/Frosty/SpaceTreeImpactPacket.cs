@@ -66,10 +66,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 
 		public void OnDispatched()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost) ||
-			    !TryClaimSequence(CometNetId, Sequence))
-				return;
-			SpaceTreeSeededCometSync.Apply(this);
 		}
 
 		internal bool IsWireValid()
@@ -87,9 +83,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 			}
 			return TreeImpactCell == -1 || Cells.Contains(TreeImpactCell);
 		}
-
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal static bool TryClaimSequence(int cometNetId, int candidate)
 		{

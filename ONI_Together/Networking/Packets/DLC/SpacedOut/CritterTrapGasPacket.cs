@@ -52,10 +52,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (!ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost) ||
-			    !TryClaimSequence(PlantNetId, Sequence))
-				return;
-			CritterTrapGasSync.Apply(this);
 		}
 
 		internal bool IsWireValid()
@@ -64,8 +60,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			   ValidFinite(Temperature) && Temperature >= 0f && Temperature <= 10_000f &&
 			   DiseaseCount >= 0;
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		internal static bool TryClaimSequence(int plantNetId, int candidate)
 		{

@@ -19,7 +19,7 @@ namespace ONI_Together.Patches.World
 		[HarmonyPatch(typeof(LogicSwitch), "Toggle")]
 		public static class LogicSwitchTogglePatch
 		{
-			public static void Postfix(LogicSwitch __instance)
+			public static bool Prefix(LogicSwitch __instance)
 			{
 				using var _ = Profiler.Scope();
 
@@ -27,24 +27,24 @@ namespace ONI_Together.Patches.World
 				{
 #if DEBUG
 					if (BuildingConfigProfileRuntime.IsApplyingProfileToggle)
-						return;
+						return true;
 #endif
 					DebugConsole.Log($"[LogicSwitch] Toggle Postfix called on {__instance?.name ?? "null"}");
 
 					if (IgnoreEvents)
 					{
 						DebugConsole.Log($"[LogicSwitch] Ignoring sync - IsApplyingPacket=true");
-						return;
+						return true;
 					}
 					if (!MultiplayerSession.InSession)
 					{
 						DebugConsole.Log($"[LogicSwitch] Not in session, skipping");
-						return;
+						return true;
 					}
 
 					// Read the current state after toggle was applied
 					// Use Traverse to access the protected/private switchedOn field
-					bool switchedOn = Traverse.Create(__instance).Field("switchedOn").GetValue<bool>();
+					bool switchedOn = !Traverse.Create(__instance).Field("switchedOn").GetValue<bool>();
 					DebugConsole.Log($"[LogicSwitch] switchedOn = {switchedOn}");
 
 					var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
@@ -61,14 +61,13 @@ namespace ONI_Together.Patches.World
 
 					DebugConsole.Log($"[LogicSwitch] Sending state={switchedOn} for {__instance.name} (NetId={identity.NetId})");
 
-					if (MultiplayerSession.IsHost)
-						PacketSender.SendToAllClients(packet);
-					else
-						PacketSender.SendToHost(packet);
+					BuildingConfigPacket.SubmitCommand(packet);
+					return false;
 				}
 				catch (System.Exception ex)
 				{
 					DebugConsole.Log($"[LogicSwitch] ERROR in Postfix: {ex.Message}");
+					return false;
 				}
 			}
 		}
@@ -77,12 +76,12 @@ namespace ONI_Together.Patches.World
 		[HarmonyPatch(typeof(Valve), "ChangeFlow")]
 		public static class ValvePatch
 		{
-			public static void Postfix(Valve __instance, float amount)
+			public static bool Prefix(Valve __instance, float amount)
 			{
 				using var _ = Profiler.Scope();
 
-				if (IgnoreEvents) return;
-				SyncBuildingConfig(__instance, "Rate", amount);
+				if (IgnoreEvents || !MultiplayerSession.InSession) return true;
+				return !SyncBuildingConfig(__instance, "Rate", amount);
 			}
 		}
 
@@ -99,12 +98,12 @@ namespace ONI_Together.Patches.World
 		*/
 
 		// Helper
-		private static void SyncBuildingConfig(Component component, string configId, float value)
+		private static bool SyncBuildingConfig(
+			Component component, string configId, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			if (component == null) return;
-			if (!MultiplayerSession.InSession) return;
+			if (component == null || !MultiplayerSession.InSession) return false;
 
 			// Get NetId
 			int netId = -1;
@@ -132,15 +131,9 @@ namespace ONI_Together.Patches.World
 
 				// If Host, broadcast to all.
 				// If Client, send to Host.
-				if (MultiplayerSession.IsHost)
-				{
-					PacketSender.SendToAllClients(packet);
-				}
-				else
-				{
-					PacketSender.SendToHost(packet);
-				}
+				return BuildingConfigPacket.SubmitCommand(packet);
 			}
+			return false;
 		}
 	}
 }

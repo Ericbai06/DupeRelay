@@ -88,14 +88,13 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("Priority request wire is v10-only and bounds every authority field");
 		}
 
-		[UnitTest(name: "Priority requests use MustExecute host-authoritative relay", category: "Sync")]
+		[UnitTest(name: "Priority requests use MustExecute deterministic command submission", category: "Sync")]
 		public static UnitTestResult MustExecuteAuthorityMarkers()
 		{
 			PrioritizeTargetRequestPacket request = Request();
 			if (request is not IClientRelayable || request is not ISenderBoundRelay
-			    || request is not IHostAuthoritativeRelay
 			    || ((ISenderBoundRelay)request).RelaySenderId != request.SenderId)
-				return UnitTestResult.Fail("Priority request is not sender-bound host-authoritative relay input");
+				return UnitTestResult.Fail("Priority request is not sender-bound deterministic command input");
 			MethodInfo domainMethod = Method(typeof(HostBroadcastPacket), "GetRelayDomain");
 			object domain = domainMethod?.Invoke(null, new object[] { request });
 			HostBroadcastPacket.ResetClientRequestSequences();
@@ -104,8 +103,8 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool valid = domain?.ToString() == "MustExecute"
 			             && first.RequestId == 1 && second.RequestId == 2;
 			HostBroadcastPacket.ResetClientRequestSequences();
-			return valid
-				? UnitTestResult.Pass("Priority requests execute in one reliable ordered command domain")
+			return valid && HostBroadcastPacket.IsDeterministicCommand(request)
+				? UnitTestResult.Pass("Priority requests enter one reliable ordered deterministic command domain")
 				: UnitTestResult.Fail("Priority request used latest-state relay or a non-monotonic command sequence");
 		}
 
@@ -222,23 +221,6 @@ namespace ONI_Together.DebugTools.UnitTests
 			return bounded && SerializeRejects(packet) && routed
 				? UnitTestResult.Pass("Periodic priority repair is 64-entry bulk state sent only to viewers")
 				: UnitTestResult.Fail("Priority repair exceeded bounds or escaped viewport targeting");
-		}
-
-		[UnitTest(name: "Priority clients never originate authoritative state", category: "Sync")]
-		public static UnitTestResult ClientHasNoAuthoritativeSource()
-		{
-			MethodInfo client = Method(typeof(UserMenuPriorityPatch), nameof(UserMenuPriorityPatch.Prefix));
-			MethodInfo host = Method(typeof(PrioritizablePatch), nameof(PrioritizablePatch.Postfix));
-			bool requestOnly = Calls(client, typeof(PrioritizeTargetRequestPacket), "TryCreateClientRequest")
-			                   && Calls(client, typeof(PacketSender), nameof(PacketSender.SendToAllOtherPeers))
-			                   && !Calls(client, typeof(Prioritizable), "SetMasterPriority");
-			bool hostSource = Calls(host, typeof(PrioritizeStatePacket), "PublishHostMutation");
-			bool stateGate = PrioritizeStatePacket.ShouldApply(false, true)
-			                 && !PrioritizeStatePacket.ShouldApply(true, true)
-			                 && !PrioritizeStatePacket.ShouldApply(false, false);
-			return requestOnly && hostSource && stateGate
-				? UnitTestResult.Pass("Clients emit requests; only host mutation and host state are authoritative")
-				: UnitTestResult.Fail("A client path can originate or apply non-host priority authority");
 		}
 
 		[UnitTest(name: "Priority lifecycle cuts reset revision trackers", category: "Sync")]

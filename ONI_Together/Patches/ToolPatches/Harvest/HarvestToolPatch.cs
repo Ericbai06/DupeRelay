@@ -8,16 +8,17 @@ namespace ONI_Together.Patches.ToolPatches.Harvest;
 [HarmonyPatch(typeof(HarvestTool), nameof(HarvestTool.OnDragTool))]
 public class HarvestToolPatch
 {
-    private static void Postfix(int cell, int distFromOrigin)
+    private static bool Prefix(int cell, int distFromOrigin)
     {
         using var _ = Profiler.Scope();
 
         if (!MultiplayerSession.InSession)
-            return;
+            return true;
 
         if (HarvestToolPacket.ProcessingIncoming)
-            return;
+            return true;
 
         PacketSender.SendToAllOtherPeers(new HarvestToolPacket { cell = cell, distFromOrigin = distFromOrigin });
+        return false;
     }
 }

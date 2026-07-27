@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using ONI_Together.DebugTools;
 using ONI_Together.Misc.World;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using Shared.Profiling;
 
@@ -249,6 +250,8 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			failure = null;
 			if (_lifecycleCollector != null && _lifecycleCollector.IsComplete
+			    && DeterministicSimulation.RequestBaselineFlush(
+				    SnapshotGeneration, RejectGridBaseline)
 			    && SnapshotGridObservation.TryObserve(
 				    SnapshotGeneration,
 				    Math.Max(MinimumObservationTimeoutSeconds, Configuration.Instance.Client.TimeoutSeconds),
@@ -298,6 +301,7 @@ namespace ONI_Together.Networking.Packets.World
 
 		private static void ResetSnapshotProgress()
 		{
+			DeterministicSimulation.CancelBaselineFlush();
 			SnapshotGridObservation.Cancel();
 			Reorder.Reset();
 			_appliedThroughChunk = -1;

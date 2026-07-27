@@ -48,8 +48,6 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				PlantMutationSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -65,7 +63,5 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			return true;
 		}
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }

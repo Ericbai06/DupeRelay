@@ -96,8 +96,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				IceKettleSync.TryApply(this);
 		}
 
 		internal bool IsWireValid()
@@ -110,9 +108,6 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 			var ids = new HashSet<int>();
 			return AddIds(ids, FuelStorage) && AddIds(ids, KettleStorage) && AddIds(ids, OutputStorage);
 		}
-
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 
 		private static bool AddIds(HashSet<int> ids, IceKettleStorageState storage)
 		{
@@ -195,14 +190,10 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 
 		public void OnDispatched()
 		{
-			if (ShouldApply(MultiplayerSession.IsHost, PacketHandler.CurrentContext.SenderIsHost))
-				IceKettleSync.TryApplyExhaust(this);
 		}
 
 		internal bool IsWireValid()
 			=> TargetNetId != 0 && Exhaust != null && Exhaust.IsWireValid();
 
-		internal static bool ShouldApply(bool localIsHost, bool senderIsHost)
-			=> !localIsHost && senderIsHost;
 	}
 }
