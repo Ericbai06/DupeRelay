@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using ONI_Together.DebugTools;
 using ONI_Together.Networking.Components;
@@ -9,6 +10,25 @@ namespace ONI_Together.Networking.Determinism
 {
 	internal static class DeterministicEntityRegistry
 	{
+		internal readonly struct LocalEntityDescriptor
+		{
+			internal readonly string StableRootKey;
+			internal readonly int NetId;
+			internal readonly int PrefabHash;
+			internal readonly int WorldId;
+			internal readonly int Cell;
+
+			internal LocalEntityDescriptor(
+				string stableRootKey, int netId, int prefabHash, int worldId, int cell)
+			{
+				StableRootKey = stableRootKey;
+				NetId = netId;
+				PrefabHash = prefabHash;
+				WorldId = worldId;
+				Cell = cell;
+			}
+		}
+
 		internal static int StablePrefabHash(GameObject gameObject)
 			=> gameObject == null
 				? 0
@@ -67,21 +87,51 @@ namespace ONI_Together.Networking.Determinism
 			if (manifest == null)
 				return false;
 			List<SaveLoadRoot> roots = GetLiveRoots().ToList();
-			if (manifest.Count != roots.Count)
-				return false;
-			var localByKey = new Dictionary<string, SaveLoadRoot>(StringComparer.Ordinal);
+			var descriptors = new List<LocalEntityDescriptor>(roots.Count);
 			foreach (SaveLoadRoot root in roots)
-				if (!localByKey.TryAdd(CreateStableKey(root), root))
+				if (!TryCreateLocalDescriptor(root, out LocalEntityDescriptor descriptor))
 					return false;
-			var expectedIds = new HashSet<int>();
+				else
+					descriptors.Add(descriptor);
+			if (!TryResolveManifestDescriptors(
+				    descriptors, manifest, out int[] localIndices))
+				return false;
 			resolved = new List<(SaveLoadRoot Root, int NetId)>(manifest.Count);
-			foreach (DeterministicEntityManifestEntry entry in manifest)
+			for (int index = 0; index < manifest.Count; index++)
+				resolved.Add((roots[localIndices[index]], manifest[index].NetId));
+			return true;
+		}
+
+		internal static bool TryResolveManifestDescriptors(
+			IReadOnlyList<LocalEntityDescriptor> locals,
+			IReadOnlyList<DeterministicEntityManifestEntry> manifest,
+			out int[] localIndices)
+		{
+			localIndices = null;
+			if (locals == null || manifest == null || locals.Count != manifest.Count)
+				return false;
+			var localByKey =
+				new Dictionary<string, (LocalEntityDescriptor Descriptor, int Index)>(
+					StringComparer.Ordinal);
+			for (int index = 0; index < locals.Count; index++)
 			{
-				if (!entry.IsValid || !expectedIds.Add(entry.NetId)
-				    || !localByKey.Remove(entry.StableRootKey, out SaveLoadRoot root)
-				    || !Matches(entry, root))
+				LocalEntityDescriptor local = locals[index];
+				if (!IsValid(local)
+				    || !localByKey.TryAdd(local.StableRootKey, (local, index)))
 					return false;
-				resolved.Add((root, entry.NetId));
+			}
+			var expectedIds = new HashSet<int>();
+			localIndices = new int[manifest.Count];
+			for (int index = 0; index < manifest.Count; index++)
+			{
+				DeterministicEntityManifestEntry entry = manifest[index];
+				if (!entry.IsValid || !expectedIds.Add(entry.NetId)
+				    || !localByKey.Remove(
+					    entry.StableRootKey,
+					    out (LocalEntityDescriptor Descriptor, int Index) local)
+				    || !Matches(entry, local.Descriptor))
+					return false;
+				localIndices[index] = local.Index;
 			}
 			return localByKey.Count == 0;
 		}
@@ -93,32 +143,79 @@ namespace ONI_Together.Networking.Determinism
 			bindings = new List<(NetworkIdentity Identity, int NetId)>(resolved.Count);
 			foreach ((SaveLoadRoot root, int netId) in resolved)
 			{
-				NetworkIdentity identity =
-					NetworkIdentity.EnsurePersistentPrefabIdentity(root.gameObject);
-				if (identity == null || identity.IsUnavailableForBinding)
+				NetworkIdentity identity = root.GetComponent<NetworkIdentity>();
+				if (identity == null || identity.IsUnavailableForBinding
+				    || identity.NetId != netId)
+					return false;
+				if (NetworkIdentityRegistry.TryGetBindingOwner(
+					    netId, out NetworkIdentity owner)
+				    && !ReferenceEquals(owner, identity))
 					return false;
 				bindings.Add((identity, netId));
 			}
-			var localIdentities = new HashSet<NetworkIdentity>(
-				bindings.Select(binding => binding.Identity));
-			foreach ((NetworkIdentity _, int netId) in bindings)
-				if (NetworkIdentityRegistry.TryGet(netId, out NetworkIdentity owner)
-				    && !localIdentities.Contains(owner))
-					return false;
 			return true;
 		}
 
 		private static bool ApplyBindings(
 			IReadOnlyList<(NetworkIdentity Identity, int NetId)> bindings)
+			=> ApplyBindingsTransaction(
+				bindings, static (identity, netId) => identity.OverrideNetId(netId));
+
+		internal static bool ApplyBindingsTransaction(
+			IReadOnlyList<(NetworkIdentity Identity, int NetId)> bindings,
+			Func<NetworkIdentity, int, bool> bind)
+		{
+			if (!CanApplyBindings(bindings, bind))
+				return false;
+			NetworkIdentityRegistry.BindingTransactionSnapshot snapshot =
+				NetworkIdentityRegistry.CaptureBindingTransaction(bindings);
+			try
+			{
+				if (ApplyBindingMutations(bindings, bind)
+				    && bindings.All(binding => NetworkIdentityRegistry.IsRegistered(
+					    binding.Identity, binding.NetId)))
+					return true;
+			}
+			catch
+			{
+				NetworkIdentityRegistry.RestoreBindingTransaction(snapshot);
+				throw;
+			}
+			NetworkIdentityRegistry.RestoreBindingTransaction(snapshot);
+			return false;
+		}
+
+		private static bool CanApplyBindings(
+			IReadOnlyList<(NetworkIdentity Identity, int NetId)> bindings,
+			Func<NetworkIdentity, int, bool> bind)
+		{
+			if (bindings == null || bind == null)
+				return false;
+			var identities = new HashSet<NetworkIdentity>();
+			var netIds = new HashSet<int>();
+			foreach ((NetworkIdentity identity, int netId) in bindings)
+				if (identity == null || identity.IsUnavailableForBinding || netId == 0
+				    || identity.NetId == 0
+				    || identity.NetId != netId
+				    || !identities.Add(identity) || !netIds.Add(netId))
+					return false;
+			return bindings.All(binding =>
+				!NetworkIdentityRegistry.TryGetBindingOwner(
+					binding.NetId, out NetworkIdentity owner)
+				|| ReferenceEquals(owner, binding.Identity));
+		}
+
+		private static bool ApplyBindingMutations(
+			IReadOnlyList<(NetworkIdentity Identity, int NetId)> bindings,
+			Func<NetworkIdentity, int, bool> bind)
 		{
 			foreach ((NetworkIdentity identity, int _) in bindings)
 				if (identity.NetId != 0)
 					NetworkIdentityRegistry.Unregister(identity, identity.NetId);
 			foreach ((NetworkIdentity identity, int netId) in bindings)
-				if (!identity.OverrideNetId(netId))
+				if (!bind(identity, netId))
 					return false;
-			return bindings.All(binding =>
-				NetworkIdentityRegistry.IsRegistered(binding.Identity, binding.NetId));
+			return true;
 		}
 
 		internal static bool ValidateAll()
@@ -175,36 +272,45 @@ namespace ONI_Together.Networking.Determinism
 				Grid.PosToCell(gameObject.transform.position));
 		}
 
-		private static bool Matches(
-			DeterministicEntityManifestEntry entry, SaveLoadRoot root)
+		private static bool TryCreateLocalDescriptor(
+			SaveLoadRoot root, out LocalEntityDescriptor descriptor)
 		{
 			GameObject gameObject = root.gameObject;
-			return entry.PrefabHash == StablePrefabHash(gameObject)
-			       && entry.WorldId == gameObject.GetMyWorldId()
-			       && entry.Cell == Grid.PosToCell(gameObject.transform.position);
+			NetworkIdentity identity = root.GetComponent<NetworkIdentity>();
+			descriptor = identity == null
+				? default
+				: new LocalEntityDescriptor(
+					StableKeyForNetId(identity.NetId), identity.NetId,
+					StablePrefabHash(gameObject), gameObject.GetMyWorldId(),
+					Grid.PosToCell(gameObject.transform.position));
+			return identity != null && identity.NetId != 0;
 		}
 
 		internal static string CreateStableKey(SaveLoadRoot root)
 		{
-			GameObject gameObject = root.gameObject;
-			Vector3 position = gameObject.transform.position;
-			return string.Join("|",
-				gameObject.GetMyWorldId().ToString("D8"),
-				Grid.PosToCell(position).ToString("D10"),
-				StablePrefabHash(gameObject).ToString("X8"),
-				FloatBits(position.x), FloatBits(position.y), FloatBits(position.z),
-				CreateHierarchyPath(gameObject.transform));
+			NetworkIdentity identity = root?.GetComponent<NetworkIdentity>();
+			return identity == null || identity.NetId == 0
+				? string.Empty
+				: StableKeyForNetId(identity.NetId);
 		}
 
-		private static string CreateHierarchyPath(Transform transform)
-		{
-			var segments = new Stack<string>();
-			for (Transform current = transform; current != null; current = current.parent)
-				segments.Push($"{current.GetSiblingIndex():D6}:{current.name}");
-			return string.Join("/", segments);
-		}
+		internal static string StableKeyForNetId(int netId)
+			=> netId == 0
+				? string.Empty
+				: "net:" + netId.ToString(CultureInfo.InvariantCulture);
 
-		private static string FloatBits(float value)
-			=> BitConverter.ToInt32(BitConverter.GetBytes(value), 0).ToString("X8");
+		private static bool IsValid(LocalEntityDescriptor local)
+			=> local.NetId != 0 && local.PrefabHash != 0 && local.WorldId >= -1
+			   && local.Cell >= Grid.InvalidCell
+			   && string.Equals(
+				   local.StableRootKey, StableKeyForNetId(local.NetId),
+				   StringComparison.Ordinal);
+
+		private static bool Matches(
+			DeterministicEntityManifestEntry entry, LocalEntityDescriptor local)
+			=> entry.NetId == local.NetId
+			   && entry.PrefabHash == local.PrefabHash
+			   && entry.WorldId == local.WorldId
+			   && entry.Cell == local.Cell;
 	}
 }

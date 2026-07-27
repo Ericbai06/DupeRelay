@@ -239,12 +239,15 @@ internal static class LegacyGameplayAuthorityContractTests
 		string packet = Read(root, "Networking/Packets/Core/DeterministicBaselinePacket.cs");
 		string simulation = Read(root, "Networking/Determinism/DeterministicSimulation.cs");
 		string persistence = Read(root, "Networking/Determinism/DeterministicSimulation.Persistence.cs");
-		True(registry.Contains("OrderBy(CreateStableKey)", StringComparison.Ordinal)
-			&& registry.Contains("localByKey.Remove(entry.StableRootKey", StringComparison.Ordinal)
-			&& registry.Contains("manifest.Count != roots.Count", StringComparison.Ordinal)
+		True(registry.Contains("TryResolveManifestDescriptors", StringComparison.Ordinal)
+			&& registry.Contains("locals.Count != manifest.Count", StringComparison.Ordinal)
+			&& registry.Contains("localByKey.Remove(", StringComparison.Ordinal)
 			&& registry.Contains("!expectedIds.Add(entry.NetId)", StringComparison.Ordinal)
-			&& registry.Contains("OverrideNetId(netId)", StringComparison.Ordinal),
-			"entity manifest must map every local stable key exactly once to the host NetId");
+			&& registry.Contains("entry.NetId == local.NetId", StringComparison.Ordinal)
+			&& registry.Contains("StableKeyForNetId(local.NetId)", StringComparison.Ordinal)
+			&& registry.Contains("identity.NetId != netId", StringComparison.Ordinal)
+			&& registry.Contains("ApplyBindingsTransaction", StringComparison.Ordinal),
+			"entity manifest must resolve each persisted local NetId exactly once before transactional binding");
 		True(baseline.Contains("DeterministicEntityManifestEntry", StringComparison.Ordinal)
 			&& baseline.Contains("StableRootKey", StringComparison.Ordinal)
 			&& baseline.Contains("EntityManifest", StringComparison.Ordinal)

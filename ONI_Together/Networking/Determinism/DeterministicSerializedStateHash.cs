@@ -32,7 +32,7 @@ namespace ONI_Together.Networking.Determinism
 				return;
 			Type type = value.GetType();
 			writer.Write(type.FullName ?? type.Name);
-			WriteObjectFields(writer, value, type, new List<object> { value }, 0);
+			WriteComplexValue(writer, value, type, new List<object> { value }, 0);
 		}
 
 		private static void WriteEntity(BinaryWriter writer, NetworkIdentity identity)
@@ -156,7 +156,7 @@ namespace ONI_Together.Networking.Determinism
 				return;
 			}
 			path.Add(value);
-			WriteComplexValue(writer, value, declaredType, path, depth);
+			WriteComplexValue(writer, value, declaredType, path, depth + 1);
 			path.RemoveAt(path.Count - 1);
 		}
 
@@ -200,25 +200,25 @@ namespace ONI_Together.Networking.Determinism
 		{
 			if (value is IDictionary dictionary)
 			{
-				WriteDictionary(writer, dictionary, path, depth + 1);
+				WriteDictionary(writer, dictionary, path, depth);
 				return;
 			}
 			if (value is IList list)
 			{
-				WriteList(writer, list, type, path, depth + 1);
+				WriteList(writer, list, type, path, depth);
 				return;
 			}
 			if (value is IEnumerable set && IsSetType(value.GetType()))
 			{
-				WriteUnorderedEnumerable(writer, set, path, depth + 1);
+				WriteUnorderedEnumerable(writer, set, path, depth);
 				return;
 			}
 			if (value is IEnumerable enumerable)
 			{
-				WriteOrderedEnumerable(writer, enumerable, type, path, depth + 1);
+				WriteOrderedEnumerable(writer, enumerable, type, path, depth);
 				return;
 			}
-			WriteObjectFields(writer, value, type, path, depth + 1);
+			WriteObjectFields(writer, value, type, path, depth);
 		}
 
 		private static void WriteUnityObject(BinaryWriter writer, UnityEngine.Object value)
@@ -265,7 +265,9 @@ namespace ONI_Together.Networking.Determinism
 				: type.IsGenericType ? type.GetGenericArguments()[0] : typeof(object);
 			writer.Write(list.Count);
 			foreach (object item in list)
-				WriteValue(writer, item, itemType ?? typeof(object), path, depth);
+				WriteValue(
+					writer, item, item?.GetType() ?? itemType ?? typeof(object),
+					path, depth);
 		}
 
 		private static void WriteUnorderedEnumerable(
@@ -292,7 +294,8 @@ namespace ONI_Together.Networking.Determinism
 			var items = enumerable.Cast<object>().ToArray();
 			writer.Write(items.Length);
 			foreach (object item in items)
-				WriteValue(writer, item, itemType, path, depth);
+				WriteValue(
+					writer, item, item?.GetType() ?? itemType, path, depth);
 		}
 
 		private static bool IsSetType(Type type)
