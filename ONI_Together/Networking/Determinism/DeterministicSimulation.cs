@@ -6,6 +6,7 @@ using ONI_Together.DebugTools;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.Packets.Social;
+using ONI_Together.Networking.Packets.World;
 using Shared.Interfaces.Networking;
 using UnityEngine;
 using Random = UnityEngine.Random;
@@ -187,6 +188,9 @@ namespace ONI_Together.Networking.Determinism
 			    || context.SenderIsHost
 			    || packet is DeterministicGameplayEventPacket gameplayEvent
 			    && !gameplayEvent.AllowsClientSubmission
+			    || packet is SpeedChangePacket speedChange
+			    && !SpeedChangePacket.CanApplyDuringSyncBarrier(
+				    ReadyManager.HasActiveSyncBarrier, speedChange.Speed)
 			    || MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified != true)
 				return false;
 			return ScheduleCommand(packet, context.SenderId);

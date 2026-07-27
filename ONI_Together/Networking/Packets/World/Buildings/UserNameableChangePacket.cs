@@ -46,6 +46,8 @@ namespace ONI_Together.Networking.Packets.World.Buildings
 		{
 			using var _ = Profiler.Scope();
 
+			if (!PacketHandler.CurrentContext.IsDeterministicCommand)
+				return;
 			if (!NetworkIdentityRegistry.TryGetComponent<UserNameable>(NetId, out var nameable))
 			{
 				DebugConsole.LogWarning("Could not find UserNameable with net id " + NetId);

@@ -12,16 +12,17 @@ namespace ONI_Together.Networking.Determinism
 	{
 		internal readonly struct LocalEntityDescriptor
 		{
-			internal readonly string StableRootKey;
+			internal readonly int InstanceId;
 			internal readonly int NetId;
 			internal readonly int PrefabHash;
 			internal readonly int WorldId;
 			internal readonly int Cell;
+			internal string StableRootKey => StableKeyForInstanceId(InstanceId);
 
 			internal LocalEntityDescriptor(
-				string stableRootKey, int netId, int prefabHash, int worldId, int cell)
+				int instanceId, int netId, int prefabHash, int worldId, int cell)
 			{
-				StableRootKey = stableRootKey;
+				InstanceId = instanceId;
 				NetId = netId;
 				PrefabHash = prefabHash;
 				WorldId = worldId;
@@ -39,9 +40,15 @@ namespace ONI_Together.Networking.Determinism
 
 		internal static bool ReconcileAll()
 		{
-			List<SaveLoadRoot> roots = GetLiveRoots()
-				.OrderBy(CreateStableKey)
-				.ToList();
+			List<SaveLoadRoot> roots = GetLiveRoots().ToList();
+			var instanceIds = new HashSet<int>();
+			foreach (SaveLoadRoot root in roots)
+				if (!TryGetPersistentInstanceId(root, out int instanceId)
+				    || !instanceIds.Add(instanceId))
+					return false;
+			roots.Sort(static (left, right) =>
+				left.GetComponent<KPrefabID>().InstanceID.CompareTo(
+					right.GetComponent<KPrefabID>().InstanceID));
 			foreach (SaveLoadRoot root in roots)
 				if (!EnsureRegistered(root))
 					return false;
@@ -145,15 +152,16 @@ namespace ONI_Together.Networking.Determinism
 			{
 				NetworkIdentity identity = root.GetComponent<NetworkIdentity>();
 				if (identity == null || identity.IsUnavailableForBinding
-				    || identity.NetId != netId)
-					return false;
-				if (NetworkIdentityRegistry.TryGetBindingOwner(
-					    netId, out NetworkIdentity owner)
-				    && !ReferenceEquals(owner, identity))
+				    || identity.NetId == 0)
 					return false;
 				bindings.Add((identity, netId));
 			}
-			return true;
+			var localIdentities = new HashSet<NetworkIdentity>(
+				bindings.Select(binding => binding.Identity));
+			return bindings.All(binding =>
+				!NetworkIdentityRegistry.TryGetBindingOwner(
+					binding.NetId, out NetworkIdentity owner)
+				|| localIdentities.Contains(owner));
 		}
 
 		private static bool ApplyBindings(
@@ -194,15 +202,15 @@ namespace ONI_Together.Networking.Determinism
 			var identities = new HashSet<NetworkIdentity>();
 			var netIds = new HashSet<int>();
 			foreach ((NetworkIdentity identity, int netId) in bindings)
-				if (identity == null || identity.IsUnavailableForBinding || netId == 0
+				if (ReferenceEquals(identity, null)
+				    || identity.IsUnavailableForBinding || netId == 0
 				    || identity.NetId == 0
-				    || identity.NetId != netId
 				    || !identities.Add(identity) || !netIds.Add(netId))
 					return false;
 			return bindings.All(binding =>
 				!NetworkIdentityRegistry.TryGetBindingOwner(
 					binding.NetId, out NetworkIdentity owner)
-				|| ReferenceEquals(owner, binding.Identity));
+				|| identities.Contains(owner));
 		}
 
 		private static bool ApplyBindingMutations(
@@ -277,39 +285,46 @@ namespace ONI_Together.Networking.Determinism
 		{
 			GameObject gameObject = root.gameObject;
 			NetworkIdentity identity = root.GetComponent<NetworkIdentity>();
-			descriptor = identity == null
+			KPrefabID prefab = root.GetComponent<KPrefabID>();
+			descriptor = identity == null || prefab == null
 				? default
 				: new LocalEntityDescriptor(
-					StableKeyForNetId(identity.NetId), identity.NetId,
+					prefab.InstanceID, identity.NetId,
 					StablePrefabHash(gameObject), gameObject.GetMyWorldId(),
 					Grid.PosToCell(gameObject.transform.position));
-			return identity != null && identity.NetId != 0;
+			return identity != null && identity.NetId != 0
+			       && prefab != null && IsValidInstanceId(prefab.InstanceID);
 		}
 
 		internal static string CreateStableKey(SaveLoadRoot root)
-		{
-			NetworkIdentity identity = root?.GetComponent<NetworkIdentity>();
-			return identity == null || identity.NetId == 0
-				? string.Empty
-				: StableKeyForNetId(identity.NetId);
-		}
+			=> TryGetPersistentInstanceId(root, out int instanceId)
+				? StableKeyForInstanceId(instanceId)
+				: string.Empty;
 
-		internal static string StableKeyForNetId(int netId)
-			=> netId == 0
+		internal static string StableKeyForInstanceId(int instanceId)
+			=> !IsValidInstanceId(instanceId)
 				? string.Empty
-				: "net:" + netId.ToString(CultureInfo.InvariantCulture);
+				: "kpid:" + instanceId.ToString(CultureInfo.InvariantCulture);
 
 		private static bool IsValid(LocalEntityDescriptor local)
-			=> local.NetId != 0 && local.PrefabHash != 0 && local.WorldId >= -1
-			   && local.Cell >= Grid.InvalidCell
-			   && string.Equals(
-				   local.StableRootKey, StableKeyForNetId(local.NetId),
-				   StringComparison.Ordinal);
+			=> IsValidInstanceId(local.InstanceId)
+			   && local.NetId != 0 && local.PrefabHash != 0
+			   && local.WorldId >= -1 && local.Cell >= Grid.InvalidCell;
+
+		private static bool IsValidInstanceId(int instanceId)
+			=> instanceId != 0 && instanceId != KPrefabID.InvalidInstanceID;
+
+		private static bool TryGetPersistentInstanceId(
+			SaveLoadRoot root, out int instanceId)
+		{
+			KPrefabID prefab = root?.GetComponent<KPrefabID>();
+			instanceId = prefab?.InstanceID ?? KPrefabID.InvalidInstanceID;
+			return IsValidInstanceId(instanceId);
+		}
 
 		private static bool Matches(
 			DeterministicEntityManifestEntry entry, LocalEntityDescriptor local)
-			=> entry.NetId == local.NetId
-			   && entry.PrefabHash == local.PrefabHash
+			=> entry.PrefabHash == local.PrefabHash
 			   && entry.WorldId == local.WorldId
 			   && entry.Cell == local.Cell;
 	}

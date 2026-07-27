@@ -83,6 +83,18 @@ internal static class LegacyGameplayAuthorityContractTests
 		@"\bclass\s+\w+\s*:\s*[^\{;]*\bIPacket\b",
 		RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+	private static readonly Regex MethodDeclaration = new(
+		@"(?m)^\s*(?:public|private|internal|protected)\s+(?:static\s+)?[^;{}]+?\s+\w+\s*\([^;{}]*\)\s*\{",
+		RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+	private static readonly Regex DeterministicScheduleFallback = new(
+		@"ScheduleHostCommand\s*\(\s*packet\s*\)\s*;\s*SendToAllClients\s*\(\s*packet",
+		RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+	private static readonly Regex DeterministicContextGuard = new(
+		@"if\s*\(\s*!\s*(?:context|PacketHandler\.CurrentContext)\.IsDeterministicCommand\s*\)\s*return\s*;",
+		RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
 	internal static void Run()
 	{
 		string root = FindRepositoryRoot();
@@ -96,6 +108,9 @@ internal static class LegacyGameplayAuthorityContractTests
 		EnsureHostStartTimeIsDeterministic(root);
 		EnsureIdentityReconciliationAndHashOrderRemainDeterministic(root);
 		EnsureBaselineManifestMapsStableKeysBeforeAllocatorRestore(root);
+		EnsureDeterministicGameplayHandlersDoNotRequireOriginalHost(root);
+		EnsureDeterministicMarkerDeliveryAndApplicationRemainClosed(root);
+		EnsureSpeedChangesUseTheDeterministicTimeline(root);
 		EnsureDesyncReportsRequireMatchingVerifiedQuorum(root);
 		EnsureWorldLoadReconnectLifecycleRemainsTerminal(root);
 		EnsureAllCoroutineOverloadsUseGameplayRootOwnership(root);
@@ -234,32 +249,93 @@ internal static class LegacyGameplayAuthorityContractTests
 
 	private static void EnsureBaselineManifestMapsStableKeysBeforeAllocatorRestore(string root)
 	{
-		string registry = Read(root, "Networking/Determinism/DeterministicEntityRegistry.cs");
 		string baseline = Read(root, "Networking/Determinism/DeterministicBaseline.cs");
 		string packet = Read(root, "Networking/Packets/Core/DeterministicBaselinePacket.cs");
 		string simulation = Read(root, "Networking/Determinism/DeterministicSimulation.cs");
 		string persistence = Read(root, "Networking/Determinism/DeterministicSimulation.Persistence.cs");
-		True(registry.Contains("TryResolveManifestDescriptors", StringComparison.Ordinal)
-			&& registry.Contains("locals.Count != manifest.Count", StringComparison.Ordinal)
-			&& registry.Contains("localByKey.Remove(", StringComparison.Ordinal)
-			&& registry.Contains("!expectedIds.Add(entry.NetId)", StringComparison.Ordinal)
-			&& registry.Contains("entry.NetId == local.NetId", StringComparison.Ordinal)
-			&& registry.Contains("StableKeyForNetId(local.NetId)", StringComparison.Ordinal)
-			&& registry.Contains("identity.NetId != netId", StringComparison.Ordinal)
-			&& registry.Contains("ApplyBindingsTransaction", StringComparison.Ordinal),
-			"entity manifest must resolve each persisted local NetId exactly once before transactional binding");
 		True(baseline.Contains("DeterministicEntityManifestEntry", StringComparison.Ordinal)
 			&& baseline.Contains("StableRootKey", StringComparison.Ordinal)
 			&& baseline.Contains("EntityManifest", StringComparison.Ordinal)
 			&& packet.Contains("MaxEntityManifestEntries", StringComparison.Ordinal)
 			&& packet.Contains("writer.Write(entry.StableRootKey)", StringComparison.Ordinal)
 			&& packet.Contains("reader.ReadString()", StringComparison.Ordinal),
-			"baseline manifest must be bounded and round-trip its stable-key mapping on the wire");
+			"baseline manifest must be bounded and round-trip its persistent-key mapping on the wire");
 		True(AppearsBefore(simulation, "ApplyManifest(baseline.EntityManifest)",
 			"RestoreDeterministicAllocatorState")
 			&& AppearsBefore(persistence, "ApplyManifest(baseline.EntityManifest)",
 				"RestoreDeterministicAllocatorState"),
 			"baseline apply must bind existing roots before restoring the new-spawn allocator");
+	}
+
+	private static void EnsureDeterministicGameplayHandlersDoNotRequireOriginalHost(string root)
+	{
+		string coordinator = Read(root, "Networking/Packets/World/ResearchSyncCoordinator.cs");
+		string researchHandler = MethodBody(coordinator, "HandleRequest");
+		True(researchHandler.Contains("context.IsDeterministicCommand", StringComparison.Ordinal)
+			&& !researchHandler.Contains("context.SenderIsHost", StringComparison.Ordinal),
+			"ResearchSyncCoordinator must admit verified deterministic commands independently of their original client sender");
+
+		string production = Path.Combine(root, "ONI_Together");
+		foreach (string path in Directory.EnumerateFiles(
+			production, "*.cs", SearchOption.AllDirectories))
+		{
+			string source = File.ReadAllText(path);
+			foreach (string body in MethodBodies(source))
+				if (body.Contains("context.IsDeterministicCommand", StringComparison.Ordinal))
+					True(!body.Contains("context.SenderIsHost", StringComparison.Ordinal),
+						$"deterministic gameplay handler requires original SenderIsHost: {Relative(root, path)}");
+		}
+	}
+
+	private static void EnsureDeterministicMarkerDeliveryAndApplicationRemainClosed(string root)
+	{
+		string broadcast = Read(root, "Networking/Packets/Architecture/PacketSender.Broadcast.cs");
+		foreach (string method in new[] { "SendToAllOtherPeersFromHost", "SendToAllOtherPeers" })
+			True(!DeterministicScheduleFallback.IsMatch(MethodBody(broadcast, method)),
+				$"deterministic marker schedule failure falls back to direct broadcast: {method}");
+
+		foreach (string relativePath in new[]
+		{
+			"Networking/Packets/World/Buildings/UserNameableChangePacket.cs",
+			"Networking/Packets/World/MinionIdentitySetNamePacket.cs"
+		})
+		{
+			string handler = MethodBody(Read(root, relativePath), "OnDispatched");
+			True(DeterministicContextGuard.IsMatch(handler),
+				$"deterministic name packet applies outside the deterministic command context: {relativePath}");
+		}
+	}
+
+	private static void EnsureSpeedChangesUseTheDeterministicTimeline(string root)
+	{
+		string speed = Read(root, "Networking/Packets/World/SpeedChangePacket.cs");
+		string submit = MethodBody(speed, "SubmitLocalChange");
+		True(submit.Contains("DeterministicSimulation.ScheduleHostCommand", StringComparison.Ordinal)
+			&& submit.Contains("PacketSender.SendToHost", StringComparison.Ordinal)
+			&& !submit.Contains("SendToAllOtherPeers", StringComparison.Ordinal)
+			&& !submit.Contains("BroadcastAuthoritative", StringComparison.Ordinal)
+			&& !submit.Contains("ApplySpeed", StringComparison.Ordinal),
+			"speed changes must schedule at the host and relay client intent without host-local apply or direct broadcast");
+
+		string dispatched = MethodBody(speed, "OnDispatched");
+		True(DeterministicContextGuard.IsMatch(dispatched)
+			&& !dispatched.Contains("context.SenderIsHost", StringComparison.Ordinal)
+			&& !dispatched.Contains("TryAcceptAuthoritativeRevision", StringComparison.Ordinal)
+			&& !dispatched.Contains("HandleClientRequest", StringComparison.Ordinal),
+			"speed changes must apply only within the verified deterministic command context");
+		True(!speed.Contains("_hostRevision", StringComparison.Ordinal)
+			&& !speed.Contains("_lastAppliedRevision", StringComparison.Ordinal)
+			&& !speed.Contains("BroadcastAuthoritative", StringComparison.Ordinal)
+			&& !speed.Contains("SendToAllClients", StringComparison.Ordinal),
+			"speed changes must not retain revisioned authoritative direct-broadcast transport");
+
+		string clientAdmission = MethodBody(
+			Read(root, "Networking/Determinism/DeterministicSimulation.cs"),
+			"ScheduleClientCommand");
+		True(AppearsBefore(clientAdmission, "packet is SpeedChangePacket", "return false")
+			&& AppearsBefore(clientAdmission, "ReadyManager.HasActiveSyncBarrier", "return false")
+			&& clientAdmission.Contains("SpeedChangePacket.CanApplyDuringSyncBarrier", StringComparison.Ordinal),
+			"a client-origin normal speed command must be rejected before host timeline scheduling while the sync barrier is active");
 	}
 
 	private static void EnsureDesyncReportsRequireMatchingVerifiedQuorum(string root)
@@ -331,6 +407,34 @@ internal static class LegacyGameplayAuthorityContractTests
 		int firstIndex = source.IndexOf(first, StringComparison.Ordinal);
 		int secondIndex = source.IndexOf(second, StringComparison.Ordinal);
 		return firstIndex >= 0 && secondIndex > firstIndex;
+	}
+
+	private static string MethodBody(string source, string methodName)
+	{
+		int method = source.IndexOf(methodName + "(", StringComparison.Ordinal);
+		True(method >= 0, $"required method is missing: {methodName}");
+		int openBrace = source.IndexOf('{', method);
+		True(openBrace >= 0, $"required method body is missing: {methodName}");
+		return BraceDelimited(source, openBrace);
+	}
+
+	private static IEnumerable<string> MethodBodies(string source)
+	{
+		foreach (Match declaration in MethodDeclaration.Matches(source))
+			yield return BraceDelimited(source, declaration.Index + declaration.Length - 1);
+	}
+
+	private static string BraceDelimited(string source, int openBrace)
+	{
+		int depth = 0;
+		for (int index = openBrace; index < source.Length; index++)
+		{
+			if (source[index] == '{')
+				depth++;
+			else if (source[index] == '}' && --depth == 0)
+				return source.Substring(openBrace, index - openBrace + 1);
+		}
+		throw new InvalidOperationException("unterminated source method body");
 	}
 
 	private static int CountOccurrences(string source, string value)

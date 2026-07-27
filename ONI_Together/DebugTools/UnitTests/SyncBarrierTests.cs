@@ -258,46 +258,41 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("SetSpeed, TogglePause, and Unpause share one barrier lock");
 		}
 
-		[UnitTest(name: "Soak barrier owns client speed against delayed packets", category: "Sync")]
-		public static UnitTestResult SoakBarrierIgnoresDelayedAuthoritativeSpeed()
+		[UnitTest(name: "Sync barrier rejects client normal speed before deterministic scheduling", category: "Sync")]
+		public static UnitTestResult BarrierRejectsClientNormalSpeedBeforeScheduling()
 		{
-			return SpeedChangePacket.ShouldIgnoreAuthoritativeSpeed(soakControlsSpeed: true)
-			       && !SpeedChangePacket.ShouldIgnoreAuthoritativeSpeed(soakControlsSpeed: false)
-				? UnitTestResult.Pass("Fixed-tick barrier cannot be paused by delayed ready traffic")
-				: UnitTestResult.Fail("Delayed authoritative speed can interrupt a fixed-tick barrier");
+			return !SpeedChangePacket.CanApplyDuringSyncBarrier(
+					   barrierActive: true, SpeedChangePacket.SpeedState.Normal)
+			       && SpeedChangePacket.CanApplyDuringSyncBarrier(
+					   barrierActive: true, SpeedChangePacket.SpeedState.Paused)
+				? UnitTestResult.Pass("A client normal-speed request is rejected while the host barrier is active")
+				: UnitTestResult.Fail("A client normal-speed request can enter an active host barrier");
 		}
 
-		[UnitTest(name: "Sync barrier pause lock is authenticated on wire", category: "Sync")]
-		public static UnitTestResult BarrierPauseLockIsAuthenticatedOnWire()
+		[UnitTest(name: "Speed command wire carries deterministic intent without authority revision", category: "Sync")]
+		public static UnitTestResult SpeedCommandWireCarriesOnlyIntent()
 		{
+			var source = new SpeedChangePacket(SpeedChangePacket.SpeedState.Double);
 			using var stream = new MemoryStream();
 			using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
-			{
-				writer.Write((int)SpeedChangePacket.SpeedState.Paused);
-				writer.Write(3L);
-				writer.Write(true);
-			}
+				source.Serialize(writer);
+			if (stream.Length != sizeof(int))
+				return UnitTestResult.Fail("Speed command wire retained revision or authoritative broadcast metadata");
 			stream.Position = 0;
 			var packet = new SpeedChangePacket();
 			using (var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true))
 				packet.Deserialize(reader);
 
-			if (!packet.BarrierPauseLocked || packet.Speed != SpeedChangePacket.SpeedState.Paused)
-				return UnitTestResult.Fail("Authoritative barrier lock was lost during decode");
-			if (!RejectsUnpausedBarrierLock())
-				return UnitTestResult.Fail("Wire input installed a barrier lock without Paused speed");
-			return UnitTestResult.Pass("Only the host-authenticated paused command installs the lock");
+			return packet.Speed == source.Speed && RejectsInvalidSpeed()
+				? UnitTestResult.Pass("Speed wire carries only bounded deterministic intent")
+				: UnitTestResult.Fail("Speed command wire did not preserve bounded deterministic intent");
 		}
 
-		private static bool RejectsUnpausedBarrierLock()
+		private static bool RejectsInvalidSpeed()
 		{
 			using var stream = new MemoryStream();
 			using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
-			{
-				writer.Write((int)SpeedChangePacket.SpeedState.Normal);
-				writer.Write(3L);
-				writer.Write(true);
-			}
+				writer.Write(99);
 			stream.Position = 0;
 			try
 			{

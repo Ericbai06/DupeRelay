@@ -11,8 +11,6 @@ namespace ONI_Together.Networking.Determinism
 {
 	internal static class DeterministicSerializedStateHash
 	{
-		private const int MaximumDepth = 12;
-
 		internal static void Write(
 			BinaryWriter writer, IEnumerable<NetworkIdentity> identities)
 		{
@@ -32,7 +30,7 @@ namespace ONI_Together.Networking.Determinism
 				return;
 			Type type = value.GetType();
 			writer.Write(type.FullName ?? type.Name);
-			WriteComplexValue(writer, value, type, new List<object> { value }, 0);
+			WriteComplexValue(writer, value, type, new List<object> { value });
 		}
 
 		private static void WriteEntity(BinaryWriter writer, NetworkIdentity identity)
@@ -79,7 +77,7 @@ namespace ONI_Together.Networking.Determinism
 			foreach (FieldInfo field in fields)
 			{
 				writer.Write($"{field.DeclaringType?.FullName}.{field.Name}");
-				WriteValue(writer, field.GetValue(component), field.FieldType, path, 0);
+				WriteValue(writer, field.GetValue(component), field.FieldType, path);
 			}
 		}
 
@@ -134,29 +132,30 @@ namespace ONI_Together.Networking.Determinism
 
 		private static void WriteValue(
 			BinaryWriter writer, object value, Type declaredType,
-			List<object> path, int depth)
+			List<object> path)
 		{
-			writer.Write(declaredType.FullName ?? declaredType.Name);
+			Type effectiveType = value?.GetType() ?? declaredType;
+			writer.Write(effectiveType.FullName ?? effectiveType.Name);
 			if (value == null)
 			{
 				writer.Write((byte)0);
 				return;
 			}
 			writer.Write((byte)1);
-			if (TryWriteScalar(writer, value, declaredType))
+			if (TryWriteScalar(writer, value, effectiveType))
 				return;
 			if (value is UnityEngine.Object unityObject)
 			{
 				WriteUnityObject(writer, unityObject);
 				return;
 			}
-			if (depth >= MaximumDepth || path.Any(item => ReferenceEquals(item, value)))
+			if (path.Any(item => ReferenceEquals(item, value)))
 			{
 				writer.Write((byte)0);
 				return;
 			}
 			path.Add(value);
-			WriteComplexValue(writer, value, declaredType, path, depth + 1);
+			WriteComplexValue(writer, value, effectiveType, path);
 			path.RemoveAt(path.Count - 1);
 		}
 
@@ -196,29 +195,29 @@ namespace ONI_Together.Networking.Determinism
 
 		private static void WriteComplexValue(
 			BinaryWriter writer, object value, Type type,
-			List<object> path, int depth)
+			List<object> path)
 		{
 			if (value is IDictionary dictionary)
 			{
-				WriteDictionary(writer, dictionary, path, depth);
+				WriteDictionary(writer, dictionary, type, path);
 				return;
 			}
 			if (value is IList list)
 			{
-				WriteList(writer, list, type, path, depth);
+				WriteList(writer, list, type, path);
 				return;
 			}
 			if (value is IEnumerable set && IsSetType(value.GetType()))
 			{
-				WriteUnorderedEnumerable(writer, set, path, depth);
+				WriteUnorderedEnumerable(writer, set, type, path);
 				return;
 			}
 			if (value is IEnumerable enumerable)
 			{
-				WriteOrderedEnumerable(writer, enumerable, type, path, depth);
+				WriteOrderedEnumerable(writer, enumerable, type, path);
 				return;
 			}
-			WriteObjectFields(writer, value, type, path, depth);
+			WriteObjectFields(writer, value, type, path);
 		}
 
 		private static void WriteUnityObject(BinaryWriter writer, UnityEngine.Object value)
@@ -242,60 +241,53 @@ namespace ONI_Together.Networking.Determinism
 		}
 
 		private static void WriteDictionary(
-			BinaryWriter writer, IDictionary dictionary,
-			List<object> path, int depth)
+			BinaryWriter writer, IDictionary dictionary, Type type,
+			List<object> path)
 		{
+			GetDictionaryTypes(type, out Type keyType, out Type valueType);
 			var entries = new List<byte[]>();
 			foreach (DictionaryEntry entry in dictionary)
 				entries.Add(Encode(writer =>
 				{
-					WriteValue(writer, entry.Key, entry.Key?.GetType() ?? typeof(object), path, depth);
-					WriteValue(writer, entry.Value,
-						entry.Value?.GetType() ?? typeof(object), path, depth);
+					WriteValue(writer, entry.Key, keyType, path);
+					WriteValue(writer, entry.Value, valueType, path);
 				}));
 			WriteSortedRecords(writer, entries);
 		}
 
 		private static void WriteList(
 			BinaryWriter writer, IList list, Type type,
-			List<object> path, int depth)
+			List<object> path)
 		{
 			Type itemType = type.IsArray
 				? type.GetElementType()
 				: type.IsGenericType ? type.GetGenericArguments()[0] : typeof(object);
 			writer.Write(list.Count);
 			foreach (object item in list)
-				WriteValue(
-					writer, item, item?.GetType() ?? itemType ?? typeof(object),
-					path, depth);
+				WriteValue(writer, item, itemType ?? typeof(object), path);
 		}
 
 		private static void WriteUnorderedEnumerable(
-			BinaryWriter writer, IEnumerable enumerable,
-			List<object> path, int depth)
+			BinaryWriter writer, IEnumerable enumerable, Type type,
+			List<object> path)
 		{
+			Type itemType = GetEnumerableItemType(type);
 			var records = new List<byte[]>();
 			foreach (object item in enumerable)
 				records.Add(Encode(itemWriter =>
-					WriteValue(itemWriter, item, item?.GetType() ?? typeof(object), path, depth)));
+					WriteValue(itemWriter, item, itemType, path)));
 			WriteSortedRecords(writer, records);
 		}
 
 		private static void WriteOrderedEnumerable(
 			BinaryWriter writer, IEnumerable enumerable, Type type,
-			List<object> path, int depth)
+			List<object> path)
 		{
-			Type itemType = type.GetInterfaces()
-				.Append(type)
-				.FirstOrDefault(candidate =>
-					candidate.IsGenericType
-					&& candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-				?.GetGenericArguments()[0] ?? typeof(object);
+			Type itemType = GetEnumerableItemType(type);
 			var items = enumerable.Cast<object>().ToArray();
 			writer.Write(items.Length);
 			foreach (object item in items)
-				WriteValue(
-					writer, item, item?.GetType() ?? itemType, path, depth);
+				WriteValue(writer, item, itemType, path);
 		}
 
 		private static bool IsSetType(Type type)
@@ -303,6 +295,26 @@ namespace ONI_Together.Networking.Determinism
 				.Append(type)
 				.Any(candidate => candidate.IsGenericType
 				                  && candidate.GetGenericTypeDefinition() == typeof(ISet<>));
+
+		private static Type GetEnumerableItemType(Type type)
+			=> FindGenericContract(type, typeof(IEnumerable<>))
+				?.GetGenericArguments()[0] ?? typeof(object);
+
+		private static void GetDictionaryTypes(
+			Type type, out Type keyType, out Type valueType)
+		{
+			Type contract = FindGenericContract(type, typeof(IDictionary<,>));
+			Type[] arguments = contract?.GetGenericArguments();
+			keyType = arguments?[0] ?? typeof(object);
+			valueType = arguments?[1] ?? typeof(object);
+		}
+
+		private static Type FindGenericContract(Type type, Type genericDefinition)
+			=> type.GetInterfaces()
+				.Append(type)
+				.FirstOrDefault(candidate => candidate.IsGenericType
+				                             && candidate.GetGenericTypeDefinition()
+				                             == genericDefinition);
 
 		private static string CreateHierarchyPath(Transform root, Transform target)
 		{
@@ -329,14 +341,14 @@ namespace ONI_Together.Networking.Determinism
 
 		private static void WriteObjectFields(
 			BinaryWriter writer, object value, Type type,
-			List<object> path, int depth)
+			List<object> path)
 		{
 			FieldInfo[] fields = GetObjectFields(type);
 			writer.Write(fields.Length);
 			foreach (FieldInfo field in fields)
 			{
 				writer.Write($"{field.DeclaringType?.FullName}.{field.Name}");
-				WriteValue(writer, field.GetValue(value), field.FieldType, path, depth);
+				WriteValue(writer, field.GetValue(value), field.FieldType, path);
 			}
 		}
 

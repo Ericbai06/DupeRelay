@@ -1,8 +1,6 @@
 ﻿using System.IO;
 using System.Threading;
-using ONI_Together.DebugTools;
 using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.States;
 using ONI_Together.Patches;
 using Shared.Interfaces.Networking;
@@ -20,13 +18,9 @@ namespace ONI_Together.Networking.Packets.World
 			Triple = 2
 		}
 
-		private static long _hostRevision;
-		private static long _lastAppliedRevision;
 		private static int _clientBarrierPauseLocked;
 
 		public SpeedState Speed { get; private set; }
-		public long Revision { get; private set; }
-		public bool BarrierPauseLocked { get; private set; }
 		internal static bool IsBarrierPauseLocked => MultiplayerSession.IsTransportHost
 			? ReadyManager.HasActiveSyncBarrier
 			: GameClient.State == ClientState.LoadingWorld
@@ -35,23 +29,12 @@ namespace ONI_Together.Networking.Packets.World
 		public SpeedChangePacket() { }
 
 		public SpeedChangePacket(SpeedState speed)
-			: this(speed, 0)
-		{
-		}
-
-		private SpeedChangePacket(SpeedState speed, long revision, bool barrierPauseLocked = false)
 		{
 			Speed = speed;
-			Revision = revision;
-			BarrierPauseLocked = barrierPauseLocked;
 		}
 
 		public static void ResetSessionState()
-		{
-			Interlocked.Exchange(ref _hostRevision, 0);
-			Interlocked.Exchange(ref _lastAppliedRevision, 0);
-			Interlocked.Exchange(ref _clientBarrierPauseLocked, 0);
-		}
+			=> Interlocked.Exchange(ref _clientBarrierPauseLocked, 0);
 
 		public static void SubmitLocalChange(SpeedState speed)
 		{
@@ -61,14 +44,13 @@ namespace ONI_Together.Networking.Packets.World
 			if (MultiplayerSession.IsTransportHost)
 			{
 				if (!CanApplyDuringSyncBarrier(ReadyManager.HasActiveSyncBarrier, speed))
-				{
-					EnforceBarrierPauseAndBroadcast();
-					return;
-				}
-				BroadcastAuthoritative(speed);
+					speed = SpeedState.Paused;
+				Determinism.DeterministicSimulation.ScheduleHostCommand(
+					new SpeedChangePacket(speed));
 			}
 			else
-				PacketSender.SendToAllOtherPeers(new SpeedChangePacket(speed));
+				PacketSender.SendToHost(
+					new SpeedChangePacket(speed), PacketSendMode.ReliableImmediate);
 		}
 
 		internal static void EnforceClientWorldLoadPause()
@@ -83,65 +65,27 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			using var _ = Profiler.Scope();
 			writer.Write((int)Speed);
-			writer.Write(Revision);
-			writer.Write(BarrierPauseLocked);
 		}
 
 		public void Deserialize(BinaryReader reader)
 		{
 			using var _ = Profiler.Scope();
 			SpeedState speed = (SpeedState)reader.ReadInt32();
-			long revision = reader.ReadInt64();
-			if (!IsValidSpeed(speed) || revision < 0)
+			if (!IsValidSpeed(speed))
 				throw new InvalidDataException("Invalid speed command");
-			bool barrierPauseLocked = reader.ReadBoolean();
-			if (barrierPauseLocked && speed != SpeedState.Paused)
-				throw new InvalidDataException("Barrier speed command must remain paused");
 			Speed = speed;
-			Revision = revision;
-			BarrierPauseLocked = barrierPauseLocked;
 		}
 
 		public void OnDispatched()
 		{
 			using var _ = Profiler.Scope();
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (MultiplayerSession.IsTransportHost)
-			{
-				HandleClientRequest(context);
+			if (!context.IsDeterministicCommand)
 				return;
-			}
-
-			if (SpeedControlScreen.Instance == null
-			    || !context.SenderIsHost
-			    || !TryAcceptAuthoritativeRevision(Revision))
-				return;
-#if DEBUG
-			if (ShouldIgnoreAuthoritativeSpeed(SoakTickBarrier.IsControllingSpeed))
-			{
-				DebugConsole.Log($"[SoakTick][IGNORED_SPEED] speed={Speed} revision={Revision}");
-				return;
-			}
-#endif
-			Interlocked.Exchange(ref _clientBarrierPauseLocked, BarrierPauseLocked ? 1 : 0);
+			if (!MultiplayerSession.IsTransportHost
+			    && GameClient.State != ClientState.LoadingWorld)
+				Interlocked.Exchange(ref _clientBarrierPauseLocked, 0);
 			ApplySpeed();
-		}
-
-		private void HandleClientRequest(DispatchContext context)
-		{
-			if (!context.IsVerifiedHostBroadcast || Revision != 0)
-			{
-				DebugConsole.LogWarning("[SpeedChangePacket] Rejected non-request client command");
-				return;
-			}
-			if (!CanApplyDuringSyncBarrier(ReadyManager.HasActiveSyncBarrier, Speed))
-			{
-				DebugConsole.LogWarning("[SpeedChangePacket] Rejected speed change during sync barrier");
-				EnforceBarrierPauseAndBroadcast();
-				return;
-			}
-			if (ApplySpeed())
-				BroadcastAuthoritative(Speed);
 		}
 
 		internal static bool CanApplyDuringSyncBarrier(bool barrierActive, SpeedState requested)
@@ -152,37 +96,6 @@ namespace ONI_Together.Networking.Packets.World
 			bool isSyncing,
 			bool barrierPauseLocked)
 			=> inSession && !isSyncing && barrierPauseLocked;
-
-		internal static bool ShouldIgnoreAuthoritativeSpeed(bool soakControlsSpeed)
-			=> soakControlsSpeed;
-
-		private static void EnforceBarrierPauseAndBroadcast()
-		{
-			new SpeedChangePacket(SpeedState.Paused).ApplySpeed();
-			BroadcastAuthoritative(SpeedState.Paused);
-		}
-
-		private static void BroadcastAuthoritative(SpeedState speed)
-		{
-			long revision = Interlocked.Increment(ref _hostRevision);
-			PacketSender.SendToAllClients(
-				new SpeedChangePacket(speed, revision, ReadyManager.HasActiveSyncBarrier),
-				PacketSendMode.ReliableImmediate);
-		}
-
-		internal static bool TryAcceptAuthoritativeRevision(long revision)
-		{
-			if (revision <= 0)
-				return false;
-			while (true)
-			{
-				long previous = Interlocked.Read(ref _lastAppliedRevision);
-				if (revision <= previous)
-					return false;
-				if (Interlocked.CompareExchange(ref _lastAppliedRevision, revision, previous) == previous)
-					return true;
-			}
-		}
 
 		private bool ApplySpeed()
 		{

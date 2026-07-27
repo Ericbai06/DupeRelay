@@ -67,6 +67,52 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
+			name: "Deterministic state hash preserves runtime-derived fields behind object and interface declarations",
+			category: "Determinism")]
+		public static UnitTestResult DirectRuntimeDerivedFieldsChangeHash()
+		{
+			var objectLeft = new RuntimeFieldContainer
+			{
+				ObjectValue = new RuntimeIntegerValue { Value = 11 }
+			};
+			var objectRight = new RuntimeFieldContainer
+			{
+				ObjectValue = new RuntimeStringValue { Value = "11" }
+			};
+			var interfaceLeft = new RuntimeFieldContainer
+			{
+				InterfaceValue = new RuntimeIntegerValue { Value = 12 }
+			};
+			var interfaceRight = new RuntimeFieldContainer
+			{
+				InterfaceValue = new RuntimeStringValue { Value = "12" }
+			};
+			return Different(objectLeft, objectRight) && Different(interfaceLeft, interfaceRight)
+				? UnitTestResult.Pass(
+					"Direct object and interface fields retain their runtime-derived state in deterministic hashes")
+				: UnitTestResult.Fail(
+					"Object or interface fields discarded runtime-derived state during deterministic hashing");
+		}
+
+		[UnitTest(
+			name: "Deterministic state hash reaches deep leaves and still terminates cycles",
+			category: "Determinism")]
+		public static UnitTestResult DeepLeavesChangeHashAndCyclesTerminate()
+		{
+			DeepNode first = DeepChain(20, 1);
+			DeepNode second = DeepChain(20, 2);
+			var cycle = new DeepNode { Value = 3 };
+			cycle.Next = cycle;
+			byte[] firstCycle = Encode(cycle);
+			byte[] secondCycle = Encode(cycle);
+			return Different(first, second) && firstCycle.SequenceEqual(secondCycle)
+				? UnitTestResult.Pass(
+					"A deep leaf remains visible to the hash while cyclic graphs terminate deterministically")
+				: UnitTestResult.Fail(
+					"Deep state was truncated or cyclic state did not terminate deterministically");
+		}
+
+		[UnitTest(
 			name: "Deterministic state hash captures entity hierarchy and component ordinals only",
 			category: "Determinism")]
 		public static UnitTestResult EntityHashUsesGameplayHierarchyAndFiltersPeerLocalState()
@@ -116,6 +162,19 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		private static LinkedList<int> Linked(params int[] values) => new(values);
+		private static DeepNode DeepChain(int depth, int leafValue)
+		{
+			var root = new DeepNode();
+			DeepNode current = root;
+			for (int index = 1; index < depth; index++)
+			{
+				current.Next = new DeepNode();
+				current = current.Next;
+			}
+			current.Value = leafValue;
+			return root;
+		}
+
 		private static bool Same(object left, object right) => Encode(left).SequenceEqual(Encode(right));
 		private static bool Different(object left, object right) => !Same(left, right);
 
@@ -138,7 +197,16 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		private sealed class Node { public int Value; public Node Next; }
+		private sealed class DeepNode { public int Value; public DeepNode Next; }
 		private sealed class Pair { public int First; public int Second; }
+		private sealed class RuntimeFieldContainer
+		{
+			public object ObjectValue;
+			public IRuntimeValue InterfaceValue;
+		}
+		private interface IRuntimeValue { }
+		private sealed class RuntimeIntegerValue : IRuntimeValue { public int Value; }
+		private sealed class RuntimeStringValue : IRuntimeValue { public string Value; }
 		private sealed class DerivedGameplayValue { public int Value; }
 		private sealed class GameplayHashProbe : MonoBehaviour { public int Value; }
 	}

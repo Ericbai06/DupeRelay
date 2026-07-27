@@ -250,18 +250,27 @@ namespace ONI_Together.Networking
 			if (packet is PlayerCursorPacket cursor
 			    && !HostBroadcastPacket.TryFitUnreliableRelay(cursor))
 				return;
-				PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
-				if (MultiplayerSession.IsTransportHost)
-				{
-					if (!Determinism.DeterministicSimulation.ScheduleHostCommand(packet))
-						SendToAllClients(packet, sendMode);
-				}
-			else
-				SendClientRelay(packet, sendMode);
+			PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
+			if (MultiplayerSession.IsTransportHost)
+			{
+				SendFromHost(packet, sendMode);
+				return;
+			}
+			SendClientRelay(packet, sendMode);
 		}
 
 		internal static HostBroadcastPacket CreateHostRelayForClient(IPacket packet, ulong localUserId)
 			=> new HostBroadcastPacket(packet, localUserId);
+
+		private static void SendFromHost(IPacket packet, PacketSendMode sendMode)
+		{
+			if (packet is IDeterministicGameCommand)
+			{
+				Determinism.DeterministicSimulation.ScheduleHostCommand(packet);
+				return;
+			}
+			SendToAllClients(packet, sendMode);
+		}
 
 		private static void SendClientRelay(IPacket packet, PacketSendMode sendMode)
 		{
@@ -305,13 +314,13 @@ namespace ONI_Together.Networking
 			if (packet is PlayerCursorPacket cursor
 			    && !HostBroadcastPacket.TryFitUnreliableRelay(cursor))
 				return;
-				PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
-				if (MultiplayerSession.IsTransportHost)
-				{
-					if (!Determinism.DeterministicSimulation.ScheduleHostCommand(packet))
-						SendToAllClients(packet, sendMode);
-				}
-			else if (packet is IBulkablePacket && packet is not IClientRelayable)
+			PacketSendMode sendMode = HostBroadcastPacket.GetRelaySendMode(packet);
+			if (MultiplayerSession.IsTransportHost)
+			{
+				SendFromHost(packet, sendMode);
+				return;
+			}
+			if (packet is IBulkablePacket && packet is not IClientRelayable)
 				SendToHost(packet, sendMode);
 			else
 				SendClientRelay(packet, sendMode);

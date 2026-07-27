@@ -28,7 +28,7 @@ namespace ONI_Together.Networking.Packets.World
 		internal static void HandleRequest(ResearchRequestPacket packet)
 		{
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (!context.IsDeterministicCommand || !context.SenderIsHost)
+			if (!context.IsDeterministicCommand)
 				return;
 			ApplyDeterministicRequest(packet.TechId);
 		}

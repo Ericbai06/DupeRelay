@@ -285,6 +285,8 @@ namespace ONI_Together.Networking.Packets.Architecture
 				return false;
 			if (IsVerifiedDeterministicCommand(packet, context))
 				return true;
+			if (packet is IDeterministicGameCommand)
+				return CanScheduleClientCommand(packet, context, localIsHost);
 
 			if (!IsCurrentConnectionContext(context, localIsHost, out MultiplayerPlayer player))
 				return false;
@@ -302,6 +304,19 @@ namespace ONI_Together.Networking.Packets.Architecture
 				return true;
 
 			return IsVerifiedClientRelay(context, protocolVerified: true);
+		}
+
+		private static bool CanScheduleClientCommand(
+			IPacket packet, DispatchContext context, bool localIsHost)
+		{
+			if (!localIsHost || context.SenderIsHost
+			    || !Determinism.DeterministicSimulation.Active
+			    || !IsCurrentConnectionContext(context, localIsHost, out MultiplayerPlayer player))
+				return false;
+			player ??= MultiplayerSession.GetPlayer(context.SenderId);
+			return CanDispatchClientPacket(
+				packet, player?.ProtocolVerified == true,
+				player?.readyState ?? ClientReadyState.Unready);
 		}
 
 		internal static bool IsCurrentDispatchContext(DispatchContext context)

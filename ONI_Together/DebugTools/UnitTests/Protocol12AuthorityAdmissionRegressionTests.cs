@@ -35,6 +35,35 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
+			name: "Protocol 12 admits speed changes only from a verified deterministic timeline",
+			category: "Determinism")]
+		public static UnitTestResult SpeedChangeAdmissionRequiresVerifiedTimeline()
+		{
+			FieldInfo simulating = AccessTools.Field(typeof(DeterministicSimulation), "_simulating");
+			bool originalSimulating = (bool)simulating.GetValue(null);
+			try
+			{
+				simulating.SetValue(null, true);
+				var direct = new DispatchContext(47, senderIsHost: false);
+				var verifiedTimeline = direct.AsVerifiedHostBroadcast();
+				var packet = new SpeedChangePacket(SpeedChangePacket.SpeedState.Double);
+				bool directRejected = !PacketHandler.CanDispatchPacket(
+					packet, direct, localIsHost: true);
+				bool timelineAccepted = PacketHandler.CanDispatchPacket(
+					packet, verifiedTimeline, localIsHost: true);
+				return packet is IDeterministicGameCommand && directRejected && timelineAccepted
+					? UnitTestResult.Pass("Speed changes reject direct transport and admit only the verified deterministic timeline")
+					: UnitTestResult.Fail(
+						$"Speed admission drifted: marked={packet is IDeterministicGameCommand}, " +
+						$"directRejected={directRejected}, timelineAccepted={timelineAccepted}");
+			}
+			finally
+			{
+				simulating.SetValue(null, originalSimulating);
+			}
+		}
+
+		[UnitTest(
 			name: "Protocol 12 isolates one desync reporter and halts only after matching verified quorum",
 			category: "Determinism")]
 		public static UnitTestResult VerifiedDesyncReportBindsBothOpinionsAndStopsSession()

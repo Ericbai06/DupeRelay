@@ -49,6 +49,8 @@ namespace ONI_Together.Networking.Packets.World
 		{
 			using var _ = Profiler.Scope();
 
+			if (!PacketHandler.CurrentContext.IsDeterministicCommand)
+				return;
 			if (!NetworkIdentityRegistry.TryGetComponent<MinionIdentity>(NetId, out var identity))
 			{
 				DebugConsole.LogWarning("Could not find MinionIdentity with net id " + NetId);

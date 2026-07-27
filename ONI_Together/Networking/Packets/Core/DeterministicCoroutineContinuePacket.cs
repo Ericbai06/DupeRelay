@@ -22,7 +22,11 @@ namespace ONI_Together.Networking.Packets.Core
 		}
 
 		public void OnDispatched()
-			=> DeterministicGameplayCoroutineScheduler.Continue(_sequence);
+		{
+			if (!PacketHandler.CurrentContext.IsDeterministicCommand)
+				return;
+			DeterministicGameplayCoroutineScheduler.Continue(_sequence);
+		}
 
 		internal static void Submit(ulong sequence)
 		{
