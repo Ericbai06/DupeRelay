@@ -35,6 +35,8 @@ namespace ONI_Together.Networking.Packets.World
 			  || Volatile.Read(ref _deterministicBarrierLocked) != 0
 			: GameClient.State == ClientState.LoadingWorld
 			  || Volatile.Read(ref _deterministicBarrierLocked) != 0;
+		internal static bool IsDeterministicBarrierPaused
+			=> Volatile.Read(ref _deterministicBarrierLocked) != 0;
 
 		public SpeedChangePacket() { }
 
@@ -125,7 +127,13 @@ namespace ONI_Together.Networking.Packets.World
 			{
 				Interlocked.Exchange(ref _deterministicBarrierLocked, 1);
 				if (MultiplayerSession.IsTransportHost)
-					ReadyManager.RecordBarrierPauseApplied();
+				{
+					if (Determinism.DeterministicSimulation.IsSimulating)
+						Determinism.DeterministicSimulation
+							.MarkBarrierPauseAwaitingTickCompletion();
+					else
+						ReadyManager.RecordBarrierPauseApplied();
+				}
 			}
 			else if (Transition == BarrierTransition.Restore)
 				Interlocked.Exchange(ref _deterministicBarrierLocked, 0);
@@ -164,6 +172,7 @@ namespace ONI_Together.Networking.Packets.World
 			{
 				SpeedControlScreen_SendSpeedPacketPatch.IsSyncing = false;
 			}
+			Determinism.DeterministicSimulation.SetSpeedState(Speed);
 			return true;
 		}
 

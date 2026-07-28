@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.States;
 using UnityEngine;
 
@@ -16,6 +17,7 @@ namespace ONI_Together.Networking.Determinism
 		private static readonly Dictionary<ulong, long> ClientAcknowledgedTicks = new();
 		private static float _simulationDeltaTime;
 		private static double _elapsedSimulationTime;
+		private static double _hostTickAccumulator;
 			private static bool _simulationTimeCommitted;
 			private static long _baselineFlushGeneration;
 			private static long _baselineFlushAppliedGeneration;
@@ -115,7 +117,7 @@ namespace ONI_Together.Networking.Determinism
 				_baselineFlushFailureHandler = null;
 			}
 
-		internal static int TicksToRunThisFrame()
+		internal static int TicksToRunThisFrame(float unscaledDeltaTime)
 		{
 			if (_desynced)
 				return 0;
@@ -123,10 +125,44 @@ namespace ONI_Together.Networking.Determinism
 				return 0;
 			if (!Active)
 				return 1;
-			if (MultiplayerSession.IsTransportHost)
-				return CanHostAdvance() ? 1 : 0;
-			return CalculateClientCatchUpTicks(
-				Timeline.CurrentTick, Timeline.ConfirmedTick);
+			bool isClient = MultiplayerSession.IsClient;
+			DeterministicFramePlan plan = DeterministicTickScheduler.PlanFrame(
+				CreateFrameInput(
+					unscaledDeltaTime,
+					_hostTickAccumulator,
+					isClient));
+			if (plan.ProcessControlCommand)
+			{
+				ProcessControlCommands();
+				plan = DeterministicTickScheduler.PlanFrame(
+					CreateFrameInput(unscaledDeltaTime, 0d, isClient));
+			}
+			_hostTickAccumulator = isClient
+				? 0d
+				: plan.RemainingAccumulator;
+			return plan.GameplayTicks;
+		}
+
+		private static DeterministicFrameInput CreateFrameInput(
+			float unscaledDeltaTime,
+			double accumulator,
+			bool isClient)
+		{
+			DeterministicFrameInput.PeerState peer = isClient
+				? DeterministicFrameInput.PeerState.Client(
+					Timeline.CurrentTick,
+					Timeline.ConfirmedTick)
+				: DeterministicFrameInput.PeerState.Host(CanHostAdvance());
+			return new DeterministicFrameInput(
+				new DeterministicFrameInput.FreezeState(
+					_speedState == SpeedChangePacket.SpeedState.Paused,
+					SpeedChangePacket.IsDeterministicBarrierPaused,
+					Timeline.HasControlCommandsAtCurrentTick()),
+				new DeterministicFrameInput.TimingState(
+					_speedState,
+					accumulator,
+					unscaledDeltaTime),
+				peer);
 		}
 
 		internal static void RegisterClientBaselineTick(ulong clientId, long tick)
@@ -220,6 +256,7 @@ namespace ONI_Together.Networking.Determinism
 			ClientAcknowledgedTicks.Clear();
 			_simulationDeltaTime = 0f;
 			_elapsedSimulationTime = 0d;
+			_hostTickAccumulator = 0d;
 			_simulationTimeCommitted = true;
 		}
 	}

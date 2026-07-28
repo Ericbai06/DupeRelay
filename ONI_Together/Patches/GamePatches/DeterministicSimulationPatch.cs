@@ -21,7 +21,8 @@ namespace ONI_Together.Patches.GamePatches
 						() => SimEveryTickOriginal(__instance, 0f));
 					return false;
 				}
-				int ticks = DeterministicSimulation.TicksToRunThisFrame();
+				int ticks = DeterministicSimulation.TicksToRunThisFrame(
+					UnityEngine.Time.unscaledDeltaTime);
 				if (ticks <= 0)
 					return false;
 				if (ticks == 1)

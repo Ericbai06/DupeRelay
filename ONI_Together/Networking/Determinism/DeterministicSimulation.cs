@@ -27,6 +27,10 @@ namespace ONI_Together.Networking.Determinism
 		private static long _activeBaselineGeneration;
 		private static bool _desynced;
 		private static string _desyncReason = string.Empty;
+		private static SpeedChangePacket.SpeedState _speedState =
+			SpeedChangePacket.SpeedState.Normal;
+		private static bool _barrierPauseAwaitingTickCompletion;
+		private static bool _pauseCommandPending;
 		private const int StateOpinionIntervalTicks = 30;
 
 			internal static bool Active
@@ -41,6 +45,9 @@ namespace ONI_Together.Networking.Determinism
 		internal static bool IsDesynced => _desynced;
 		internal static string DesyncReason => _desyncReason;
 		internal static long CurrentTick => Timeline.CurrentTick;
+		internal static bool IsGameplayPaused
+			=> _speedState == SpeedChangePacket.SpeedState.Paused
+			   || SpeedChangePacket.IsDeterministicBarrierPaused;
 
 		internal static int NextIndependentSeed(ulong domain)
 		{
@@ -87,6 +94,13 @@ namespace ONI_Together.Networking.Determinism
 			_activeBaselineGeneration = 0;
 			_desynced = false;
 			_desyncReason = string.Empty;
+			_speedState = SpeedControlScreen.Instance == null
+				? SpeedChangePacket.SpeedState.Normal
+				: SpeedControlScreen.Instance.IsPaused
+					? SpeedChangePacket.SpeedState.Paused
+					: (SpeedChangePacket.SpeedState)
+					SpeedControlScreen.Instance.GetSpeed();
+			_pauseCommandPending = false;
 			ResetFlowControl();
 			DeterministicGameplayCoroutineScheduler.Reset();
 			RestoreSimulationTime(tick * (double)ProtocolSimulationDeltaTime);
@@ -132,6 +146,8 @@ namespace ONI_Together.Networking.Determinism
 			Timeline.Restore(
 				baseline.Tick,
 				baseline.CommandSequence,
+				baseline.PendingCommands);
+			_pauseCommandPending = HasPendingPauseCommand(
 				baseline.PendingCommands);
 			_random ??= new DeterministicRandom(1);
 			_random.Restore(baseline.RandomState, baseline.Tick);
@@ -195,37 +211,26 @@ namespace ONI_Together.Networking.Determinism
 				        ReadyManager.HasActiveSyncBarrier, speedChange.Speed))
 			    || MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified != true)
 				return false;
-			return ScheduleCommand(packet, context.SenderId);
-		}
-
-		internal static bool ScheduleHostCommand(IPacket packet)
-		{
-			if (_desynced || !Active || !MultiplayerSession.IsTransportHost || !IsGameplayCommand(packet)
-			    || !MultiplayerSession.HostUserID.IsValid())
+			if (_pauseCommandPending
+			    || IsGameplayPaused
+			    && packet is not SpeedChangePacket
+			    {
+				    Speed: not SpeedChangePacket.SpeedState.Paused
+			    })
 				return false;
-			return ScheduleCommand(packet, MultiplayerSession.HostUserID);
-		}
-
-		private static bool ScheduleCommand(
-			IPacket packet,
-			ulong senderId)
-		{
-			using var stream = new MemoryStream();
-			using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
-				packet.Serialize(writer);
-			DeterministicCommand command = Timeline.ScheduleHost(
-				senderId,
-				PacketRegistry.GetPacketId(packet),
-				stream.ToArray());
-			PacketSender.SendToAllClients(
-				new DeterministicCommandPacket(command),
-				PacketSendMode.ReliableImmediate);
-			return true;
+			return ScheduleCommand(
+				packet,
+				context.SenderId,
+				IsPausedResumeControl(packet));
 		}
 
 		internal static CommandAdmissionResult AcceptCommand(DeterministicCommand command)
 		{
 			if (_desynced)
+				return CommandAdmissionResult.Invalid;
+			if (command.ControlOnly
+			    && PacketRegistry.Create(command.PacketId)
+			    is not SpeedChangePacket)
 				return CommandAdmissionResult.Invalid;
 			CommandAdmissionResult result = Timeline.TryEnqueue(command);
 			if (result is not (CommandAdmissionResult.Accepted or CommandAdmissionResult.Duplicate))
@@ -234,7 +239,11 @@ namespace ONI_Together.Networking.Determinism
 					command.Tick,
 					$"command admission {result} at tick {command.Tick}");
 			else
+			{
+				if (IsPauseCommand(command))
+					_pauseCommandPending = true;
 				ConfirmReadyOpinions();
+			}
 			return result;
 		}
 
@@ -268,6 +277,8 @@ namespace ONI_Together.Networking.Determinism
 				return false;
 			if (!Active)
 				return true;
+			if (IsGameplayPaused)
+				return false;
 			long before = Timeline.CurrentTick;
 			if (MultiplayerSession.IsTransportHost)
 			{
@@ -301,6 +312,11 @@ namespace ONI_Together.Networking.Determinism
 			DeterministicSyncOpinion opinion = CreateSyncOpinion();
 			_lastRandomHash = opinion.RandomStateHash;
 			EndRandomScope(throwOnFailure: true);
+			if (_barrierPauseAwaitingTickCompletion)
+			{
+				_barrierPauseAwaitingTickCompletion = false;
+				ReadyManager.RecordBarrierPauseApplied();
+			}
 			DeterministicSaveCoordinator.RunReady();
 			Networking.Packets.World.WorldDataRequestPacket.SendDeferredReady();
 			if (MultiplayerSession.IsTransportHost)
@@ -390,33 +406,14 @@ namespace ONI_Together.Networking.Determinism
 			_activeBaselineGeneration = 0;
 			_desynced = false;
 			_desyncReason = string.Empty;
+			_speedState = SpeedChangePacket.SpeedState.Normal;
+			_barrierPauseAwaitingTickCompletion = false;
+			_pauseCommandPending = false;
 			Timeline.Reset();
 			HostOpinions.Clear();
 			ResetDesyncReports();
 			DeterministicFrameManagers.Reset();
 			ResetFlowControl();
-		}
-
-		private static void DispatchCommand(DeterministicCommand command)
-		{
-			IPacket packet = PacketRegistry.Create(command.PacketId);
-			using var stream = new MemoryStream(command.Payload);
-			using var reader = new BinaryReader(stream);
-			packet.Deserialize(reader);
-			if (reader.BaseStream.Position != reader.BaseStream.Length)
-				throw new InvalidDataException("Deterministic command contains trailing bytes");
-			MultiplayerPlayer player = MultiplayerSession.GetPlayer(command.SenderId);
-			long generation = player?.ConnectionGeneration ?? 0;
-			var context = new DispatchContext(
-				command.SenderId,
-				command.SenderId == MultiplayerSession.HostUserID,
-				generation,
-				PacketHandler.ClientSessionEpoch);
-			context = context.AsVerifiedHostBroadcast();
-			using var commandScope = DeterministicCommandContext.Enter(command.SenderId);
-			if (!PacketHandler.DispatchNested(packet, context))
-				throw new InvalidOperationException(
-					$"Deterministic command {command.Sequence} was rejected by {packet.GetType().Name}");
 		}
 
 		private static void EndRandomScope(bool throwOnFailure)

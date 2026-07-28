@@ -56,6 +56,9 @@ namespace ONI_Together.DebugTools.UnitTests
 				if (!started || pause == null
 					|| !pause.TryExecuteDeterministicTransition(true, () => true))
 					return UnitTestResult.Fail("Could not begin target sync barrier");
+				ReadyManager.RecordBarrierPauseApplied();
+				if (!ReadyManager.HasObservedBarrierPause)
+					return UnitTestResult.Fail("Could not observe the deterministic barrier pause");
 				ChatScreen.BufferHistoryForPlayer(2);
 				if (ChatScreen.PendingHistoryRecipientCountForTests != 1
 				    || ReliableSyncBacklog.CountForTests(2) != 0)

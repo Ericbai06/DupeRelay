@@ -7,6 +7,7 @@ namespace ONI_Together.Networking.Determinism
 	internal sealed class DeterministicCommandTimeline
 	{
 		private readonly SortedDictionary<long, List<DeterministicCommand>> _commands = new();
+		private readonly SortedDictionary<long, List<DeterministicCommand>> _controlCommands = new();
 		private readonly int _inputDelayTicks;
 
 		internal long CurrentTick { get; private set; }
@@ -25,16 +26,20 @@ namespace ONI_Together.Networking.Determinism
 			ulong senderId,
 			int packetId,
 			byte[] payload,
-			int? delayTicks = null)
+			int? delayTicks = null,
+			bool controlOnly = false)
 		{
 			if (LastSequence == ulong.MaxValue)
 				throw new InvalidOperationException("Deterministic command sequence exhausted");
 			var command = new DeterministicCommand(
-				checked(CurrentTick + (delayTicks ?? _inputDelayTicks)),
+				controlOnly
+					? CurrentTick
+					: checked(CurrentTick + (delayTicks ?? _inputDelayTicks)),
 				LastSequence + 1,
 				senderId,
 				packetId,
-				payload);
+				payload,
+				controlOnly);
 			CommandAdmissionResult result = TryEnqueue(command);
 			if (result != CommandAdmissionResult.Accepted)
 				throw new InvalidOperationException($"Host command admission failed: {result}");
@@ -47,17 +52,21 @@ namespace ONI_Together.Networking.Determinism
 			    || command.Payload == null
 			    || command.Payload.Length > DeterministicCommandPacket.MaxPayloadBytes)
 				return CommandAdmissionResult.Invalid;
-			if (command.Tick <= CurrentTick)
+			if (command.ControlOnly
+				    ? command.Tick < CurrentTick
+				    : command.Tick <= CurrentTick)
 				return CommandAdmissionResult.LateTick;
 			if (command.Sequence <= LastSequence)
 				return CommandAdmissionResult.Duplicate;
 			if (command.Sequence != LastSequence + 1)
 				return CommandAdmissionResult.SequenceGap;
 
-			if (!_commands.TryGetValue(command.Tick, out List<DeterministicCommand> bucket))
+			SortedDictionary<long, List<DeterministicCommand>> target =
+				command.ControlOnly ? _controlCommands : _commands;
+			if (!target.TryGetValue(command.Tick, out List<DeterministicCommand> bucket))
 			{
 				bucket = new List<DeterministicCommand>();
-				_commands.Add(command.Tick, bucket);
+				target.Add(command.Tick, bucket);
 			}
 			bucket.Add(command);
 			LastSequence = command.Sequence;
@@ -81,7 +90,31 @@ namespace ONI_Together.Networking.Determinism
 				return Array.Empty<DeterministicCommand>();
 			_commands.Remove(CurrentTick);
 			foreach (DeterministicCommand command in commands)
-				LastExecutedSequence = command.Sequence;
+				LastExecutedSequence = Math.Max(
+					LastExecutedSequence, command.Sequence);
+			return commands;
+		}
+
+		internal bool HasControlCommandsAtCurrentTick()
+			=> _controlCommands.ContainsKey(CurrentTick);
+
+		internal int DelayThroughPendingGameplay()
+		{
+			long targetTick = checked(CurrentTick + _inputDelayTicks);
+			foreach (long pendingTick in _commands.Keys)
+				targetTick = Math.Max(targetTick, pendingTick);
+			return checked((int)(targetTick - CurrentTick));
+		}
+
+		internal IReadOnlyList<DeterministicCommand> TakeControlCommandsAtCurrentTick()
+		{
+			if (!_controlCommands.TryGetValue(
+				    CurrentTick, out List<DeterministicCommand> commands))
+				return Array.Empty<DeterministicCommand>();
+			_controlCommands.Remove(CurrentTick);
+			foreach (DeterministicCommand command in commands)
+				LastExecutedSequence = Math.Max(
+					LastExecutedSequence, command.Sequence);
 			return commands;
 		}
 
@@ -89,6 +122,8 @@ namespace ONI_Together.Networking.Determinism
 		{
 			var pending = new List<DeterministicCommand>();
 			foreach (List<DeterministicCommand> commands in _commands.Values)
+				pending.AddRange(commands);
+			foreach (List<DeterministicCommand> commands in _controlCommands.Values)
 				pending.AddRange(commands);
 			pending.Sort(static (left, right) =>
 				left.Sequence.CompareTo(right.Sequence));
@@ -103,6 +138,7 @@ namespace ONI_Together.Networking.Determinism
 			if (tick < 0)
 				throw new ArgumentOutOfRangeException(nameof(tick));
 			_commands.Clear();
+			_controlCommands.Clear();
 			CurrentTick = tick;
 			ConfirmedTick = tick;
 			LastSequence = executedSequence;
@@ -121,6 +157,7 @@ namespace ONI_Together.Networking.Determinism
 		internal void Reset()
 		{
 			_commands.Clear();
+			_controlCommands.Clear();
 			CurrentTick = 0;
 			ConfirmedTick = 0;
 			LastSequence = 0;

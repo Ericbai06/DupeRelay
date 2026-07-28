@@ -1,23 +1,29 @@
 using ONI_Together.DebugTools;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Patches.GamePatches;
-using Shared.Profiling;
 using Shared.Interfaces.Networking;
+using Shared.Profiling;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace ONI_Together.Networking.Packets.Social
 {
 	public class ImmigrantSelectionPacket : IPacket, IDeterministicGameCommand
 	{
 		public int PrintingPodNetId;
+		public int OfferGeneration;
+		public string OfferCommitment = string.Empty;
 		public bool RejectAll;
 		public ImmigrantOptionEntry SelectedOption = ImmigrantOptionEntry.INVALID;
 
 		public void Serialize(BinaryWriter writer)
 		{
 			using var _ = Profiler.Scope();
+			ValidateWire();
 			writer.Write(PrintingPodNetId);
+			writer.Write(OfferGeneration);
+			writer.Write(OfferCommitment);
 			writer.Write(RejectAll);
 			if (!RejectAll)
 				SelectedOption.Serialize(writer);
@@ -27,10 +33,13 @@ namespace ONI_Together.Networking.Packets.Social
 		{
 			using var _ = Profiler.Scope();
 			PrintingPodNetId = reader.ReadInt32();
+			OfferGeneration = reader.ReadInt32();
+			OfferCommitment = reader.ReadString();
 			RejectAll = reader.ReadBoolean();
 			SelectedOption = RejectAll
 				? ImmigrantOptionEntry.INVALID
 				: ImmigrantOptionEntry.Deserialize(reader);
+			ValidateWire();
 		}
 
 		public static bool IsSelectionRequestValid(
@@ -39,75 +48,93 @@ namespace ONI_Together.Networking.Packets.Social
 			int printingPodNetId,
 			bool rejectAll,
 			ImmigrantOptionEntry selectedOption)
+			=> context.IsDeterministicCommand
+			   && protocolVerified
+			   && printingPodNetId > 0
+			   && (rejectAll
+				   ? !selectedOption.IsValid
+				   : selectedOption.HasValidWireShape());
+
+		internal static bool IsCurrentOfferAdmissionValid(
+			int currentTelepadNetId,
+			int currentOfferGeneration,
+			IReadOnlyList<ImmigrantOptionEntry> currentOffers,
+			int printingPodNetId,
+			int offerGeneration,
+			bool rejectAll,
+			ImmigrantOptionEntry selectedOption)
 		{
-			if (!context.IsDeterministicCommand || !protocolVerified)
+			if (currentTelepadNetId <= 0
+			    || currentTelepadNetId != printingPodNetId
+			    || currentOfferGeneration < 0
+			    || currentOfferGeneration != offerGeneration
+			    || currentOffers == null
+			    || currentOffers.Count == 0)
 				return false;
-			if (rejectAll)
-				return printingPodNetId == 0 && !selectedOption.IsValid;
-			return printingPodNetId > 0 && selectedOption.HasValidWireShape();
+			return rejectAll
+				? !selectedOption.IsValid
+				: selectedOption.HasValidWireShape()
+				  && currentOffers.Any(option => option.ContentEquals(selectedOption));
 		}
 
-		public static ImmigrantSelectionPacket CreateRejectAll() => new()
-		{
-			PrintingPodNetId = 0,
-			RejectAll = true,
-		};
+		public static ImmigrantSelectionPacket CreateRejectAll(
+			int printingPodNetId,
+			int offerGeneration)
+			=> new()
+			{
+				PrintingPodNetId = printingPodNetId,
+				OfferGeneration = offerGeneration,
+				RejectAll = true,
+			};
 
 		public void OnDispatched()
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession)
-				return;
-
 			DispatchContext context = PacketHandler.CurrentContext;
-			if (!IsSelectionRequestValid(
+			if (!MultiplayerSession.InSession
+			    || !IsSelectionRequestValid(
 				    context, PacketHandler.IsVerifiedCommandSender(context),
-					PrintingPodNetId, RejectAll, SelectedOption))
+				    PrintingPodNetId, RejectAll, SelectedOption)
+			    || !ImmigrantOfferState.IsCurrentAdmissionValid(this))
 			{
-				DebugConsole.LogWarning($"[ImmigrantSelectionPacket] Rejected selection from {context.SenderId}");
+				DebugConsole.LogWarning(
+					$"[ImmigrantSelectionPacket] Rejected selection from {context.SenderId}");
 				return;
 			}
 
 			if (RejectAll)
-			{
 				ApplyRejectAll();
-				return;
-			}
-
-			DeliverSelectedOption();
+			else
+				DeliverSelectedOption();
 		}
 
-		private static void ApplyRejectAll()
+		private void ApplyRejectAll()
 		{
-			Immigration.Instance?.EndImmigration();
-			CloseScreen();
+			if (ImmigrantOfferState.TryConsume(this, out Telepad telepad))
+				telepad.RejectAll();
 		}
 
 		private void DeliverSelectedOption()
 		{
-			if (!NetworkIdentityRegistry.TryGetComponent(
-				    PrintingPodNetId, out Telepad telepad))
-			{
-				DebugConsole.LogWarning(
-					$"[ImmigrantSelectionPacket] No Telepad for NetId {PrintingPodNetId}");
-				return;
-			}
-
 			ITelepadDeliverable deliverable = SelectedOption.ToGameDeliverable();
 			if (deliverable == null)
 			{
-				DebugConsole.LogWarning("[ImmigrantSelectionPacket] Selected option could not be materialized");
+				DebugConsole.LogWarning(
+					"[ImmigrantSelectionPacket] Selected option could not be materialized");
 				return;
 			}
-
-			CloseScreen();
-			telepad.OnAcceptDelivery(deliverable);
+			if (ImmigrantOfferState.TryConsume(this, out Telepad telepad))
+				telepad.OnAcceptDelivery(deliverable);
 		}
 
-		private static void CloseScreen()
+		private void ValidateWire()
 		{
-			if (ImmigrantScreen.instance != null && ImmigrantScreen.instance.gameObject.activeInHierarchy)
-				ImmigrantScreen.instance.Deactivate();
+			if (PrintingPodNetId <= 0
+			    || OfferGeneration < 0
+			    || !ImmigrantOfferState.IsCanonicalCommitment(OfferCommitment)
+			    || RejectAll && SelectedOption.IsValid
+			    || !RejectAll && !SelectedOption.HasValidWireShape())
+				throw new InvalidDataException("Invalid immigrant selection request");
 		}
 	}
 }

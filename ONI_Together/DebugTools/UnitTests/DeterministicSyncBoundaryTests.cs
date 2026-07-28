@@ -135,13 +135,16 @@ namespace ONI_Together.DebugTools.UnitTests
 				WriteCommandWire(
 					writer, 1, 1, 81, packetId,
 					DeterministicCommandPacket.MaxPayloadBytes + 1));
+			bool truncatedControlOnly = RejectsWire(new DeterministicCommandPacket(), writer =>
+				WriteCommandWire(writer, 1, 1, 81, packetId, 0, writeControlOnly: false));
 
 			// Then
-			if (true != negativeTick || true != zeroSequence || true != oversizedPayload)
+			if (true != negativeTick || true != zeroSequence || true != oversizedPayload
+			    || true != truncatedControlOnly)
 				return UnitTestResult.Fail(
-					"Command wire accepted a negative tick, zero sequence, or oversized payload");
+					"Command wire accepted malformed bounds or a truncated control-only marker");
 			return UnitTestResult.Pass(
-				"Command deserialization rejects malformed scheduling and payload bounds before allocation");
+				"Command deserialization rejects malformed scheduling, payload bounds, and truncated control state");
 		}
 
 		private static bool RejectsWire(
@@ -248,13 +251,15 @@ namespace ONI_Together.DebugTools.UnitTests
 
 		private static void WriteCommandWire(
 			BinaryWriter writer, long tick, ulong sequence,
-			ulong senderId, int packetId, int payloadLength)
+			ulong senderId, int packetId, int payloadLength, bool writeControlOnly = true)
 		{
 			writer.Write(tick);
 			writer.Write(sequence);
 			writer.Write(senderId);
 			writer.Write(packetId);
 			writer.Write(payloadLength);
+			if (writeControlOnly)
+				writer.Write(false);
 		}
 	}
 }

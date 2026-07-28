@@ -255,7 +255,10 @@ namespace ONI_Together.DebugTools.UnitTests
 							return true;
 						});
 				if (!started || pause == null
-					|| !pause.TryExecuteDeterministicTransition(true, () => true)
+					|| !pause.TryExecuteDeterministicTransition(true, () => true))
+					return UnitTestResult.Fail("Could not apply the deterministic barrier pause");
+				ReadyManager.RecordBarrierPauseApplied();
+				if (!ReadyManager.HasObservedBarrierPause
 				    || !ReadyManager.BeginSnapshotEpoch(2, out long generation)
 				    || !ReadyManager.SetPlayerReadyState(
 					    player, ClientReadyState.Loading, 99, generation)

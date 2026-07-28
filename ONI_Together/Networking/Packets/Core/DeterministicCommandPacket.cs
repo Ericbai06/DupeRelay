@@ -15,6 +15,7 @@ namespace ONI_Together.Networking.Packets.Core
 		public ulong SenderId;
 		public int PacketId;
 		public byte[] Payload = Array.Empty<byte>();
+		public bool ControlOnly;
 
 		public DeterministicCommandPacket()
 		{
@@ -27,6 +28,7 @@ namespace ONI_Together.Networking.Packets.Core
 			SenderId = command.SenderId;
 			PacketId = command.PacketId;
 			Payload = command.Payload;
+			ControlOnly = command.ControlOnly;
 		}
 
 		public void Serialize(BinaryWriter writer)
@@ -38,6 +40,7 @@ namespace ONI_Together.Networking.Packets.Core
 			writer.Write(PacketId);
 			writer.Write(Payload.Length);
 			writer.Write(Payload);
+			writer.Write(ControlOnly);
 		}
 
 		public void Deserialize(BinaryReader reader)
@@ -52,6 +55,15 @@ namespace ONI_Together.Networking.Packets.Core
 			Payload = reader.ReadBytes(length);
 			if (Payload.Length != length)
 				throw new EndOfStreamException("Deterministic command payload is truncated");
+			try
+			{
+				ControlOnly = reader.ReadBoolean();
+			}
+			catch (EndOfStreamException exception)
+			{
+				throw new InvalidDataException(
+					"Deterministic command control flag is truncated", exception);
+			}
 			Validate();
 		}
 
@@ -63,7 +75,7 @@ namespace ONI_Together.Networking.Packets.Core
 		}
 
 		internal DeterministicCommand ToCommand()
-			=> new(Tick, Sequence, SenderId, PacketId, Payload);
+			=> new(Tick, Sequence, SenderId, PacketId, Payload, ControlOnly);
 
 		private void Validate()
 		{
