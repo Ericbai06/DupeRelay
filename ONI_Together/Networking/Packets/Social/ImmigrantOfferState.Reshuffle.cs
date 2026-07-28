@@ -77,8 +77,14 @@ namespace ONI_Together.Networking.Packets.Social
 				return false;
 			var replacements = new List<ImmigrantOfferReplacement>(targets.Count);
 			foreach (ResolvedReshuffleTarget target in targets)
+			{
+				ImmigrantOptionEntry offer = ApplyReshuffle(target);
+				if (!offer.HasValidWireShape())
+					throw new InvalidOperationException(
+						"Deterministic immigrant reshuffle produced an invalid offer");
 				replacements.Add(new ImmigrantOfferReplacement(
-					target.Request.OptionIndex, ApplyReshuffle(target)));
+					target.Request.OptionIndex, offer));
+			}
 			var input = new ImmigrantOfferTransactionInput(
 				new ImmigrantOfferIdentity(
 					_current.TelepadNetId, _current.Generation),

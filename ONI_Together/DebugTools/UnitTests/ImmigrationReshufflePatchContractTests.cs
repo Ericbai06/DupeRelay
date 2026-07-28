@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.Social;
 using Shared.Interfaces.Networking;
 
 namespace ONI_Together.DebugTools.UnitTests;
@@ -44,6 +46,45 @@ public static class ImmigrationReshufflePatchContractTests
 			: UnitTestResult.Fail("ReshuffleAll must route through one ImmigrantReshufflePacket target list");
 	}
 
+	[UnitTest(
+		name: "Immigration: reshuffle validates every native result before staging or committing",
+		category: "StaticContract")]
+	public static UnitTestResult ReshuffleStagesOnlyValidatedNativeResults()
+	{
+		MethodInfo reshuffle = AccessTools.Method(typeof(ImmigrantOfferState),
+			"TryReshuffle");
+		MethodInfo apply = AccessTools.Method(typeof(ImmigrantOfferState),
+			"ApplyReshuffle");
+		MethodInfo valid = AccessTools.Method(typeof(ImmigrantOptionEntry),
+			"HasValidWireShape");
+		MethodInfo add = AccessTools.Method(typeof(List<ImmigrantOfferReplacement>),
+			nameof(List<ImmigrantOfferReplacement>.Add));
+		MethodInfo commit = AccessTools.Method(typeof(ImmigrantOfferState),
+			"TryApplyReshuffleTransaction");
+		if (reshuffle == null || apply == null || valid == null || add == null || commit == null)
+			return UnitTestResult.Fail("Could not resolve reshuffle apply, validation, staging, and commit methods");
+		IReadOnlyList<ReflectedIlInstruction> il =
+			ReflectionExecutionGraph.ReadInstructions(reshuffle);
+		int applied = CallIndex(il, apply);
+		int validated = CallIndex(il, valid);
+		int staged = CallIndex(il, add);
+		int committed = CallIndex(il, commit);
+		int guard = ConditionalBetween(il, validated, staged);
+		bool ordered = applied >= 0 && applied < validated && validated < staged
+			&& staged < committed;
+		bool immediateValidation = NoMethodCallBetween(il, applied, validated);
+		bool failFast = IsFailFastGuard(il, guard, staged);
+		bool loopsBeforeCommit = il.Skip(staged + 1).Take(committed - staged - 1)
+			.Any(instruction => (instruction.Code.FlowControl == FlowControl.Branch
+					|| instruction.Code.FlowControl == FlowControl.Cond_Branch)
+				&& instruction.Operand is int target
+				&& target <= il[applied].Offset);
+		bool singleCommit = CallCount(il, commit) == 1;
+		return ordered && immediateValidation && failFast && loopsBeforeCommit && singleCommit
+			? UnitTestResult.Pass("Each native reshuffle result is wire-validated before staging; one transaction commits after the loop")
+			: UnitTestResult.Fail("Reshuffle must validate each native result and fail before staging or the next iteration");
+	}
+
 	private static IEnumerable<MethodInfo> RequiredEntries()
 	{
 		foreach (Type type in new[]
@@ -54,6 +95,46 @@ public static class ImmigrationReshufflePatchContractTests
 			foreach (MethodInfo method in type.GetMethods(AllMethods))
 				if (IsInteractiveEntry(method))
 					yield return method;
+	}
+
+	private static int CallIndex(
+		IReadOnlyList<ReflectedIlInstruction> instructions, MethodInfo method)
+		=> instructions.ToList().FindIndex(instruction =>
+			instruction.Operand is MethodInfo called
+			&& ReflectionExecutionGraph.Same(called, method));
+
+	private static int CallCount(
+		IReadOnlyList<ReflectedIlInstruction> instructions, MethodInfo method)
+		=> instructions.Count(instruction => instruction.Operand is MethodInfo called
+			&& ReflectionExecutionGraph.Same(called, method));
+
+	private static bool NoMethodCallBetween(
+		IReadOnlyList<ReflectedIlInstruction> instructions, int start, int end)
+		=> start >= 0 && end > start && !instructions.Skip(start + 1)
+			.Take(end - start - 1).Any(instruction => instruction.Operand is MethodInfo);
+
+	private static int ConditionalBetween(
+		IReadOnlyList<ReflectedIlInstruction> instructions, int start, int end)
+	{
+		for (int index = start + 1; index >= 0 && index < end; index++)
+			if (instructions[index].Code.FlowControl == FlowControl.Cond_Branch)
+				return index;
+		return -1;
+	}
+
+	private static bool IsFailFastGuard(
+		IReadOnlyList<ReflectedIlInstruction> instructions, int guard, int staged)
+	{
+		if (guard < 0)
+			return false;
+		OpCode code = instructions[guard].Code;
+		if ((code != OpCodes.Brtrue && code != OpCodes.Brtrue_S)
+			|| instructions[guard].Operand is not int target)
+			return false;
+		int resume = instructions.ToList().FindIndex(instruction => instruction.Offset == target);
+		return resume > guard && resume <= staged
+			&& instructions.Skip(guard + 1).Take(resume - guard - 1)
+				.Any(instruction => instruction.Code == OpCodes.Throw);
 	}
 
 	private static bool IsInteractiveEntry(MethodInfo method)
