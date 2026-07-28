@@ -230,6 +230,85 @@ public static class ImmigrationAuthorityTests
 	}
 
 	[UnitTest(
+		name: "Immigration: persisted host startup restores active offer before selection admission",
+		category: "Networking")]
+	public static UnitTestResult PersistedHostStartupRestoresOfferAdmission()
+	{
+		var identity = new ImmigrantOfferIdentity(67, 97);
+		ImmigrantOptionEntry offered = ValidCarePackage("PersistedHostOffer");
+		DeterministicImmigrantOfferState state =
+			ImmigrantOfferState.CreateSnapshot(identity, new[] { offered });
+		var selection = new ImmigrantSelectionPacket
+		{
+			PrintingPodNetId = identity.PrintingPodNetId,
+			OfferGeneration = identity.Generation,
+			OfferCommitment = state.Commitment,
+			SelectedOption = offered,
+		};
+		MethodInfo startHost = AccessTools.Method(
+			typeof(DeterministicSimulation), "StartHost",
+			new[] { typeof(DeterministicBaseline) });
+		MethodInfo restore = AccessTools.Method(
+			typeof(ImmigrantOfferState), "Restore");
+
+		try
+		{
+			bool startupRestoresOffer = ReflectionExecutionGraph.Reaches(startHost, restore);
+			bool selectionAdmitted = ImmigrantOfferState.Restore(state)
+				&& ImmigrantOfferState.IsCurrentAdmissionValid(selection);
+			return startupRestoresOffer && selectionAdmitted
+				? UnitTestResult.Pass(
+					"Persisted host startup restores its active offer before committed selection admission")
+				: UnitTestResult.Fail(
+					$"Persisted host offer restore drifted: startup={startupRestoresOffer}, admission={selectionAdmitted}");
+		}
+		finally
+		{
+			ImmigrantOfferState.ResetSessionState();
+		}
+	}
+
+	[UnitTest(
+		name: "Immigration: restored client offer rehydrates screen without regenerating randomness",
+		category: "Networking")]
+	public static UnitTestResult RestoredOfferRehydratesScreenWithoutRegeneration()
+	{
+		MethodInfo generate = AccessTools.Method(typeof(ImmigrantOfferState), "Generate");
+		MethodInfo rehydrate = AccessTools.Method(
+			typeof(ImmigrantOfferState), "TryRehydrateRestoredOffer");
+		MethodInfo materialize = AccessTools.Method(
+			typeof(ImmigrantOfferState), "TryMaterializeContainers");
+		MethodInfo generateFresh = AccessTools.Method(
+			typeof(ImmigrantOfferState), "TryGenerateInactiveContainers");
+		MethodInfo initialize = AccessTools.Method(
+			typeof(ImmigrantScreen), "Initialize", new[] { typeof(Telepad) });
+		MethodInfo selection = AccessTools.Method(
+			typeof(ImmigrantOfferState), "TryCreateSelection");
+		MethodInfo rejectAll = AccessTools.Method(
+			typeof(ImmigrantOfferState), "TryCreateRejectAll");
+		MethodInfo resolve = AccessTools.Method(
+			typeof(ImmigrantOfferState), "TryResolveCurrentTelepad");
+
+		bool generatedPathRehydrates = ReflectionExecutionGraph.Reaches(generate, rehydrate);
+		bool usesActualScreenInitialize = ReflectionExecutionGraph.Reaches(rehydrate, initialize);
+		bool materializesPersistedOffers = ReflectionExecutionGraph.Reaches(rehydrate, materialize);
+		bool avoidsFreshRandomGeneration = !ReflectionExecutionGraph.Reaches(
+			rehydrate, generateFresh);
+		bool selectionAndRejectBindRehydratedTelepad =
+			ReflectionExecutionGraph.Reaches(selection, resolve)
+			&& ReflectionExecutionGraph.Reaches(rejectAll, resolve);
+		return generatedPathRehydrates && usesActualScreenInitialize
+		       && materializesPersistedOffers && avoidsFreshRandomGeneration
+		       && selectionAndRejectBindRehydratedTelepad
+			? UnitTestResult.Pass(
+				"Restored offers initialize the actual screen from persisted choices without a new random offer")
+			: UnitTestResult.Fail(
+				$"Rehydration drifted: generate={generatedPathRehydrates}, initialize={usesActualScreenInitialize}, " +
+				$"materialize={materializesPersistedOffers}, fresh={avoidsFreshRandomGeneration}, " +
+				$"selectionReject={selectionAndRejectBindRehydratedTelepad}");
+	}
+
+	[UnitTest(
 		name: "Immigration: simulation reset clears offer and preinitialized session gates",
 		category: "Networking")]
 	public static UnitTestResult SimulationResetClearsOfferSessionState()

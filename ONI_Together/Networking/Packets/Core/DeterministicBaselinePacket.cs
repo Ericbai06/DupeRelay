@@ -129,7 +129,10 @@ namespace ONI_Together.Networking.Packets.Core
 			EntityManifest = new List<DeterministicEntityManifestEntry>(manifestCount);
 			for (int index = 0; index < manifestCount; index++)
 			{
-				string stableRootKey = reader.ReadString();
+				string stableRootKey = BoundedUtf8StringReader.Read(
+					reader,
+					MaxStableRootKeyChars * 4,
+					"deterministic entity key");
 				if (stableRootKey.Length > MaxStableRootKeyChars)
 					throw new InvalidDataException("Deterministic entity key is too long");
 				EntityManifest.Add(new DeterministicEntityManifestEntry(
@@ -365,7 +368,8 @@ namespace ONI_Together.Networking.Packets.Core
 			var identity = new ImmigrantOfferIdentity(
 				reader.ReadInt32(),
 				reader.ReadInt32());
-			string commitment = reader.ReadString();
+			string commitment = BoundedUtf8StringReader.Read(
+				reader, 64, "deterministic immigrant commitment");
 			int count = reader.ReadInt32();
 			if (count <= 0 || count > DeterministicImmigrantOfferState.MaxOfferCount)
 				throw new InvalidDataException(

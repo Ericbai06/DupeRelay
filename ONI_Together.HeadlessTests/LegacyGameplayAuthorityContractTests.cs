@@ -257,16 +257,30 @@ internal static partial class LegacyGameplayAuthorityContractTests
 		string packet = Read(root, "Networking/Packets/Core/DeterministicBaselinePacket.cs");
 		string simulation = Read(root, "Networking/Determinism/DeterministicSimulation.cs");
 		string persistence = Read(root, "Networking/Determinism/DeterministicSimulation.Persistence.cs");
+		string serialize = MethodBody(packet, "public void Serialize");
+		string deserializeManifest = MethodBody(
+			packet, "private void DeserializeEntityManifest");
+		string validate = MethodBody(packet, "private void Validate");
+		string applyBaseline = MethodBody(
+			simulation, "internal static bool ApplyBaseline");
+		string startHost = MethodBody(
+			persistence, "internal static void StartHost");
 		True(baseline.Contains("DeterministicEntityManifestEntry", StringComparison.Ordinal)
 			&& baseline.Contains("StableRootKey", StringComparison.Ordinal)
 			&& baseline.Contains("EntityManifest", StringComparison.Ordinal)
 			&& packet.Contains("MaxEntityManifestEntries", StringComparison.Ordinal)
-			&& packet.Contains("writer.Write(entry.StableRootKey)", StringComparison.Ordinal)
-			&& packet.Contains("reader.ReadString()", StringComparison.Ordinal),
-			"baseline manifest must be bounded and round-trip its persistent-key mapping on the wire");
-		True(AppearsBefore(simulation, "ApplyManifest(baseline.EntityManifest)",
+			&& AppearsBefore(serialize, "writer.Write(entry.StableRootKey)",
+				"writer.Write(entry.NetId)")
+			&& deserializeManifest.Contains("BoundedUtf8StringReader.Read", StringComparison.Ordinal)
+			&& deserializeManifest.Contains("MaxStableRootKeyChars * 4", StringComparison.Ordinal)
+			&& deserializeManifest.Contains("stableRootKey.Length > MaxStableRootKeyChars", StringComparison.Ordinal)
+			&& deserializeManifest.Contains("new DeterministicEntityManifestIdentity(", StringComparison.Ordinal)
+			&& deserializeManifest.Contains("stableRootKey,", StringComparison.Ordinal)
+			&& validate.Contains("entry.StableRootKey.Length > MaxStableRootKeyChars", StringComparison.Ordinal),
+			"baseline manifest must bound UTF-8 allocation and round-trip each stable key into the immutable manifest identity");
+		True(AppearsBefore(applyBaseline, "ApplyManifest(baseline.EntityManifest)",
 			"RestoreDeterministicAllocatorState")
-			&& AppearsBefore(persistence, "ApplyManifest(baseline.EntityManifest)",
+			&& AppearsBefore(startHost, "ApplyManifest(baseline.EntityManifest)",
 				"RestoreDeterministicAllocatorState"),
 			"baseline apply must bind existing roots before restoring the new-spawn allocator");
 	}
@@ -281,7 +295,10 @@ internal static partial class LegacyGameplayAuthorityContractTests
 
 		string production = Path.Combine(root, "ONI_Together");
 		foreach (string path in Directory.EnumerateFiles(
-			production, "*.cs", SearchOption.AllDirectories))
+			production, "*.cs", SearchOption.AllDirectories)
+			.Where(path => !path.Contains(
+				$"{Path.DirectorySeparatorChar}DebugTools{Path.DirectorySeparatorChar}",
+				StringComparison.Ordinal)))
 		{
 			string source = File.ReadAllText(path);
 			foreach (string body in MethodBodies(source))

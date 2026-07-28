@@ -228,6 +228,23 @@ namespace ONI_Together.DebugTools.UnitTests
 					"Malformed immigrant baseline crossed the wire or polluted active offer state");
 		}
 
+		[UnitTest(
+			name: "Protocol 12 rejects malicious 7-bit baseline and immigrant strings before allocation",
+			category: "Determinism")]
+		public static UnitTestResult RejectsHugeDeclaredStringsBeforeAllocation()
+		{
+			bool stableRootKey = RejectsMalformedPayload(WriteStableRootKeyPayload);
+			bool commitment = RejectsMalformedPayload(WriteCommitmentPayload);
+			bool optionStrings = OptionStringFields.All(field =>
+				RejectsMalformedPayload(writer => WriteOptionPayload(writer, field)));
+			return stableRootKey && commitment && optionStrings
+				? UnitTestResult.Pass(
+					"All baseline and immigrant option strings reject oversized 7-bit declarations before allocation")
+				: UnitTestResult.Fail(
+					$"Oversized string admission drifted: stableRootKey={stableRootKey}, " +
+					$"commitment={commitment}, optionStrings={optionStrings}");
+		}
+
 		private static byte[] Serialize(DeterministicBaselinePacket packet)
 		{
 			using var stream = new MemoryStream();
@@ -256,6 +273,169 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				return true;
 			}
+		}
+
+		private static readonly OptionStringField[] OptionStringFields =
+		{
+			OptionStringField.Name,
+			OptionStringField.PersonalityId,
+			OptionStringField.TraitId,
+			OptionStringField.StressTraitId,
+			OptionStringField.JoyTraitId,
+			OptionStringField.StickerType,
+			OptionStringField.SkillAptitudeId,
+			OptionStringField.StartingLevelId,
+			OptionStringField.CarePackageId,
+			OptionStringField.CarePackageFacadeId,
+		};
+
+		private enum OptionStringField
+		{
+			Name,
+			PersonalityId,
+			TraitId,
+			StressTraitId,
+			JoyTraitId,
+			StickerType,
+			SkillAptitudeId,
+			StartingLevelId,
+			CarePackageId,
+			CarePackageFacadeId,
+		}
+
+		private static bool RejectsMalformedPayload(System.Action<BinaryWriter> write)
+		{
+			try
+			{
+				using var stream = new MemoryStream();
+				using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
+				write(writer);
+				stream.Position = 0;
+				using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true);
+				var packet = new DeterministicBaselinePacket();
+				packet.Deserialize(reader);
+				return false;
+			}
+			catch (InvalidDataException)
+			{
+				return true;
+			}
+		}
+
+		private static void WriteStableRootKeyPayload(BinaryWriter writer)
+		{
+			WriteBaselinePrefix(writer);
+			writer.Write(1);
+			WriteHugeStringDeclaration(writer);
+		}
+
+		private static void WriteCommitmentPayload(BinaryWriter writer)
+		{
+			WriteBaselinePrefix(writer);
+			writer.Write(0);
+			WriteBaselineSuffixBeforeOffer(writer);
+			writer.Write(true);
+			writer.Write(1);
+			writer.Write(0);
+			WriteHugeStringDeclaration(writer);
+		}
+
+		private static void WriteOptionPayload(BinaryWriter writer, OptionStringField field)
+		{
+			WriteBaselinePrefix(writer);
+			writer.Write(0);
+			WriteBaselineSuffixBeforeOffer(writer);
+			writer.Write(true);
+			writer.Write(1);
+			writer.Write(0);
+			writer.Write(new string('a', 64));
+			writer.Write(1);
+			WriteOptionWithMalformedString(writer, field);
+		}
+
+		private static void WriteBaselinePrefix(BinaryWriter writer)
+		{
+			writer.Write(1L);
+			writer.Write(0L);
+			writer.Write(0d);
+			writer.Write(0UL);
+			writer.Write(1UL);
+			writer.Write(2UL);
+			writer.Write(3UL);
+			writer.Write(4UL);
+			writer.Write(4);
+			writer.Write(9);
+			writer.Write(56);
+			for (int index = 0; index < 56; index++)
+				writer.Write(index);
+			writer.Write(1);
+			writer.Write(1UL);
+		}
+
+		private static void WriteBaselineSuffixBeforeOffer(BinaryWriter writer)
+		{
+			writer.Write(0f);
+			writer.Write(0);
+			writer.Write(false);
+			writer.Write(0);
+			writer.Write(0);
+			writer.Write(0);
+		}
+
+		private static void WriteOptionWithMalformedString(
+			BinaryWriter writer,
+			OptionStringField field)
+		{
+			bool carePackage = field is OptionStringField.CarePackageId
+				or OptionStringField.CarePackageFacadeId;
+			writer.Write(carePackage ? 1 : 0);
+			if (carePackage)
+			{
+				WriteCandidate(writer, field, OptionStringField.CarePackageId);
+				writer.Write(1f);
+				WriteCandidate(writer, field, OptionStringField.CarePackageFacadeId);
+				return;
+			}
+			WriteCandidate(writer, field, OptionStringField.Name);
+			WriteCandidate(writer, field, OptionStringField.PersonalityId);
+			writer.Write(field == OptionStringField.TraitId ? 1 : 0);
+			if (field == OptionStringField.TraitId)
+				WriteCandidate(writer, field, OptionStringField.TraitId);
+			WriteCandidate(writer, field, OptionStringField.StressTraitId);
+			WriteCandidate(writer, field, OptionStringField.JoyTraitId);
+			writer.Write(0);
+			WriteCandidate(writer, field, OptionStringField.StickerType);
+			writer.Write(field == OptionStringField.SkillAptitudeId ? 1 : 0);
+			if (field == OptionStringField.SkillAptitudeId)
+			{
+				WriteCandidate(writer, field, OptionStringField.SkillAptitudeId);
+				writer.Write(1f);
+			}
+			writer.Write(field == OptionStringField.StartingLevelId ? 1 : 0);
+			if (field == OptionStringField.StartingLevelId)
+				WriteCandidate(writer, field, OptionStringField.StartingLevelId);
+		}
+
+		private static void WriteCandidate(
+			BinaryWriter writer,
+			OptionStringField actual,
+			OptionStringField candidate)
+		{
+			if (actual == candidate)
+				WriteHugeStringDeclaration(writer);
+			else
+				writer.Write("valid");
+		}
+
+		private static void WriteHugeStringDeclaration(BinaryWriter writer)
+		{
+			uint value = int.MaxValue;
+			while (value >= 0x80)
+			{
+				writer.Write((byte)(value | 0x80));
+				value >>= 7;
+			}
+			writer.Write((byte)value);
 		}
 
 		private static ImmigrantOptionEntry CarePackage(string id, float quantity) => new()

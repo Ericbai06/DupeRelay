@@ -49,7 +49,7 @@ namespace ONI_Together.Networking.Packets.Social
 		internal bool IsValid => ImmigrantOfferState.IsValidSnapshot(this);
 	}
 
-	internal static class ImmigrantOfferState
+	internal static partial class ImmigrantOfferState
 	{
 		private sealed class CommittedOffer
 		{
@@ -77,6 +77,8 @@ namespace ONI_Together.Networking.Packets.Social
 					Present(_current.Screen);
 				return true;
 			}
+			if (IsRestoredCurrentOffer(request))
+				return TryRehydrateRestoredOffer(request);
 			Clear();
 			ImmigrantScreen screen = ImmigrantScreen.instance;
 			if (screen == null

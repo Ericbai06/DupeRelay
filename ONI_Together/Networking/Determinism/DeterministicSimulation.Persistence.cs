@@ -1,4 +1,5 @@
 using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Networking.Packets.Social;
 
 namespace ONI_Together.Networking.Determinism
 {
@@ -19,6 +20,9 @@ namespace ONI_Together.Networking.Determinism
 			_simulationKRandom = DeterministicKRandom.Restore(baseline.KRandomState);
 			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
 				baseline.NextNetId, baseline.NextLifecycleRevision);
+			if (!ImmigrantOfferState.Restore(baseline.ImmigrantOffer))
+				throw new System.InvalidOperationException(
+					"Persisted deterministic immigrant offer is invalid");
 			HostOpinions.Clear();
 			ResetDesyncReports();
 			_lastRandomHash = _random.StateHash;

@@ -77,7 +77,8 @@ namespace ONI_Together.Networking.Packets.Social
 			using var _ = Profiler.Scope();
 			PrintingPodNetId = reader.ReadInt32();
 			OfferGeneration = reader.ReadInt32();
-			OfferCommitment = reader.ReadString();
+			OfferCommitment = BoundedUtf8StringReader.Read(
+				reader, 64, "immigrant offer commitment");
 			RejectAll = reader.ReadBoolean();
 			SelectedOption = RejectAll
 				? ImmigrantOptionEntry.INVALID
