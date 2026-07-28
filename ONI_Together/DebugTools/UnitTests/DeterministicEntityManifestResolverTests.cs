@@ -60,8 +60,11 @@ namespace ONI_Together.DebugTools.UnitTests
 				{
 					Entry(1010, 710),
 					new DeterministicEntityManifestEntry(
-						DeterministicEntityRegistry.StableKeyForInstanceId(0),
-						720, PrefabHash(1020), WorldId(1020), Cell(1020))
+						new DeterministicEntityManifestIdentity(
+							DeterministicEntityRegistry.StableKeyForInstanceId(0),
+							720, PrefabHash(1020)),
+						new DeterministicEntityManifestLocation(
+							WorldId(1020), Cell(1020)))
 				}, out _);
 			bool invalidSentinelInstanceId = !DeterministicEntityRegistry.TryResolveManifestDescriptors(
 				new[]
@@ -99,9 +102,12 @@ namespace ONI_Together.DebugTools.UnitTests
 		private static DeterministicEntityManifestEntry Entry(
 			int instanceId, int hostNetId, int? prefabHash = null,
 			int? worldId = null, int? cell = null)
-			=> new(DeterministicEntityRegistry.StableKeyForInstanceId(instanceId), hostNetId,
-				prefabHash ?? PrefabHash(instanceId), worldId ?? WorldId(instanceId),
-				cell ?? Cell(instanceId));
+			=> new(
+				new DeterministicEntityManifestIdentity(
+					DeterministicEntityRegistry.StableKeyForInstanceId(instanceId),
+					hostNetId, prefabHash ?? PrefabHash(instanceId)),
+				new DeterministicEntityManifestLocation(
+					worldId ?? WorldId(instanceId), cell ?? Cell(instanceId)));
 
 		private static int PrefabHash(int instanceId) => 10_000 + instanceId;
 		private static int WorldId(int instanceId) => instanceId % 3;

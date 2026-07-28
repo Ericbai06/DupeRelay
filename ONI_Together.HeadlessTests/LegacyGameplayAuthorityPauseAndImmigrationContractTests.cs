@@ -141,22 +141,55 @@ internal static partial class LegacyGameplayAuthorityContractTests
 
 	private static void EnsureImmigrationAdmissionBindsCurrentOffer(string root)
 	{
+		EnsureClientImmigrationSenderPresentationBinding(root);
 		string selection = Read(root, "Networking/Packets/Social/ImmigrantSelectionPacket.cs");
 		string offerState = Read(root, "Networking/Packets/Social/ImmigrantOfferState.cs");
 		string dispatched = MethodBody(selection, "OnDispatched");
 		string rejectAllFactory = MethodBody(selection, "CreateRejectAll");
+		string currentAdmission = MethodBody(
+			offerState, "internal static bool IsCurrentAdmissionValid");
+		string consume = MethodBody(offerState, "internal static bool TryConsume");
+		string resolveTelepad = MethodBody(
+			offerState, "private static bool TryResolveCurrentTelepad");
 		True(selection.Contains("public int OfferGeneration", StringComparison.Ordinal)
 			&& selection.Contains("IsCurrentOfferAdmissionValid", StringComparison.Ordinal)
 			&& selection.Contains("public string OfferCommitment", StringComparison.Ordinal)
 			&& rejectAllFactory.Contains("PrintingPodNetId = printingPodNetId", StringComparison.Ordinal)
 			&& rejectAllFactory.Contains("OfferGeneration = offerGeneration", StringComparison.Ordinal),
 			"immigration selections and reject-all must carry an explicit telepad-bound offer generation and commitment");
-		True(offerState.Contains("IsCurrentOfferAdmissionValid", StringComparison.Ordinal)
-			&& offerState.Contains("_current.Commitment, packet.OfferCommitment", StringComparison.Ordinal)
-			&& offerState.Contains("IsCurrentState()", StringComparison.Ordinal),
-			"immigration admission must compare the current offer commitment and live telepad state, not merely a well-formed payload");
+		True(currentAdmission.Contains("Capture().IsValid", StringComparison.Ordinal)
+			&& currentAdmission.Contains("_current.Commitment, packet.OfferCommitment", StringComparison.Ordinal)
+			&& currentAdmission.Contains("StringComparison.Ordinal", StringComparison.Ordinal)
+			&& currentAdmission.Contains("new CurrentImmigrantOfferAdmission", StringComparison.Ordinal)
+			&& currentAdmission.Contains("new ImmigrantSelectionAdmission", StringComparison.Ordinal)
+			&& currentAdmission.Contains("ImmigrantSelectionPacket.IsCurrentOfferAdmissionValid", StringComparison.Ordinal),
+			"immigration admission must bind the current canonical commitment through immutable current/requested offer values");
+		True(AppearsBefore(consume, "IsCurrentAdmissionValid(packet)", "TryResolveCurrentTelepad")
+			&& AppearsBefore(consume, "TryResolveCurrentTelepad", "_current = null")
+			&& resolveTelepad.Contains("IsCurrentImmigration(_current.Generation)", StringComparison.Ordinal)
+			&& resolveTelepad.Contains("NetworkIdentityRegistry.TryGetComponent", StringComparison.Ordinal)
+			&& resolveTelepad.Contains("_current.TelepadNetId", StringComparison.Ordinal),
+			"immigration consumption must revalidate live immigration and the bound telepad before it can clear the current offer");
 		True(AppearsBefore(dispatched, "ImmigrantOfferState.IsCurrentAdmissionValid(this)", "ApplyRejectAll")
 			&& AppearsBefore(dispatched, "ImmigrantOfferState.IsCurrentAdmissionValid(this)", "DeliverSelectedOption"),
 			"immigration must reject an unbound, stale, or not-currently-offered selection before reject-all or delivery side effects");
+	}
+
+	private static void EnsureClientImmigrationSenderPresentationBinding(string root)
+	{
+		string handler = Read(root, "Networking/Packets/Architecture/PacketHandler.cs");
+		string scheduler = MethodBody(
+			Read(root, "Networking/Determinism/DeterministicSimulation.cs"), "ScheduleClientCommand");
+		string dispatch = MethodBody(
+			Read(root, "Networking/Determinism/DeterministicSimulation.SpeedControl.cs"), "DispatchCommand");
+		string selection = Read(root, "Networking/Packets/Social/ImmigrantSelectionPacket.cs");
+		True(handler.Contains("ScheduleClientCommand(packet, context)", StringComparison.Ordinal)
+			&& scheduler.Contains("context.SenderId", StringComparison.Ordinal)
+			&& selection.Contains("IDeterministicGameCommand", StringComparison.Ordinal),
+			"a client immigration packet must enter deterministic scheduling with its transport context");
+		True(dispatch.Contains("CreateDeterministicCommandContext(", StringComparison.Ordinal)
+			&& dispatch.Contains("command.SenderId", StringComparison.Ordinal)
+			&& dispatch.Contains("DeterministicCommandContext.Enter(command.SenderId)", StringComparison.Ordinal),
+			"deterministic dispatch must bind the original command sender in both dispatch and presentation contexts");
 	}
 }

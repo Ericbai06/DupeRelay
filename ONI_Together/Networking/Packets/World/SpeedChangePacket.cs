@@ -101,6 +101,9 @@ namespace ONI_Together.Networking.Packets.World
 			if (Transition == BarrierTransition.Pause
 			    && Speed != SpeedState.Paused)
 				throw new InvalidDataException("Barrier speed command must pause");
+			if (Transition == BarrierTransition.Restore
+			    && Speed == SpeedState.Paused)
+				throw new InvalidDataException("Barrier restore command must resume");
 		}
 
 		public void OnDispatched()
@@ -142,6 +145,22 @@ namespace ONI_Together.Networking.Packets.World
 
 		internal static bool CanApplyDuringSyncBarrier(bool barrierActive, SpeedState requested)
 			=> !barrierActive || requested == SpeedState.Paused;
+
+		internal bool IsValidDeterministicAdmission(
+			bool controlOnly,
+			bool frozen,
+			bool barrierPaused)
+		{
+			if (controlOnly)
+				return frozen
+				       && Speed != SpeedState.Paused
+				       && Transition == (barrierPaused
+					       ? BarrierTransition.Restore
+					       : BarrierTransition.None);
+			if (Transition == BarrierTransition.Restore)
+				return false;
+			return !frozen || Speed == SpeedState.Paused;
+		}
 
 		internal static bool ShouldBlockLocalSpeedControl(
 			bool inSession,

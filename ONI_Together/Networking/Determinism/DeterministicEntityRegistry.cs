@@ -273,11 +273,13 @@ namespace ONI_Together.Networking.Determinism
 		{
 			GameObject gameObject = root.gameObject;
 			return new DeterministicEntityManifestEntry(
-				CreateStableKey(root),
-				gameObject.GetComponent<NetworkIdentity>()?.NetId ?? 0,
-				StablePrefabHash(gameObject),
-				gameObject.GetMyWorldId(),
-				Grid.PosToCell(gameObject.transform.position));
+				new DeterministicEntityManifestIdentity(
+					CreateStableKey(root),
+					gameObject.GetComponent<NetworkIdentity>()?.NetId ?? 0,
+					StablePrefabHash(gameObject)),
+				new DeterministicEntityManifestLocation(
+					gameObject.GetMyWorldId(),
+					Grid.PosToCell(gameObject.transform.position)));
 		}
 
 		private static bool TryCreateLocalDescriptor(

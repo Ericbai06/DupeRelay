@@ -30,7 +30,16 @@ namespace ONI_Together.DebugTools.UnitTests
 				DeterministicBaseline baseline =
 					Protocol12DeterministicFixture.CreateBaseline(tick: 4);
 				var invalidBaseline = new DeterministicBaseline(
-					4, 0d, 0, new DeterministicRandomState(0, 0, 0, 0), default, 1, 1);
+					new DeterministicBaseline.ClockState(4, 0d, 0),
+					new DeterministicBaseline.RandomStates(
+						new DeterministicRandomState(0, 0, 0, 0), default),
+					new DeterministicBaseline.WorldState(
+						new DeterministicBaseline.AllocatorState(1, 1, null),
+						new DeterministicBaseline.PendingState(
+							null,
+							new DeterministicGamePhase(0f, 0, false),
+							default),
+						new DeterministicBaseline.WorldDamageState(null, null)));
 				// When
 				bool applied = DeterministicSimulation.ApplyBaseline(1, baseline);
 				bool staleAccepted = DeterministicSimulation.ApplyBaseline(1, baseline);

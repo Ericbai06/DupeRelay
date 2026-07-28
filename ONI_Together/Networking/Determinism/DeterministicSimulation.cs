@@ -121,18 +121,23 @@ namespace ONI_Together.Networking.Determinism
 			(int nextNetId, ulong nextLifecycleRevision) =
 				NetworkIdentityRegistry.CaptureDeterministicAllocatorState();
 			return new DeterministicBaseline(
-				Timeline.CurrentTick,
-				_elapsedSimulationTime,
-				Timeline.LastExecutedSequence,
-				_random.State,
-				DeterministicKRandom.Capture(_simulationKRandom),
-				nextNetId,
-				nextLifecycleRevision,
-				Timeline.CapturePending(),
-				DeterministicGamePhaseState.Capture(),
-				DeterministicWorldDamageScheduler.Capture(),
-				DeterministicWorldDamageScheduler.CaptureSuppression(),
-				entityManifest);
+				new DeterministicBaseline.ClockState(
+					Timeline.CurrentTick,
+					_elapsedSimulationTime,
+					Timeline.LastExecutedSequence),
+				new DeterministicBaseline.RandomStates(
+					_random.State,
+					DeterministicKRandom.Capture(_simulationKRandom)),
+				new DeterministicBaseline.WorldState(
+					new DeterministicBaseline.AllocatorState(
+						nextNetId, nextLifecycleRevision, entityManifest),
+					new DeterministicBaseline.PendingState(
+						Timeline.CapturePending(),
+						DeterministicGamePhaseState.Capture(),
+						ImmigrantOfferState.Capture()),
+					new DeterministicBaseline.WorldDamageState(
+						DeterministicWorldDamageScheduler.Capture(),
+						DeterministicWorldDamageScheduler.CaptureSuppression())));
 		}
 
 		internal static bool ApplyBaseline(
@@ -154,6 +159,8 @@ namespace ONI_Together.Networking.Determinism
 			_simulationKRandom = DeterministicKRandom.Restore(baseline.KRandomState);
 			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
 				baseline.NextNetId, baseline.NextLifecycleRevision);
+			if (!ImmigrantOfferState.Restore(baseline.ImmigrantOffer))
+				return false;
 			HostOpinions.Clear();
 			ResetDesyncReports();
 			_lastRandomHash = _random.StateHash;
@@ -228,9 +235,7 @@ namespace ONI_Together.Networking.Determinism
 		{
 			if (_desynced)
 				return CommandAdmissionResult.Invalid;
-			if (command.ControlOnly
-			    && PacketRegistry.Create(command.PacketId)
-			    is not SpeedChangePacket)
+			if (!IsValidCommandAdmission(command))
 				return CommandAdmissionResult.Invalid;
 			CommandAdmissionResult result = Timeline.TryEnqueue(command);
 			if (result is not (CommandAdmissionResult.Accepted or CommandAdmissionResult.Duplicate))
@@ -414,6 +419,7 @@ namespace ONI_Together.Networking.Determinism
 			ResetDesyncReports();
 			DeterministicFrameManagers.Reset();
 			ResetFlowControl();
+			ImmigrantOfferState.ResetSessionState();
 		}
 
 		private static void EndRandomScope(bool throwOnFailure)

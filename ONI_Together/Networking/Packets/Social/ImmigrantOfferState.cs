@@ -9,6 +9,46 @@ using System.Text;
 
 namespace ONI_Together.Networking.Packets.Social
 {
+	internal readonly struct ImmigrantOfferGenerationRequest
+	{
+		internal Telepad Telepad { get; }
+		internal ImmigrantOfferIdentity Identity { get; }
+		internal bool Present { get; }
+
+		internal ImmigrantOfferGenerationRequest(
+			Telepad telepad,
+			ImmigrantOfferIdentity identity,
+			bool present)
+		{
+			Telepad = telepad;
+			Identity = identity;
+			Present = present;
+		}
+	}
+
+	internal readonly struct DeterministicImmigrantOfferState
+	{
+		internal const int MaxOfferCount = 64;
+		internal static DeterministicImmigrantOfferState Inactive => default;
+		internal bool HasActiveOffer { get; }
+		internal ImmigrantOfferIdentity Identity { get; }
+		internal string Commitment { get; }
+		internal IReadOnlyList<ImmigrantOptionEntry> Offers { get; }
+
+		internal DeterministicImmigrantOfferState(
+			ImmigrantOfferIdentity identity,
+			string commitment,
+			IReadOnlyList<ImmigrantOptionEntry> offers)
+		{
+			HasActiveOffer = true;
+			Identity = identity;
+			Commitment = commitment;
+			Offers = ImmigrantOfferState.CloneOffers(offers);
+		}
+
+		internal bool IsValid => ImmigrantOfferState.IsValidSnapshot(this);
+	}
+
 	internal static class ImmigrantOfferState
 	{
 		private sealed class CommittedOffer
@@ -26,23 +66,24 @@ namespace ONI_Together.Networking.Packets.Social
 			new();
 		private static CommittedOffer _current;
 
-		internal static bool Generate(
-			Telepad telepad,
-			int telepadNetId,
-			int generation,
-			bool present)
+		internal static bool Generate(ImmigrantOfferGenerationRequest request)
 		{
-			if (IsSameCurrentOffer(telepad, telepadNetId, generation))
+			if (IsSameCurrentOffer(
+				    request.Telepad,
+				    request.Identity.PrintingPodNetId,
+				    request.Identity.Generation))
 			{
-				if (present)
+				if (request.Present && _current.Screen != null)
 					Present(_current.Screen);
 				return true;
 			}
 			Clear();
 			ImmigrantScreen screen = ImmigrantScreen.instance;
-			if (screen == null || !IsCurrentImmigration(generation))
+			if (screen == null
+			    || request.Telepad == null
+			    || !IsCurrentImmigration(request.Identity.Generation))
 				return false;
-			screen.Initialize(telepad);
+			screen.Initialize(request.Telepad);
 			if (!TryGenerateInactiveContainers(screen, out List<ImmigrantOptionEntry> offers))
 			{
 				CleanupScreen(screen);
@@ -52,13 +93,16 @@ namespace ONI_Together.Networking.Packets.Social
 			{
 				Immigration = Immigration.Instance,
 				Screen = screen,
-				Telepad = telepad,
-				TelepadNetId = telepadNetId,
-				Generation = generation,
+				Telepad = request.Telepad,
+				TelepadNetId = request.Identity.PrintingPodNetId,
+				Generation = request.Identity.Generation,
 				Offers = offers,
-				Commitment = ComputeCommitment(telepadNetId, generation, offers),
+				Commitment = ComputeCommitment(
+					request.Identity.PrintingPodNetId,
+					request.Identity.Generation,
+					offers),
 			};
-			if (present)
+			if (request.Present)
 				Present(screen);
 			return true;
 		}
@@ -72,7 +116,7 @@ namespace ONI_Together.Networking.Packets.Social
 			if (_current == null
 			    || !ReferenceEquals(_current.Screen, screen)
 			    || !_current.Offers.Any(option => option.ContentEquals(selected))
-			    || !IsCurrentState())
+			    || !TryResolveCurrentTelepad(out _))
 				return false;
 			packet = new ImmigrantSelectionPacket
 			{
@@ -91,7 +135,7 @@ namespace ONI_Together.Networking.Packets.Social
 			packet = null;
 			if (_current == null
 			    || !ReferenceEquals(_current.Screen, screen)
-			    || !IsCurrentState())
+			    || !TryResolveCurrentTelepad(out _))
 				return false;
 			packet = ImmigrantSelectionPacket.CreateRejectAll(
 				_current.TelepadNetId, _current.Generation);
@@ -102,16 +146,24 @@ namespace ONI_Together.Networking.Packets.Social
 		internal static bool IsCurrentAdmissionValid(
 			ImmigrantSelectionPacket packet)
 		{
-			return _current != null
-			       && IsCurrentState()
-			       && string.Equals(
-				       _current.Commitment, packet.OfferCommitment,
-				       StringComparison.Ordinal)
-			       && ImmigrantSelectionPacket.IsCurrentOfferAdmissionValid(
-				       _current.TelepadNetId, _current.Generation,
-				       _current.Offers, packet.PrintingPodNetId,
-				       packet.OfferGeneration, packet.RejectAll,
-				       packet.SelectedOption);
+			if (_current == null
+			    || !Capture().IsValid
+			    || !string.Equals(
+				    _current.Commitment, packet.OfferCommitment,
+				    StringComparison.Ordinal))
+				return false;
+			var currentIdentity = new ImmigrantOfferIdentity(
+				_current.TelepadNetId,
+				_current.Generation);
+			var requestedIdentity = new ImmigrantOfferIdentity(
+				packet.PrintingPodNetId,
+				packet.OfferGeneration);
+			return ImmigrantSelectionPacket.IsCurrentOfferAdmissionValid(
+				new CurrentImmigrantOfferAdmission(
+					currentIdentity, _current.Offers),
+				new ImmigrantSelectionAdmission(
+					requestedIdentity, packet.RejectAll,
+					packet.SelectedOption));
 		}
 
 		internal static bool TryConsume(
@@ -121,9 +173,10 @@ namespace ONI_Together.Networking.Packets.Social
 			telepad = null;
 			if (!IsCurrentAdmissionValid(packet))
 				return false;
+			if (!TryResolveCurrentTelepad(out telepad))
+				return false;
 			CommittedOffer consumed = _current;
 			_current = null;
-			telepad = consumed.Telepad;
 			CleanupScreen(consumed.Screen);
 			return true;
 		}
@@ -144,12 +197,96 @@ namespace ONI_Together.Networking.Packets.Social
 		internal static void OnImmigrationEnded()
 			=> Clear();
 
+		internal static DeterministicImmigrantOfferState Capture()
+		{
+			if (_current == null)
+				return default;
+			return new DeterministicImmigrantOfferState(
+				new ImmigrantOfferIdentity(
+					_current.TelepadNetId,
+					_current.Generation),
+				_current.Commitment,
+				_current.Offers);
+		}
+
+		internal static bool Restore(DeterministicImmigrantOfferState state)
+		{
+			if (!state.IsValid)
+				return false;
+			Clear();
+			if (!state.HasActiveOffer)
+				return true;
+			_current = new CommittedOffer
+			{
+				Immigration = null,
+				Screen = null,
+				Telepad = null,
+				TelepadNetId = state.Identity.PrintingPodNetId,
+				Generation = state.Identity.Generation,
+				Offers = CloneOffers(state.Offers),
+				Commitment = state.Commitment,
+			};
+			return true;
+		}
+
+		internal static void ResetSessionState()
+			=> Clear();
+
+		internal static DeterministicImmigrantOfferState CreateSnapshot(
+			ImmigrantOfferIdentity identity,
+			IReadOnlyList<ImmigrantOptionEntry> offers)
+			=> new(
+				identity,
+				ComputeCommitment(
+					identity.PrintingPodNetId,
+					identity.Generation,
+					offers),
+				offers);
+
+		internal static int PreinitializedCount => Preinitialized.Count;
+
 		internal static bool IsCanonicalCommitment(string value)
 			=> value != null
 			   && value.Length == 64
 			   && value.All(character =>
 				   character is >= '0' and <= '9'
 				   or >= 'a' and <= 'f');
+
+		internal static bool IsValidSnapshot(
+			DeterministicImmigrantOfferState state)
+		{
+			if (!state.HasActiveOffer)
+				return state.Identity.PrintingPodNetId == 0
+				       && state.Identity.Generation == 0
+				       && string.IsNullOrEmpty(state.Commitment)
+				       && (state.Offers == null || state.Offers.Count == 0);
+			if (state.Identity.PrintingPodNetId <= 0
+			    || state.Identity.Generation < 0
+			    || !IsCanonicalCommitment(state.Commitment)
+			    || state.Offers == null
+			    || state.Offers.Count == 0
+			    || state.Offers.Count > DeterministicImmigrantOfferState.MaxOfferCount
+			    || state.Offers.Any(option => !option.HasValidWireShape()))
+				return false;
+			return string.Equals(
+				state.Commitment,
+				ComputeCommitment(
+					state.Identity.PrintingPodNetId,
+					state.Identity.Generation,
+					state.Offers),
+				StringComparison.Ordinal);
+		}
+
+		internal static List<ImmigrantOptionEntry> CloneOffers(
+			IReadOnlyList<ImmigrantOptionEntry> offers)
+		{
+			if (offers == null)
+				return new List<ImmigrantOptionEntry>();
+			var clones = new List<ImmigrantOptionEntry>(offers.Count);
+			foreach (ImmigrantOptionEntry offer in offers)
+				clones.Add(CloneOffer(offer));
+			return clones;
+		}
 
 		private static bool TryGenerateInactiveContainers(
 			ImmigrantScreen screen,
@@ -197,18 +334,24 @@ namespace ONI_Together.Networking.Packets.Social
 			   && ReferenceEquals(_current.Telepad, telepad)
 			   && _current.TelepadNetId == telepadNetId
 			   && _current.Generation == generation
-			   && IsCurrentState();
+			   && TryResolveCurrentTelepad(out _);
 
-		private static bool IsCurrentState()
+		private static bool TryResolveCurrentTelepad(out Telepad telepad)
 		{
+			telepad = null;
 			if (_current == null
-			    || !ReferenceEquals(Immigration.Instance, _current.Immigration)
-			    || !ReferenceEquals(_current.Screen.Telepad, _current.Telepad)
 			    || !IsCurrentImmigration(_current.Generation)
 			    || !NetworkIdentityRegistry.TryGetComponent(
-				    _current.TelepadNetId, out Telepad resolved))
+				    _current.TelepadNetId, out Telepad resolved)
+			    || _current.Immigration != null
+			    && !ReferenceEquals(Immigration.Instance, _current.Immigration)
+			    || _current.Telepad != null
+			    && !ReferenceEquals(resolved, _current.Telepad))
 				return false;
-			return ReferenceEquals(resolved, _current.Telepad);
+			_current.Immigration = Immigration.Instance;
+			_current.Telepad = resolved;
+			telepad = resolved;
+			return true;
 		}
 
 		private static bool IsCurrentImmigration(int generation)
@@ -264,6 +407,14 @@ namespace ONI_Together.Networking.Packets.Social
 			return stream.ToArray();
 		}
 
+		private static ImmigrantOptionEntry CloneOffer(
+			ImmigrantOptionEntry offer)
+		{
+			using var stream = new MemoryStream(SerializeCanonical(offer));
+			using var reader = new BinaryReader(stream, Encoding.UTF8, false);
+			return ImmigrantOptionEntry.Deserialize(reader);
+		}
+
 		private static string ToLowerHex(byte[] hash)
 		{
 			var text = new StringBuilder(hash.Length * 2);
@@ -274,11 +425,23 @@ namespace ONI_Together.Networking.Packets.Social
 
 		private static void Clear()
 		{
-			if (_current != null)
-			{
-				ImmigrantScreen screen = _current.Screen;
-				_current = null;
+			ImmigrantScreen screen = _current?.Screen;
+			_current = null;
+			if (screen != null)
 				CleanupScreen(screen);
+			ClearPreinitialized();
+		}
+
+		private static void ClearPreinitialized()
+		{
+			if (Preinitialized.Count == 0)
+				return;
+			var containers = Preinitialized.ToArray();
+			Preinitialized.Clear();
+			foreach (ITelepadDeliverableContainer container in containers)
+			{
+				if (container != null)
+					Util.KDestroyGameObject(container.GetGameObject());
 			}
 		}
 

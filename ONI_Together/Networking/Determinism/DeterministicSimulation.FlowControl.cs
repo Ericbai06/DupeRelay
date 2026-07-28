@@ -134,8 +134,8 @@ namespace ONI_Together.Networking.Determinism
 			if (plan.ProcessControlCommand)
 			{
 				ProcessControlCommands();
-				plan = DeterministicTickScheduler.PlanFrame(
-					CreateFrameInput(unscaledDeltaTime, 0d, isClient));
+				_hostTickAccumulator = 0d;
+				return 0;
 			}
 			_hostTickAccumulator = isClient
 				? 0d

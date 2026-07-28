@@ -40,10 +40,18 @@ namespace ONI_Together.DebugTools.UnitTests
 				new DeterministicWorldDamageSuppression(302, 2.5f)
 			};
 			var baseline = new DeterministicBaseline(
-				12, 3.25d, 5, new DeterministicRandomState(1, 2, 3, 4),
-				new DeterministicKRandomState(4, 9, seedArray), 123, 456,
-				new[] { command }, new DeterministicGamePhase(0.125f, 7, true),
-				damageTasks, suppression);
+				new DeterministicBaseline.ClockState(12, 3.25d, 5),
+				new DeterministicBaseline.RandomStates(
+					new DeterministicRandomState(1, 2, 3, 4),
+					new DeterministicKRandomState(4, 9, seedArray)),
+				new DeterministicBaseline.WorldState(
+					new DeterministicBaseline.AllocatorState(123, 456, null),
+					new DeterministicBaseline.PendingState(
+						new[] { command },
+						new DeterministicGamePhase(0.125f, 7, true),
+						DeterministicImmigrantOfferState.Inactive),
+					new DeterministicBaseline.WorldDamageState(
+						damageTasks, suppression)));
 			byte[] payload = Serialize(DeterministicBaselinePacket.Create(8, baseline));
 			var state = (DeterministicSaveState)FormatterServices.GetUninitializedObject(
 				typeof(DeterministicSaveState));
@@ -127,6 +135,99 @@ namespace ONI_Together.DebugTools.UnitTests
 				: UnitTestResult.Fail("Duplicate suppression cells crossed the baseline wire");
 		}
 
+		[UnitTest(
+			name: "Protocol 12 baseline round-trips an active immigrant offer",
+			category: "Determinism")]
+		public static UnitTestResult ActiveImmigrantOfferRoundTrips()
+		{
+			// Given
+			var identity = new ImmigrantOfferIdentity(71, 29);
+			var offers = new[]
+			{
+				CarePackage("BrambleBerry", 3f),
+				CarePackage("Muckroot", 1f)
+			};
+			DeterministicImmigrantOfferState offer =
+				ImmigrantOfferState.CreateSnapshot(identity, offers);
+			DeterministicBaselinePacket packet = DeterministicBaselinePacket.Create(
+				9, Protocol12DeterministicFixture.CreateBaseline(
+					immigrantOffer: offer));
+
+			// When
+			DeterministicBaseline restored = Deserialize(Serialize(packet)).ToBaseline();
+
+			// Then
+			DeterministicImmigrantOfferState output = restored.ImmigrantOffer;
+			return output.HasActiveOffer
+			       && output.Identity.PrintingPodNetId == identity.PrintingPodNetId
+			       && output.Identity.Generation == identity.Generation
+			       && output.Commitment == offer.Commitment
+			       && output.Offers.Count == offers.Length
+			       && output.Offers[0].ContentEquals(offers[0])
+			       && output.Offers[1].ContentEquals(offers[1])
+				? UnitTestResult.Pass(
+					"Baseline preserves active printing-pod identity, commitment, and offer order")
+				: UnitTestResult.Fail(
+					"Baseline lost active printing-pod offer identity, commitment, or order");
+		}
+
+		[UnitTest(
+			name: "Protocol 12 baseline explicitly round-trips no active immigrant offer",
+			category: "Determinism")]
+		public static UnitTestResult InactiveImmigrantOfferRoundTrips()
+		{
+			// Given
+			DeterministicBaselinePacket packet = DeterministicBaselinePacket.Create(
+				10, Protocol12DeterministicFixture.CreateBaseline(
+					immigrantOffer: DeterministicImmigrantOfferState.Inactive));
+
+			// When
+			DeterministicImmigrantOfferState output =
+				Deserialize(Serialize(packet)).ToBaseline().ImmigrantOffer;
+
+			// Then
+		return !output.HasActiveOffer && output.IsValid
+		       && output.Identity.PrintingPodNetId == 0
+		       && output.Identity.Generation == 0
+		       && (output.Offers == null || output.Offers.Count == 0)
+				? UnitTestResult.Pass("Baseline explicitly restores the empty immigrant offer state")
+				: UnitTestResult.Fail("Baseline changed an empty immigrant offer into active state");
+		}
+
+		[UnitTest(
+			name: "Protocol 12 baseline rejects immigrant commitment mismatch without mutating offer state",
+			category: "Determinism")]
+		public static UnitTestResult InvalidImmigrantOfferDoesNotPolluteExistingState()
+		{
+			// Given
+			var identity = new ImmigrantOfferIdentity(73, 31);
+			ImmigrantOptionEntry[] offers = { CarePackage("PinchaPepper", 2f) };
+			DeterministicImmigrantOfferState original =
+				ImmigrantOfferState.CreateSnapshot(identity, offers);
+			var mismatch = new DeterministicImmigrantOfferState(
+				identity, new string('a', 64), offers);
+			ImmigrantOfferState.Restore(original);
+			var packet = DeterministicBaselinePacket.Create(
+				11, Protocol12DeterministicFixture.CreateBaseline(
+					immigrantOffer: mismatch));
+
+			// When
+			bool restoreRejected = !ImmigrantOfferState.Restore(mismatch);
+			bool wireRejected = RejectsSerialization(packet);
+			DeterministicImmigrantOfferState output = ImmigrantOfferState.Capture();
+
+			// Then
+			ImmigrantOfferState.ResetSessionState();
+			return restoreRejected && wireRejected && output.HasActiveOffer
+			       && output.Commitment == original.Commitment
+			       && output.Identity.PrintingPodNetId == identity.PrintingPodNetId
+			       && output.Identity.Generation == identity.Generation
+				? UnitTestResult.Pass(
+					"Malformed immigrant baseline is rejected before it can replace an active offer")
+				: UnitTestResult.Fail(
+					"Malformed immigrant baseline crossed the wire or polluted active offer state");
+		}
+
 		private static byte[] Serialize(DeterministicBaselinePacket packet)
 		{
 			using var stream = new MemoryStream();
@@ -134,5 +235,35 @@ namespace ONI_Together.DebugTools.UnitTests
 				packet.Serialize(writer);
 			return stream.ToArray();
 		}
+
+		private static DeterministicBaselinePacket Deserialize(byte[] payload)
+		{
+			using var stream = new MemoryStream(payload);
+			using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true);
+			var packet = new DeterministicBaselinePacket();
+			packet.Deserialize(reader);
+			return packet;
+		}
+
+		private static bool RejectsSerialization(DeterministicBaselinePacket packet)
+		{
+			try
+			{
+				Serialize(packet);
+				return false;
+			}
+			catch (InvalidDataException)
+			{
+				return true;
+			}
+		}
+
+		private static ImmigrantOptionEntry CarePackage(string id, float quantity) => new()
+		{
+			EntryType = 1,
+			CarePackageId = id,
+			Quantity = quantity,
+			CarePackageFacadeId = $"{id}Facade"
+		};
 	}
 }

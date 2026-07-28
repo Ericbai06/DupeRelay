@@ -9,6 +9,49 @@ using System.Linq;
 
 namespace ONI_Together.Networking.Packets.Social
 {
+	internal readonly struct ImmigrantOfferIdentity
+	{
+		internal int PrintingPodNetId { get; }
+		internal int Generation { get; }
+
+		internal ImmigrantOfferIdentity(int printingPodNetId, int generation)
+		{
+			PrintingPodNetId = printingPodNetId;
+			Generation = generation;
+		}
+	}
+
+	internal readonly struct CurrentImmigrantOfferAdmission
+	{
+		internal ImmigrantOfferIdentity Identity { get; }
+		internal IReadOnlyList<ImmigrantOptionEntry> Offers { get; }
+
+		internal CurrentImmigrantOfferAdmission(
+			ImmigrantOfferIdentity identity,
+			IReadOnlyList<ImmigrantOptionEntry> offers)
+		{
+			Identity = identity;
+			Offers = offers;
+		}
+	}
+
+	internal readonly struct ImmigrantSelectionAdmission
+	{
+		internal ImmigrantOfferIdentity Identity { get; }
+		internal bool RejectAll { get; }
+		internal ImmigrantOptionEntry SelectedOption { get; }
+
+		internal ImmigrantSelectionAdmission(
+			ImmigrantOfferIdentity identity,
+			bool rejectAll,
+			ImmigrantOptionEntry selectedOption)
+		{
+			Identity = identity;
+			RejectAll = rejectAll;
+			SelectedOption = selectedOption;
+		}
+	}
+
 	public class ImmigrantSelectionPacket : IPacket, IDeterministicGameCommand
 	{
 		public int PrintingPodNetId;
@@ -42,39 +85,34 @@ namespace ONI_Together.Networking.Packets.Social
 			ValidateWire();
 		}
 
-		public static bool IsSelectionRequestValid(
+		internal static bool IsSelectionRequestValid(
 			DispatchContext context,
 			bool protocolVerified,
-			int printingPodNetId,
-			bool rejectAll,
-			ImmigrantOptionEntry selectedOption)
+			ImmigrantSelectionAdmission requested)
 			=> context.IsDeterministicCommand
 			   && protocolVerified
-			   && printingPodNetId > 0
-			   && (rejectAll
-				   ? !selectedOption.IsValid
-				   : selectedOption.HasValidWireShape());
+			   && requested.Identity.PrintingPodNetId > 0
+			   && (requested.RejectAll
+				   ? !requested.SelectedOption.IsValid
+				   : requested.SelectedOption.HasValidWireShape());
 
 		internal static bool IsCurrentOfferAdmissionValid(
-			int currentTelepadNetId,
-			int currentOfferGeneration,
-			IReadOnlyList<ImmigrantOptionEntry> currentOffers,
-			int printingPodNetId,
-			int offerGeneration,
-			bool rejectAll,
-			ImmigrantOptionEntry selectedOption)
+			CurrentImmigrantOfferAdmission current,
+			ImmigrantSelectionAdmission requested)
 		{
-			if (currentTelepadNetId <= 0
-			    || currentTelepadNetId != printingPodNetId
-			    || currentOfferGeneration < 0
-			    || currentOfferGeneration != offerGeneration
-			    || currentOffers == null
-			    || currentOffers.Count == 0)
+			if (current.Identity.PrintingPodNetId <= 0
+			    || current.Identity.PrintingPodNetId
+			    != requested.Identity.PrintingPodNetId
+			    || current.Identity.Generation < 0
+			    || current.Identity.Generation != requested.Identity.Generation
+			    || current.Offers == null
+			    || current.Offers.Count == 0)
 				return false;
-			return rejectAll
-				? !selectedOption.IsValid
-				: selectedOption.HasValidWireShape()
-				  && currentOffers.Any(option => option.ContentEquals(selectedOption));
+			return requested.RejectAll
+				? !requested.SelectedOption.IsValid
+				: requested.SelectedOption.HasValidWireShape()
+				  && current.Offers.Any(option =>
+					  option.ContentEquals(requested.SelectedOption));
 		}
 
 		public static ImmigrantSelectionPacket CreateRejectAll(
@@ -91,10 +129,17 @@ namespace ONI_Together.Networking.Packets.Social
 		{
 			using var _ = Profiler.Scope();
 			DispatchContext context = PacketHandler.CurrentContext;
+			var identity = new ImmigrantOfferIdentity(
+				PrintingPodNetId,
+				OfferGeneration);
+			var requested = new ImmigrantSelectionAdmission(
+				identity,
+				RejectAll,
+				SelectedOption);
 			if (!MultiplayerSession.InSession
 			    || !IsSelectionRequestValid(
 				    context, PacketHandler.IsVerifiedCommandSender(context),
-				    PrintingPodNetId, RejectAll, SelectedOption)
+				    requested)
 			    || !ImmigrantOfferState.IsCurrentAdmissionValid(this))
 			{
 				DebugConsole.LogWarning(

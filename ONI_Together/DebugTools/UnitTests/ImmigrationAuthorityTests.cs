@@ -83,16 +83,22 @@ public static class ImmigrationAuthorityTests
 			ImmigrantOptionEntry option = ValidCarePackage();
 			var direct = new DispatchContext(42, senderIsHost: false);
 			var timeline = direct.AsVerifiedHostBroadcast();
+			var ordinary = new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(1, 0), false, option);
+			var invalidPod = new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(-1, 0), false, option);
+			var malformedRejectAll = new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(1, 0), true, option);
 			bool ordinaryAccepted = ImmigrantSelectionPacket.IsSelectionRequestValid(
-				timeline, protocolVerified: true, printingPodNetId: 1, rejectAll: false, selectedOption: option);
+				timeline, protocolVerified: true, ordinary);
 			bool directRejected = !ImmigrantSelectionPacket.IsSelectionRequestValid(
-				direct, true, 0, false, option);
+				direct, true, ordinary);
 			bool unverifiedRejected = !ImmigrantSelectionPacket.IsSelectionRequestValid(
-				timeline, false, 0, false, option);
+				timeline, false, ordinary);
 			bool malformedRejected = !ImmigrantSelectionPacket.IsSelectionRequestValid(
-				timeline, true, -1, false, option)
+				timeline, true, invalidPod)
 				&& !ImmigrantSelectionPacket.IsSelectionRequestValid(
-					timeline, true, 0, true, option);
+					timeline, true, malformedRejectAll);
 
 			return ordinaryAccepted && directRejected && unverifiedRejected && malformedRejected
 				? UnitTestResult.Pass("Only verified deterministic selection payloads with valid wire shape reach offer admission")
@@ -171,6 +177,93 @@ public static class ImmigrationAuthorityTests
 				$"otherTelepadRejected={rejectsOtherTelepad}, staleGenerationRejected={rejectsStaleGeneration}, " +
 				$"unboundRejectAllRejected={rejectsUnboundRejectAll}, staleRejectAllRejected={rejectsStaleRejectAll}, " +
 				$"boundRejectAllAccepted={acceptsBoundRejectAll}, failure={failure}");
+	}
+
+	[UnitTest(
+		name: "Immigration: baseline restore preserves active offer selection admission",
+		category: "Networking")]
+	public static UnitTestResult RestoredOfferAdmitsOnlyItsCommittedSelection()
+	{
+		// Given
+		var identity = new ImmigrantOfferIdentity(59, 83);
+		ImmigrantOptionEntry offered = ValidCarePackage("RestoredOffer");
+		DeterministicImmigrantOfferState state =
+			ImmigrantOfferState.CreateSnapshot(identity, new[] { offered });
+		var admitted = new ImmigrantSelectionPacket
+		{
+			PrintingPodNetId = identity.PrintingPodNetId,
+			OfferGeneration = identity.Generation,
+			OfferCommitment = state.Commitment,
+			SelectedOption = offered
+		};
+		var rejected = new ImmigrantSelectionPacket
+		{
+			PrintingPodNetId = identity.PrintingPodNetId,
+			OfferGeneration = identity.Generation,
+			OfferCommitment = state.Commitment,
+			SelectedOption = ValidCarePackage("NotInRestoredOffer")
+		};
+
+		try
+		{
+			if (!ImmigrantOfferState.Restore(state))
+				return UnitTestResult.Fail("Could not restore an active immigrant offer snapshot");
+
+			// When
+			bool acceptsRestored = ImmigrantOfferState.IsCurrentAdmissionValid(admitted);
+			bool rejectsUnoffered = !ImmigrantOfferState.IsCurrentAdmissionValid(rejected);
+			bool unresolvedConsumeRetainsOffer =
+				!ImmigrantOfferState.TryConsume(admitted, out _)
+				&& ImmigrantOfferState.Capture().Commitment == state.Commitment;
+
+			// Then
+			return acceptsRestored && rejectsUnoffered && unresolvedConsumeRetainsOffer
+				? UnitTestResult.Pass(
+					"Restored join/reconnect offer admits only committed selections and waits for its telepad")
+				: UnitTestResult.Fail(
+					"Restored offer admitted an unoffered option or consumed without its telepad");
+		}
+		finally
+		{
+			ImmigrantOfferState.ResetSessionState();
+		}
+	}
+
+	[UnitTest(
+		name: "Immigration: simulation reset clears offer and preinitialized session gates",
+		category: "Networking")]
+	public static UnitTestResult SimulationResetClearsOfferSessionState()
+	{
+		// Given
+		DeterministicImmigrantOfferState state = ImmigrantOfferState.CreateSnapshot(
+			new ImmigrantOfferIdentity(61, 89),
+			new[] { ValidCarePackage("ResetOffer") });
+		FieldInfo preinitialized = AccessTools.Field(
+			typeof(ImmigrantOfferState), "Preinitialized");
+		object gate = preinitialized?.GetValue(null);
+		MethodInfo add = gate?.GetType().GetMethod("Add");
+		if (gate == null || add == null || !ImmigrantOfferState.Restore(state))
+			return UnitTestResult.Fail("Could not prepare immigrant session state for reset");
+		add.Invoke(gate, new object[] { null });
+
+		// When
+		DeterministicSimulation.Reset();
+
+		// Then
+		bool resetUsesSessionTeardown = ReflectionExecutionGraph.Reaches(
+			AccessTools.Method(typeof(DeterministicSimulation), "Reset"),
+			AccessTools.Method(typeof(ImmigrantOfferState), "ResetSessionState"));
+		bool doesNotRequireGameplayEnd = !ReflectionExecutionGraph.Reaches(
+			AccessTools.Method(typeof(DeterministicSimulation), "Reset"),
+			AccessTools.Method(typeof(ImmigrantOfferState), "OnImmigrationEnded"));
+		DeterministicImmigrantOfferState output = ImmigrantOfferState.Capture();
+		return !output.HasActiveOffer
+		       && ImmigrantOfferState.PreinitializedCount == 0
+		       && resetUsesSessionTeardown && doesNotRequireGameplayEnd
+			? UnitTestResult.Pass(
+				"Session reset clears immigrant offer gates without invoking gameplay EndImmigration")
+			: UnitTestResult.Fail(
+				"Session reset leaked immigrant offer state or required gameplay EndImmigration");
 	}
 
 	private static bool TrySetOfferGeneration(
@@ -257,8 +350,8 @@ public static class ImmigrationAuthorityTests
 		MethodInfo validator = AccessTools.Method(typeof(ImmigrantSelectionPacket),
 			"IsCurrentOfferAdmissionValid", new[]
 			{
-				typeof(int), typeof(int), typeof(IReadOnlyList<ImmigrantOptionEntry>),
-				typeof(int), typeof(int), typeof(bool), typeof(ImmigrantOptionEntry)
+				typeof(CurrentImmigrantOfferAdmission),
+				typeof(ImmigrantSelectionAdmission)
 			});
 		if (validator?.ReturnType != typeof(bool))
 		{
@@ -270,8 +363,13 @@ public static class ImmigrationAuthorityTests
 			failure = string.Empty;
 			return (bool)validator.Invoke(null, new object[]
 			{
-				currentTelepadNetId, currentOfferGeneration, currentOffers,
-				printingPodNetId, offerGeneration, rejectAll, selectedOption
+				new CurrentImmigrantOfferAdmission(
+					new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration),
+					currentOffers),
+				new ImmigrantSelectionAdmission(
+					new ImmigrantOfferIdentity(printingPodNetId, offerGeneration),
+					rejectAll,
+					selectedOption)
 			});
 		}
 		catch (TargetInvocationException exception)

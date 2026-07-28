@@ -48,8 +48,12 @@ namespace ONI_Together.Networking.Packets.Social
 			    || !PacketHandler.IsVerifiedCommandSender(context)
 			    || !TryResolveCurrentTelepad(out Telepad telepad)
 			    || !ImmigrantOfferState.Generate(
-				    telepad, PrintingPodNetId, OfferGeneration,
-				    DeterministicCommandContext.IssuedBySelf))
+				    new ImmigrantOfferGenerationRequest(
+					    telepad,
+					    new ImmigrantOfferIdentity(
+						    PrintingPodNetId,
+						    OfferGeneration),
+					    DeterministicCommandContext.IssuedBySelf)))
 				DebugConsole.LogWarning(
 					$"[ImmigrantOfferGenerationPacket] Rejected generation from {context.SenderId}");
 		}

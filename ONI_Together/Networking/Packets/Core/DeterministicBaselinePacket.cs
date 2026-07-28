@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.Social;
 using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.Core
@@ -38,6 +39,7 @@ namespace ONI_Together.Networking.Packets.Core
 		internal List<DeterministicWorldDamageTask> WorldDamageTasks = new();
 		internal List<DeterministicWorldDamageSuppression>
 			WorldDamageSuppression = new();
+		internal DeterministicImmigrantOfferState ImmigrantOffer;
 
 		public void Serialize(BinaryWriter writer)
 		{
@@ -81,6 +83,7 @@ namespace ONI_Together.Networking.Packets.Core
 				writer.Write(entry.Cell);
 				writer.Write(entry.SpawnTime);
 			}
+			SerializeImmigrantOffer(writer, ImmigrantOffer);
 		}
 
 		public void Deserialize(BinaryReader reader)
@@ -93,6 +96,19 @@ namespace ONI_Together.Networking.Packets.Core
 			S1 = reader.ReadUInt64();
 			S2 = reader.ReadUInt64();
 			S3 = reader.ReadUInt64();
+			DeserializeKRandom(reader);
+			DeserializeEntityManifest(reader);
+			SimulationAccumulator = reader.ReadSingle();
+			SimulationSubTick = reader.ReadInt32();
+			HasFirstSimulationTickRun = reader.ReadBoolean();
+			DeserializePendingCommands(reader);
+			DeserializeWorldDamageState(reader);
+			ImmigrantOffer = DeserializeImmigrantOffer(reader);
+			Validate();
+		}
+
+		private void DeserializeKRandom(BinaryReader reader)
+		{
 			KInext = reader.ReadInt32();
 			KInextp = reader.ReadInt32();
 			int seedCount = reader.ReadInt32();
@@ -101,6 +117,10 @@ namespace ONI_Together.Networking.Packets.Core
 			KSeedArray = new int[seedCount];
 			for (int index = 0; index < seedCount; index++)
 				KSeedArray[index] = reader.ReadInt32();
+		}
+
+		private void DeserializeEntityManifest(BinaryReader reader)
+		{
 			NextNetId = reader.ReadInt32();
 			NextLifecycleRevision = reader.ReadUInt64();
 			int manifestCount = reader.ReadInt32();
@@ -113,15 +133,18 @@ namespace ONI_Together.Networking.Packets.Core
 				if (stableRootKey.Length > MaxStableRootKeyChars)
 					throw new InvalidDataException("Deterministic entity key is too long");
 				EntityManifest.Add(new DeterministicEntityManifestEntry(
-					stableRootKey,
-					reader.ReadInt32(),
-					reader.ReadInt32(),
-					reader.ReadInt32(),
-					reader.ReadInt32()));
+					new DeterministicEntityManifestIdentity(
+						stableRootKey,
+						reader.ReadInt32(),
+						reader.ReadInt32()),
+					new DeterministicEntityManifestLocation(
+						reader.ReadInt32(),
+						reader.ReadInt32())));
 			}
-			SimulationAccumulator = reader.ReadSingle();
-			SimulationSubTick = reader.ReadInt32();
-			HasFirstSimulationTickRun = reader.ReadBoolean();
+		}
+
+		private void DeserializePendingCommands(BinaryReader reader)
+		{
 			int count = reader.ReadInt32();
 			if (count < 0 || count > MaxPendingCommands)
 				throw new InvalidDataException("Invalid pending deterministic command count");
@@ -132,6 +155,10 @@ namespace ONI_Together.Networking.Packets.Core
 				command.Deserialize(reader);
 				PendingCommands.Add(command);
 			}
+		}
+
+		private void DeserializeWorldDamageState(BinaryReader reader)
+		{
 			int taskCount = reader.ReadInt32();
 			if (taskCount < 0 || taskCount > MaxPendingWorldDamageTasks)
 				throw new InvalidDataException("Invalid deterministic WorldDamage task count");
@@ -148,7 +175,6 @@ namespace ONI_Together.Networking.Packets.Core
 			for (int index = 0; index < suppressionCount; index++)
 				WorldDamageSuppression.Add(new DeterministicWorldDamageSuppression(
 					reader.ReadInt32(), reader.ReadSingle()));
-			Validate();
 		}
 
 		public void OnDispatched()
@@ -211,6 +237,7 @@ namespace ONI_Together.Networking.Packets.Core
 				SimulationAccumulator = baseline.GamePhase.Accumulator,
 				SimulationSubTick = baseline.GamePhase.SubTick,
 				HasFirstSimulationTickRun = baseline.GamePhase.HasFirstTickRun,
+				ImmigrantOffer = baseline.ImmigrantOffer,
 			};
 			packet.EntityManifest.AddRange(baseline.EntityManifest);
 			foreach (DeterministicCommand command in baseline.PendingCommands)
@@ -224,21 +251,23 @@ namespace ONI_Together.Networking.Packets.Core
 		{
 			Validate();
 			return new DeterministicBaseline(
-				Tick,
-				ElapsedSimulationTime,
-				CommandSequence,
-				new DeterministicRandomState(S0, S1, S2, S3),
-				new DeterministicKRandomState(KInext, KInextp, KSeedArray),
-				NextNetId,
-				NextLifecycleRevision,
-				PendingCommands.ConvertAll(static command => command.ToCommand()),
-				new DeterministicGamePhase(
-					SimulationAccumulator,
-					SimulationSubTick,
-					HasFirstSimulationTickRun),
-				WorldDamageTasks,
-				WorldDamageSuppression,
-				EntityManifest);
+				new DeterministicBaseline.ClockState(
+					Tick, ElapsedSimulationTime, CommandSequence),
+				new DeterministicBaseline.RandomStates(
+					new DeterministicRandomState(S0, S1, S2, S3),
+					new DeterministicKRandomState(KInext, KInextp, KSeedArray)),
+				new DeterministicBaseline.WorldState(
+					new DeterministicBaseline.AllocatorState(
+						NextNetId, NextLifecycleRevision, EntityManifest),
+					new DeterministicBaseline.PendingState(
+						PendingCommands.ConvertAll(static command => command.ToCommand()),
+						new DeterministicGamePhase(
+							SimulationAccumulator,
+							SimulationSubTick,
+							HasFirstSimulationTickRun),
+						ImmigrantOffer),
+					new DeterministicBaseline.WorldDamageState(
+						WorldDamageTasks, WorldDamageSuppression)));
 		}
 
 		private void Validate()
@@ -257,7 +286,8 @@ namespace ONI_Together.Networking.Packets.Core
 			    || WorldDamageTasks == null
 			    || WorldDamageTasks.Count > MaxPendingWorldDamageTasks
 			    || WorldDamageSuppression == null
-			    || WorldDamageSuppression.Count > MaxWorldDamageSuppressionEntries)
+			    || WorldDamageSuppression.Count > MaxWorldDamageSuppressionEntries
+			    || !ImmigrantOffer.IsValid)
 				throw new InvalidDataException("Invalid deterministic baseline");
 			if (!new DeterministicKRandomState(
 				    KInext, KInextp, KSeedArray).IsValid)
@@ -311,5 +341,40 @@ namespace ONI_Together.Networking.Packets.Core
 				(SimHashes)reader.ReadInt32(),
 				reader.ReadUInt16(),
 				reader.ReadSingle());
+
+		private static void SerializeImmigrantOffer(
+			BinaryWriter writer,
+			DeterministicImmigrantOfferState state)
+		{
+			writer.Write(state.HasActiveOffer);
+			if (!state.HasActiveOffer)
+				return;
+			writer.Write(state.Identity.PrintingPodNetId);
+			writer.Write(state.Identity.Generation);
+			writer.Write(state.Commitment);
+			writer.Write(state.Offers.Count);
+			foreach (ImmigrantOptionEntry offer in state.Offers)
+				offer.Serialize(writer);
+		}
+
+		private static DeterministicImmigrantOfferState DeserializeImmigrantOffer(
+			BinaryReader reader)
+		{
+			if (!reader.ReadBoolean())
+				return default;
+			var identity = new ImmigrantOfferIdentity(
+				reader.ReadInt32(),
+				reader.ReadInt32());
+			string commitment = reader.ReadString();
+			int count = reader.ReadInt32();
+			if (count <= 0 || count > DeterministicImmigrantOfferState.MaxOfferCount)
+				throw new InvalidDataException(
+					"Invalid deterministic immigrant offer count");
+			var offers = new List<ImmigrantOptionEntry>(count);
+			for (int index = 0; index < count; index++)
+				offers.Add(ImmigrantOptionEntry.Deserialize(reader));
+			return new DeterministicImmigrantOfferState(
+				identity, commitment, offers);
+		}
 	}
 }

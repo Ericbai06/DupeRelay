@@ -107,6 +107,7 @@ namespace ONI_Together.Networking.Determinism
 
 	internal static class DeterministicTickScheduler
 	{
+		private const double TickRatioTolerance = 0.000001d;
 		internal const double SimulationSecondsPerTick =
 			DeterministicSimulation.ProtocolSimulationDeltaTime;
 
@@ -125,31 +126,25 @@ namespace ONI_Together.Networking.Determinism
 					false,
 					0d);
 
-			if (!input.Peer.HostMayAdvance)
-				return new DeterministicFramePlan(
-					0,
-					false,
-					Math.Min(
-						input.Timing.Accumulator,
-						SimulationSecondsPerTick));
-
 			double elapsed = Math.Max(0d, input.Timing.UnscaledDeltaTime)
 				* SpeedMultiplier(input.Timing.Speed);
-			double accumulated = Math.Min(
-				input.Timing.Accumulator + elapsed,
-				SimulationSecondsPerTick
-					* DeterministicSimulation.MaxCatchUpTicksPerFrame);
-			if (accumulated + double.Epsilon < SimulationSecondsPerTick)
+			double accumulated = input.Timing.Accumulator + elapsed;
+			if (!input.Peer.HostMayAdvance)
 				return new DeterministicFramePlan(0, false, accumulated);
-			int ticks = Math.Min(
-				(int)Math.Floor(
-					(accumulated + double.Epsilon)
-					/ SimulationSecondsPerTick),
-				DeterministicSimulation.MaxCatchUpTicksPerFrame);
+			double availableTicks = accumulated / SimulationSecondsPerTick;
+			if (availableTicks + TickRatioTolerance < 1d)
+				return new DeterministicFramePlan(0, false, accumulated);
+			int ticks = availableTicks >= DeterministicSimulation.MaxCatchUpTicksPerFrame
+				? DeterministicSimulation.MaxCatchUpTicksPerFrame
+				: (int)Math.Floor(availableTicks + TickRatioTolerance);
+			double remaining = accumulated - ticks * SimulationSecondsPerTick;
+			if (remaining < 0d
+			    && remaining > -SimulationSecondsPerTick * TickRatioTolerance)
+				remaining = 0d;
 			return new DeterministicFramePlan(
 				ticks,
 				false,
-				accumulated - ticks * SimulationSecondsPerTick);
+				remaining);
 		}
 
 		private static int SpeedMultiplier(SpeedChangePacket.SpeedState speed)

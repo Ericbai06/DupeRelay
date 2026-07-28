@@ -335,6 +335,17 @@ namespace ONI_Together.Networking.Packets.Architecture
 			   && context.IsVerifiedHostBroadcast
 			   && packet is IDeterministicGameCommand;
 
+		internal static DispatchContext CreateDeterministicCommandContext(
+			ulong requesterId,
+			bool requesterIsHost,
+			long connectionGeneration)
+			=> new DispatchContext(
+					requesterId,
+					requesterIsHost,
+					connectionGeneration,
+					ClientSessionEpoch)
+				.AsVerifiedHostBroadcast();
+
 		internal static DispatchContext? TryCreateDedicatedRelayContext(
 			DispatchContext transportContext,
 			ulong senderId,

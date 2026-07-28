@@ -69,12 +69,10 @@ namespace ONI_Together.Networking.Determinism
 				throw new InvalidDataException("Deterministic command contains trailing bytes");
 			MultiplayerPlayer player = MultiplayerSession.GetPlayer(command.SenderId);
 			long generation = player?.ConnectionGeneration ?? 0;
-			var context = new DispatchContext(
+			DispatchContext context = PacketHandler.CreateDeterministicCommandContext(
 				command.SenderId,
 				command.SenderId == MultiplayerSession.HostUserID,
-				generation,
-				PacketHandler.ClientSessionEpoch);
-			context = context.AsVerifiedHostBroadcast();
+				generation);
 			using var commandScope = DeterministicCommandContext.Enter(command.SenderId);
 			if (!PacketHandler.DispatchNested(packet, context))
 				throw new InvalidOperationException(
@@ -100,6 +98,43 @@ namespace ONI_Together.Networking.Determinism
 			         in Timeline.TakeControlCommandsAtCurrentTick())
 				DispatchCommand(command);
 			return true;
+		}
+
+		private static bool IsValidCommandAdmission(DeterministicCommand command)
+		{
+			if (command.Payload == null)
+				return false;
+			IPacket packet;
+			try
+			{
+				packet = PacketRegistry.Create(command.PacketId);
+			}
+			catch (InvalidOperationException)
+			{
+				return false;
+			}
+			if (packet is not SpeedChangePacket speed)
+				return !command.ControlOnly;
+			try
+			{
+				using var stream = new MemoryStream(command.Payload);
+				using var reader = new BinaryReader(stream);
+				speed.Deserialize(reader);
+				if (reader.BaseStream.Position != reader.BaseStream.Length)
+					return false;
+			}
+			catch (InvalidDataException)
+			{
+				return false;
+			}
+			catch (IOException)
+			{
+				return false;
+			}
+			return speed.IsValidDeterministicAdmission(
+				command.ControlOnly,
+				IsGameplayPaused,
+				SpeedChangePacket.IsDeterministicBarrierPaused);
 		}
 
 		private static bool IsPausedResumeControl(IPacket packet)

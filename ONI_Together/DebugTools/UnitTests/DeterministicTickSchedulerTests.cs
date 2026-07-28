@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -7,6 +8,7 @@ using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.Packets.Social;
 using ONI_Together.Networking.Packets.World;
+using Shared.Interfaces.Networking;
 
 namespace ONI_Together.DebugTools.UnitTests
 {
@@ -123,6 +125,64 @@ namespace ONI_Together.DebugTools.UnitTests
 				: UnitTestResult.Fail("Pause allowed a later gameplay tick from the same accumulated frame");
 		}
 
+		[UnitTest(name: "Protocol 12 cadence partition preserves total deterministic ticks", category: "Determinism")]
+		public static UnitTestResult CadencePartitionPreservesDeterministicTicks()
+		{
+			DeterministicFramePlan oneSecond = PlanHost(0d, 1f, true);
+			DeterministicFramePlan drained = PlanHost(
+				oneSecond.RemainingAccumulator, 0f, true);
+			double accumulator = 0d;
+			int partitionedTicks = 0;
+			for (int frame = 0; frame < 5; frame++)
+			{
+				DeterministicFramePlan plan = PlanHost(accumulator, 0.2f, true);
+				partitionedTicks += plan.GameplayTicks;
+				accumulator = plan.RemainingAccumulator;
+			}
+
+			return oneSecond.GameplayTicks == DeterministicSimulation.MaxCatchUpTicksPerFrame
+			       && drained.GameplayTicks == 1
+			       && oneSecond.GameplayTicks + drained.GameplayTicks == partitionedTicks
+			       && NearlyEqual(accumulator, 0d)
+				? UnitTestResult.Pass("One large frame and five partitions drain to identical deterministic ticks")
+				: UnitTestResult.Fail("Frame cadence partition changed deterministic ticks or discarded backlog");
+		}
+
+		[UnitTest(name: "Protocol 12 catch-up cap retains overflow remainder", category: "Determinism")]
+		public static UnitTestResult CatchUpCapRetainsOverflowRemainder()
+		{
+			DeterministicFramePlan capped = PlanHost(0d, 1f, true);
+			DeterministicFramePlan drained = PlanHost(
+				capped.RemainingAccumulator, 0f, true);
+
+			return capped.GameplayTicks == DeterministicSimulation.MaxCatchUpTicksPerFrame
+			       && NearlyEqual(
+				       capped.RemainingAccumulator,
+				       DeterministicTickScheduler.SimulationSecondsPerTick)
+			       && drained.GameplayTicks == 1
+			       && NearlyEqual(drained.RemainingAccumulator, 0d)
+				? UnitTestResult.Pass("Overflow beyond the per-frame cap remains queued for deterministic drain")
+				: UnitTestResult.Fail("Catch-up cap discarded or miscounted deterministic overflow");
+		}
+
+		[UnitTest(name: "Protocol 12 host backpressure retains elapsed deterministic time", category: "Determinism")]
+		public static UnitTestResult HostBackpressureRetainsElapsedTime()
+		{
+			DeterministicFramePlan blocked = PlanHost(0d, 1f, false);
+			DeterministicFramePlan resumed = PlanHost(
+				blocked.RemainingAccumulator, 0f, true);
+			DeterministicFramePlan drained = PlanHost(
+				resumed.RemainingAccumulator, 0f, true);
+
+			return blocked.GameplayTicks == 0
+			       && NearlyEqual(blocked.RemainingAccumulator, 1d)
+			       && resumed.GameplayTicks == DeterministicSimulation.MaxCatchUpTicksPerFrame
+			       && drained.GameplayTicks == 1
+			       && NearlyEqual(drained.RemainingAccumulator, 0d)
+				? UnitTestResult.Pass("Host lead backpressure queues elapsed time until the window reopens")
+				: UnitTestResult.Fail("Host lead backpressure discarded deterministic elapsed time");
+		}
+
 		[UnitTest(name: "Protocol 12 paused restore preserves future gameplay timeline state", category: "Determinism")]
 		public static UnitTestResult PausedRestorePreservesFutureGameplayCommands()
 		{
@@ -170,6 +230,80 @@ namespace ONI_Together.DebugTools.UnitTests
 			       && command.Payload.SequenceEqual(new byte[] { 3, 5 })
 				? UnitTestResult.Pass("Control-only status remains part of deterministic command persistence")
 				: UnitTestResult.Fail("Control-only status was lost while serializing a pending command");
+		}
+
+		[UnitTest(name: "Protocol 12 invalid control-only commands leave timeline untouched", category: "Determinism")]
+		public static UnitTestResult InvalidControlOnlyCommandsLeaveTimelineUntouched()
+		{
+			PacketRegistry.RegisterDefaults();
+			bool pause = IsRejectedWithoutTimelineMutation(
+				new SpeedChangePacket(SpeedChangePacket.SpeedState.Paused), true, 0);
+			bool unpaused = IsRejectedWhenUnpaused(
+				new SpeedChangePacket(SpeedChangePacket.SpeedState.Normal));
+			bool barrier = IsRejectedWithoutTimelineMutation(
+				new SpeedChangePacket(
+					SpeedChangePacket.SpeedState.Paused,
+					SpeedChangePacket.BarrierTransition.Pause), true, 0);
+			bool malformed = IsRejectedWithoutTimelineMutation(
+				new SpeedChangePacket(
+					SpeedChangePacket.SpeedState.Paused,
+					SpeedChangePacket.BarrierTransition.Restore), true, 0);
+			bool nonSpeed = IsRejectedWithoutTimelineMutation(
+				new ChatMessagePacket
+				{
+					SenderId = 1,
+					SenderName = "test",
+					Message = "test",
+				}, true, 0);
+			bool frozenGameplay = IsRejectedWithoutTimelineMutation(
+				new SpeedChangePacket(SpeedChangePacket.SpeedState.Normal), false, 1);
+
+			return pause && unpaused && barrier && malformed && nonSpeed && frozenGameplay
+				? UnitTestResult.Pass("Invalid control commands cannot advance sequence or enter either timeline lane")
+				: UnitTestResult.Fail("Invalid control command advanced sequence or remained pending");
+		}
+
+		[UnitTest(name: "Protocol 12 frozen Restore control is accepted and consumed", category: "Determinism")]
+		public static UnitTestResult FrozenRestoreControlIsAcceptedAndConsumed()
+		{
+			PacketRegistry.RegisterDefaults();
+			DeterministicSimulation.Reset();
+			FieldInfo barrierLock = typeof(SpeedChangePacket).GetField(
+				"_deterministicBarrierLocked", BindingFlags.Static | BindingFlags.NonPublic);
+			barrierLock.SetValue(null, 1);
+			try
+			{
+				var packet = new SpeedChangePacket(
+					SpeedChangePacket.SpeedState.Normal,
+					SpeedChangePacket.BarrierTransition.Restore);
+				int packetId = PacketRegistry.GetPacketId(packet);
+				CommandAdmissionResult result = DeterministicSimulation.AcceptCommand(
+					new DeterministicCommand(0, 1, 1, packetId, Serialize(packet), true));
+				DeterministicCommandTimeline timeline = SimulationTimeline();
+				DeterministicCommand[] consumed = timeline
+					.TakeControlCommandsAtCurrentTick().ToArray();
+
+				return DeterministicSimulation.IsGameplayPaused
+				       && result == CommandAdmissionResult.Accepted
+				       && consumed.Select(command => command.Sequence).SequenceEqual(new ulong[] { 1 })
+				       && timeline.LastExecutedSequence == 1
+					? UnitTestResult.Pass("Frozen Restore is admitted through the control lane and consumed at its current tick")
+					: UnitTestResult.Fail("Frozen Restore was not admitted and consumed as the sole control command");
+			}
+			finally
+			{
+				DeterministicSimulation.Reset();
+				SpeedChangePacket.ResetSessionState();
+			}
+		}
+
+		[UnitTest(name: "Protocol 12 Restore ends its FlowControl frame before gameplay resumes", category: "Determinism")]
+		public static UnitTestResult RestoreControlEndsItsFlowControlFrame()
+		{
+			int planCalls = CountFlowControlPlanFrameCalls();
+			return planCalls == 1
+				? UnitTestResult.Pass("FlowControl returns after Restore control instead of replanning the same render delta")
+				: UnitTestResult.Fail($"FlowControl invokes the scheduler {planCalls} times and can advance after Restore in one frame");
 		}
 
 		[UnitTest(name: "Protocol 12 pending pause freezes further host gameplay admission", category: "Determinism")]
@@ -235,5 +369,89 @@ namespace ONI_Together.DebugTools.UnitTests
 				? UnitTestResult.Pass("Pause follows already queued gameplay and restore has no lower-sequence future gameplay")
 				: UnitTestResult.Fail("Pause timing left older gameplay ahead of its restore control command");
 		}
+
+		private static DeterministicFramePlan PlanHost(
+			double accumulator, float deltaTime, bool mayAdvance)
+			=> DeterministicTickScheduler.PlanFrame(
+				new DeterministicFrameInput(
+					new DeterministicFrameInput.FreezeState(false, false, false),
+					new DeterministicFrameInput.TimingState(
+						SpeedChangePacket.SpeedState.Normal, accumulator, deltaTime),
+					DeterministicFrameInput.PeerState.Host(mayAdvance)));
+
+		private static bool IsRejectedWithoutTimelineMutation(
+			IPacket packet, bool controlOnly, long tick)
+		{
+			DeterministicSimulation.Reset();
+			DeterministicSimulation.SetSpeedState(SpeedChangePacket.SpeedState.Paused);
+			try
+			{
+				int packetId = PacketRegistry.GetPacketId(packet);
+				CommandAdmissionResult result = DeterministicSimulation.AcceptCommand(
+					new DeterministicCommand(tick, 1, 1, packetId, Serialize(packet), controlOnly));
+				DeterministicCommandTimeline timeline = SimulationTimeline();
+				return result == CommandAdmissionResult.Invalid
+				       && timeline.LastSequence == 0
+				       && !timeline.CapturePending().Any();
+			}
+			finally
+			{
+				DeterministicSimulation.Reset();
+				SpeedChangePacket.ResetSessionState();
+			}
+		}
+
+		private static bool IsRejectedWhenUnpaused(IPacket packet)
+		{
+			DeterministicSimulation.Reset();
+			try
+			{
+				int packetId = PacketRegistry.GetPacketId(packet);
+				CommandAdmissionResult result = DeterministicSimulation.AcceptCommand(
+					new DeterministicCommand(0, 1, 1, packetId, Serialize(packet), true));
+				DeterministicCommandTimeline timeline = SimulationTimeline();
+				return result == CommandAdmissionResult.Invalid
+				       && timeline.LastSequence == 0
+				       && !timeline.CapturePending().Any();
+			}
+			finally
+			{
+				DeterministicSimulation.Reset();
+				SpeedChangePacket.ResetSessionState();
+			}
+		}
+
+		private static byte[] Serialize(IPacket packet)
+		{
+			using var stream = new MemoryStream();
+			using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
+			packet.Serialize(writer);
+			return stream.ToArray();
+		}
+
+		private static DeterministicCommandTimeline SimulationTimeline()
+			=> (DeterministicCommandTimeline)typeof(DeterministicSimulation)
+				.GetField("Timeline", BindingFlags.Static | BindingFlags.NonPublic)
+				.GetValue(null);
+
+		private static int CountFlowControlPlanFrameCalls()
+		{
+			MethodInfo flowControl = typeof(DeterministicSimulation).GetMethod(
+				"TicksToRunThisFrame", BindingFlags.Static | BindingFlags.NonPublic);
+			MethodInfo scheduler = typeof(DeterministicTickScheduler).GetMethod(
+				"PlanFrame", BindingFlags.Static | BindingFlags.NonPublic);
+			byte[] il = flowControl?.GetMethodBody()?.GetILAsByteArray();
+			if (scheduler == null || il == null)
+				return -1;
+			int calls = 0;
+			for (int index = 0; index <= il.Length - 5; index++)
+				if (il[index] is 0x28 or 0x6F
+				    && BitConverter.ToInt32(il, index + 1) == scheduler.MetadataToken)
+					calls++;
+			return calls;
+		}
+
+		private static bool NearlyEqual(double left, double right)
+			=> Math.Abs(left - right) < 0.000001d;
 	}
 }
