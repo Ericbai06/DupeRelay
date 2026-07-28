@@ -193,6 +193,25 @@ namespace ONI_Together.Networking.Packets.Social
 			   && Preinitialized.Contains(container)
 			   && HasGeneratedDeliverable(container);
 
+		internal static bool TryHandleContainerEnable(
+			CharacterContainer character)
+		{
+			if (character == null || !Preinitialized.Contains(character))
+				return false;
+			SetDeterministicAnimationOffsets(character);
+			character.OnActivate();
+			return true;
+		}
+
+		internal static bool TryHandleContainerEnable(
+			CarePackageContainer carePackage)
+		{
+			if (carePackage == null || !Preinitialized.Contains(carePackage))
+				return false;
+			carePackage.OnActivate();
+			return true;
+		}
+
 		internal static IEnumerator EmptyGeneration()
 			=> Enumerable.Empty<object>().GetEnumerator();
 

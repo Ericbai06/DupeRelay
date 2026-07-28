@@ -18,7 +18,8 @@ namespace ONI_Together.DebugTools.UnitTests
 				new DeterministicBaseline.RandomStates(
 					new DeterministicRandomState(1, 2, 3, 4),
 					new DeterministicKRandomState(
-						4, 9, Enumerable.Range(0, 56).ToArray())),
+						4, 9, Enumerable.Range(0, 56).ToArray()),
+					DeterministicImmigrantDecks.Capture()),
 				new DeterministicBaseline.WorldState(
 					new DeterministicBaseline.AllocatorState(1, 1, null),
 					new DeterministicBaseline.PendingState(

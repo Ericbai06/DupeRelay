@@ -5,6 +5,7 @@ using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Social;
 using System.Collections;
+using System.Collections.Generic;
 
 namespace ONI_Together.Patches.GamePatches
 {
@@ -85,11 +86,125 @@ namespace ONI_Together.Patches.GamePatches
 			=> !ImmigrantOfferState.ShouldSkipContainerInitialize(__instance);
 	}
 
+	[HarmonyPatch(typeof(CharacterContainer), "OnCmpEnable")]
+	internal static class ImmigrantCharacterEnablePatch
+	{
+		private static bool Prefix(CharacterContainer __instance)
+			=> !ImmigrantOfferState.TryHandleContainerEnable(__instance);
+	}
+
 	[HarmonyPatch(typeof(CarePackageContainer), nameof(CarePackageContainer.Initialize))]
 	internal static class ImmigrantCarePackageInitializePatch
 	{
 		private static bool Prefix(CarePackageContainer __instance)
 			=> !ImmigrantOfferState.ShouldSkipContainerInitialize(__instance);
+	}
+
+	[HarmonyPatch(typeof(CarePackageContainer), "OnCmpEnable")]
+	internal static class ImmigrantCarePackageEnablePatch
+	{
+		private static bool Prefix(CarePackageContainer __instance)
+			=> !ImmigrantOfferState.TryHandleContainerEnable(__instance);
+	}
+
+	[HarmonyPatch(typeof(CharacterContainer), nameof(CharacterContainer.Reshuffle))]
+	internal static class ImmigrantCharacterReshufflePatch
+	{
+		private static bool Prefix(CharacterContainer __instance, bool is_starter_minion)
+		{
+			if (!MultiplayerSession.InSession)
+				return true;
+			if (ImmigrantOfferState.ApplyingReshuffle)
+				return true;
+			if (DeterministicSimulation.Active
+			    && ImmigrantOfferState.TryCreateReshuffle(
+				    __instance,
+				    is_starter_minion,
+				    __instance.guaranteedAptitudeID,
+				    __instance.permittedModels,
+				    out ImmigrantReshufflePacket packet))
+				ImmigrantScreenProceedPatch.Submit(packet);
+			return false;
+		}
+	}
+
+	[HarmonyPatch(typeof(CarePackageContainer), nameof(CarePackageContainer.Reshuffle))]
+	internal static class ImmigrantCarePackageReshufflePatch
+	{
+		private static bool Prefix(CarePackageContainer __instance, bool is_starter_minion)
+		{
+			if (!MultiplayerSession.InSession)
+				return true;
+			if (ImmigrantOfferState.ApplyingReshuffle)
+				return true;
+			if (DeterministicSimulation.Active
+			    && ImmigrantOfferState.TryCreateReshuffle(
+				    __instance, is_starter_minion,
+				    out ImmigrantReshufflePacket packet))
+				ImmigrantScreenProceedPatch.Submit(packet);
+			return false;
+		}
+	}
+
+	[HarmonyPatch(typeof(CharacterContainer), "OnArchetypeEntryClick")]
+	internal static class ImmigrantArchetypeReshufflePatch
+	{
+		private static bool Prefix(
+			CharacterContainer __instance,
+			IListableOption __0)
+		{
+			if (!MultiplayerSession.InSession)
+				return true;
+			string aptitudeId = (__0 as Database.SkillGroup)?.Id;
+			if (DeterministicSimulation.Active
+			    && ImmigrantOfferState.TryCreateReshuffle(
+				    __instance,
+				    __instance.controller.IsStarterMinion,
+				    aptitudeId,
+				    __instance.permittedModels,
+				    out ImmigrantReshufflePacket packet))
+				ImmigrantScreenProceedPatch.Submit(packet);
+			return false;
+		}
+	}
+
+	[HarmonyPatch(typeof(CharacterContainer), "OnModelEntryClick")]
+	internal static class ImmigrantModelReshufflePatch
+	{
+		private static bool Prefix(
+			CharacterContainer __instance,
+			IListableOption __0)
+		{
+			if (!MultiplayerSession.InSession)
+				return true;
+			IReadOnlyList<Tag> models = __0 is CharacterContainer.MinionModelOption option
+				? option.permittedModels
+				: __instance.allMinionModels;
+			if (DeterministicSimulation.Active
+			    && ImmigrantOfferState.TryCreateReshuffle(
+				    __instance,
+				    __instance.controller.IsStarterMinion,
+				    __instance.guaranteedAptitudeID,
+				    models,
+				    out ImmigrantReshufflePacket packet))
+				ImmigrantScreenProceedPatch.Submit(packet);
+			return false;
+		}
+	}
+
+	[HarmonyPatch(typeof(MinionSelectScreen), nameof(MinionSelectScreen.ReshuffleAll))]
+	internal static class ImmigrantReshuffleAllPatch
+	{
+		private static bool Prefix(MinionSelectScreen __instance)
+		{
+			if (!MultiplayerSession.InSession)
+				return true;
+			if (DeterministicSimulation.Active
+			    && ImmigrantOfferState.TryCreateReshuffleAll(
+				    __instance, out ImmigrantReshufflePacket packet))
+				ImmigrantScreenProceedPatch.Submit(packet);
+			return false;
+		}
 	}
 
 	[HarmonyPatch(

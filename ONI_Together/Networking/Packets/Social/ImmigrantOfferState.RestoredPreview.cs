@@ -18,6 +18,8 @@ namespace ONI_Together.Networking.Packets.Social
 				character.stats = stats;
 				character.SetInfoText();
 				BindRestoredAttributes(character);
+				if (!InitializeRestoredOutfitSelector(character, stats))
+					return false;
 				ConfigureRestoredSelection(character);
 				return true;
 			}
@@ -47,6 +49,8 @@ namespace ONI_Together.Networking.Packets.Social
 				preview.SetActive(true);
 				character.animController.animScale = character.baseCharacterScale;
 				ApplyRestoredPreviewStats(character, stats);
+				if (!ConfigureRestoredAnimations(character, stats))
+					return false;
 				return true;
 			}
 
@@ -105,6 +109,7 @@ namespace ONI_Together.Networking.Packets.Social
 				DeselectRestoredDuplicant(character);
 			character.selectedBorder.SetActive(true);
 			character.titleBar.color = character.selectedTitleColor;
+			PlayRestoredSelectionFeedback(character);
 		}
 
 		private static void DeselectRestoredDuplicant(CharacterContainer character)
@@ -115,6 +120,7 @@ namespace ONI_Together.Networking.Packets.Social
 			ConfigureRestoredSelection(character);
 			character.selectedBorder.SetActive(false);
 			character.titleBar.color = character.deselectedTitleColor;
+			PlayRestoredDeselectionFeedback(character);
 		}
 
 		private static void ConfigureRestoredSelection(

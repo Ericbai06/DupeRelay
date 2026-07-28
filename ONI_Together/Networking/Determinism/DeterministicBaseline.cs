@@ -80,13 +80,16 @@ namespace ONI_Together.Networking.Determinism
 		{
 			internal DeterministicRandomState Random { get; }
 			internal DeterministicKRandomState KRandom { get; }
+			internal DeterministicImmigrantDeckState ImmigrantDecks { get; }
 
 			internal RandomStates(
 				DeterministicRandomState random,
-				DeterministicKRandomState kRandom)
+				DeterministicKRandomState kRandom,
+				DeterministicImmigrantDeckState immigrantDecks)
 			{
 				Random = random;
 				KRandom = kRandom;
+				ImmigrantDecks = immigrantDecks;
 			}
 		}
 
@@ -162,6 +165,7 @@ namespace ONI_Together.Networking.Determinism
 		internal ulong CommandSequence { get; }
 		internal DeterministicRandomState RandomState { get; }
 		internal DeterministicKRandomState KRandomState { get; }
+		internal DeterministicImmigrantDeckState ImmigrantDecks { get; }
 		internal int NextNetId { get; }
 		internal ulong NextLifecycleRevision { get; }
 		internal IReadOnlyList<DeterministicEntityManifestEntry> EntityManifest { get; }
@@ -182,6 +186,7 @@ namespace ONI_Together.Networking.Determinism
 			CommandSequence = clock.CommandSequence;
 			RandomState = random.Random;
 			KRandomState = random.KRandom;
+			ImmigrantDecks = random.ImmigrantDecks;
 			NextNetId = world.Allocator.NextNetId;
 			NextLifecycleRevision = world.Allocator.NextLifecycleRevision;
 			EntityManifest = world.Allocator.EntityManifest;
@@ -196,7 +201,8 @@ namespace ONI_Together.Networking.Determinism
 		                         && !double.IsNaN(ElapsedSimulationTime)
 		                         && !double.IsInfinity(ElapsedSimulationTime)
 		                         && RandomState.IsValid
-		                         && KRandomState.IsValid && NextNetId > 0
+		                         && KRandomState.IsValid
+		                         && ImmigrantDecks.IsValid && NextNetId > 0
 		                         && EntityManifest != null
 			                         && PendingCommands != null && GamePhase.IsValid
 			                         && ImmigrantOffer.IsValid

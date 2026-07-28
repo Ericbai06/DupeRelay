@@ -145,6 +145,8 @@ namespace ONI_Together.Networking.Packets.Social
 			character.traitEntries = new List<UnityEngine.GameObject>();
 			character.expectationLabels = new List<LocText>();
 			character.aptitudeEntries = new List<UnityEngine.GameObject>();
+			if (!CharacterContainer.containers.Contains(character))
+				CharacterContainer.containers.Add(character);
 		}
 
 		private static bool InitializeRestoredCarePackageContainer(
@@ -157,17 +159,19 @@ namespace ONI_Together.Networking.Packets.Social
 			foreach (CarePackageContainer.ProfessionIcon icon in
 			         carePackage.professionIcons)
 				carePackage.professionIconMap.Add(icon.professionName, icon.iconImg);
+			if (!CarePackageContainer.containers.Contains(carePackage))
+				CarePackageContainer.containers.Add(carePackage);
 			return true;
 		}
 
 		private static void BindRestoredController(
 			ImmigrantScreen screen,
 			CharacterContainer character)
-			=> character.controller = screen;
+			=> character.SetController(screen);
 
 		private static void BindRestoredController(
 			ImmigrantScreen screen,
 			CarePackageContainer carePackage)
-			=> carePackage.controller = screen;
+			=> carePackage.SetController(screen);
 	}
 }

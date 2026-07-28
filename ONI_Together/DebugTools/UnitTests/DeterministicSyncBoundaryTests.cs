@@ -32,7 +32,8 @@ namespace ONI_Together.DebugTools.UnitTests
 				var invalidBaseline = new DeterministicBaseline(
 					new DeterministicBaseline.ClockState(4, 0d, 0),
 					new DeterministicBaseline.RandomStates(
-						new DeterministicRandomState(0, 0, 0, 0), default),
+						new DeterministicRandomState(0, 0, 0, 0), default,
+						DeterministicImmigrantDecks.Capture()),
 					new DeterministicBaseline.WorldState(
 						new DeterministicBaseline.AllocatorState(1, 1, null),
 						new DeterministicBaseline.PendingState(

@@ -20,6 +20,11 @@ namespace ONI_Together.Networking.Packets.Social
 		private static bool TryCreateRestoredDuplicantStats(
 			ImmigrantOptionEntry offer,
 			out MinionStartingStats stats)
+			=> TryCreateDuplicantStats(offer, out stats);
+
+		internal static bool TryCreateDuplicantStats(
+			ImmigrantOptionEntry offer,
+			out MinionStartingStats stats)
 		{
 			stats = null;
 			if (!TryResolveRestoredDuplicant(offer, out RestoredDuplicantResources resolved))
@@ -44,7 +49,7 @@ namespace ONI_Together.Networking.Packets.Social
 				? null
 				: offer.OutfitOverrideId;
 			stats.skillAptitudes = resolved.SkillAptitudes;
-			return true;
+			return offer.TryApplyOutfitSnapshot();
 		}
 
 		private static bool TryResolveRestoredDuplicant(

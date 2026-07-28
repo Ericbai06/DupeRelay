@@ -39,11 +39,14 @@ namespace ONI_Together.DebugTools.UnitTests
 				new DeterministicWorldDamageSuppression(301, 1.25f),
 				new DeterministicWorldDamageSuppression(302, 2.5f)
 			};
+			DeterministicImmigrantDeckState immigrantDecks =
+				DeterministicImmigrantDecks.Capture();
 			var baseline = new DeterministicBaseline(
 				new DeterministicBaseline.ClockState(12, 3.25d, 5),
 				new DeterministicBaseline.RandomStates(
 					new DeterministicRandomState(1, 2, 3, 4),
-					new DeterministicKRandomState(4, 9, seedArray)),
+					new DeterministicKRandomState(4, 9, seedArray),
+					immigrantDecks),
 				new DeterministicBaseline.WorldState(
 					new DeterministicBaseline.AllocatorState(123, 456, null),
 					new DeterministicBaseline.PendingState(
@@ -72,6 +75,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			    || output.RandomState.S0 != 1 || output.RandomState.S3 != 4
 			    || output.KRandomState.Inext != 4 || output.KRandomState.Inextp != 9
 			    || !output.KRandomState.SeedArray.SequenceEqual(seedArray)
+			    || !SameDecks(output.ImmigrantDecks, immigrantDecks)
 			    || output.NextNetId != 123 || output.NextLifecycleRevision != 456
 			    || output.GamePhase.Accumulator != 0.125f
 			    || output.GamePhase.SubTick != 7 || !output.GamePhase.HasFirstTickRun
@@ -99,10 +103,18 @@ namespace ONI_Together.DebugTools.UnitTests
 			    || restoredSuppression[0].SpawnTime != 1.25f
 			    || restoredSuppression[1].Cell != 302
 			    || restoredSuppression[1].SpawnTime != 2.5f)
-				return UnitTestResult.Fail("Persisted baseline lost deterministic or pending command state");
+				return UnitTestResult.Fail("Persisted baseline lost deterministic decks or pending command state");
 			return UnitTestResult.Pass(
-				"Persisted baseline retains RNG, phase, damage tasks, allocator, cursor, and commands");
+				"Persisted baseline retains RNG, immigrant decks, phase, damage tasks, allocator, cursor, and commands");
 		}
+
+		private static bool SameDecks(
+			DeterministicImmigrantDeckState left,
+			DeterministicImmigrantDeckState right)
+			=> left.RarityDeck.SequenceEqual(right.RarityDeck)
+				&& left.PodTraitConfigurations.Select(item => (item.First, item.Second))
+					.SequenceEqual(right.PodTraitConfigurations.Select(item =>
+						(item.First, item.Second)));
 
 		[UnitTest(
 			name: "Protocol 12 baseline wire rejects duplicate damage suppression cells",

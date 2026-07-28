@@ -16,7 +16,7 @@ public static class ImmigrationAuthorityTests
 	[UnitTest(name: "Immigration: selection wire carries deterministic selected option payload", category: "Networking")]
 	public static UnitTestResult SelectionWireCarriesAuthoritativePayload()
 	{
-		ImmigrantOptionEntry option = ValidCarePackage();
+		ImmigrantOptionEntry option = ImmigrationTestFixtures.ValidCarePackage();
 		const int offerGeneration = 47;
 		var packet = new ImmigrantSelectionPacket
 		{
@@ -80,7 +80,7 @@ public static class ImmigrationAuthorityTests
 		try
 		{
 			simulating.SetValue(null, true);
-			ImmigrantOptionEntry option = ValidCarePackage();
+			ImmigrantOptionEntry option = ImmigrationTestFixtures.ValidCarePackage();
 			var direct = new DispatchContext(42, senderIsHost: false);
 			var timeline = direct.AsVerifiedHostBroadcast();
 			var ordinary = new ImmigrantSelectionAdmission(
@@ -118,53 +118,56 @@ public static class ImmigrationAuthorityTests
 		const int currentTelepadNetId = 41;
 		const int otherTelepadNetId = 42;
 		const int currentOfferGeneration = 73;
-		ImmigrantOptionEntry offeredDuplicant = ValidDuplicant("CurrentOfferDuplicant");
-		ImmigrantOptionEntry offeredCarePackage = ValidCarePackage("CurrentOfferCarePackage");
+		ImmigrantOptionEntry offeredDuplicant = ImmigrationTestFixtures.ValidDuplicant("CurrentOfferDuplicant");
+		ImmigrantOptionEntry offeredCarePackage = ImmigrationTestFixtures.ValidCarePackage("CurrentOfferCarePackage");
 		IReadOnlyList<ImmigrantOptionEntry> currentOffers =
 			new[] { offeredDuplicant, offeredCarePackage };
+		var currentAdmission = new CurrentImmigrantOfferAdmission(
+			new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration),
+			currentOffers);
 		ImmigrantOptionEntry globallyConfiguredDuplicant =
-			ValidDuplicant("GloballyConfiguredButNotOfferedDuplicant");
+			ImmigrationTestFixtures.ValidDuplicant("GloballyConfiguredButNotOfferedDuplicant");
 		globallyConfiguredDuplicant.PersonalityId =
 			"GloballyConfiguredButNotOfferedPersonality";
 		ImmigrantOptionEntry globallyConfiguredCarePackage =
-			ValidCarePackage("GloballyConfiguredButNotOfferedCarePackage");
+			ImmigrationTestFixtures.ValidCarePackage("GloballyConfiguredButNotOfferedCarePackage");
 
 		bool acceptsCurrentDuplicant = TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			currentTelepadNetId, currentOfferGeneration, rejectAll: false,
-			offeredDuplicant, out string failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration),
+				false, offeredDuplicant), out string failure);
 		bool acceptsCurrentCarePackage = TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			currentTelepadNetId, currentOfferGeneration, rejectAll: false,
-			offeredCarePackage, out failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration),
+				false, offeredCarePackage), out failure);
 		bool rejectsGloballyConfiguredDuplicant = !TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			currentTelepadNetId, currentOfferGeneration, rejectAll: false,
-			globallyConfiguredDuplicant, out failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration),
+				false, globallyConfiguredDuplicant), out failure);
 		bool rejectsGloballyConfiguredCarePackage = !TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			currentTelepadNetId, currentOfferGeneration, rejectAll: false,
-			globallyConfiguredCarePackage, out failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration),
+				false, globallyConfiguredCarePackage), out failure);
 		bool rejectsOtherTelepad = !TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			otherTelepadNetId, currentOfferGeneration, rejectAll: false,
-			offeredCarePackage, out failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(otherTelepadNetId, currentOfferGeneration),
+				false, offeredCarePackage), out failure);
 		bool rejectsStaleGeneration = !TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			currentTelepadNetId, currentOfferGeneration - 1, rejectAll: false,
-			offeredCarePackage, out failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration - 1),
+				false, offeredCarePackage), out failure);
 		bool rejectsUnboundRejectAll = !TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			printingPodNetId: 0, currentOfferGeneration, rejectAll: true,
-			ImmigrantOptionEntry.INVALID, out failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(0, currentOfferGeneration),
+				true, ImmigrantOptionEntry.INVALID), out failure);
 		bool rejectsStaleRejectAll = !TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			currentTelepadNetId, currentOfferGeneration - 1, rejectAll: true,
-			ImmigrantOptionEntry.INVALID, out failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration - 1),
+				true, ImmigrantOptionEntry.INVALID), out failure);
 		bool acceptsBoundRejectAll = TryValidateCurrentOfferAdmission(
-			currentTelepadNetId, currentOfferGeneration, currentOffers,
-			currentTelepadNetId, currentOfferGeneration, rejectAll: true,
-			ImmigrantOptionEntry.INVALID, out failure);
+			currentAdmission, new ImmigrantSelectionAdmission(
+				new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration),
+				true, ImmigrantOptionEntry.INVALID), out failure);
 
 		return acceptsCurrentDuplicant && acceptsCurrentCarePackage
 			&& rejectsGloballyConfiguredDuplicant && rejectsGloballyConfiguredCarePackage
@@ -181,227 +184,6 @@ public static class ImmigrationAuthorityTests
 				$"boundRejectAllAccepted={acceptsBoundRejectAll}, failure={failure}");
 	}
 
-	[UnitTest(
-		name: "Immigration: baseline restore preserves active offer selection admission",
-		category: "Networking")]
-	public static UnitTestResult RestoredOfferAdmitsOnlyItsCommittedSelection()
-	{
-		// Given
-		var identity = new ImmigrantOfferIdentity(59, 83);
-		ImmigrantOptionEntry offered = ValidCarePackage("RestoredOffer");
-		DeterministicImmigrantOfferState state =
-			ImmigrantOfferState.CreateSnapshot(identity, new[] { offered });
-		var admitted = new ImmigrantSelectionPacket
-		{
-			PrintingPodNetId = identity.PrintingPodNetId,
-			OfferGeneration = identity.Generation,
-			OfferCommitment = state.Commitment,
-			SelectedOption = offered
-		};
-		var rejected = new ImmigrantSelectionPacket
-		{
-			PrintingPodNetId = identity.PrintingPodNetId,
-			OfferGeneration = identity.Generation,
-			OfferCommitment = state.Commitment,
-			SelectedOption = ValidCarePackage("NotInRestoredOffer")
-		};
-
-		try
-		{
-			if (!ImmigrantOfferState.Restore(state))
-				return UnitTestResult.Fail("Could not restore an active immigrant offer snapshot");
-
-			// When
-			bool acceptsRestored = ImmigrantOfferState.IsCurrentAdmissionValid(admitted);
-			bool rejectsUnoffered = !ImmigrantOfferState.IsCurrentAdmissionValid(rejected);
-			bool unresolvedConsumeRetainsOffer =
-				!ImmigrantOfferState.TryConsume(admitted, out _)
-				&& ImmigrantOfferState.Capture().Commitment == state.Commitment;
-
-			// Then
-			return acceptsRestored && rejectsUnoffered && unresolvedConsumeRetainsOffer
-				? UnitTestResult.Pass(
-					"Restored join/reconnect offer admits only committed selections and waits for its telepad")
-				: UnitTestResult.Fail(
-					"Restored offer admitted an unoffered option or consumed without its telepad");
-		}
-		finally
-		{
-			ImmigrantOfferState.ResetSessionState();
-		}
-	}
-
-	[UnitTest(
-		name: "Immigration: persisted host startup restores active offer before selection admission",
-		category: "Networking")]
-	public static UnitTestResult PersistedHostStartupRestoresOfferAdmission()
-	{
-		var identity = new ImmigrantOfferIdentity(67, 97);
-		ImmigrantOptionEntry offered = ValidCarePackage("PersistedHostOffer");
-		DeterministicImmigrantOfferState state =
-			ImmigrantOfferState.CreateSnapshot(identity, new[] { offered });
-		var selection = new ImmigrantSelectionPacket
-		{
-			PrintingPodNetId = identity.PrintingPodNetId,
-			OfferGeneration = identity.Generation,
-			OfferCommitment = state.Commitment,
-			SelectedOption = offered,
-		};
-		MethodInfo startHost = AccessTools.Method(
-			typeof(DeterministicSimulation), "StartHost",
-			new[] { typeof(DeterministicBaseline) });
-		MethodInfo restore = AccessTools.Method(
-			typeof(ImmigrantOfferState), "Restore");
-
-		try
-		{
-			bool startupRestoresOffer = ReflectionExecutionGraph.Reaches(startHost, restore);
-			bool selectionAdmitted = ImmigrantOfferState.Restore(state)
-				&& ImmigrantOfferState.IsCurrentAdmissionValid(selection);
-			return startupRestoresOffer && selectionAdmitted
-				? UnitTestResult.Pass(
-					"Persisted host startup restores its active offer before committed selection admission")
-				: UnitTestResult.Fail(
-					$"Persisted host offer restore drifted: startup={startupRestoresOffer}, admission={selectionAdmitted}");
-		}
-		finally
-		{
-			ImmigrantOfferState.ResetSessionState();
-		}
-	}
-
-	[UnitTest(
-		name: "Immigration: restored client offer rehydrates screen without regenerating randomness",
-		category: "Networking")]
-	public static UnitTestResult RestoredOfferRehydratesScreenWithoutRegeneration()
-	{
-		MethodInfo generate = AccessTools.Method(typeof(ImmigrantOfferState), "Generate");
-		MethodInfo rehydrate = AccessTools.Method(
-			typeof(ImmigrantOfferState), "TryRehydrateRestoredOffer");
-		MethodInfo materialize = AccessTools.Method(
-			typeof(ImmigrantOfferState), "TryCreateRestoredContainers");
-		MethodInfo generateFresh = AccessTools.Method(
-			typeof(ImmigrantOfferState), "TryGenerateInactiveContainers");
-		MethodInfo initialize = AccessTools.Method(
-			typeof(ImmigrantScreen), "Initialize", new[] { typeof(Telepad) });
-		MethodInfo setMinion = AccessTools.Method(
-			typeof(CharacterContainer), "SetMinion", new[] { typeof(MinionStartingStats) });
-		MethodInfo selection = AccessTools.Method(
-			typeof(ImmigrantOfferState), "TryCreateSelection");
-		MethodInfo rejectAll = AccessTools.Method(
-			typeof(ImmigrantOfferState), "TryCreateRejectAll");
-		MethodInfo resolve = AccessTools.Method(
-			typeof(ImmigrantOfferState), "TryResolveCurrentTelepad");
-
-		bool generatedPathRehydrates = ReflectionExecutionGraph.Reaches(generate, rehydrate);
-		bool avoidsOriginalScreenInitialization = !ReflectionExecutionGraph.Reaches(
-			rehydrate, initialize);
-		bool avoidsMinionPresentationRandomness = !ReflectionExecutionGraph.Reaches(
-			rehydrate, setMinion);
-		bool materializesPersistedOffers = ReflectionExecutionGraph.Reaches(rehydrate, materialize);
-		bool avoidsFreshRandomGeneration = !ReflectionExecutionGraph.Reaches(
-			rehydrate, generateFresh);
-		bool selectionAndRejectBindRehydratedTelepad =
-			ReflectionExecutionGraph.Reaches(selection, resolve)
-			&& ReflectionExecutionGraph.Reaches(rejectAll, resolve);
-		return generatedPathRehydrates && avoidsOriginalScreenInitialization
-		       && avoidsMinionPresentationRandomness && materializesPersistedOffers
-		       && avoidsFreshRandomGeneration
-		       && selectionAndRejectBindRehydratedTelepad
-			? UnitTestResult.Pass(
-				"Restored offers create persisted containers without original screen or minion RNG paths")
-			: UnitTestResult.Fail(
-				$"Rehydration drifted: generate={generatedPathRehydrates}, screen={avoidsOriginalScreenInitialization}, " +
-				$"minion={avoidsMinionPresentationRandomness}, materialize={materializesPersistedOffers}, " +
-				$"fresh={avoidsFreshRandomGeneration}, " +
-				$"selectionReject={selectionAndRejectBindRehydratedTelepad}");
-	}
-
-	[UnitTest(
-		name: "Immigration: renamed duplicant outfit survives wire and restored baseline",
-		category: "Networking")]
-	public static UnitTestResult RenamedDuplicantOutfitSurvivesWireAndRestoredBaseline()
-	{
-		ImmigrantOptionEntry committed = ValidDuplicant("CommittedName");
-		ImmigrantOptionEntry expected = committed;
-		expected.Name = "RenamedByPlayer";
-		if (!TrySetOutfitOverride(ref expected, "CustomOutfit", out string failure))
-			return UnitTestResult.Fail(failure);
-		ImmigrantOptionEntry copied;
-		using (var stream = new MemoryStream())
-		{
-			using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
-				expected.Serialize(writer);
-			stream.Position = 0;
-			using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true);
-			copied = ImmigrantOptionEntry.Deserialize(reader);
-		}
-		var identity = new ImmigrantOfferIdentity(71, 101);
-		DeterministicImmigrantOfferState baseline =
-			ImmigrantOfferState.CreateSnapshot(identity, new[] { copied });
-		try
-		{
-			if (!ImmigrantOfferState.Restore(baseline))
-				return UnitTestResult.Fail("Customized duplicant baseline could not be restored");
-			DeterministicImmigrantOfferState restored = ImmigrantOfferState.Capture();
-			bool renamedSelectionAdmitted = TryValidateCurrentOfferAdmission(
-				71, 101, new[] { committed }, 71, 101, false, copied,
-				out failure);
-			bool preserved = copied.ContentEquals(expected)
-			                 && restored.HasActiveOffer
-			                 && restored.Offers.Count == 1
-			                 && restored.Offers[0].ContentEquals(expected)
-			                 && !committed.ContentEquals(copied)
-			                 && renamedSelectionAdmitted;
-			return preserved
-				? UnitTestResult.Pass(
-					"Duplicant name and outfit override survive option wire and restored deterministic baseline")
-				: UnitTestResult.Fail(
-					"Duplicant name or outfit override drifted across option wire or baseline restore");
-		}
-		finally
-		{
-			ImmigrantOfferState.ResetSessionState();
-		}
-	}
-
-	[UnitTest(
-		name: "Immigration: simulation reset clears offer and preinitialized session gates",
-		category: "Networking")]
-	public static UnitTestResult SimulationResetClearsOfferSessionState()
-	{
-		// Given
-		DeterministicImmigrantOfferState state = ImmigrantOfferState.CreateSnapshot(
-			new ImmigrantOfferIdentity(61, 89),
-			new[] { ValidCarePackage("ResetOffer") });
-		FieldInfo preinitialized = AccessTools.Field(
-			typeof(ImmigrantOfferState), "Preinitialized");
-		object gate = preinitialized?.GetValue(null);
-		MethodInfo add = gate?.GetType().GetMethod("Add");
-		if (gate == null || add == null || !ImmigrantOfferState.Restore(state))
-			return UnitTestResult.Fail("Could not prepare immigrant session state for reset");
-		add.Invoke(gate, new object[] { null });
-
-		// When
-		DeterministicSimulation.Reset();
-
-		// Then
-		bool resetUsesSessionTeardown = ReflectionExecutionGraph.Reaches(
-			AccessTools.Method(typeof(DeterministicSimulation), "Reset"),
-			AccessTools.Method(typeof(ImmigrantOfferState), "ResetSessionState"));
-		bool doesNotRequireGameplayEnd = !ReflectionExecutionGraph.Reaches(
-			AccessTools.Method(typeof(DeterministicSimulation), "Reset"),
-			AccessTools.Method(typeof(ImmigrantOfferState), "OnImmigrationEnded"));
-		DeterministicImmigrantOfferState output = ImmigrantOfferState.Capture();
-		return !output.HasActiveOffer
-		       && ImmigrantOfferState.PreinitializedCount == 0
-		       && resetUsesSessionTeardown && doesNotRequireGameplayEnd
-			? UnitTestResult.Pass(
-				"Session reset clears immigrant offer gates without invoking gameplay EndImmigration")
-			: UnitTestResult.Fail(
-				"Session reset leaked immigrant offer state or required gameplay EndImmigration");
-	}
-
 	private static bool TrySetOfferGeneration(
 		ImmigrantSelectionPacket packet, int offerGeneration, out string failure)
 	{
@@ -412,23 +194,6 @@ public static class ImmigrationAuthorityTests
 			return false;
 		}
 		field.SetValue(packet, offerGeneration);
-		failure = string.Empty;
-		return true;
-	}
-
-	private static bool TrySetOutfitOverride(
-		ref ImmigrantOptionEntry option, string outfitId, out string failure)
-	{
-		FieldInfo field = AccessTools.Field(
-			typeof(ImmigrantOptionEntry), "OutfitOverrideId");
-		if (field?.FieldType != typeof(string))
-		{
-			failure = "Immigrant option must carry a string OutfitOverrideId";
-			return false;
-		}
-		object boxed = option;
-		field.SetValue(boxed, outfitId);
-		option = (ImmigrantOptionEntry)boxed;
 		failure = string.Empty;
 		return true;
 	}
@@ -495,9 +260,8 @@ public static class ImmigrationAuthorityTests
 	}
 
 	private static bool TryValidateCurrentOfferAdmission(
-		int currentTelepadNetId, int currentOfferGeneration,
-		IReadOnlyList<ImmigrantOptionEntry> currentOffers, int printingPodNetId,
-		int offerGeneration, bool rejectAll, ImmigrantOptionEntry selectedOption,
+		CurrentImmigrantOfferAdmission current,
+		ImmigrantSelectionAdmission selection,
 		out string failure)
 	{
 		MethodInfo validator = AccessTools.Method(typeof(ImmigrantSelectionPacket),
@@ -516,13 +280,8 @@ public static class ImmigrationAuthorityTests
 			failure = string.Empty;
 			return (bool)validator.Invoke(null, new object[]
 			{
-				new CurrentImmigrantOfferAdmission(
-					new ImmigrantOfferIdentity(currentTelepadNetId, currentOfferGeneration),
-					currentOffers),
-				new ImmigrantSelectionAdmission(
-					new ImmigrantOfferIdentity(printingPodNetId, offerGeneration),
-					rejectAll,
-					selectedOption)
+				current,
+				selection
 			});
 		}
 		catch (TargetInvocationException exception)
@@ -532,26 +291,4 @@ public static class ImmigrationAuthorityTests
 		}
 	}
 
-	private static ImmigrantOptionEntry ValidCarePackage(string packageId = "TestCarePackage") => new()
-	{
-		EntryType = 1,
-		CarePackageId = packageId,
-		Quantity = 1.5f,
-		CarePackageFacadeId = "TestFacade"
-	};
-
-	private static ImmigrantOptionEntry ValidDuplicant(string name) => new()
-	{
-		EntryType = 0,
-		Name = name,
-		PersonalityId = "TestPersonality",
-		TraitIds = new List<string> { "TestTrait" },
-		StressTraitId = "TestStressTrait",
-		JoyTraitId = "TestJoyTrait",
-		VoiceIdx = 4,
-		StickerType = "TestSticker",
-		OutfitOverrideId = string.Empty,
-		SkillAptitudes = new Dictionary<string, float> { ["TestSkill"] = 1.5f },
-		StartingLevels = new Dictionary<string, int> { ["TestAttribute"] = 2 }
-	};
 }

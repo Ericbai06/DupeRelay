@@ -127,7 +127,8 @@ namespace ONI_Together.Networking.Determinism
 					Timeline.LastExecutedSequence),
 				new DeterministicBaseline.RandomStates(
 					_random.State,
-					DeterministicKRandom.Capture(_simulationKRandom)),
+					DeterministicKRandom.Capture(_simulationKRandom),
+					DeterministicImmigrantDecks.Capture()),
 				new DeterministicBaseline.WorldState(
 					new DeterministicBaseline.AllocatorState(
 						nextNetId, nextLifecycleRevision, entityManifest),
@@ -157,6 +158,7 @@ namespace ONI_Together.Networking.Determinism
 			_random ??= new DeterministicRandom(1);
 			_random.Restore(baseline.RandomState, baseline.Tick);
 			_simulationKRandom = DeterministicKRandom.Restore(baseline.KRandomState);
+			DeterministicImmigrantDecks.Restore(baseline.ImmigrantDecks);
 			NetworkIdentityRegistry.RestoreDeterministicAllocatorState(
 				baseline.NextNetId, baseline.NextLifecycleRevision);
 			if (!ImmigrantOfferState.Restore(baseline.ImmigrantOffer))

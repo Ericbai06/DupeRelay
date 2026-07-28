@@ -29,6 +29,9 @@ namespace ONI_Together.Networking.Packets.Core
 		public int KInext;
 		public int KInextp;
 		public int[] KSeedArray = Array.Empty<int>();
+		public List<int> ImmigrantRarityDeck = new();
+		internal List<PodTraitConfigurationState>
+			ImmigrantPodTraitConfigurations = new();
 		public int NextNetId;
 		public ulong NextLifecycleRevision;
 		internal List<DeterministicEntityManifestEntry> EntityManifest = new();
@@ -57,6 +60,7 @@ namespace ONI_Together.Networking.Packets.Core
 			writer.Write(KSeedArray.Length);
 			foreach (int value in KSeedArray)
 				writer.Write(value);
+			SerializeImmigrantDecks(writer);
 			writer.Write(NextNetId);
 			writer.Write(NextLifecycleRevision);
 			writer.Write(EntityManifest.Count);
@@ -97,6 +101,7 @@ namespace ONI_Together.Networking.Packets.Core
 			S2 = reader.ReadUInt64();
 			S3 = reader.ReadUInt64();
 			DeserializeKRandom(reader);
+			DeserializeImmigrantDecks(reader);
 			DeserializeEntityManifest(reader);
 			SimulationAccumulator = reader.ReadSingle();
 			SimulationSubTick = reader.ReadInt32();
@@ -117,6 +122,52 @@ namespace ONI_Together.Networking.Packets.Core
 			KSeedArray = new int[seedCount];
 			for (int index = 0; index < seedCount; index++)
 				KSeedArray[index] = reader.ReadInt32();
+		}
+
+		private void SerializeImmigrantDecks(BinaryWriter writer)
+		{
+			writer.Write(ImmigrantRarityDeck.Count);
+			foreach (int rarity in ImmigrantRarityDeck)
+				writer.Write(rarity);
+			writer.Write(ImmigrantPodTraitConfigurations.Count);
+			foreach (PodTraitConfigurationState item in
+			         ImmigrantPodTraitConfigurations)
+			{
+				writer.Write(item.First);
+				writer.Write(item.Second);
+			}
+		}
+
+		private void DeserializeImmigrantDecks(BinaryReader reader)
+		{
+			int rarityCount = ReadDeckCount(
+				reader, DeterministicImmigrantDeckState.MaxRarityEntries,
+				"rarity");
+			ImmigrantRarityDeck = new List<int>(rarityCount);
+			for (int index = 0; index < rarityCount; index++)
+				ImmigrantRarityDeck.Add(reader.ReadInt32());
+			int configurationCount = ReadDeckCount(
+				reader,
+				DeterministicImmigrantDeckState.MaxPodTraitConfigurations,
+				"pod trait configuration");
+			ImmigrantPodTraitConfigurations =
+				new List<PodTraitConfigurationState>(configurationCount);
+			for (int index = 0; index < configurationCount; index++)
+				ImmigrantPodTraitConfigurations.Add(
+					new PodTraitConfigurationState(
+						reader.ReadInt32(), reader.ReadInt32()));
+		}
+
+		private static int ReadDeckCount(
+			BinaryReader reader,
+			int maximum,
+			string name)
+		{
+			int count = reader.ReadInt32();
+			if (count < 0 || count > maximum)
+				throw new InvalidDataException(
+					$"Invalid deterministic immigrant {name} deck count");
+			return count;
 		}
 
 		private void DeserializeEntityManifest(BinaryReader reader)
@@ -235,6 +286,11 @@ namespace ONI_Together.Networking.Packets.Core
 				KInext = baseline.KRandomState.Inext,
 				KInextp = baseline.KRandomState.Inextp,
 				KSeedArray = (int[])baseline.KRandomState.SeedArray.Clone(),
+				ImmigrantRarityDeck =
+					new List<int>(baseline.ImmigrantDecks.RarityDeck),
+				ImmigrantPodTraitConfigurations =
+					new List<PodTraitConfigurationState>(
+						baseline.ImmigrantDecks.PodTraitConfigurations),
 				NextNetId = baseline.NextNetId,
 				NextLifecycleRevision = baseline.NextLifecycleRevision,
 				SimulationAccumulator = baseline.GamePhase.Accumulator,
@@ -258,7 +314,10 @@ namespace ONI_Together.Networking.Packets.Core
 					Tick, ElapsedSimulationTime, CommandSequence),
 				new DeterministicBaseline.RandomStates(
 					new DeterministicRandomState(S0, S1, S2, S3),
-					new DeterministicKRandomState(KInext, KInextp, KSeedArray)),
+					new DeterministicKRandomState(KInext, KInextp, KSeedArray),
+					new DeterministicImmigrantDeckState(
+						ImmigrantRarityDeck,
+						ImmigrantPodTraitConfigurations)),
 				new DeterministicBaseline.WorldState(
 					new DeterministicBaseline.AllocatorState(
 						NextNetId, NextLifecycleRevision, EntityManifest),
@@ -290,6 +349,9 @@ namespace ONI_Together.Networking.Packets.Core
 			    || WorldDamageTasks.Count > MaxPendingWorldDamageTasks
 			    || WorldDamageSuppression == null
 			    || WorldDamageSuppression.Count > MaxWorldDamageSuppressionEntries
+			    || !new DeterministicImmigrantDeckState(
+				    ImmigrantRarityDeck,
+				    ImmigrantPodTraitConfigurations).IsValid
 			    || !ImmigrantOffer.IsValid)
 				throw new InvalidDataException("Invalid deterministic baseline");
 			if (!new DeterministicKRandomState(

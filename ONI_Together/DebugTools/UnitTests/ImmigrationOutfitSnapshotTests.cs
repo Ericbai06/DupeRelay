@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using HarmonyLib;
+using ONI_Together.Networking.Packets.Social;
+
+namespace ONI_Together.DebugTools.UnitTests;
+
+public static class ImmigrationOutfitSnapshotTests
+{
+	[UnitTest(
+		name: "Immigration: outfit snapshot wire and baseline preserve ordered item IDs",
+		category: "Networking")]
+	public static UnitTestResult OutfitSnapshotWireBaselinePreservesOrderedItems()
+	{
+		ImmigrantOptionEntry option = ImmigrationTestFixtures.ValidDuplicant("OutfitSnapshot");
+		if (!TryFindOutfitSnapshot(out OutfitSnapshot expected))
+			return UnitTestResult.Skip("Requires loaded clothing outfit resources");
+		if (!TrySetOutfitSnapshot(ref option, expected, out string failure))
+			return UnitTestResult.Fail(failure);
+		ImmigrantOptionEntry copy;
+		try { copy = RoundTrip(option); }
+		catch (Exception exception) { return UnitTestResult.Fail(exception.Message); }
+		var identity = new ImmigrantOfferIdentity(401, 19);
+		DeterministicImmigrantOfferState baseline =
+			ImmigrantOfferState.CreateSnapshot(identity, new[] { copy });
+		try
+		{
+			if (!ImmigrantOfferState.Restore(baseline))
+				return UnitTestResult.Fail("Outfit snapshot baseline was rejected");
+			DeterministicImmigrantOfferState restored = ImmigrantOfferState.Capture();
+			bool hasWire = TryGetOutfitSnapshot(copy, out OutfitSnapshot wire);
+			OutfitSnapshot persisted = default;
+			bool hasBaseline = restored.Offers.Count == 1
+				&& TryGetOutfitSnapshot(restored.Offers[0], out persisted);
+			return copy.ContentEquals(option) && hasWire && Matches(wire, expected)
+				&& hasBaseline && Matches(persisted, expected)
+				? UnitTestResult.Pass("Outfit type and item IDs retain exact order through wire and baseline restore")
+				: UnitTestResult.Fail("Outfit snapshot order or content drifted across wire or baseline restore");
+		}
+		finally { ImmigrantOfferState.ResetSessionState(); }
+	}
+
+	[UnitTest(
+		name: "Immigration: selection admission rejects immutable outfit snapshot tampering",
+		category: "Networking")]
+	public static UnitTestResult OutfitSnapshotAdmissionRejectsTampering()
+	{
+		ImmigrantOptionEntry offered = ImmigrationTestFixtures.ValidDuplicant("OutfitAdmission");
+		if (!TryFindOutfitSnapshot(out OutfitSnapshot original))
+			return UnitTestResult.Skip("Requires loaded clothing outfit resources");
+		var changed = new OutfitSnapshot(
+			original.OutfitId, original.Type, original.ItemIds.Reverse().ToArray());
+		if (!TrySetOutfitSnapshot(ref offered, original, out string failure))
+			return UnitTestResult.Fail(failure);
+		var identity = new ImmigrantOfferIdentity(402, 20);
+		DeterministicImmigrantOfferState baseline =
+			ImmigrantOfferState.CreateSnapshot(identity, new[] { offered });
+		ImmigrantOptionEntry tampered = offered;
+		if (!TrySetOutfitSnapshot(ref tampered, changed, out failure))
+			return UnitTestResult.Fail(failure);
+		try
+		{
+			if (!ImmigrantOfferState.Restore(baseline))
+				return UnitTestResult.Fail("Outfit admission baseline was rejected");
+			return !ImmigrantOfferState.IsCurrentAdmissionValid(
+				Selection(identity, baseline.Commitment, tampered))
+				? UnitTestResult.Pass("Selection rejects reordered immutable outfit item IDs")
+				: UnitTestResult.Fail("Selection admitted a mismatched outfit snapshot");
+		}
+		finally { ImmigrantOfferState.ResetSessionState(); }
+	}
+
+	private static ImmigrantOptionEntry RoundTrip(ImmigrantOptionEntry option)
+	{
+		using var stream = new MemoryStream();
+		using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+			option.Serialize(writer);
+		stream.Position = 0;
+		using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true);
+		return ImmigrantOptionEntry.Deserialize(reader);
+	}
+
+	private static ImmigrantSelectionPacket Selection(
+		ImmigrantOfferIdentity identity, string commitment, ImmigrantOptionEntry option) => new()
+	{
+		PrintingPodNetId = identity.PrintingPodNetId,
+		OfferGeneration = identity.Generation,
+		OfferCommitment = commitment,
+		SelectedOption = option
+	};
+
+	private static bool TrySetOutfitSnapshot(
+		ref ImmigrantOptionEntry option, OutfitSnapshot snapshot, out string failure)
+	{
+		if (!TryField("OutfitOverrideId", typeof(string), out FieldInfo outfitId)
+			|| !TryField("OutfitTypeValue", typeof(int), out FieldInfo type)
+			|| !TryField("OutfitItemIds", typeof(List<string>), out FieldInfo items))
+		{
+			failure = "Immigrant option must expose OutfitTypeValue and ordered OutfitItemIds";
+			return false;
+		}
+		object boxed = option;
+		outfitId.SetValue(boxed, snapshot.OutfitId);
+		type.SetValue(boxed, snapshot.Type);
+		items.SetValue(boxed, new List<string>(snapshot.ItemIds));
+		option = (ImmigrantOptionEntry)boxed;
+		failure = string.Empty;
+		return true;
+	}
+
+	private static bool TryGetOutfitSnapshot(
+		ImmigrantOptionEntry option, out OutfitSnapshot snapshot)
+	{
+		snapshot = default;
+		if (!TryField("OutfitOverrideId", typeof(string), out FieldInfo outfitId)
+			|| !TryField("OutfitTypeValue", typeof(int), out FieldInfo type)
+			|| !TryField("OutfitItemIds", typeof(List<string>), out FieldInfo items))
+			return false;
+		object boxed = option;
+		if (outfitId.GetValue(boxed) is not string resolvedId
+			|| type.GetValue(boxed) is not int outfitType
+			|| items.GetValue(boxed) is not List<string> itemIds)
+			return false;
+		snapshot = new OutfitSnapshot(resolvedId, outfitType, itemIds);
+		return true;
+	}
+
+	private static bool TryFindOutfitSnapshot(out OutfitSnapshot snapshot)
+	{
+		snapshot = default;
+		try
+		{
+			var candidates = Db.Get().Permits.ClothingItems.resources
+				.Where(item => item != null)
+				.GroupBy(item => item.outfitType)
+				.FirstOrDefault(group => group.Count() >= 2);
+			if (candidates == null)
+				return false;
+			var items = candidates.Take(2).Select(item => item.Id).ToArray();
+			snapshot = new OutfitSnapshot(
+				"DeterministicOutfitSnapshot", (int)candidates.Key, items);
+			return true;
+		}
+		catch (Exception) { return false; }
+	}
+
+	private static bool TryField(string name, Type type, out FieldInfo field)
+	{
+		field = AccessTools.Field(typeof(ImmigrantOptionEntry), name);
+		return field?.FieldType == type;
+	}
+
+	private static bool Matches(OutfitSnapshot left, OutfitSnapshot right)
+		=> left.OutfitId == right.OutfitId && left.Type == right.Type
+			&& left.ItemIds.SequenceEqual(right.ItemIds, StringComparer.Ordinal);
+
+	private readonly struct OutfitSnapshot
+	{
+		internal OutfitSnapshot(
+			string outfitId, int type, IReadOnlyList<string> itemIds)
+		{
+			OutfitId = outfitId;
+			Type = type;
+			ItemIds = itemIds;
+		}
+
+		internal string OutfitId { get; }
+		internal int Type { get; }
+		internal IReadOnlyList<string> ItemIds { get; }
+	}
+}

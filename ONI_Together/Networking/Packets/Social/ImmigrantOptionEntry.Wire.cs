@@ -47,6 +47,8 @@ namespace ONI_Together.Networking.Packets.Social
 			writer.Write(VoiceIdx);
 			writer.Write(StickerType ?? "");
 			writer.Write(OutfitOverrideId ?? "");
+			writer.Write(OutfitTypeValue);
+			WriteOutfitItems(writer);
 			WriteSkillAptitudes(writer);
 			WriteStartingLevels(writer);
 		}
@@ -70,6 +72,8 @@ namespace ONI_Together.Networking.Packets.Social
 					VoiceIdx = reader.ReadInt32(),
 					StickerType = ReadString(reader, "sticker type"),
 					OutfitOverrideId = ReadString(reader, "outfit override id"),
+					OutfitTypeValue = reader.ReadInt32(),
+					OutfitItemIds = ReadOutfitItems(reader),
 					SkillAptitudes = ReadSkillAptitudes(reader),
 				StartingLevels = ReadStartingLevels(reader),
 			};
@@ -112,6 +116,17 @@ namespace ONI_Together.Networking.Packets.Social
 			}
 		}
 
+		private void WriteOutfitItems(BinaryWriter writer)
+		{
+			int count = OutfitItemIds?.Count ?? 0;
+			ValidateCount(count, MaxOutfitItems, "outfit items");
+			writer.Write(count);
+			if (OutfitItemIds == null)
+				return;
+			foreach (string itemId in OutfitItemIds)
+				writer.Write(itemId ?? string.Empty);
+		}
+
 		private void WriteStartingLevels(BinaryWriter writer)
 		{
 			int count = StartingLevels?.Count ?? 0;
@@ -151,6 +166,17 @@ namespace ONI_Together.Networking.Packets.Social
 						$"Duplicate immigrant skill aptitude: {key}");
 			}
 			return values;
+		}
+
+		private static List<string> ReadOutfitItems(BinaryReader reader)
+		{
+			int count = reader.ReadInt32();
+			ValidateCount(count, MaxOutfitItems, "outfit items");
+			var items = new List<string>(count);
+			for (int index = 0; index < count; index++)
+				items.Add(BoundedUtf8StringReader.Read(
+					reader, MaxOutfitItemIdLength * 4, "immigrant outfit item id"));
+			return items;
 		}
 
 		private static Dictionary<string, int> ReadStartingLevels(

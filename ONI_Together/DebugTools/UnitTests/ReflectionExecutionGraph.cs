@@ -49,6 +49,14 @@ namespace ONI_Together.DebugTools.UnitTests
 			return false;
 		}
 
+		internal static bool ReachesConstructor(MethodBase start, Type target)
+		{
+			foreach (MethodBase method in Traverse(start))
+				if (method is ConstructorInfo && method.DeclaringType == target)
+					return true;
+			return false;
+		}
+
 		internal static bool ReachesPacketSender(MethodBase start)
 		{
 			foreach (MethodBase method in Traverse(start))

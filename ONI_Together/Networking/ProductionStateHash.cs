@@ -157,6 +157,7 @@ namespace ONI_Together.Networking
 			{
 				DeterministicSerializedStateHash.Write(writer, identities);
 				DeterministicSerializedStateHash.WriteRootObject(writer, Research.Instance);
+				DeterministicImmigrantDecks.WriteHash(writer);
 			});
 
 		private static byte[] HashSceneEntities()

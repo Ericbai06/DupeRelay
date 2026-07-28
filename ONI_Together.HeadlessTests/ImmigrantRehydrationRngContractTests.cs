@@ -10,6 +10,23 @@ internal static class ImmigrantRehydrationRngContractTests
             "ONI_Together", "Assembly-CSharp", "Assembly-CSharp-firstpass"
         };
 
+	private static readonly ReshuffleBarrier[] ReshuffleBarriers =
+	{
+		new("CharacterContainer", "Reshuffle",
+			"ONI_Together.Patches.GamePatches.ImmigrantCharacterReshufflePatch"),
+		new("CarePackageContainer", "Reshuffle",
+			"ONI_Together.Patches.GamePatches.ImmigrantCarePackageReshufflePatch"),
+		new("CharacterContainer", "OnArchetypeEntryClick",
+			"ONI_Together.Patches.GamePatches.ImmigrantArchetypeReshufflePatch"),
+		new("CharacterContainer", "OnModelEntryClick",
+			"ONI_Together.Patches.GamePatches.ImmigrantModelReshufflePatch"),
+		new("MinionSelectScreen", "ReshuffleAll",
+			"ONI_Together.Patches.GamePatches.ImmigrantReshuffleAllPatch"),
+	};
+
+	private static readonly string[] DeferredControllerCallbacks =
+		{ "CharacterContainer", "CarePackageContainer" };
+
     internal static void RestoredOfferRehydrationCannotReachRandomGeneration()
     {
         ActualDebugUnitTestBatchInput input = ActualDebugUnitTestBatchFixture.Load();
@@ -17,18 +34,22 @@ internal static class ImmigrantRehydrationRngContractTests
         using var stream = new MemoryStream(input.Assembly.PeImage, writable: false);
         using AssemblyDefinition mod = AssemblyDefinition.ReadAssembly(stream,
             new ReaderParameters { AssemblyResolver = resolver });
-        RequireInstalledGameAssembly(input, "Assembly-CSharp.dll");
-        RequireInstalledGameAssembly(input, "Assembly-CSharp-firstpass.dll");
+		RequireInstalledGameAssembly(input, "Assembly-CSharp.dll");
+		RequireInstalledGameAssembly(input, "Assembly-CSharp-firstpass.dll");
+		AnimationGuards guards = RequireAnimationGuards(mod, input, resolver);
 
 		MethodDefinition root = Method(mod,
 			"ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
 			"TryRehydrateRestoredOffer");
-		CallEdge[] edges = Traverse(root).ToArray();
+		RequireReshuffleEventBarriers(mod);
+		RequireDeferredControllerCallbacks(input, resolver);
+		CallEdge[] edges = Traverse(root, guards).ToArray();
 		CallEdge? forbidden = edges.FirstOrDefault(IsForbidden);
 		True(forbidden is null,
 			"RNG-REHYDRATE-1 forbidden rehydrate call path: " +
 			(forbidden?.Path ?? "unknown"));
-		RequireCarePackagePresentationBinding(mod, edges);
+		RequireCarePackagePresentationBinding(mod, edges, guards);
+		RequireInactiveGenerationRemainsForbidden(mod);
     }
 
     private static DefaultAssemblyResolver CreateResolver(
@@ -56,39 +77,51 @@ internal static class ImmigrantRehydrationRngContractTests
             $"unexpected game assembly identity: {assembly.Name.Name}");
     }
 
-    private static IEnumerable<CallEdge> Traverse(MethodDefinition root)
+    private static IEnumerable<CallEdge> Traverse(
+		MethodDefinition root, AnimationGuards? guards = null)
     {
         var pending = new Stack<CallEdge>();
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-        pending.Push(new CallEdge(root, Signature(root), Signature(root)));
+		var visited = new HashSet<string>(StringComparer.Ordinal);
+		pending.Push(new CallEdge(root, Signature(root), Signature(root), false));
         while (pending.Count > 0)
         {
 			CallEdge current = pending.Pop();
 			MethodDefinition target = current.Target
 				?? throw new InvalidOperationException("call graph lost its method target");
 			string identity = target.Module.Assembly.Name.Name + ":" +
-				target.MetadataToken.ToInt32();
+				target.MetadataToken.ToInt32() + ":" + current.AnimationGuarded;
 			if (!visited.Add(identity) || !target.HasBody)
 				continue;
-			foreach (MethodReference reference in Calls(target))
+			bool animationGuarded = current.AnimationGuarded;
+			foreach (CallReference call in Calls(target))
             {
+				MethodReference reference = call.Method;
+				animationGuarded |= IsOffsetHelper(reference);
                 string path = current.Path + " -> " + Signature(reference);
 				MethodDefinition? resolved = Resolve(reference);
-				yield return new CallEdge(resolved, Signature(reference), path);
+				yield return new CallEdge(
+					resolved, Signature(reference), path, call.IsDelegateBinding,
+					animationGuarded);
 				if (resolved is not null && TraversableAssemblies.Contains(
-						resolved.Module.Assembly.Name.Name))
-					pending.Push(new CallEdge(resolved, Signature(resolved), path));
+						resolved.Module.Assembly.Name.Name)
+					&& !IsDelegateBindingBarrier(call)
+					&& !(guards?.IsSafeAnimationCall(animationGuarded, resolved) ?? false))
+					pending.Push(new CallEdge(
+						resolved, Signature(resolved), path, false, animationGuarded));
             }
         }
     }
 
-    private static IEnumerable<MethodReference> Calls(MethodDefinition method)
+    private static IEnumerable<CallReference> Calls(MethodDefinition method)
         => method.Body.Instructions
             .Where(instruction => instruction.OpCode.Code is Code.Call
                 or Code.Callvirt or Code.Newobj or Code.Ldftn)
-            .Select(instruction => instruction.Operand as MethodReference)
-            .Where(reference => reference is not null)
-            .Select(reference => reference!);
+			.Select(instruction => (
+				Method: instruction.Operand as MethodReference,
+				IsDelegateBinding: instruction.OpCode.Code == Code.Ldftn))
+			.Where(call => call.Method is not null)
+			.Select(call => new CallReference(
+				call.Method!, call.IsDelegateBinding));
 
 	private static bool IsForbidden(CallEdge edge)
 	{
@@ -109,9 +142,240 @@ internal static class ImmigrantRehydrationRngContractTests
 		       && name is "SetMinion" or "GetIdleAnim";
 	}
 
+	private static bool IsDelegateBindingBarrier(CallReference call)
+		=> call.IsDelegateBinding;
+
+	private static void RequireDeferredControllerCallbacks(
+		ActualDebugUnitTestBatchInput input, IAssemblyResolver resolver)
+	{
+		foreach (string type in DeferredControllerCallbacks)
+		{
+			MethodDefinition? controller = InstalledMethod(input, resolver, type,
+				"SetController");
+			True(controller is not null && new[]
+				{ "OnCharacterSelectionLimitReached", "OnCharacterSelectionLimitUnReached",
+					"OnReplacedEvent", "Reshuffle" }.All(name => Calls(controller).Any(call =>
+					call.IsDelegateBinding && call.Method.DeclaringType.Name == type
+					&& call.Method.Name == name))
+				&& Calls(controller).Any(call =>
+					HasTarget(call.Method, "System.Delegate", "Combine")),
+				"RNG-REHYDRATE-BARRIER SetController must defer callbacks: " + type);
+		}
+	}
+
+	private static bool IsOffsetHelper(MethodReference reference)
+		=> reference.DeclaringType.FullName
+			== "ONI_Together.Networking.Packets.Social.ImmigrantOfferState"
+			&& reference.Name == "SetDeterministicAnimationOffsets";
+
+	private static void RequireReshuffleEventBarriers(AssemblyDefinition mod)
+	{
+		foreach (ReshuffleBarrier barrier in ReshuffleBarriers)
+		{
+			TypeDefinition patch = Types(mod.MainModule).Single(type =>
+				type.FullName == barrier.PatchType);
+			MethodDefinition prefix = patch.Methods.Single(method => method.Name == "Prefix");
+			bool sessionGate = Calls(prefix).Any(call =>
+				HasTarget(call.Method, "ONI_Together.Networking.MultiplayerSession",
+					"get_InSession"));
+			bool schedules = Calls(prefix).Any(call =>
+				HasTarget(call.Method,
+					"ONI_Together.Patches.GamePatches.ImmigrantScreenProceedPatch",
+					"Submit"));
+			True(HasHarmonyTarget(patch, barrier) && sessionGate && schedules,
+				"RNG-REHYDRATE-BARRIER missing session scheduling Prefix: " +
+				barrier.TargetType + "." + barrier.TargetMethod);
+		}
+	}
+
+	private static bool HasHarmonyTarget(TypeDefinition patch, ReshuffleBarrier barrier)
+		=> patch.CustomAttributes.Any(attribute =>
+			attribute.AttributeType.FullName == "HarmonyLib.HarmonyPatch"
+			&& attribute.ConstructorArguments.Any(argument =>
+				argument.Value is TypeReference type && type.Name == barrier.TargetType)
+			&& attribute.ConstructorArguments.Any(argument =>
+				Equals(argument.Value, barrier.TargetMethod)));
+
+	private static void RequireInactiveGenerationRemainsForbidden(
+		AssemblyDefinition mod)
+	{
+		MethodDefinition inactive = Method(mod,
+			"ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
+			"TryGenerateInactiveContainers");
+		CallEdge? generated = Traverse(inactive).FirstOrDefault(edge =>
+			HasTarget(edge, "CharacterContainer", "GenerateCharacter")
+			|| HasTarget(edge, "CarePackageContainer", "GenerateCharacter"));
+		True(generated is not null,
+			"RNG-REHYDRATE-BARRIER unprotected GenerateCharacter edge was hidden");
+	}
+
+	private static AnimationGuards RequireAnimationGuards(
+		AssemblyDefinition mod,
+		ActualDebugUnitTestBatchInput input,
+		IAssemblyResolver resolver)
+	{
+		MethodDefinition offsets = Method(mod,
+			"ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
+			"SetDeterministicAnimationOffsets");
+		RequireAllControllerOffsets(offsets);
+		MethodDefinition[] guarded = GuardedAnimationMethods(mod);
+		foreach (MethodDefinition method in guarded.Take(3))
+			RequireOffsetsBeforeAnimation(method, offsets);
+		RequireLocalOffsetBeforeAnimation(guarded[3]);
+		RequireQueuedRandomGuard(input, resolver);
+		return new AnimationGuards(guarded);
+	}
+
+	private static MethodDefinition[] GuardedAnimationMethods(AssemblyDefinition mod)
+		=> new[]
+		{
+			Method(mod, "ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
+				"ConfigureRestoredAnimations"),
+			Method(mod, "ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
+				"PlayRestoredSelectionFeedback"),
+			Method(mod, "ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
+				"PlayRestoredDeselectionFeedback"),
+			Method(mod, "ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
+				"PlayBackground"),
+		};
+
+	private static void RequireAllControllerOffsets(MethodDefinition offsets)
+	{
+		foreach (string controller in new[]
+		         { "animController", "bgAnimController", "fgAnimController", "fxAnim" })
+			True(SetsControllerOffsetFalse(offsets, controller),
+				"RNG-REHYDRATE-ANIM missing false loop offset for " + controller);
+	}
+
+	private static void RequireOffsetsBeforeAnimation(
+		MethodDefinition method, MethodDefinition offsets)
+	{
+		int guard = CallIndex(method, offsets);
+		int animation = AnimationCallIndex(method);
+		True(guard >= 0 && animation >= 0 && guard < animation,
+			"RNG-REHYDRATE-ANIM unguarded Queue/Play in " + method.Name);
+	}
+
+	private static void RequireLocalOffsetBeforeAnimation(MethodDefinition method)
+	{
+		int animation = AnimationCallIndex(method);
+		True(animation >= 0 && WritesLoopOffsetFalseBefore(method, animation),
+			"RNG-REHYDRATE-ANIM PlayBackground lacks false loop offset before Queue/Play");
+	}
+
+	private static bool SetsControllerOffsetFalse(
+		MethodDefinition method, string controller)
+	{
+		Instruction[] instructions = method.Body.Instructions.ToArray();
+		for (int index = 0; index < instructions.Length; index++)
+			if (IsField(instructions[index], "CharacterContainer", controller)
+				&& WritesLoopOffsetFalseAfter(
+					instructions, index, Math.Min(index + 12, instructions.Length)))
+				return true;
+		return false;
+	}
+
+	private static bool WritesLoopOffsetFalseBefore(MethodDefinition method, int end)
+		=> WritesLoopOffsetFalseAfter(method.Body.Instructions.ToArray(), -1, end);
+
+	private static bool WritesLoopOffsetFalseAfter(
+		IReadOnlyList<Instruction> instructions, int start, int end = int.MaxValue)
+	{
+		int limit = Math.Min(instructions.Count, end);
+		for (int index = start + 1; index < limit; index++)
+			if (IsField(instructions[index], "KAnimControllerBase", "randomiseLoopedOffset")
+				&& PreviousCode(instructions, index) == Code.Ldc_I4_0)
+				return true;
+		return false;
+	}
+
+	private static int AnimationCallIndex(MethodDefinition method)
+		=> method.Body.Instructions.Select((instruction, index) => (instruction, index))
+			.Where(value => value.instruction.Operand is MethodReference reference
+				&& IsAnimationCall(reference))
+			.Select(value => value.index).DefaultIfEmpty(-1).First();
+
+	private static int CallIndex(MethodDefinition method, MethodDefinition target)
+		=> method.Body.Instructions.Select((instruction, index) => (instruction, index))
+			.Where(value => value.instruction.Operand is MethodReference reference
+				&& Same(Resolve(reference), target))
+			.Select(value => value.index).DefaultIfEmpty(-1).First();
+
+	private static bool IsAnimationCall(MethodReference reference)
+		=> reference.DeclaringType.FullName == "KAnimControllerBase"
+			&& reference.Name is "Queue" or "Play" or "AddAnimOverrides";
+
+	private static bool IsField(Instruction instruction, string type, string name)
+		=> instruction.Operand is FieldReference field
+			&& field.DeclaringType.FullName == type && field.Name == name;
+
+	private static Code PreviousCode(IReadOnlyList<Instruction> instructions, int index)
+	{
+		while (--index >= 0 && instructions[index].OpCode.Code == Code.Nop) { }
+		return index < 0 ? Code.Nop : instructions[index].OpCode.Code;
+	}
+
+	private static void RequireQueuedRandomGuard(
+		ActualDebugUnitTestBatchInput input, IAssemblyResolver resolver)
+	{
+		MethodDefinition? method = InstalledMethod(
+			input, resolver, "KAnimControllerBase", "StartQueuedAnim");
+		True(method is not null,
+			"RNG-REHYDRATE-ANIM missing installed KAnimControllerBase.StartQueuedAnim");
+		Instruction[] instructions = method!.Body.Instructions.ToArray();
+		int[] randomCalls = instructions.Select((instruction, index) => (instruction, index))
+			.Where(value => value.instruction.Operand is MethodReference reference
+				&& reference.DeclaringType.FullName == "UnityEngine.Random"
+				&& reference.Name == "Range")
+			.Select(value => value.index).ToArray();
+		True(randomCalls.Length > 0 && randomCalls.All(index =>
+			IsLoopOffsetTrueGuarded(instructions, index)),
+			"RNG-REHYDRATE-ANIM StartQueuedAnim Random.Range is not guarded by randomiseLoopedOffset");
+	}
+
+	private static MethodDefinition? InstalledMethod(
+		ActualDebugUnitTestBatchInput input,
+		IAssemblyResolver resolver,
+		string typeName,
+		string methodName)
+	{
+		foreach (string file in new[]
+		         { "Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll" })
+		{
+			string path = Path.Combine(input.GameLibsDirectory!, file);
+			AssemblyDefinition assembly = AssemblyDefinition.ReadAssembly(path,
+				new ReaderParameters
+				{
+					AssemblyResolver = resolver,
+					ReadingMode = ReadingMode.Immediate,
+					InMemory = true,
+				});
+			MethodDefinition? method = Types(assembly.MainModule)
+				.Where(type => type.FullName == typeName).SelectMany(type => type.Methods)
+				.FirstOrDefault(candidate => candidate.Name == methodName);
+			if (method is not null)
+				return method;
+		}
+		return null;
+	}
+
+	private static bool IsLoopOffsetTrueGuarded(
+		IReadOnlyList<Instruction> instructions, int randomIndex)
+	{
+		for (int index = 0; index + 2 < randomIndex; index++)
+			if (IsField(instructions[index], "KAnimControllerBase", "randomiseLoopedOffset")
+				&& instructions[index + 1].OpCode.Code is Code.Brfalse
+					or Code.Brfalse_S
+				&& instructions[index + 1].Operand is Instruction target
+				&& target.Offset > instructions[randomIndex].Offset)
+				return true;
+		return false;
+	}
+
 	private static void RequireCarePackagePresentationBinding(
 		AssemblyDefinition mod,
-		IReadOnlyList<CallEdge> rehydrationEdges)
+		IReadOnlyList<CallEdge> rehydrationEdges,
+		AnimationGuards guards)
 	{
 		MethodDefinition carePackage = Method(mod,
 			"ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
@@ -119,14 +383,14 @@ internal static class ImmigrantRehydrationRngContractTests
 		MethodDefinition selection = Method(mod,
 			"ONI_Together.Networking.Packets.Social.ImmigrantOfferState",
 			"ConfigureRestoredSelection", "CarePackageContainer");
-		CallEdge[] edges = Traverse(carePackage).ToArray();
+		CallEdge[] edges = Traverse(carePackage, guards).ToArray();
 		True(rehydrationEdges.Any(edge => Same(edge.Target, carePackage)),
 			"RNG-REHYDRATE-CARE-01 restored offer does not create a care package container");
 		True(edges.Any(edge => HasTarget(edge, "CarePackageContainer", "SetInfoText")),
 			"RNG-REHYDRATE-CARE-02 restored care package does not bind visible info/text");
 		True(edges.Any(edge => Same(edge.Target, selection))
-			&& Traverse(selection).Any(edge =>
-				HasTarget(edge, "CharacterSelectionController", "AddDeliverable")),
+			&& DelegateTargets(selection).Any(callback => Traverse(callback, guards).Any(edge =>
+				HasTarget(edge, "CharacterSelectionController", "AddDeliverable"))),
 			"RNG-REHYDRATE-CARE-03 restored care package does not bind a selection handler");
 		CallEdge? generated = edges.FirstOrDefault(edge =>
 			HasTarget(edge, "CarePackageContainer", "GenerateCharacter")
@@ -140,6 +404,13 @@ internal static class ImmigrantRehydrationRngContractTests
 	private static bool HasTarget(CallEdge edge, string type, string name)
 		=> (edge.Target?.DeclaringType.FullName ?? DeclaringType(edge.Signature)) == type
 		   && (edge.Target?.Name ?? MethodName(edge.Signature)) == name;
+
+	private static bool HasTarget(MethodReference? reference, string type, string name)
+		=> reference?.DeclaringType.FullName == type && reference.Name == name;
+
+	private static IEnumerable<MethodDefinition> DelegateTargets(MethodDefinition method)
+		=> Calls(method).Where(call => call.IsDelegateBinding)
+			.Select(call => Resolve(call.Method)).OfType<MethodDefinition>();
 
 	private static bool Same(MethodDefinition? left, MethodDefinition right)
 		=> left != null
@@ -200,8 +471,30 @@ internal static class ImmigrantRehydrationRngContractTests
         if (!condition) throw new InvalidOperationException(message);
     }
 
+    private sealed record CallReference(
+		MethodReference Method,
+		bool IsDelegateBinding);
+
+	private sealed record ReshuffleBarrier(
+		string TargetType,
+		string TargetMethod,
+		string PatchType);
+
+	private sealed class AnimationGuards
+	{
+		internal AnimationGuards(IEnumerable<MethodDefinition> callers) { }
+
+		internal bool IsSafeAnimationCall(bool guarded, MethodDefinition target)
+			=> guarded && (target.DeclaringType.FullName is "KAnimControllerBase"
+				or "KBatchedAnimController")
+				&& target.Name is "Queue" or "Play" or "AddAnimOverrides"
+					or "SwapAnims";
+	}
+
     private sealed record CallEdge(
         MethodDefinition? Target,
         string Signature,
-        string Path);
+		string Path,
+		bool IsDelegateBinding = false,
+		bool AnimationGuarded = false);
 }

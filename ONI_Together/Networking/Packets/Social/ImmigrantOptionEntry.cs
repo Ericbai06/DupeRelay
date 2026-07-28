@@ -44,6 +44,8 @@ namespace ONI_Together.Networking.Packets.Social
 		public int VoiceIdx;
 		public string StickerType;
 		public string OutfitOverrideId;
+		public int OutfitTypeValue = -1;
+		public List<string> OutfitItemIds = new();
 
 		// Skill aptitudes (SkillGroup ID -> float)
 		public Dictionary<string, float> SkillAptitudes;
@@ -69,9 +71,10 @@ namespace ONI_Together.Networking.Packets.Social
 			                   || !ValidId(PersonalityId)
 			                   || !ValidId(StressTraitId)
 			                   || !ValidId(JoyTraitId)
-			                   || !ValidString(StickerType)
-			                   || !ValidString(OutfitOverrideId)
-			                   || TraitIds == null
+				   || !ValidString(StickerType)
+				   || !ValidString(OutfitOverrideId)
+				   || !HasValidOutfitSnapshot()
+				   || TraitIds == null
 			                   || SkillAptitudes == null
 			                   || StartingLevels == null
 			                   || VoiceIdx < 0
@@ -125,6 +128,8 @@ namespace ONI_Together.Networking.Packets.Social
 			       && VoiceIdx == other.VoiceIdx
 			       && StickerType == other.StickerType
 			       && OutfitOverrideId == other.OutfitOverrideId
+			       && OutfitTypeValue == other.OutfitTypeValue
+			       && ListsEqual(OutfitItemIds, other.OutfitItemIds)
 			       && ListsEqual(TraitIds, other.TraitIds)
 			       && DictionariesEqual(SkillAptitudes, other.SkillAptitudes)
 			       && DictionariesEqual(StartingLevels, other.StartingLevels);
@@ -196,7 +201,7 @@ namespace ONI_Together.Networking.Packets.Social
 			}
 			else if (deliverable is MinionStartingStats ms)
 			{
-				return new()
+				var option = new ImmigrantOptionEntry
 				{
 					EntryType = 0,
 					Name = ms.Name ?? string.Empty,
@@ -210,6 +215,7 @@ namespace ONI_Together.Networking.Packets.Social
 					SkillAptitudes = ms.skillAptitudes.ToDictionary(kvp => kvp.Key.Id, kvp => kvp.Value),
 					StartingLevels = ms.StartingLevels
 				};
+				return option.TryCaptureOutfitSnapshot() ? option : INVALID;
 			}
 			return INVALID;
 		}
@@ -242,43 +248,9 @@ namespace ONI_Together.Networking.Packets.Social
 
 		private ITelepadDeliverable MaterializeDuplicant()
 		{
-			Db db = Db.Get();
-			var personality = db.Personalities.TryGet(PersonalityId);
-			var stressTrait = db.traits.TryGet(StressTraitId);
-			var joyTrait = db.traits.TryGet(JoyTraitId);
-			var resolvedTraits = TraitIds
-				.Select(db.traits.TryGet).ToList();
-			var resolvedSkills = SkillAptitudes
-				.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-				.Select(pair => (Group: db.SkillGroups.TryGet(pair.Key), pair.Value))
-				.ToList();
-			if (personality == null || stressTrait == null || joyTrait == null
-			    || resolvedTraits.Any(trait => trait == null)
-			    || resolvedSkills.Any(skill => skill.Group == null)
-			    || StartingLevels.Keys.Any(key =>
-				    !TUNING.DUPLICANTSTATS.ALL_ATTRIBUTES.Contains(key)))
-				return null;
-
-			var stats = new MinionStartingStats(personality)
-			{
-				Name = Name,
-				voiceIdx = VoiceIdx,
-				stickerType = StickerType,
-				stressTrait = stressTrait,
-					joyTrait = joyTrait,
-					overrideOutfitID = string.IsNullOrEmpty(OutfitOverrideId)
-						? null
-						: OutfitOverrideId,
-				StartingLevels = StartingLevels
-					.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-					.ToDictionary(pair => pair.Key, pair => pair.Value),
-			};
-			stats.Traits.Clear();
-			stats.Traits.AddRange(resolvedTraits);
-			stats.skillAptitudes.Clear();
-			foreach (var skill in resolvedSkills)
-				stats.skillAptitudes[skill.Group] = skill.Value;
-			return stats;
+			return ImmigrantOfferState.TryCreateDuplicantStats(this, out var stats)
+				? stats
+				: null;
 		}
 
 		private ITelepadDeliverable MaterializeCarePackage()
