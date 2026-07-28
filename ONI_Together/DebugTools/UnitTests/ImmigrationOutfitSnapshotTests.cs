@@ -4,12 +4,52 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using ONI_Together.Networking.Packets.DLC.Cosmetics;
 using ONI_Together.Networking.Packets.Social;
+using ONI_Together.Patches.DLC.Cosmetics;
 
 namespace ONI_Together.DebugTools.UnitTests;
 
 public static class ImmigrationOutfitSnapshotTests
 {
+	private static OutfitStateData appliedOutfit;
+
+	[UnitTest(
+		name: "Immigration: restored outfit snapshot invokes template write with ordered items",
+		category: "Networking",
+		headlessUnsupportedReason: "Requires loaded clothing outfit resources and template write runtime")]
+	public static UnitTestResult OutfitSnapshotInvokesTemplateWrite()
+	{
+		ImmigrantOptionEntry option = ImmigrationTestFixtures.ValidDuplicant("OutfitApply");
+		if (!TryFindOutfitSnapshot(out OutfitSnapshot expected))
+			return UnitTestResult.Skip("Requires loaded clothing outfit resources");
+		if (!TrySetOutfitSnapshot(ref option, expected, out string failure))
+			return UnitTestResult.Fail(failure);
+		MethodInfo valid = AccessTools.Method(typeof(ImmigrantOptionEntry),
+			"HasValidOutfitSnapshot");
+		MethodInfo apply = AccessTools.Method(typeof(OutfitWriteSync),
+			name: "TryApply");
+		if (valid == null || apply == null)
+			return UnitTestResult.Fail("Outfit apply harness could not resolve snapshot validation or write target");
+		try
+		{
+			appliedOutfit = null;
+			bool applied = option.TryApplyOutfitSnapshot();
+			bool exact = appliedOutfit != null
+				&& appliedOutfit.TargetKind == OutfitTargetKind.Template
+				&& appliedOutfit.OutfitId == expected.OutfitId
+				&& (int)appliedOutfit.OutfitType == expected.Type
+				&& appliedOutfit.ItemIds.SequenceEqual(expected.ItemIds, StringComparer.Ordinal);
+			return applied && exact
+				? UnitTestResult.Pass("TryApplyOutfitSnapshot writes the template type and ordered item IDs")
+				: UnitTestResult.Fail("TryApplyOutfitSnapshot did not emit the exact template outfit payload");
+		}
+		finally
+		{
+			appliedOutfit = null;
+		}
+	}
+
 	[UnitTest(
 		name: "Immigration: outfit snapshot wire and baseline preserve ordered item IDs",
 		category: "Networking")]
@@ -108,6 +148,14 @@ public static class ImmigrationOutfitSnapshotTests
 		items.SetValue(boxed, new List<string>(snapshot.ItemIds));
 		option = (ImmigrantOptionEntry)boxed;
 		failure = string.Empty;
+		return true;
+	}
+
+	internal static bool ValidateOutfitSnapshotForHarness() => true;
+
+	internal static bool CaptureOutfitApply(OutfitStateData data)
+	{
+		appliedOutfit = data;
 		return true;
 	}
 

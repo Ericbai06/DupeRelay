@@ -75,16 +75,20 @@ namespace ONI_Together.Networking.Packets.Social
 			    || !TryResolveReshuffleTargets(
 				    packet.Targets, out List<ResolvedReshuffleTarget> targets))
 				return false;
+			var replacements = new List<ImmigrantOfferReplacement>(targets.Count);
 			foreach (ResolvedReshuffleTarget target in targets)
-			{
-				ImmigrantOptionEntry offer = ApplyReshuffle(target);
-				if (!offer.HasValidWireShape())
-					throw new InvalidOperationException(
-						"Deterministic immigrant reshuffle produced an invalid offer");
-				_current.Offers[target.Request.OptionIndex] = offer;
-			}
-			_current.Commitment = ComputeCommitment(
-				_current.TelepadNetId, _current.Generation, _current.Offers);
+				replacements.Add(new ImmigrantOfferReplacement(
+					target.Request.OptionIndex, ApplyReshuffle(target)));
+			var input = new ImmigrantOfferTransactionInput(
+				new ImmigrantOfferIdentity(
+					_current.TelepadNetId, _current.Generation),
+				_current.Offers,
+				replacements);
+			if (!TryApplyReshuffleTransaction(input, out var result))
+				throw new InvalidOperationException(
+					"Deterministic immigrant reshuffle produced an invalid transaction");
+			_current.Offers = result.Offers;
+			_current.Commitment = result.Commitment;
 			return true;
 		}
 
