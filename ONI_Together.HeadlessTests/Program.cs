@@ -94,6 +94,7 @@ internal static partial class Program
             ("Flatulence runs on every peer except printing-pod previews", FlatulenceRunsOnEveryPeerExceptPreview),
             ("controller precedes SetMinion", ControllerPrecedesSetMinion),
             ("deterministic minion initializer admission is safe", ProductionLifecyclePatchesAreSafe),
+            ("restored immigrant offer rehydration cannot reach RNG generation", ImmigrantRehydrationRngContractTests.RestoredOfferRehydrationCannotReachRandomGeneration),
             ("Release excludes fault injection surface", FaultDebugOnlyAssemblyTests.ReleaseAssemblyExcludesFaultSurface),
             ("Debug excludes removed fault injection surface", FaultDebugOnlyAssemblyTests.DebugAssemblyExcludesFaultSurface),
             ("source gate detects inverted preview guard", DetectsInvertedPreviewGuard),

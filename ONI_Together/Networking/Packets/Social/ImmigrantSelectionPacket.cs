@@ -112,8 +112,8 @@ namespace ONI_Together.Networking.Packets.Social
 			return requested.RejectAll
 				? !requested.SelectedOption.IsValid
 				: requested.SelectedOption.HasValidWireShape()
-				  && current.Offers.Any(option =>
-					  option.ContentEquals(requested.SelectedOption));
+					  && current.Offers.Any(option =>
+						  option.MatchesOfferIdentity(requested.SelectedOption));
 		}
 
 		public static ImmigrantSelectionPacket CreateRejectAll(

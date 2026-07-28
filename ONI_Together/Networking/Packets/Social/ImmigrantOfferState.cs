@@ -117,7 +117,7 @@ namespace ONI_Together.Networking.Packets.Social
 			packet = null;
 			if (_current == null
 			    || !ReferenceEquals(_current.Screen, screen)
-			    || !_current.Offers.Any(option => option.ContentEquals(selected))
+			    || !_current.Offers.Any(option => option.MatchesOfferIdentity(selected))
 			    || !TryResolveCurrentTelepad(out _))
 				return false;
 			packet = new ImmigrantSelectionPacket
@@ -369,12 +369,7 @@ namespace ONI_Together.Networking.Packets.Social
 			   && care.carePackageInstanceData != null;
 
 		private static void Present(ImmigrantScreen screen)
-		{
-			screen.Show(true);
-			foreach (CharacterContainer character in
-			         screen.containers.OfType<CharacterContainer>())
-				character.SetMinion(character.stats);
-		}
+			=> screen.Show(true);
 
 		private static string ComputeCommitment(
 			int telepadNetId,

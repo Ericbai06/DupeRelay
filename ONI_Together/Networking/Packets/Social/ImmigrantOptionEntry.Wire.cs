@@ -46,6 +46,7 @@ namespace ONI_Together.Networking.Packets.Social
 			writer.Write(JoyTraitId ?? "");
 			writer.Write(VoiceIdx);
 			writer.Write(StickerType ?? "");
+			writer.Write(OutfitOverrideId ?? "");
 			WriteSkillAptitudes(writer);
 			WriteStartingLevels(writer);
 		}
@@ -66,9 +67,10 @@ namespace ONI_Together.Networking.Packets.Social
 				TraitIds = ReadStrings(reader),
 				StressTraitId = ReadString(reader, "stress trait id"),
 				JoyTraitId = ReadString(reader, "joy trait id"),
-				VoiceIdx = reader.ReadInt32(),
-				StickerType = ReadString(reader, "sticker type"),
-				SkillAptitudes = ReadSkillAptitudes(reader),
+					VoiceIdx = reader.ReadInt32(),
+					StickerType = ReadString(reader, "sticker type"),
+					OutfitOverrideId = ReadString(reader, "outfit override id"),
+					SkillAptitudes = ReadSkillAptitudes(reader),
 				StartingLevels = ReadStartingLevels(reader),
 			};
 

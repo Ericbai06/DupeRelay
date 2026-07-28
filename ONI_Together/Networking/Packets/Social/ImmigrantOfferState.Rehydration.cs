@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ONI_Together.Networking.Packets.Social
 {
@@ -22,12 +23,12 @@ namespace ONI_Together.Networking.Packets.Social
 			    || request.Telepad == null
 			    || !IsCurrentImmigration(request.Identity.Generation))
 				return false;
-			screen.Initialize(request.Telepad);
-			if (!TryMaterializeContainers(screen, _current.Offers))
+			if (!TryCreateRestoredContainers(screen, _current.Offers))
 			{
 				CleanupScreen(screen);
 				return false;
 			}
+			screen.telepad = request.Telepad;
 			_current.Immigration = Immigration.Instance;
 			_current.Screen = screen;
 			_current.Telepad = request.Telepad;
@@ -36,48 +37,137 @@ namespace ONI_Together.Networking.Packets.Social
 			return true;
 		}
 
-		private static bool TryMaterializeContainers(
+		private static bool TryCreateRestoredContainers(
 			ImmigrantScreen screen,
 			IReadOnlyList<ImmigrantOptionEntry> offers)
 		{
-			if (screen.containers == null
-			    || screen.containers.Count != offers.Count)
+			if (screen.containers != null && screen.containers.Count != 0)
 				return false;
+			screen.DisableProceedButton();
+			screen.OnReplacedEvent = null;
+			screen.numberOfDuplicantOptions = offers.Count(offer => offer.IsDuplicant);
+			screen.numberOfCarePackageOptions =
+				offers.Count - screen.numberOfDuplicantOptions;
+			screen.containers = new List<ITelepadDeliverableContainer>(offers.Count);
+			screen.selectedDeliverables = new List<ITelepadDeliverable>();
 			for (int index = 0; index < offers.Count; index++)
 			{
-				if (!TryMaterializeContainer(
-					    screen.containers[index], offers[index]))
+				if (!TryCreateRestoredContainer(
+					    screen, offers[index], out ITelepadDeliverableContainer container))
 					return false;
-				Preinitialized.Add(screen.containers[index]);
+				screen.containers.Add(container);
+				Preinitialized.Add(container);
 			}
 			return true;
 		}
 
-		private static bool TryMaterializeContainer(
-			ITelepadDeliverableContainer container,
-			ImmigrantOptionEntry offer)
+		private static bool TryCreateRestoredContainer(
+			ImmigrantScreen screen,
+			ImmigrantOptionEntry offer,
+			out ITelepadDeliverableContainer container)
 		{
-			if (container is CharacterContainer character
-			    && offer.ToGameDeliverable() is MinionStartingStats stats)
+			container = null;
+			if (offer.IsDuplicant
+			    && TryCreateRestoredDuplicant(screen, offer, out CharacterContainer character))
 			{
-				character.Initialize();
-				character.stats = stats;
-				character.SetMinion(stats);
+				container = character;
 				return true;
 			}
-			if (container is CarePackageContainer carePackage
-			    && offer.ToGameDeliverable() is CarePackageInfo info)
+			if (!offer.IsDuplicant
+			    && TryCreateRestoredCarePackage(
+				    screen, offer, out CarePackageContainer carePackage))
 			{
-				carePackage.Initialize();
-				carePackage.carePackageInstanceData =
-					new CarePackageContainer.CarePackageInstanceData
-					{
-						info = info,
-						facadeID = offer.CarePackageFacadeId,
-					};
+				container = carePackage;
 				return true;
 			}
 			return false;
 		}
+
+		private static bool TryCreateRestoredDuplicant(
+			ImmigrantScreen screen,
+			ImmigrantOptionEntry offer,
+			out CharacterContainer character)
+		{
+			character = null;
+			if (!TryCreateRestoredDuplicantStats(offer, out MinionStartingStats stats))
+				return false;
+			if (screen.containerPrefab == null || screen.containerParent == null)
+				return false;
+			character = Util.KInstantiateUI<CharacterContainer>(
+				screen.containerPrefab.gameObject, screen.containerParent, false);
+			if (character == null)
+				return false;
+			character.SetReshufflingState(false);
+			InitializeRestoredDuplicantContainer(character);
+			BindRestoredController(screen, character);
+			if (BindRestoredDuplicantPreview(character, stats))
+				return true;
+			Util.KDestroyGameObject(character.gameObject);
+			character = null;
+			return false;
+		}
+
+		private static bool TryCreateRestoredCarePackage(
+			ImmigrantScreen screen,
+			ImmigrantOptionEntry offer,
+			out CarePackageContainer carePackage)
+		{
+			carePackage = null;
+			if (!TryResolveRestoredCarePackage(offer, out CarePackageInfo info))
+				return false;
+			if (screen.carePackageContainerPrefab == null
+			    || screen.containerParent == null)
+				return false;
+			carePackage = Util.KInstantiateUI<CarePackageContainer>(
+				screen.carePackageContainerPrefab.gameObject,
+				screen.containerParent, false);
+			if (carePackage == null)
+				return false;
+			if (!InitializeRestoredCarePackageContainer(carePackage))
+			{
+				Util.KDestroyGameObject(carePackage.gameObject);
+				carePackage = null;
+				return false;
+			}
+			BindRestoredController(screen, carePackage);
+			if (BindRestoredCarePackagePreview(
+				    carePackage, info, offer.CarePackageFacadeId))
+				return true;
+			Util.KDestroyGameObject(carePackage.gameObject);
+			carePackage = null;
+			return false;
+		}
+
+		private static void InitializeRestoredDuplicantContainer(
+			CharacterContainer character)
+		{
+			character.iconGroups = new List<UnityEngine.GameObject>();
+			character.traitEntries = new List<UnityEngine.GameObject>();
+			character.expectationLabels = new List<LocText>();
+			character.aptitudeEntries = new List<UnityEngine.GameObject>();
+		}
+
+		private static bool InitializeRestoredCarePackageContainer(
+			CarePackageContainer carePackage)
+		{
+			if (carePackage.professionIcons == null)
+				return false;
+			carePackage.professionIconMap =
+				new Dictionary<string, UnityEngine.Sprite>();
+			foreach (CarePackageContainer.ProfessionIcon icon in
+			         carePackage.professionIcons)
+				carePackage.professionIconMap.Add(icon.professionName, icon.iconImg);
+			return true;
+		}
+
+		private static void BindRestoredController(
+			ImmigrantScreen screen,
+			CharacterContainer character)
+			=> character.controller = screen;
+
+		private static void BindRestoredController(
+			ImmigrantScreen screen,
+			CarePackageContainer carePackage)
+			=> carePackage.controller = screen;
 	}
 }

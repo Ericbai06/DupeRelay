@@ -43,6 +43,7 @@ namespace ONI_Together.Networking.Packets.Social
 		// Other stats
 		public int VoiceIdx;
 		public string StickerType;
+		public string OutfitOverrideId;
 
 		// Skill aptitudes (SkillGroup ID -> float)
 		public Dictionary<string, float> SkillAptitudes;
@@ -69,6 +70,7 @@ namespace ONI_Together.Networking.Packets.Social
 			                   || !ValidId(StressTraitId)
 			                   || !ValidId(JoyTraitId)
 			                   || !ValidString(StickerType)
+			                   || !ValidString(OutfitOverrideId)
 			                   || TraitIds == null
 			                   || SkillAptitudes == null
 			                   || StartingLevels == null
@@ -117,6 +119,24 @@ namespace ONI_Together.Networking.Packets.Social
 				return false;
 
 			return Name == other.Name
+			       && PersonalityId == other.PersonalityId
+			       && StressTraitId == other.StressTraitId
+			       && JoyTraitId == other.JoyTraitId
+			       && VoiceIdx == other.VoiceIdx
+			       && StickerType == other.StickerType
+			       && OutfitOverrideId == other.OutfitOverrideId
+			       && ListsEqual(TraitIds, other.TraitIds)
+			       && DictionariesEqual(SkillAptitudes, other.SkillAptitudes)
+			       && DictionariesEqual(StartingLevels, other.StartingLevels);
+		}
+
+		internal bool MatchesOfferIdentity(ImmigrantOptionEntry other)
+		{
+			if (EntryType != other.EntryType)
+				return false;
+			if (EntryType == 1)
+				return ContentEquals(other);
+			return EntryType == 0
 			       && PersonalityId == other.PersonalityId
 			       && StressTraitId == other.StressTraitId
 			       && JoyTraitId == other.JoyTraitId
@@ -184,8 +204,9 @@ namespace ONI_Together.Networking.Packets.Social
 					TraitIds = ms.Traits.Select(t => t.Id).ToList(),
 					StressTraitId = ms.stressTrait.Id ?? string.Empty,
 					JoyTraitId = ms.joyTrait.Id ?? string.Empty,
-					VoiceIdx = ms.voiceIdx ,
-					StickerType = ms.stickerType ?? string.Empty,
+						VoiceIdx = ms.voiceIdx ,
+						StickerType = ms.stickerType ?? string.Empty,
+						OutfitOverrideId = ms.overrideOutfitID ?? string.Empty,
 					SkillAptitudes = ms.skillAptitudes.ToDictionary(kvp => kvp.Key.Id, kvp => kvp.Value),
 					StartingLevels = ms.StartingLevels
 				};
@@ -244,7 +265,10 @@ namespace ONI_Together.Networking.Packets.Social
 				voiceIdx = VoiceIdx,
 				stickerType = StickerType,
 				stressTrait = stressTrait,
-				joyTrait = joyTrait,
+					joyTrait = joyTrait,
+					overrideOutfitID = string.IsNullOrEmpty(OutfitOverrideId)
+						? null
+						: OutfitOverrideId,
 				StartingLevels = StartingLevels
 					.OrderBy(pair => pair.Key, StringComparer.Ordinal)
 					.ToDictionary(pair => pair.Key, pair => pair.Value),

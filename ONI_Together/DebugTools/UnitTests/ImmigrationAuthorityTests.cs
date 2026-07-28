@@ -124,6 +124,8 @@ public static class ImmigrationAuthorityTests
 			new[] { offeredDuplicant, offeredCarePackage };
 		ImmigrantOptionEntry globallyConfiguredDuplicant =
 			ValidDuplicant("GloballyConfiguredButNotOfferedDuplicant");
+		globallyConfiguredDuplicant.PersonalityId =
+			"GloballyConfiguredButNotOfferedPersonality";
 		ImmigrantOptionEntry globallyConfiguredCarePackage =
 			ValidCarePackage("GloballyConfiguredButNotOfferedCarePackage");
 
@@ -277,11 +279,13 @@ public static class ImmigrationAuthorityTests
 		MethodInfo rehydrate = AccessTools.Method(
 			typeof(ImmigrantOfferState), "TryRehydrateRestoredOffer");
 		MethodInfo materialize = AccessTools.Method(
-			typeof(ImmigrantOfferState), "TryMaterializeContainers");
+			typeof(ImmigrantOfferState), "TryCreateRestoredContainers");
 		MethodInfo generateFresh = AccessTools.Method(
 			typeof(ImmigrantOfferState), "TryGenerateInactiveContainers");
 		MethodInfo initialize = AccessTools.Method(
 			typeof(ImmigrantScreen), "Initialize", new[] { typeof(Telepad) });
+		MethodInfo setMinion = AccessTools.Method(
+			typeof(CharacterContainer), "SetMinion", new[] { typeof(MinionStartingStats) });
 		MethodInfo selection = AccessTools.Method(
 			typeof(ImmigrantOfferState), "TryCreateSelection");
 		MethodInfo rejectAll = AccessTools.Method(
@@ -290,22 +294,75 @@ public static class ImmigrationAuthorityTests
 			typeof(ImmigrantOfferState), "TryResolveCurrentTelepad");
 
 		bool generatedPathRehydrates = ReflectionExecutionGraph.Reaches(generate, rehydrate);
-		bool usesActualScreenInitialize = ReflectionExecutionGraph.Reaches(rehydrate, initialize);
+		bool avoidsOriginalScreenInitialization = !ReflectionExecutionGraph.Reaches(
+			rehydrate, initialize);
+		bool avoidsMinionPresentationRandomness = !ReflectionExecutionGraph.Reaches(
+			rehydrate, setMinion);
 		bool materializesPersistedOffers = ReflectionExecutionGraph.Reaches(rehydrate, materialize);
 		bool avoidsFreshRandomGeneration = !ReflectionExecutionGraph.Reaches(
 			rehydrate, generateFresh);
 		bool selectionAndRejectBindRehydratedTelepad =
 			ReflectionExecutionGraph.Reaches(selection, resolve)
 			&& ReflectionExecutionGraph.Reaches(rejectAll, resolve);
-		return generatedPathRehydrates && usesActualScreenInitialize
-		       && materializesPersistedOffers && avoidsFreshRandomGeneration
+		return generatedPathRehydrates && avoidsOriginalScreenInitialization
+		       && avoidsMinionPresentationRandomness && materializesPersistedOffers
+		       && avoidsFreshRandomGeneration
 		       && selectionAndRejectBindRehydratedTelepad
 			? UnitTestResult.Pass(
-				"Restored offers initialize the actual screen from persisted choices without a new random offer")
+				"Restored offers create persisted containers without original screen or minion RNG paths")
 			: UnitTestResult.Fail(
-				$"Rehydration drifted: generate={generatedPathRehydrates}, initialize={usesActualScreenInitialize}, " +
-				$"materialize={materializesPersistedOffers}, fresh={avoidsFreshRandomGeneration}, " +
+				$"Rehydration drifted: generate={generatedPathRehydrates}, screen={avoidsOriginalScreenInitialization}, " +
+				$"minion={avoidsMinionPresentationRandomness}, materialize={materializesPersistedOffers}, " +
+				$"fresh={avoidsFreshRandomGeneration}, " +
 				$"selectionReject={selectionAndRejectBindRehydratedTelepad}");
+	}
+
+	[UnitTest(
+		name: "Immigration: renamed duplicant outfit survives wire and restored baseline",
+		category: "Networking")]
+	public static UnitTestResult RenamedDuplicantOutfitSurvivesWireAndRestoredBaseline()
+	{
+		ImmigrantOptionEntry committed = ValidDuplicant("CommittedName");
+		ImmigrantOptionEntry expected = committed;
+		expected.Name = "RenamedByPlayer";
+		if (!TrySetOutfitOverride(ref expected, "CustomOutfit", out string failure))
+			return UnitTestResult.Fail(failure);
+		ImmigrantOptionEntry copied;
+		using (var stream = new MemoryStream())
+		{
+			using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+				expected.Serialize(writer);
+			stream.Position = 0;
+			using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true);
+			copied = ImmigrantOptionEntry.Deserialize(reader);
+		}
+		var identity = new ImmigrantOfferIdentity(71, 101);
+		DeterministicImmigrantOfferState baseline =
+			ImmigrantOfferState.CreateSnapshot(identity, new[] { copied });
+		try
+		{
+			if (!ImmigrantOfferState.Restore(baseline))
+				return UnitTestResult.Fail("Customized duplicant baseline could not be restored");
+			DeterministicImmigrantOfferState restored = ImmigrantOfferState.Capture();
+			bool renamedSelectionAdmitted = TryValidateCurrentOfferAdmission(
+				71, 101, new[] { committed }, 71, 101, false, copied,
+				out failure);
+			bool preserved = copied.ContentEquals(expected)
+			                 && restored.HasActiveOffer
+			                 && restored.Offers.Count == 1
+			                 && restored.Offers[0].ContentEquals(expected)
+			                 && !committed.ContentEquals(copied)
+			                 && renamedSelectionAdmitted;
+			return preserved
+				? UnitTestResult.Pass(
+					"Duplicant name and outfit override survive option wire and restored deterministic baseline")
+				: UnitTestResult.Fail(
+					"Duplicant name or outfit override drifted across option wire or baseline restore");
+		}
+		finally
+		{
+			ImmigrantOfferState.ResetSessionState();
+		}
 	}
 
 	[UnitTest(
@@ -355,6 +412,23 @@ public static class ImmigrationAuthorityTests
 			return false;
 		}
 		field.SetValue(packet, offerGeneration);
+		failure = string.Empty;
+		return true;
+	}
+
+	private static bool TrySetOutfitOverride(
+		ref ImmigrantOptionEntry option, string outfitId, out string failure)
+	{
+		FieldInfo field = AccessTools.Field(
+			typeof(ImmigrantOptionEntry), "OutfitOverrideId");
+		if (field?.FieldType != typeof(string))
+		{
+			failure = "Immigrant option must carry a string OutfitOverrideId";
+			return false;
+		}
+		object boxed = option;
+		field.SetValue(boxed, outfitId);
+		option = (ImmigrantOptionEntry)boxed;
 		failure = string.Empty;
 		return true;
 	}
@@ -476,6 +550,7 @@ public static class ImmigrationAuthorityTests
 		JoyTraitId = "TestJoyTrait",
 		VoiceIdx = 4,
 		StickerType = "TestSticker",
+		OutfitOverrideId = string.Empty,
 		SkillAptitudes = new Dictionary<string, float> { ["TestSkill"] = 1.5f },
 		StartingLevels = new Dictionary<string, int> { ["TestAttribute"] = 2 }
 	};
