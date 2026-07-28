@@ -52,6 +52,103 @@ internal static class ImmigrantRehydrationRngContractTests
 		RequireInactiveGenerationRemainsForbidden(mod);
     }
 
+	internal static void HarmonyReshufflePrefixesBindToInstalledTargetParameters()
+	{
+		ActualDebugUnitTestBatchInput input = ActualDebugUnitTestBatchFixture.Load();
+		using var resolver = CreateResolver(input);
+		using AssemblyDefinition mod = AssemblyDefinition.ReadAssembly(
+			new MemoryStream(input.Assembly.PeImage, writable: false),
+			new ReaderParameters { AssemblyResolver = resolver });
+		string path = Path.Combine(input.GameLibsDirectory!, "Assembly-CSharp.dll");
+		using AssemblyDefinition game = AssemblyDefinition.ReadAssembly(path,
+			new ReaderParameters { AssemblyResolver = resolver });
+
+		foreach (ReshuffleBarrier barrier in ReshuffleBarriers)
+		{
+			TypeDefinition patch = Types(mod.MainModule).Single(type =>
+				type.FullName == barrier.PatchType);
+			MethodDefinition prefix = patch.Methods.Single(method =>
+				method.Name == "Prefix");
+			TypeDefinition targetType = Types(game.MainModule).Single(type =>
+				type.FullName == barrier.TargetType);
+			MethodDefinition[] targets = targetType.Methods.Where(method =>
+				method.Name == barrier.TargetMethod).ToArray();
+			True(targets.Length > 0,
+				$"HARMONY-BIND target missing: {barrier.TargetType}." +
+				$"{barrier.TargetMethod}");
+			foreach (MethodDefinition target in targets)
+				RequirePrefixBindings(prefix, target, barrier);
+		}
+	}
+
+	private static void RequirePrefixBindings(
+		MethodDefinition prefix,
+		MethodDefinition target,
+		ReshuffleBarrier barrier)
+	{
+		foreach (ParameterDefinition parameter in prefix.Parameters)
+		{
+			if (parameter.Name == "__instance")
+			{
+				True(SameType(parameter.ParameterType, target.DeclaringType),
+					$"HARMONY-BIND {barrier.PatchType}.Prefix parameter " +
+					$"'__instance' type {parameter.ParameterType.FullName} does " +
+					$"not match target {target.DeclaringType.FullName}");
+				continue;
+			}
+			if (TryPositionalParameter(parameter.Name, out int position))
+			{
+				True(position < target.Parameters.Count,
+					$"HARMONY-BIND {barrier.PatchType}.Prefix parameter " +
+					$"'{parameter.Name}' has no target position in " +
+					TargetSignature(target));
+				True(SameType(parameter.ParameterType,
+					target.Parameters[position].ParameterType),
+					$"HARMONY-BIND {barrier.PatchType}.Prefix parameter " +
+					$"'{parameter.Name}' type {parameter.ParameterType.FullName} does " +
+					$"not match target position {position} type " +
+					$"{target.Parameters[position].ParameterType.FullName}");
+				continue;
+			}
+			if (parameter.Name.StartsWith("__", StringComparison.Ordinal))
+			{
+				True(parameter.Name is "__args" or "__originalMethod" or
+					"__result" or "__resultRef" or "__state" or "__runOriginal",
+					$"HARMONY-BIND unknown special Prefix parameter " +
+					$"'{parameter.Name}' in {barrier.PatchType}");
+				continue;
+			}
+
+			ParameterDefinition? targetParameter = target.Parameters.SingleOrDefault(
+				candidate => candidate.Name == parameter.Name);
+			True(targetParameter is not null,
+				$"HARMONY-BIND {barrier.PatchType}.Prefix ordinary parameter " +
+				$"'{parameter.Name}' does not bind to {TargetSignature(target)}; " +
+				$"actual target parameters: {string.Join(", ", target.Parameters.Select(
+					candidate => candidate.Name))}");
+			True(SameType(parameter.ParameterType, targetParameter!.ParameterType),
+				$"HARMONY-BIND {barrier.PatchType}.Prefix parameter " +
+				$"'{parameter.Name}' type {parameter.ParameterType.FullName} does " +
+				$"not match target type {targetParameter.ParameterType.FullName}");
+		}
+	}
+
+	private static bool TryPositionalParameter(string name, out int position)
+	{
+		position = -1;
+		if (!name.StartsWith("__", StringComparison.Ordinal) || name.Length < 3)
+			return false;
+		return int.TryParse(name.AsSpan(2), out position) && position >= 0;
+	}
+
+	private static bool SameType(TypeReference left, TypeReference right)
+		=> left.FullName == right.FullName;
+
+	private static string TargetSignature(MethodDefinition target)
+		=> $"{target.DeclaringType.FullName}.{target.Name}(" +
+			$"{string.Join(", ", target.Parameters.Select(parameter =>
+				$"{parameter.Name}:{parameter.ParameterType.FullName}"))})";
+
     private static DefaultAssemblyResolver CreateResolver(
         ActualDebugUnitTestBatchInput input)
     {

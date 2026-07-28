@@ -110,7 +110,7 @@ namespace ONI_Together.Patches.GamePatches
 	[HarmonyPatch(typeof(CharacterContainer), nameof(CharacterContainer.Reshuffle))]
 	internal static class ImmigrantCharacterReshufflePatch
 	{
-		private static bool Prefix(CharacterContainer __instance, bool is_starter_minion)
+		private static bool Prefix(CharacterContainer __instance, bool is_starter)
 		{
 			if (!MultiplayerSession.InSession)
 				return true;
@@ -119,7 +119,7 @@ namespace ONI_Together.Patches.GamePatches
 			if (DeterministicSimulation.Active
 			    && ImmigrantOfferState.TryCreateReshuffle(
 				    __instance,
-				    is_starter_minion,
+				    is_starter,
 				    __instance.guaranteedAptitudeID,
 				    __instance.permittedModels,
 				    out ImmigrantReshufflePacket packet))
@@ -131,7 +131,7 @@ namespace ONI_Together.Patches.GamePatches
 	[HarmonyPatch(typeof(CarePackageContainer), nameof(CarePackageContainer.Reshuffle))]
 	internal static class ImmigrantCarePackageReshufflePatch
 	{
-		private static bool Prefix(CarePackageContainer __instance, bool is_starter_minion)
+		private static bool Prefix(CarePackageContainer __instance, bool is_starter)
 		{
 			if (!MultiplayerSession.InSession)
 				return true;
@@ -139,7 +139,7 @@ namespace ONI_Together.Patches.GamePatches
 				return true;
 			if (DeterministicSimulation.Active
 			    && ImmigrantOfferState.TryCreateReshuffle(
-				    __instance, is_starter_minion,
+				    __instance, is_starter,
 				    out ImmigrantReshufflePacket packet))
 				ImmigrantScreenProceedPatch.Submit(packet);
 			return false;

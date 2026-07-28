@@ -95,6 +95,7 @@ internal static partial class Program
             ("controller precedes SetMinion", ControllerPrecedesSetMinion),
             ("deterministic minion initializer admission is safe", ProductionLifecyclePatchesAreSafe),
             ("restored immigrant offer rehydration cannot reach RNG generation", ImmigrantRehydrationRngContractTests.RestoredOfferRehydrationCannotReachRandomGeneration),
+            ("Harmony reshuffle Prefix parameters bind to installed targets", ImmigrantRehydrationRngContractTests.HarmonyReshufflePrefixesBindToInstalledTargetParameters),
             ("Release excludes fault injection surface", FaultDebugOnlyAssemblyTests.ReleaseAssemblyExcludesFaultSurface),
             ("Debug excludes removed fault injection surface", FaultDebugOnlyAssemblyTests.DebugAssemblyExcludesFaultSurface),
             ("source gate detects inverted preview guard", DetectsInvertedPreviewGuard),
