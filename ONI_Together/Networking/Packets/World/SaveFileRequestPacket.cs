@@ -88,7 +88,8 @@ namespace ONI_Together.Networking.Packets.World
 				DebugConsole.LogWarning($"[SaveFileRequest] Rejected stale or duplicate transfer for {requester}");
 				return;
 			}
-			StartSnapshotTransfer(requester, preferTcp: true, transferGeneration);
+			DeferSnapshotUntilBarrierPause(
+				requester, preferTcp: true, transferGeneration);
 		}
 
 		public static void SendSaveFileViaUdp(ulong requester)
@@ -103,7 +104,27 @@ namespace ONI_Together.Networking.Packets.World
 				DebugConsole.LogWarning($"[SaveFileRequest] Rejected stale UDP fallback for {requester}");
 				return;
 			}
-			StartSnapshotTransfer(requester, preferTcp: false, transferGeneration);
+			DeferSnapshotUntilBarrierPause(
+				requester, preferTcp: false, transferGeneration);
+		}
+
+		private static void DeferSnapshotUntilBarrierPause(
+			ulong requester, bool preferTcp, long transferGeneration)
+			=> CoroutineRunner.RunOne(WaitForBarrierPause(
+				requester, preferTcp, transferGeneration));
+
+		private static IEnumerator WaitForBarrierPause(
+			ulong requester, bool preferTcp, long transferGeneration)
+		{
+			while (ReadyManager.IsClientInSyncBarrier(requester)
+			       && !ReadyManager.HasObservedBarrierPause)
+				yield return null;
+			if (!ReadyManager.IsClientInSyncBarrier(requester))
+			{
+				MultiplayerSession.GetPlayer(requester)?.CompleteSaveTransfer();
+				yield break;
+			}
+			StartSnapshotTransfer(requester, preferTcp, transferGeneration);
 		}
 
 		private static bool TryBeginInitialTransfer(ulong requester, out long transferGeneration)
@@ -132,7 +153,8 @@ namespace ONI_Together.Networking.Packets.World
 			if (!MultiplayerSession.IsTransportHost)
 				return;
 			MultiplayerPlayer player = MultiplayerSession.GetPlayer(requester);
-			if (player == null || !ReadyManager.IsClientInSyncBarrier(requester))
+			if (player == null || !ReadyManager.IsClientInSyncBarrier(requester)
+			    || !ReadyManager.HasObservedBarrierPause)
 			{
 				DebugConsole.LogWarning($"[SaveFileRequest] No active sync barrier for {requester}");
 				return;

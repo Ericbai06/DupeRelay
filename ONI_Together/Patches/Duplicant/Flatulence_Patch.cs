@@ -1,13 +1,5 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using Shared.Profiling;
-using UnityEngine;
 
 namespace ONI_Together.Patches.Duplicant
 {
@@ -32,13 +24,7 @@ namespace ONI_Together.Patches.Duplicant
 				if (__instance.smi.IsNullOrDestroyed() || __instance.smi.IsNullOrStopped())
 					return false;
 
-				bool preview = (__instance.PrefabID() == GameTags.MinionSelectPreview);
-				bool client = MultiplayerSession.IsClient;
-
-				if (client || preview)
-					return false;
-
-				return true;
+				return __instance.PrefabID() != GameTags.MinionSelectPreview;
 			}
 		}
 	}

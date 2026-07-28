@@ -26,7 +26,13 @@ namespace ONI_Together.Networking
 		private static System.Action _pendingWorldLoad;
 		private static float _nextBarrierPruneAt;
 		private static bool _ownsAutomaticPause;
+		private static bool _barrierPauseApplied;
+		private static SpeedChangePacket.SpeedState _preBarrierSpeed;
+		internal static SpeedChangePacket.SpeedState CapturedPreBarrierSpeed
+			=> _preBarrierSpeed;
 		internal static bool HasActiveSyncBarrier => _syncBarrier.IsActive;
+		internal static bool HasObservedBarrierPause
+			=> _syncBarrier.IsActive && _barrierPauseApplied;
 		internal static ulong ReconnectToken => _reconnectToken;
 		internal static long ClientSnapshotGeneration => _clientSnapshotGeneration;
 
@@ -237,10 +243,11 @@ namespace ONI_Together.Networking
 
 		internal static bool BeginSyncBarrier(ulong clientId)
 		{
-			if (!MultiplayerSession.ConnectedPlayers.TryGetValue(clientId, out var player)
-				|| clientId == MultiplayerSession.HostUserID
-				|| player.Connection == null
-				|| !player.ProtocolVerified)
+			if (!MultiplayerSession.ConnectedPlayers.TryGetValue(
+				    clientId, out MultiplayerPlayer player)
+			    || clientId == MultiplayerSession.HostUserID
+			    || player.Connection == null
+			    || !player.ProtocolVerified)
 			{
 				return false;
 			}
@@ -249,27 +256,84 @@ namespace ONI_Together.Networking
 				return true;
 
 			var speedControl = SpeedControlScreen.Instance;
-			if (!_syncBarrier.Add(
-				    clientId,
-				    speedControl?.IsPaused ?? false,
-				    pauseOwnedBySession: _ownsAutomaticPause))
+			if (speedControl == null)
 				return false;
-			player.readyState = ClientReadyState.Unready;
-			if (speedControl != null && !speedControl.IsPaused)
+			return TryBeginSyncBarrier(
+				player,
+				CapturePreBarrierSpeed(speedControl),
+				packet => Determinism.DeterministicSimulation.ScheduleHostCommand(packet));
+		}
+
+		internal static bool TryBeginSyncBarrier(
+			MultiplayerPlayer player,
+			SpeedChangePacket.SpeedState currentSpeed,
+			Func<SpeedChangePacket, bool> schedulePause)
+		{
+			if (!CanBeginSyncBarrier(player, currentSpeed, schedulePause))
+				return false;
+			if (_syncBarrier.Contains(player.PlayerId))
+				return true;
+
+			bool wasActive = _syncBarrier.IsActive;
+			if (!wasActive)
 			{
-				SetPauseWithoutLocalPatch(speedControl, paused: true);
-				_ownsAutomaticPause = true;
+				_preBarrierSpeed = currentSpeed;
+				_barrierPauseApplied = false;
 			}
-			if (speedControl != null)
-				SpeedChangePacket.SubmitLocalChange(SpeedChangePacket.SpeedState.Paused);
+			if (!_syncBarrier.Add(
+				    player.PlayerId,
+				    currentSpeed == SpeedChangePacket.SpeedState.Paused,
+				    pauseOwnedBySession: _ownsAutomaticPause))
+			{
+				if (!wasActive)
+					_preBarrierSpeed = SpeedChangePacket.SpeedState.Paused;
+				return false;
+			}
+			bool pauseScheduled = wasActive
+				|| schedulePause(ScheduleBarrierPause());
+			if (!pauseScheduled)
+			{
+				_syncBarrier.Complete(player.PlayerId);
+				_preBarrierSpeed = SpeedChangePacket.SpeedState.Paused;
+				return false;
+			}
+			if (!wasActive)
+				_ownsAutomaticPause = true;
+			player.readyState = ClientReadyState.Unready;
 
 			return true;
 		}
 
+		private static bool CanBeginSyncBarrier(
+			MultiplayerPlayer player,
+			SpeedChangePacket.SpeedState currentSpeed,
+			Func<SpeedChangePacket, bool> schedulePause)
+			=> player != null
+			   && MultiplayerSession.ConnectedPlayers.TryGetValue(
+				   player.PlayerId, out MultiplayerPlayer registered)
+			   && ReferenceEquals(player, registered)
+			   && player.PlayerId != MultiplayerSession.HostUserID
+			   && player.Connection != null
+			   && player.ProtocolVerified
+			   && currentSpeed is >= SpeedChangePacket.SpeedState.Paused
+				   and <= SpeedChangePacket.SpeedState.Triple
+			   && schedulePause != null;
+
+		private static SpeedChangePacket.SpeedState CapturePreBarrierSpeed(
+			SpeedControlScreen speedControl)
+			=> speedControl.IsPaused
+				? SpeedChangePacket.SpeedState.Paused
+				: (SpeedChangePacket.SpeedState)speedControl.GetSpeed();
+
+		private static SpeedChangePacket ScheduleBarrierPause()
+			=> new(
+				SpeedChangePacket.SpeedState.Paused,
+				SpeedChangePacket.BarrierTransition.Pause);
+
 		internal static bool BeginSnapshotEpoch(ulong clientId, out long snapshotGeneration)
 		{
 			snapshotGeneration = 0;
-			if (!_syncBarrier.Contains(clientId))
+			if (!HasObservedBarrierPause || !_syncBarrier.Contains(clientId))
 				return false;
 
 			long generation = Interlocked.Increment(ref _nextSnapshotGeneration);

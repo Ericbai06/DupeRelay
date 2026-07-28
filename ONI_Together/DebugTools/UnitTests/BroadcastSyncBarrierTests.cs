@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.States;
 using ONI_Together.Networking.Transport;
 
@@ -81,7 +82,10 @@ namespace ONI_Together.DebugTools.UnitTests
 
 			barrierClient = AddReadyClient(2);
 			AddReadyClient(3);
-			ReadyManager.BeginSyncBarrier(2);
+			ReadyManager.TryBeginSyncBarrier(
+				barrierClient,
+				SpeedChangePacket.SpeedState.Normal,
+				packet => packet.TryExecuteDeterministicTransition(true, () => true));
 			ReliableSyncBacklog.Begin(2);
 			barrierClient.readyState = ClientReadyState.Ready;
 		}

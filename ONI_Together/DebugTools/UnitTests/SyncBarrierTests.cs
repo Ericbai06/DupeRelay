@@ -3,12 +3,16 @@ using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.States;
 using ONI_Together.Networking.Transport.Lan;
 using ONI_Together.Networking.Packets.World;
+using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 
 namespace ONI_Together.DebugTools.UnitTests
 {
 	public static partial class SyncBarrierTests
 	{
+		private static readonly List<SpeedChangePacket.SpeedState> AppliedTransitionSpeeds = new();
+
 		[UnitTest(name: "All-ready signal waits for active barriers", category: "Sync")]
 		public static UnitTestResult AllReadySignalWaitsForBarrier()
 		{
@@ -158,8 +162,8 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("Payload sender must match transport sender");
 		}
 
-		[UnitTest(name: "Sync barrier tracks pending clients and pause ownership", category: "Sync")]
-		public static UnitTestResult PendingClientsAndPauseOwnership()
+		[UnitTest(name: "Sync barrier tracks pending clients and captured pre-barrier state", category: "Sync")]
+		public static UnitTestResult PendingClientsAndCapturedState()
 		{
 			var barrier = new SyncBarrier();
 			barrier.Add(1, false);
@@ -186,12 +190,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			reconnectPause.Complete(4);
 			if (!reconnectPause.ShouldUnpauseAfterCompletion)
 				return UnitTestResult.Fail("Barrier retained a pause owned by the multiplayer session");
-			if (!ReadyManager.ShouldReleaseAutomaticPause(true, true)
-			    || ReadyManager.ShouldReleaseAutomaticPause(true, false)
-			    || ReadyManager.ShouldReleaseAutomaticPause(false, true))
-				return UnitTestResult.Fail("Pause release ignored current ownership");
-
-			return UnitTestResult.Pass("Barrier waits for all clients and preserves pause ownership");
+			return UnitTestResult.Pass("Barrier waits for all clients and retains only pre-barrier state");
 		}
 
 		[UnitTest(name: "Sync barrier rejects every non-paused speed", category: "Sync")]
@@ -214,36 +213,27 @@ namespace ONI_Together.DebugTools.UnitTests
 			return UnitTestResult.Pass("Host-local and relayed commands share the paused-only barrier gate");
 		}
 
-		[UnitTest(name: "Sync barrier retains automatic pause ownership", category: "Sync")]
-		public static UnitTestResult BarrierRetainsAutomaticPauseOwnership()
+		[UnitTest(name: "Sync barrier never treats a queued normal speed as paused", category: "Sync")]
+		public static UnitTestResult BarrierKeepsPreBarrierSpeedDistinctFromPauseIntent()
 		{
-			if (ReadyManager.ShouldClearAutomaticPauseOwnership(barrierActive: true)
-			    || !ReadyManager.ShouldClearAutomaticPauseOwnership(barrierActive: false))
-				return UnitTestResult.Fail("User speed input could discard active barrier pause ownership");
-
-			return UnitTestResult.Pass("Pause ownership is cleared only after the barrier ends");
+			return SpeedChangePacket.CanApplyDuringSyncBarrier(
+					   barrierActive: false, SpeedChangePacket.SpeedState.Triple)
+			       && !SpeedChangePacket.CanApplyDuringSyncBarrier(
+					   barrierActive: true, SpeedChangePacket.SpeedState.Triple)
+				? UnitTestResult.Pass("A queued pre-barrier speed remains distinct from the barrier pause intent")
+				: UnitTestResult.Fail("Barrier state conflated pre-barrier speed with the required paused intent");
 		}
 
-		[UnitTest(name: "Sync barrier reset restores only its own pause", category: "Sync")]
-		public static UnitTestResult BarrierResetRestoresOwnedPause()
+		[UnitTest(name: "Sync barrier completion does not change captured pre-barrier state", category: "Sync")]
+		public static UnitTestResult BarrierCompletionPreservesCapturedState()
 		{
-			int restored = 0;
-			if (!ReadyManager.ShouldRestoreAutomaticPauseOnReset(
-				    barrierActive: true, wasPausedBeforeStart: false, ownsAutomaticPause: true)
-			    || ReadyManager.ShouldRestoreAutomaticPauseOnReset(
-				    barrierActive: false, wasPausedBeforeStart: false, ownsAutomaticPause: true)
-			    || ReadyManager.ShouldRestoreAutomaticPauseOnReset(
-				    barrierActive: true, wasPausedBeforeStart: true, ownsAutomaticPause: true)
-			    || ReadyManager.ShouldRestoreAutomaticPauseOnReset(
-				    barrierActive: true, wasPausedBeforeStart: false, ownsAutomaticPause: false)
-			    || !ReadyManager.RestoreAutomaticPauseOnReset(true, () => restored++)
-			    || ReadyManager.RestoreAutomaticPauseOnReset(false, () => restored++)
-			    || restored != 1)
-			{
-				return UnitTestResult.Fail("Session reset could retain or steal pause ownership");
-			}
-
-			return UnitTestResult.Pass("Reset restores only an active barrier-owned pause");
+			var barrier = new SyncBarrier();
+			barrier.Add(8, isPaused: false);
+			bool initiallyRunning = !barrier.WasPausedBeforeStart;
+			barrier.Complete(8);
+			return initiallyRunning && barrier.ShouldUnpauseAfterCompletion
+				? UnitTestResult.Pass("Completion retains the captured pre-barrier running state for deterministic restoration")
+				: UnitTestResult.Fail("Completion lost the captured pre-barrier state");
 		}
 
 		[UnitTest(name: "Sync barrier blocks every local unpause path", category: "Sync")]
@@ -269,22 +259,93 @@ namespace ONI_Together.DebugTools.UnitTests
 				: UnitTestResult.Fail("A client normal-speed request can enter an active host barrier");
 		}
 
+		[UnitTest(name: "Sync barrier locks every peer across queued speed and restore transitions", category: "Sync")]
+		public static UnitTestResult BarrierTransitionsBlockQueuedSpeedOnEveryPeer()
+		{
+			FieldInfo gameClientState = typeof(GameClient).GetField(
+				"_state", BindingFlags.Static | BindingFlags.NonPublic);
+			FieldInfo barrierLock = typeof(SpeedChangePacket).GetField(
+				"_deterministicBarrierLocked", BindingFlags.Static | BindingFlags.NonPublic);
+			ClientState originalClientState = (ClientState)gameClientState.GetValue(null);
+			int originalBarrierLock = (int)barrierLock.GetValue(null);
+			bool originalSession = MultiplayerSession.InSession;
+			bool originalHost = MultiplayerSession.IsTransportHost;
+			try
+			{
+				gameClientState.SetValue(null, ClientState.InGame);
+				MultiplayerSession.InSession = true;
+				bool clientSequence = BarrierTransitionSequenceHoldsForPeer(false);
+				bool hostSequence = BarrierTransitionSequenceHoldsForPeer(true);
+				return clientSequence && hostSequence
+					? UnitTestResult.Pass("Queued normal speed is blocked after Pause and Restore applies captured speed while unlocking every peer")
+					: UnitTestResult.Fail("Barrier speed transition ordering or per-peer lock release drifted");
+			}
+			finally
+			{
+				gameClientState.SetValue(null, originalClientState);
+				barrierLock.SetValue(null, originalBarrierLock);
+				MultiplayerSession.InSession = originalSession;
+				MultiplayerSession.SetTransportHost(originalHost);
+			}
+		}
+
+		private static bool BarrierTransitionSequenceHoldsForPeer(bool isTransportHost)
+		{
+			MultiplayerSession.SetTransportHost(isTransportHost);
+			SpeedChangePacket.ResetSessionState();
+			AppliedTransitionSpeeds.Clear();
+			var oldNormal = new SpeedChangePacket(SpeedChangePacket.SpeedState.Normal);
+			var pause = new SpeedChangePacket(
+				SpeedChangePacket.SpeedState.Paused,
+				SpeedChangePacket.BarrierTransition.Pause);
+			var restore = new SpeedChangePacket(
+				SpeedChangePacket.SpeedState.Double,
+				SpeedChangePacket.BarrierTransition.Restore);
+
+			bool initialApplied = oldNormal.TryExecuteDeterministicTransition(
+				isDeterministicCommand: true, () => RecordAppliedSpeed(oldNormal));
+			bool pauseApplied = pause.TryExecuteDeterministicTransition(
+				isDeterministicCommand: true, () => RecordAppliedSpeed(pause));
+			bool lockedAfterPause = SpeedChangePacket.IsBarrierPauseLocked;
+			bool oldNormalDispatched = oldNormal.TryExecuteDeterministicTransition(
+				isDeterministicCommand: true, () => RecordAppliedSpeed(oldNormal));
+			bool stillLocked = SpeedChangePacket.IsBarrierPauseLocked;
+			bool restoreApplied = restore.TryExecuteDeterministicTransition(
+				isDeterministicCommand: true, () => RecordAppliedSpeed(restore));
+			bool unlockedAfterRestore = !SpeedChangePacket.IsBarrierPauseLocked;
+
+			return initialApplied && pauseApplied && lockedAfterPause && !oldNormalDispatched
+				&& stillLocked && restoreApplied && unlockedAfterRestore
+				&& AppliedTransitionSpeeds.Count == 3
+				&& AppliedTransitionSpeeds[0] == SpeedChangePacket.SpeedState.Normal
+				&& AppliedTransitionSpeeds[1] == SpeedChangePacket.SpeedState.Paused
+				&& AppliedTransitionSpeeds[2] == SpeedChangePacket.SpeedState.Double;
+		}
+
+		private static bool RecordAppliedSpeed(SpeedChangePacket packet)
+		{
+			AppliedTransitionSpeeds.Add(packet.Speed);
+			return true;
+		}
+
 		[UnitTest(name: "Speed command wire carries deterministic intent without authority revision", category: "Sync")]
 		public static UnitTestResult SpeedCommandWireCarriesOnlyIntent()
 		{
-			var source = new SpeedChangePacket(SpeedChangePacket.SpeedState.Double);
+			var source = new SpeedChangePacket(
+				SpeedChangePacket.SpeedState.Double,
+				SpeedChangePacket.BarrierTransition.Restore);
 			using var stream = new MemoryStream();
 			using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
 				source.Serialize(writer);
-			if (stream.Length != sizeof(int))
-				return UnitTestResult.Fail("Speed command wire retained revision or authoritative broadcast metadata");
+			if (stream.Length != sizeof(int) + sizeof(byte))
+				return UnitTestResult.Fail("Speed command wire omitted the deterministic barrier transition or retained authority metadata");
 			stream.Position = 0;
 			var packet = new SpeedChangePacket();
 			using (var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true))
 				packet.Deserialize(reader);
 
-			return packet.Speed == source.Speed && RejectsInvalidSpeed()
-				? UnitTestResult.Pass("Speed wire carries only bounded deterministic intent")
+			return packet.Speed == source.Speed && packet.Transition == source.Transition && RejectsInvalidSpeed()
+				? UnitTestResult.Pass("Speed wire carries bounded deterministic intent and its barrier transition")
 				: UnitTestResult.Fail("Speed command wire did not preserve bounded deterministic intent");
 		}
 
@@ -292,7 +353,10 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			using var stream = new MemoryStream();
 			using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+			{
 				writer.Write(99);
+				writer.Write((byte)SpeedChangePacket.BarrierTransition.None);
+			}
 			stream.Position = 0;
 			try
 			{

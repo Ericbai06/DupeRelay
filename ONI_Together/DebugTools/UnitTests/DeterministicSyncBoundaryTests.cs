@@ -167,10 +167,18 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			var transpiler = new HarmonyMethod(
 				AccessTools.Method(typeof(DeterministicSyncBoundaryTests), nameof(ReplaceUnityRandomCalls)));
-			foreach (string method in new[] { "BeforeSimulationTick", "AfterSimulationTick", "Reset" })
-				harmony.Patch(
-					AccessTools.Method(typeof(DeterministicSimulation), method),
-					transpiler: transpiler);
+			harmony.Patch(
+				AccessTools.Method(typeof(DeterministicSimulation),
+					nameof(DeterministicSimulation.BeforeSimulationTick)),
+				transpiler: transpiler);
+			harmony.Patch(
+				AccessTools.Method(typeof(DeterministicSimulation),
+					nameof(DeterministicSimulation.AfterSimulationTick)),
+				transpiler: transpiler);
+			harmony.Patch(
+				AccessTools.Method(typeof(DeterministicSimulation),
+					nameof(DeterministicSimulation.Reset)),
+				transpiler: transpiler);
 		}
 
 		private static IEnumerable<CodeInstruction> ReplaceUnityRandomCalls(

@@ -1,4 +1,5 @@
 using ONI_Together.DebugTools;
+using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Patches.GamePatches;
 using Shared.Profiling;
@@ -9,37 +10,48 @@ namespace ONI_Together.Networking.Packets.Social
 {
 	public class ImmigrantSelectionPacket : IPacket, IDeterministicGameCommand
 	{
-		public int PrintingPodWorldIndex;
-		public int SelectedOptionIndex = -1;
+		public int PrintingPodNetId;
+		public bool RejectAll;
+		public ImmigrantOptionEntry SelectedOption = ImmigrantOptionEntry.INVALID;
 
 		public void Serialize(BinaryWriter writer)
 		{
 			using var _ = Profiler.Scope();
-			writer.Write(PrintingPodWorldIndex);
-			writer.Write(SelectedOptionIndex);
+			writer.Write(PrintingPodNetId);
+			writer.Write(RejectAll);
+			if (!RejectAll)
+				SelectedOption.Serialize(writer);
 		}
 
 		public void Deserialize(BinaryReader reader)
 		{
 			using var _ = Profiler.Scope();
-			PrintingPodWorldIndex = reader.ReadInt32();
-			SelectedOptionIndex = reader.ReadInt32();
+			PrintingPodNetId = reader.ReadInt32();
+			RejectAll = reader.ReadBoolean();
+			SelectedOption = RejectAll
+				? ImmigrantOptionEntry.INVALID
+				: ImmigrantOptionEntry.Deserialize(reader);
 		}
 
 		public static bool IsSelectionRequestValid(
 			DispatchContext context,
 			bool protocolVerified,
-			bool optionsLocked,
-			int optionCount,
-			int worldIndex,
-			int optionIndex)
+			int printingPodNetId,
+			bool rejectAll,
+			ImmigrantOptionEntry selectedOption)
 		{
-			if (!context.IsDeterministicCommand || !protocolVerified || !optionsLocked)
+			if (!context.IsDeterministicCommand || !protocolVerified)
 				return false;
-			if (worldIndex == -1)
-				return optionIndex == -1;
-			return worldIndex >= 0 && optionIndex >= 0 && optionIndex < optionCount;
+			if (rejectAll)
+				return printingPodNetId == 0 && !selectedOption.IsValid;
+			return printingPodNetId > 0 && selectedOption.HasValidWireShape();
 		}
+
+		public static ImmigrantSelectionPacket CreateRejectAll() => new()
+		{
+			PrintingPodNetId = 0,
+			RejectAll = true,
+		};
 
 		public void OnDispatched()
 		{
@@ -48,62 +60,48 @@ namespace ONI_Together.Networking.Packets.Social
 				return;
 
 			DispatchContext context = PacketHandler.CurrentContext;
-			int optionCount = ImmigrantScreenPatch.AvailableOptions?.Count ?? 0;
 			if (!IsSelectionRequestValid(
 				    context, PacketHandler.IsVerifiedCommandSender(context),
-					ImmigrantScreenPatch.OptionsLocked, optionCount,
-					PrintingPodWorldIndex, SelectedOptionIndex))
+					PrintingPodNetId, RejectAll, SelectedOption))
 			{
 				DebugConsole.LogWarning($"[ImmigrantSelectionPacket] Rejected selection from {context.SenderId}");
 				return;
 			}
 
-			if (PrintingPodWorldIndex == -1)
+			if (RejectAll)
 			{
-				RejectAll();
+				ApplyRejectAll();
 				return;
 			}
 
 			DeliverSelectedOption();
 		}
 
-		private void RejectAll()
+		private static void ApplyRejectAll()
 		{
 			Immigration.Instance?.EndImmigration();
-			ImmigrantScreenPatch.ClearOptionsLock();
 			CloseScreen();
 		}
 
 		private void DeliverSelectedOption()
 		{
-			Telepad telepad = FindTelepad(PrintingPodWorldIndex);
-			if (telepad == null)
+			if (!NetworkIdentityRegistry.TryGetComponent(
+				    PrintingPodNetId, out Telepad telepad))
 			{
-				DebugConsole.LogWarning($"[ImmigrantSelectionPacket] No Telepad in world {PrintingPodWorldIndex}");
+				DebugConsole.LogWarning(
+					$"[ImmigrantSelectionPacket] No Telepad for NetId {PrintingPodNetId}");
 				return;
 			}
 
-			ImmigrantOptionEntry option = ImmigrantScreenPatch.AvailableOptions[SelectedOptionIndex];
-			ITelepadDeliverable deliverable = option.ToGameDeliverable();
+			ITelepadDeliverable deliverable = SelectedOption.ToGameDeliverable();
 			if (deliverable == null)
 			{
-				DebugConsole.LogWarning("[ImmigrantSelectionPacket] Host option could not be materialized");
+				DebugConsole.LogWarning("[ImmigrantSelectionPacket] Selected option could not be materialized");
 				return;
 			}
 
 			CloseScreen();
 			telepad.OnAcceptDelivery(deliverable);
-			ImmigrantScreenPatch.ClearOptionsLock();
-		}
-
-		private static Telepad FindTelepad(int worldIndex)
-		{
-			foreach (Telepad telepad in global::Components.Telepads)
-			{
-				if (telepad.GetMyWorldId() == worldIndex)
-					return telepad;
-			}
-			return null;
 		}
 
 		private static void CloseScreen()

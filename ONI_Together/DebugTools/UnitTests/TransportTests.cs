@@ -4,6 +4,7 @@ using ONI_Together.Networking;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.Packets.DuplicantActions;
+using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.States;
 using ONI_Together.Networking.Transport;
 using ONI_Together.Networking.Transport.Lan;
@@ -244,7 +245,17 @@ namespace ONI_Together.DebugTools.UnitTests
 				player.BeginConnection(new object());
 				player.ProtocolVerified = true;
 				MultiplayerSession.ConnectedPlayers.Add(2, player);
-				if (!ReadyManager.BeginSyncBarrier(2)
+				SpeedChangePacket pause = null;
+				bool started = ReadyManager.TryBeginSyncBarrier(
+						player,
+						SpeedChangePacket.SpeedState.Normal,
+						packet =>
+						{
+							pause = packet;
+							return true;
+						});
+				if (!started || pause == null
+					|| !pause.TryExecuteDeterministicTransition(true, () => true)
 				    || !ReadyManager.BeginSnapshotEpoch(2, out long generation)
 				    || !ReadyManager.SetPlayerReadyState(
 					    player, ClientReadyState.Loading, 99, generation)

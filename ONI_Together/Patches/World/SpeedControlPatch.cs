@@ -4,7 +4,6 @@ using ONI_Together.Networking;
 using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.World;
 using System;
-using Shared.Profiling;
 
 namespace ONI_Together.Patches
 {
@@ -12,71 +11,53 @@ namespace ONI_Together.Patches
 	public static class SpeedControlScreen_SendSpeedPacketPatch
 	{
 		public static bool IsSyncing = false;
+		internal static bool SafetyFreezeActive;
 
-		private static bool AllowLocalSpeedMutation()
-			=> !DeterministicGameplayCoroutineScheduler.IsAdvancing
-			   && (!DeterministicPresentationContext.Active
-			    || MultiplayerSession.IsTransportHost)
-			   && !SpeedChangePacket.ShouldBlockLocalSpeedControl(
-				MultiplayerSession.InSession,
-				IsSyncing,
-				SpeedChangePacket.IsBarrierPauseLocked);
+		private static bool ShouldPassThrough()
+			=> !MultiplayerSession.InSession || IsSyncing || SafetyFreezeActive;
 
 		[HarmonyPatch("SetSpeed")]
 		[HarmonyPrefix]
-		public static bool SetSpeed_Prefix() => AllowLocalSpeedMutation();
-
-		[HarmonyPatch("SetSpeed")]
-		[HarmonyPostfix]
-		public static void SetSpeed_Postfix(int Speed)
-		{
-			using var _ = Profiler.Scope();
-
-			try
-			{
-				if (IsSyncing || !AllowLocalSpeedMutation()) return;
-				ReadyManager.ClearAutomaticPauseOwnership();
-
-				var speed = (SpeedChangePacket.SpeedState)Speed;
-				SpeedChangePacket.SubmitLocalChange(speed);
-				DebugConsole.Log($"[SpeedControl] Submitted speed change: {speed}");
-			}
-			catch (Exception ex)
-			{
-				DebugConsole.LogError($"[SpeedControlPatch.SetSpeed_Postfix] {ex}");
-			}
-		}
+		public static bool SetSpeed_Prefix(int Speed)
+			=> CaptureOrPassThrough((SpeedChangePacket.SpeedState)Speed);
 
 		[HarmonyPatch(nameof(SpeedControlScreen.TogglePause))]
 		[HarmonyPrefix]
-		public static bool TogglePause_Prefix() => AllowLocalSpeedMutation();
-
-		[HarmonyPatch(nameof(SpeedControlScreen.TogglePause))]
-		[HarmonyPostfix]
-		public static void TogglePause_Postfix(SpeedControlScreen __instance)
-		{
-			using var _ = Profiler.Scope();
-
-			try
-			{
-				if (IsSyncing || !AllowLocalSpeedMutation()) return;
-				ReadyManager.ClearAutomaticPauseOwnership();
-
-				var speedState = __instance.IsPaused
-						? SpeedChangePacket.SpeedState.Paused
-						: (SpeedChangePacket.SpeedState)__instance.GetSpeed();
-
-				SpeedChangePacket.SubmitLocalChange(speedState);
-				DebugConsole.Log($"[SpeedControl] Submitted pause change: {speedState}");
-			}
-			catch (Exception ex)
-			{
-				DebugConsole.LogError($"[SpeedControlPatch.TogglePause_Postfix] {ex}");
-			}
-		}
+		public static bool TogglePause_Prefix(SpeedControlScreen __instance)
+			=> CaptureOrPassThrough(__instance.IsPaused
+				? (SpeedChangePacket.SpeedState)__instance.GetSpeed()
+				: SpeedChangePacket.SpeedState.Paused);
 
 		[HarmonyPatch(nameof(SpeedControlScreen.Unpause))]
 		[HarmonyPrefix]
-		public static bool Unpause_Prefix() => AllowLocalSpeedMutation();
+		public static bool Unpause_Prefix(SpeedControlScreen __instance)
+			=> CaptureOrPassThrough(
+				(SpeedChangePacket.SpeedState)__instance.GetSpeed());
+
+		[HarmonyPatch(nameof(SpeedControlScreen.Pause))]
+		[HarmonyPrefix]
+		public static bool Pause_Prefix(bool isCrashed = false)
+			=> isCrashed || CaptureOrPassThrough(SpeedChangePacket.SpeedState.Paused);
+
+		private static bool CaptureOrPassThrough(SpeedChangePacket.SpeedState speed)
+		{
+			if (ShouldPassThrough())
+				return true;
+			if (DeterministicGameplayCoroutineScheduler.IsAdvancing
+			    || DeterministicPresentationContext.Active
+			    || SpeedChangePacket.IsBarrierPauseLocked)
+				return false;
+			try
+			{
+				ReadyManager.ClearAutomaticPauseOwnership();
+				SpeedChangePacket.SubmitLocalChange(speed);
+				DebugConsole.Log($"[SpeedControl] Submitted deterministic speed change: {speed}");
+			}
+			catch (Exception ex)
+			{
+				DebugConsole.LogError($"[SpeedControlPatch] {ex}");
+			}
+			return false;
+		}
 	}
 }

@@ -156,49 +156,7 @@ namespace ONI_Together.Misc
 				}
 			return chunks;
 		}
-		/// <summary>
-		/// Checks if the mono behavior sits on a duplicant in a host game
-		/// </summary>
-		/// <param name="behavior"></param>
-		/// <returns></returns>
-		public static bool IsHostMinion(MonoBehaviour behavior)
-		{
-			using var _ = Profiler.Scope();
-
-			if (!IsHostEntity(behavior))
-				return false;
-			if(!behavior.TryGetComponent<KPrefabID>(out var kprefab) ||  !kprefab.HasTag(GameTags.BaseMinion))
-				return false;
-			return true;
-		}
-		/// <summary>
-		/// Gate for host-originated broadcasts that key off NetId on the wire.
-		/// True only if: in session, is host, behavior alive, attached GameObject has a
-		/// NetworkIdentity with NetId != 0. Rejects ghost/preview/particle GameObjects
-		/// that use shared Klei components (e.g. SymbolOverrideController) but are not
-		/// registered network entities — sending for them would be wasted bandwidth
-		/// (receiver lookup would fail anyway).
-		/// </summary>
-		public static bool IsHostEntityWithNetId(MonoBehaviour behavior, out int netId)
-		{
-			using var _ = Profiler.Scope();
-			netId = 0;
-			if (!IsHostEntity(behavior))
-				return false;
-			netId = behavior.GetNetId();
-			return netId != 0;
-		}
-		public static bool IsHostEntity(MonoBehaviour behavior)
-		{
-			using var _ = Profiler.Scope();
-
-			if (!MultiplayerSession.InSession || !MultiplayerSession.IsTransportHost)
-				return false;
-			if (behavior.IsNullOrDestroyed() || behavior.gameObject.IsNullOrDestroyed())
-				return false;
-			return true;
-		}
-		public static void RefreshIfSelected(MonoBehaviour behavior)
+			public static void RefreshIfSelected(MonoBehaviour behavior)
 		{
 			using var _ = Profiler.Scope();
 
@@ -454,11 +412,11 @@ namespace ONI_Together.Misc
 	        if (!Configuration.Instance.PauseSimOnPlayerDisconnect) return;
 
 	        var speedControl = SpeedControlScreen.Instance;
-	        if (speedControl != null && !speedControl.IsPaused)
-	        {
-				speedControl.TogglePause(false);
-				ReadyManager.MarkAutomaticPauseOwnership();
-	        }
+	        if (speedControl != null && !speedControl.IsPaused
+	            && Networking.Determinism.DeterministicSimulation.ScheduleHostCommand(
+		            new Networking.Packets.World.SpeedChangePacket(
+			            Networking.Packets.World.SpeedChangePacket.SpeedState.Paused)))
+		        ReadyManager.MarkAutomaticPauseOwnership();
         }
 
         #region SaveLoadRoot Extensions

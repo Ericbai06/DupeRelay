@@ -78,6 +78,8 @@ internal static class SyncCoverageManifestMigratorRedTests
         Equal(1, first.RemovedOrphanCount);
         Equal(fixture.Receipt.ExecutedEntryIds.Count,
             first.AddedPositiveMappingCount);
+        using JsonDocument serialized = JsonDocument.Parse(first.CoverageJson);
+        Equal(1, serialized.RootElement.GetProperty("schemaVersion").GetInt32());
         SyncCoverageManifest output = SyncCoverageManifest.Parse(first.CoverageJson);
         Equal(fixture.InventoryDigest, output.InventoryDigest);
         EqualSet(fixture.Catalog.Entries.Select(entry => entry.Id),

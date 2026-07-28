@@ -3,8 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Social
@@ -15,6 +13,11 @@ namespace ONI_Together.Networking.Packets.Social
 		private const int MaxTraits = 64;
 		private const int MaxSkillAptitudes = 64;
 		private const int MaxStartingLevels = 64;
+		private const int MaxStringLength = 1024;
+		private const float MaxCarePackageQuantity = 1000000f;
+		private const float MaxAbsoluteSkillAptitude = 1000f;
+		private const int MaxAbsoluteStartingLevel = 1000;
+		private const int MaxVoiceIndex = 1024;
 
 		public ImmigrantOptionEntry()
 		{
@@ -56,8 +59,8 @@ namespace ONI_Together.Networking.Packets.Social
 		{
 			using var _ = Profiler.Scope();
 
-			if (EntryType != 0 && EntryType != 1)
-				throw new InvalidDataException($"Invalid immigrant option type: {EntryType}");
+			if (!HasValidWireShape())
+				throw new InvalidDataException("Invalid immigrant option payload");
 			writer.Write(EntryType);
 			if (EntryType == 0)
 			{
@@ -90,7 +93,8 @@ namespace ONI_Together.Networking.Packets.Social
 				writer.Write(aptCount);
 				if (SkillAptitudes != null)
 				{
-					foreach (var kvp in SkillAptitudes)
+					foreach (var kvp in SkillAptitudes.OrderBy(
+						         pair => pair.Key, StringComparer.Ordinal))
 					{
 						writer.Write(kvp.Key ?? "");
 						writer.Write(kvp.Value);
@@ -103,7 +107,8 @@ namespace ONI_Together.Networking.Packets.Social
 				writer.Write(levelCount);
 				if (StartingLevels != null)
 				{
-					foreach (var kvp in StartingLevels)
+					foreach (var kvp in StartingLevels.OrderBy(
+						         pair => pair.Key, StringComparer.Ordinal))
 					{
 						writer.Write(kvp.Key ?? "");
 						writer.Write(kvp.Value);
@@ -156,7 +161,9 @@ namespace ONI_Together.Networking.Packets.Social
 				{
 					string key = reader.ReadString();
 					float val = reader.ReadSingle();
-					opt.SkillAptitudes[key] = val;
+					if (!opt.SkillAptitudes.TryAdd(key, val))
+						throw new InvalidDataException(
+							$"Duplicate immigrant skill aptitude: {key}");
 				}
 
 				// Starting levels
@@ -167,7 +174,9 @@ namespace ONI_Together.Networking.Packets.Social
 				{
 					string key = reader.ReadString();
 					int val = reader.ReadInt32();
-					opt.StartingLevels[key] = val;
+					if (!opt.StartingLevels.TryAdd(key, val))
+						throw new InvalidDataException(
+							$"Duplicate immigrant starting level: {key}");
 				}
 			}
 			else if (opt.EntryType == 1)
@@ -176,8 +185,54 @@ namespace ONI_Together.Networking.Packets.Social
 				opt.Quantity = reader.ReadSingle();
 				opt.CarePackageFacadeId = reader.ReadString();
 			}
+			if (!opt.HasValidWireShape())
+				throw new InvalidDataException("Invalid immigrant option payload");
 			return opt;
 		}
+
+		internal bool HasValidWireShape()
+		{
+			if (EntryType == 1)
+				return ValidId(CarePackageId)
+				       && ValidString(CarePackageFacadeId)
+				       && Quantity > 0f
+				       && Quantity <= MaxCarePackageQuantity
+				       && !float.IsNaN(Quantity)
+				       && !float.IsInfinity(Quantity);
+			if (EntryType != 0 || !ValidId(Name)
+			                   || !ValidId(PersonalityId)
+			                   || !ValidId(StressTraitId)
+			                   || !ValidId(JoyTraitId)
+			                   || !ValidString(StickerType)
+			                   || TraitIds == null
+			                   || SkillAptitudes == null
+			                   || StartingLevels == null
+			                   || VoiceIdx < 0
+			                   || VoiceIdx > MaxVoiceIndex)
+				return false;
+			if (TraitIds.Count > MaxTraits
+			    || SkillAptitudes.Count > MaxSkillAptitudes
+			    || StartingLevels.Count > MaxStartingLevels)
+				return false;
+			return TraitIds.All(ValidId)
+			       && TraitIds.Distinct(StringComparer.Ordinal).Count()
+			       == TraitIds.Count
+			       && SkillAptitudes.All(pair =>
+				       ValidId(pair.Key)
+				       && !float.IsNaN(pair.Value)
+				       && !float.IsInfinity(pair.Value)
+				       && Math.Abs(pair.Value) <= MaxAbsoluteSkillAptitude)
+			       && StartingLevels.All(pair =>
+				       ValidId(pair.Key)
+				       && Math.Abs((long)pair.Value) <= MaxAbsoluteStartingLevel);
+		}
+
+		private static bool ValidString(string value) =>
+			value != null && value.Length <= MaxStringLength;
+
+		private static bool ValidId(string value) =>
+			!string.IsNullOrWhiteSpace(value)
+			&& value.Length <= MaxStringLength;
 
 		private static void ValidateCount(int count, int maximum, string field)
 		{
@@ -292,45 +347,69 @@ namespace ONI_Together.Networking.Packets.Social
 			if (EntryType < 0)
 				return null;
 			if (EntryType == 1)
-			{
-				return new CarePackageInfo(CarePackageId, Quantity, null, CarePackageFacadeId);
-			}
-			else if (EntryType == 0)
-			{
-				Db db = Db.Get();
-				var personality = Db.Get().Personalities.TryGet(PersonalityId);
-				if (personality == null)
-					personality = db.Personalities.resources.First();
-
-				var traits = db.traits;
-				var stats = new MinionStartingStats(personality);
-				stats.Name = Name;
-				stats.voiceIdx = VoiceIdx;
-				stats.stickerType = StickerType;
-				if (traits.TryGet(StressTraitId) != null)
-					stats.stressTrait = traits.TryGet(StressTraitId);
-				if (traits.TryGet(JoyTraitId) != null)
-					stats.joyTrait = traits.TryGet(JoyTraitId);
-
-				stats.Traits.Clear();
-				foreach(var traitId in TraitIds)
-				{
-					var trait = traits.TryGet(traitId);
-					if (trait != null)
-						stats.Traits.Add(trait);
-				}
-				stats.StartingLevels = StartingLevels;
-				stats.skillAptitudes.Clear();
-				foreach(var kvp in SkillAptitudes)
-				{
-					var skillGroup = db.SkillGroups.TryGet(kvp.Key);
-					if (skillGroup != null)
-						stats.skillAptitudes[skillGroup] = kvp.Value;
-				}
-				return stats;
-			}
+				return MaterializeCarePackage();
+			if (EntryType == 0)
+				return MaterializeDuplicant();
 
 			return null;
+		}
+
+		private ITelepadDeliverable MaterializeDuplicant()
+		{
+			Db db = Db.Get();
+			var personality = db.Personalities.TryGet(PersonalityId);
+			var stressTrait = db.traits.TryGet(StressTraitId);
+			var joyTrait = db.traits.TryGet(JoyTraitId);
+			var resolvedTraits = TraitIds
+				.Select(db.traits.TryGet).ToList();
+			var resolvedSkills = SkillAptitudes
+				.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+				.Select(pair => (Group: db.SkillGroups.TryGet(pair.Key), pair.Value))
+				.ToList();
+			if (personality == null || stressTrait == null || joyTrait == null
+			    || resolvedTraits.Any(trait => trait == null)
+			    || resolvedSkills.Any(skill => skill.Group == null)
+			    || StartingLevels.Keys.Any(key =>
+				    !TUNING.DUPLICANTSTATS.ALL_ATTRIBUTES.Contains(key)))
+				return null;
+
+			var stats = new MinionStartingStats(personality)
+			{
+				Name = Name,
+				voiceIdx = VoiceIdx,
+				stickerType = StickerType,
+				stressTrait = stressTrait,
+				joyTrait = joyTrait,
+				StartingLevels = StartingLevels
+					.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+					.ToDictionary(pair => pair.Key, pair => pair.Value),
+			};
+			stats.Traits.Clear();
+			stats.Traits.AddRange(resolvedTraits);
+			stats.skillAptitudes.Clear();
+			foreach (var skill in resolvedSkills)
+				stats.skillAptitudes[skill.Group] = skill.Value;
+			return stats;
+		}
+
+		private ITelepadDeliverable MaterializeCarePackage()
+		{
+			string packageId = CarePackageId;
+			float quantity = Quantity;
+			string facadeId = CarePackageFacadeId;
+			List<CarePackageInfo> configured = Immigration.Instance?.carePackages;
+			if (configured == null || !configured.Any(package =>
+				    package.id == packageId
+				    && package.quantity.Equals(quantity)))
+				return null;
+			if (!string.IsNullOrEmpty(facadeId)
+			    && facadeId != Immigration.FACADE_SELECT_RANDOM
+			    && !Db.GetEquippableFacades().resources.Any(facade =>
+				    facade.Id == facadeId
+				    && facade.DefID == packageId))
+				return null;
+			return new CarePackageInfo(
+				packageId, quantity, null, facadeId);
 		}
 
 		internal string GetId()

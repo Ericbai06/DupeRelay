@@ -6,6 +6,7 @@ using ONI_Together.Networking;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Handshake;
 using ONI_Together.Networking.Packets.Social;
+using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.States;
 using ONI_Together.Networking.Transport;
 using ONI_Together.Networking.Transport.Lan;
@@ -42,7 +43,18 @@ namespace ONI_Together.DebugTools.UnitTests
 			try
 			{
 				ArrangeBarrier(sender);
-				if (!ReadyManager.BeginSyncBarrier(2))
+				MultiplayerPlayer target = MultiplayerSession.ConnectedPlayers[2];
+				SpeedChangePacket pause = null;
+				bool started = ReadyManager.TryBeginSyncBarrier(
+						target,
+						SpeedChangePacket.SpeedState.Normal,
+						packet =>
+						{
+							pause = packet;
+							return true;
+						});
+				if (!started || pause == null
+					|| !pause.TryExecuteDeterministicTransition(true, () => true))
 					return UnitTestResult.Fail("Could not begin target sync barrier");
 				ChatScreen.BufferHistoryForPlayer(2);
 				if (ChatScreen.PendingHistoryRecipientCountForTests != 1

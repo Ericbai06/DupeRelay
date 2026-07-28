@@ -1,5 +1,6 @@
 ﻿using Newtonsoft.Json;
 using ONI_Together.DebugTools;
+using ONI_Together.Networking;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -78,20 +79,11 @@ namespace UI.lib.UIcmp //Source: Aki
 			return SCREEN_SORT_KEY;
 		}
 
-		public override void OnActivate()
-		{
-			OnShow(true);
-		}
-
-		public override void OnDeactivate()
-		{
-			OnShow(false);
-		}
-
 		public override void OnShow(bool show)
 		{
 			base.OnShow(show);
-			if (pause && SpeedControlScreen.Instance != null)
+			if (pause && !MultiplayerSession.InSession
+			    && SpeedControlScreen.Instance != null)
 			{
 				if (show && !shown)
 				{
@@ -106,6 +98,16 @@ namespace UI.lib.UIcmp //Source: Aki
 				}
 				shown = show;
 			}
+		}
+
+		public override void OnActivate()
+		{
+			OnShow(true);
+		}
+
+		public override void OnDeactivate()
+		{
+			OnShow(false);
 		}
 
 

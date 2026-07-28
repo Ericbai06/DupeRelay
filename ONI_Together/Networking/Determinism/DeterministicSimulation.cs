@@ -189,8 +189,10 @@ namespace ONI_Together.Networking.Determinism
 			    || packet is DeterministicGameplayEventPacket gameplayEvent
 			    && !gameplayEvent.AllowsClientSubmission
 			    || packet is SpeedChangePacket speedChange
-			    && !SpeedChangePacket.CanApplyDuringSyncBarrier(
-				    ReadyManager.HasActiveSyncBarrier, speedChange.Speed)
+			    && (speedChange.Transition !=
+			        SpeedChangePacket.BarrierTransition.None
+			        || !SpeedChangePacket.CanApplyDuringSyncBarrier(
+				        ReadyManager.HasActiveSyncBarrier, speedChange.Speed))
 			    || MultiplayerSession.GetPlayer(context.SenderId)?.ProtocolVerified != true)
 				return false;
 			return ScheduleCommand(packet, context.SenderId);

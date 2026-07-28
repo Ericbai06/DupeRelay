@@ -16,6 +16,26 @@ namespace ONI_Together.Networking
 {
 	public partial class ReadyManager
 	{
+		private static void FinishSyncBarrierIfNeeded(bool changed)
+		{
+			if (!changed || _syncBarrier.IsActive)
+				return;
+
+			if (_ownsAutomaticPause
+			    && !Determinism.DeterministicSimulation.ScheduleHostCommand(
+				    new SpeedChangePacket(
+					    _preBarrierSpeed,
+					    SpeedChangePacket.BarrierTransition.Restore)))
+			{
+				DebugConsole.LogError(
+					"[ReadyManager] Failed to schedule deterministic barrier speed restore");
+				return;
+			}
+			_ownsAutomaticPause = false;
+			_barrierPauseApplied = false;
+			_preBarrierSpeed = SpeedChangePacket.SpeedState.Paused;
+		}
+
 		private static void CompleteSyncBarrier(ulong clientId)
 		{
 			bool completed = _syncBarrier.Complete(clientId);
@@ -24,7 +44,7 @@ namespace ONI_Together.Networking
 				UI.ChatScreen.CancelBufferedHistory(clientId);
 				ReliableSyncBacklog.Clear(clientId);
 			}
-			FinishSyncBarrierIfNeeded(completed, committed: true);
+			FinishSyncBarrierIfNeeded(completed);
 		}
 
 		private static void PruneSyncBarrier()
@@ -49,7 +69,7 @@ namespace ONI_Together.Networking
 				NetworkConfig.TransportServer?.KickClient(clientId);
 			}
 			ReliableSyncBacklog.Prune(id => _syncBarrier.Contains(id));
-			FinishSyncBarrierIfNeeded(changed, committed: false);
+			FinishSyncBarrierIfNeeded(changed);
 		}
 
 		internal static void Update()
@@ -105,6 +125,12 @@ namespace ONI_Together.Networking
 		internal static bool IsClientInSyncBarrier(ulong clientId)
 			=> _syncBarrier.Contains(clientId);
 
+		internal static void RecordBarrierPauseApplied()
+		{
+			if (_syncBarrier.IsActive && _ownsAutomaticPause)
+				_barrierPauseApplied = true;
+		}
+
 		internal static bool IsCurrentSnapshot(ulong clientId, long snapshotGeneration)
 			=> _syncBarrier.MatchesGeneration(clientId, snapshotGeneration);
 
@@ -124,7 +150,7 @@ namespace ONI_Together.Networking
 			RemoveActiveLanLoadingProof(clientId);
 			bool completed = _syncBarrier.Complete(clientId);
 			ReliableSyncBacklog.Clear(clientId);
-			FinishSyncBarrierIfNeeded(completed, committed: false);
+			FinishSyncBarrierIfNeeded(completed);
 		}
 
 		internal static void ResetSessionState()
@@ -132,13 +158,14 @@ namespace ONI_Together.Networking
 			GameClient.CancelWorldLoadPhase();
 			bool restoreAutomaticPause = ShouldRestoreAutomaticPauseOnReset(
 				_syncBarrier.IsActive,
-					_syncBarrier.WasPausedBeforeStart,
-					_ownsAutomaticPause);
+				_syncBarrier.WasPausedBeforeStart,
+				_ownsAutomaticPause);
 			SpeedControlScreen speed = SpeedControlScreen.Instance;
 			RestoreAutomaticPauseOnReset(
 				restoreAutomaticPause,
-				speed != null && speed.IsPaused
-					? () => SetPauseWithoutLocalPatch(speed, paused: false)
+				speed != null
+					? () => RestoreSpeedAfterSessionTeardownOnly(
+						speed, _preBarrierSpeed)
 					: null);
 			_syncBarrier.Reset();
 			ReliableSyncBacklog.ClearAll();
@@ -150,6 +177,8 @@ namespace ONI_Together.Networking
 			_completedReadyProofs.Clear();
 			_nextBarrierPruneAt = 0f;
 			_ownsAutomaticPause = false;
+			_barrierPauseApplied = false;
+			_preBarrierSpeed = SpeedChangePacket.SpeedState.Paused;
 		}
 
 		internal static bool ShouldRestoreAutomaticPauseOnReset(
@@ -177,38 +206,19 @@ namespace ONI_Together.Networking
 			bool ownsAutomaticPause)
 			=> barrierShouldUnpause && ownsAutomaticPause;
 
-		private static void FinishSyncBarrierIfNeeded(bool changed, bool committed)
-		{
-			if (!changed || _syncBarrier.IsActive)
-				return;
-
-			SpeedControlScreen speed = SpeedControlScreen.Instance;
-			if (ShouldReleaseAutomaticPause(
-				    _syncBarrier.ShouldUnpauseAfterCompletion,
-				    _ownsAutomaticPause))
-			{
-				if (speed != null)
-					SetPauseWithoutLocalPatch(speed, paused: false);
-			}
-			_ownsAutomaticPause = false;
-			if (speed != null)
-			{
-				SpeedChangePacket.SpeedState state = speed.IsPaused
-					? SpeedChangePacket.SpeedState.Paused
-					: (SpeedChangePacket.SpeedState)speed.GetSpeed();
-				SpeedChangePacket.SubmitLocalChange(state);
-			}
-		}
-
-		private static void SetPauseWithoutLocalPatch(SpeedControlScreen speed, bool paused)
+		private static void RestoreSpeedAfterSessionTeardownOnly(
+			SpeedControlScreen speed, SpeedChangePacket.SpeedState state)
 		{
 			ONI_Together.Patches.SpeedControlScreen_SendSpeedPacketPatch.IsSyncing = true;
 			try
 			{
-				if (paused)
+				if (state == SpeedChangePacket.SpeedState.Paused)
 					speed.Pause(false);
 				else
+				{
 					speed.Unpause(false);
+					speed.SetSpeed((int)state);
+				}
 			}
 			finally
 			{

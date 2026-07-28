@@ -269,9 +269,9 @@ class DebugCommandTests(unittest.TestCase):
         self.assertEqual(5.0, oni_integration.debug_command_timeout("status"))
         self.assertEqual(120.0, oni_integration.debug_command_timeout("steam-join:U0W2QTUASK6"))
 
-    def test_accepts_production_checkpoint_command(self):
+    def test_accepts_checkpoint_and_rejects_removed_hard_sync_command(self):
         self.assertTrue(oni_integration.valid_debug_command("checkpoint"))
-        self.assertTrue(oni_integration.valid_debug_command("hard-sync"))
+        self.assertFalse(oni_integration.valid_debug_command("hard-sync"))
         self.assertTrue(oni_integration.valid_debug_command("reconnect-evidence"))
         self.assertFalse(oni_integration.valid_debug_command("reconnect-evidence:extra"))
         self.assertFalse(oni_integration.valid_debug_command("prefix-reconnect-evidence"))

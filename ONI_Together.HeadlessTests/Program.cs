@@ -91,7 +91,7 @@ internal static partial class Program
             ("production sync surface is structurally complete", ProductionSurfaceIsComplete),
             ("runtime registration excludes abstract packets", RegistrationExcludesAbstract),
             ("Personality precedes MinionIdentity.OnSpawn", PersonalityPrecedesOnSpawn),
-            ("Flatulence authority follows preview and network role", FlatulenceAuthorityIsCorrect),
+            ("Flatulence runs on every peer except printing-pod previews", FlatulenceRunsOnEveryPeerExceptPreview),
             ("controller precedes SetMinion", ControllerPrecedesSetMinion),
             ("deterministic minion initializer admission is safe", ProductionLifecyclePatchesAreSafe),
             ("Release excludes fault injection surface", FaultDebugOnlyAssemblyTests.ReleaseAssemblyExcludesFaultSurface),
@@ -181,7 +181,7 @@ internal static partial class Program
             catch (Exception error)
             {
                 failures++;
-                Console.Error.WriteLine($"FAIL {name}: {error.Message}");
+                Console.Error.WriteLine($"FAIL {name}: {error}");
             }
         }
 
@@ -264,7 +264,7 @@ internal static partial class Program
             "missing personality lifecycle violation");
     }
 
-    private static void FlatulenceAuthorityIsCorrect()
+    private static void FlatulenceRunsOnEveryPeerExceptPreview()
     {
         var trace = LifecycleSimulator.Run(
             LifecycleEvent.ActorCreated("preview", "MinionSelectPreview", "host"),
@@ -274,7 +274,7 @@ internal static partial class Program
             LifecycleEvent.ActorCreated("client", "Minion", "client"),
             LifecycleEvent.FlatulenceEmitRequested("client"));
 
-        EqualSequence(new[] { "host" }, trace.EmittedActorIds);
+        EqualSequence(new[] { "host", "client" }, trace.EmittedActorIds);
     }
 
     private static void ControllerPrecedesSetMinion()
@@ -301,8 +301,8 @@ internal static partial class Program
     {
         string flatulence = ReplaceOnce(
             File.ReadAllText(FlatulencePath),
-            "__instance.PrefabID() == GameTags.MinionSelectPreview",
-            "__instance.PrefabID() != GameTags.MinionSelectPreview");
+            "__instance.PrefabID() != GameTags.MinionSelectPreview",
+            "__instance.PrefabID() == GameTags.MinionSelectPreview");
 
         var trace = LifecycleSimulator.TraceProductionSources(
             flatulence, File.ReadAllText(MinionInitializerPath));

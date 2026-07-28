@@ -118,7 +118,7 @@ def _valid_scenario_command(command):
 def valid_debug_command(command):
     fixed = {
         "tests", "riptide", "host", "join", "steam-host", "status",
-        "checkpoint", "hard-sync", "pause", "soak", "reconnect-evidence",
+        "checkpoint", "pause", "soak", "reconnect-evidence",
     }
     build = r"build:[A-Za-z0-9_-]{1,128}:[0-9]{1,7}:[A-Za-z0-9_-]{1,128}"
     replay_load = re.fullmatch(r"replay-load:([0-9]{1,3}):([0-9]{3,4})", command)

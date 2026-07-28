@@ -126,11 +126,9 @@ internal static class LifecycleSimulator
         string flatulenceSource,
         string minionPath)
     {
-        bool previewEquality = flatulenceSource.Contains(
-            "__instance.PrefabID() == GameTags.MinionSelectPreview",
+        bool previewSkipped = flatulenceSource.Contains(
+            "return __instance.PrefabID() != GameTags.MinionSelectPreview",
             StringComparison.Ordinal);
-        bool clientAndPreviewGuard = flatulenceSource.Contains(
-            "if (client || preview)", StringComparison.Ordinal);
 
         int controller = minionPath.IndexOf(
             "characterContainer.SetController(instance)", StringComparison.Ordinal);
@@ -143,12 +141,12 @@ internal static class LifecycleSimulator
         {
             LifecycleEvent.ActorCreated("preview", "MinionSelectPreview", "host"),
             new FlatulenceEmitRequestedEvent(
-                "preview", !(previewEquality && clientAndPreviewGuard)),
+                "preview", !previewSkipped),
             LifecycleEvent.ActorCreated("host", "Minion", "host"),
             new FlatulenceEmitRequestedEvent(
-                "host", previewEquality && clientAndPreviewGuard),
+                "host", previewSkipped),
             LifecycleEvent.ActorCreated("client", "Minion", "client"),
-            new FlatulenceEmitRequestedEvent("client", !clientAndPreviewGuard),
+            new FlatulenceEmitRequestedEvent("client", previewSkipped),
             LifecycleEvent.ActorCreated("container", "MinionSelectPreview", "host")
         };
 
@@ -180,8 +178,7 @@ internal static class LifecycleSimulator
         ICollection<string> emitted,
         ICollection<LifecycleViolation> violations)
     {
-        bool expected = actor.NetworkRole == "host" &&
-            actor.PrefabTag != "MinionSelectPreview";
+        bool expected = actor.PrefabTag != "MinionSelectPreview";
         bool actual = request.SourceAllows ?? expected;
         if (actual)
             emitted.Add(request.ActorId);

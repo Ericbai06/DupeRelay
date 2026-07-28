@@ -253,6 +253,7 @@ internal sealed class SyncCoverageManifestMigrator :
     {
         return JsonSerializer.Serialize(new
         {
+            schemaVersion = 1,
             inventoryDigest,
             entries = entries.Select(entry => new
             {

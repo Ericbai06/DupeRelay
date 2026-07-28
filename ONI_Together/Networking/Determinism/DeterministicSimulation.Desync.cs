@@ -208,8 +208,17 @@ namespace ONI_Together.Networking.Determinism
 		private static void PauseGame()
 		{
 			SpeedControlScreen speed = SpeedControlScreen.Instance;
-			if (speed != null && !speed.IsPaused)
+			if (speed == null || speed.IsPaused)
+				return;
+			ONI_Together.Patches.SpeedControlScreen_SendSpeedPacketPatch.SafetyFreezeActive = true;
+			try
+			{
 				speed.Pause(false);
+			}
+			finally
+			{
+				ONI_Together.Patches.SpeedControlScreen_SendSpeedPacketPatch.SafetyFreezeActive = false;
+			}
 		}
 	}
 }
