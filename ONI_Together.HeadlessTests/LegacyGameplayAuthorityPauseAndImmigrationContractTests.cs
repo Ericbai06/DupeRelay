@@ -59,7 +59,8 @@ internal static partial class LegacyGameplayAuthorityContractTests
 			&& !begin.Contains(".Unpause(", StringComparison.Ordinal),
 			"the production barrier wrapper must inject deterministic scheduling without direct local pause or unpause");
 
-		string domain = MethodBody(ready, "TryBeginSyncBarrier");
+		string domain = MethodBody(
+			ready, "internal static bool TryBeginSyncBarrier");
 		True(domain.Contains("_syncBarrier.Add", StringComparison.Ordinal)
 			&& domain.Contains("ScheduleBarrierPause", StringComparison.Ordinal)
 			&& domain.Contains("schedulePause", StringComparison.Ordinal),

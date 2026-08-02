@@ -13,6 +13,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- DoNotBuildAsMod does not flow across a ProjectReference on its own, so the
+         referenced mod project would otherwise run CopyModsToDevFolder and deploy an
+         unfrozen Debug DLL into the live dev mod folder on every test build. -->
+    <ProjectReference Include="..\ONI_Together\ONI_Together.csproj">
+      <AdditionalProperties>DoNotBuildAsMod=true</AdditionalProperties>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="Microsoft.CodeAnalysis">
       <HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath>
       <Private>true</Private>

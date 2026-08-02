@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Mono.Cecil": {
+        "type": "Direct",
+        "requested": "[0.11.6, )",
+        "resolved": "0.11.6",
+        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+      },
+      "System.Security.Permissions": {
+        "type": "Direct",
+        "requested": "[8.0.0, )",
+        "resolved": "8.0.0",
+        "contentHash": "v/BBylw7XevuAsHXoX9dDUUfmBIcUf7Lkz8K3ZXIKz3YRKpw8YftpSir4n4e/jDTKFoaK37AsC3xnk+GNFI1Ow==",
+        "dependencies": {
+          "System.Windows.Extensions": "8.0.0"
+        }
+      },
+      "Lib.Harmony.Ref": {
+        "type": "Transitive",
+        "resolved": "2.4.2",
+        "contentHash": "pK6Z6WlR6OyynJqj50SspAV3qSU4pAiFluoryxE6ad63r2BD8LHKmH40aZz+0Ve+gyyQxSXTkxBnaXs9JvTkIw==",
+        "dependencies": {
+          "System.Reflection.Emit": "4.7.0"
+        }
+      },
+      "PLib": {
+        "type": "Transitive",
+        "resolved": "4.22.0",
+        "contentHash": "dZw90+A4G+KfshAAssqMdZ1bMpsJMrXVovAbaFw96hxmCB3usrAwfS8yd0Wr5HHcZ7omhdPTchEN62E6d2PrzA==",
+        "dependencies": {
+          "Lib.Harmony.Ref": "2.4.2"
+        }
+      },
+      "RiptideNetworking.Riptide": {
+        "type": "Transitive",
+        "resolved": "2.2.1",
+        "contentHash": "hTswUBlFzxxmX5BjX3rlSr2pcCmsFfR7Q9iTZThdwnT1ZysVUjLJzpklHvXnGpkr3qypqv7JecYyFeXQ2U/LuQ=="
+      },
+      "System.Reflection.Emit": {
+        "type": "Transitive",
+        "resolved": "4.7.0",
+        "contentHash": "VR4kk8XLKebQ4MZuKuIni/7oh+QGFmZW3qORd1GvBq/8026OpW501SzT/oypwiQl4TvT8ErnReh/NzY9u+C6wQ=="
+      },
+      "System.Windows.Extensions": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "Obg3a90MkOw9mYKxrardLpY2u0axDMrSmy4JCdq2cYbelM2cUwmUir5Bomvd1yxmPL9h5LVHU1tuKBZpUjfASg=="
+      },
+      "ItsLukesMultiplayerMod": {
+        "type": "Project",
+        "dependencies": {
+          "PLib": "[4.22.0, )",
+          "RiptideNetworking.Riptide": "[2.2.1, )",
+          "Shared": "[1.0.0, )"
+        }
+      },
+      "shared": {
+        "type": "Project"
+      }
+    }
+  }
+}

@@ -4,10 +4,6 @@ namespace ONI_Together.HeadlessTests;
 
 internal static class ProductionCatalogCommandTests
 {
-    private const string GameLibsFolder =
-        "/Users/eric/Library/Application Support/Steam/steamapps/common/" +
-        "OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed";
-
     private static readonly SyncBuildVariant[] AllVariants =
     [
         Variant("Debug", "OS_MAC", "DEBUG", "OS_MAC"),
@@ -206,17 +202,19 @@ internal static class ProductionCatalogCommandTests
     public static void ActualOniProjectCatalogAudit()
     {
         string repositoryRoot = FindRepositoryRoot();
+        string gameLibsFolder =
+            ActualDebugUnitTestBatchFixture.ResolveGameLibs();
         string projectPath = Path.Combine(repositoryRoot, "ONI_Together", "ONI_Together.csproj");
         True(File.Exists(projectPath), $"ONI project was not found: {projectPath}");
-        True(Directory.Exists(GameLibsFolder),
-            $"GameLibsFolder is unavailable: {GameLibsFolder}");
-        True(File.Exists(Path.Combine(GameLibsFolder, "Assembly-CSharp.dll")),
+        True(Directory.Exists(gameLibsFolder),
+            $"GameLibsFolder is unavailable: {gameLibsFolder}");
+        True(File.Exists(Path.Combine(gameLibsFolder, "Assembly-CSharp.dll")),
             "GameLibsFolder does not contain Assembly-CSharp.dll");
 
         IReadOnlyList<SyncVariantInput> inputs = SyncMsBuildProjectLoader.Load(
             projectPath, AllVariants, new Dictionary<string, string>
             {
-                ["GameLibsFolder"] = GameLibsFolder
+                ["GameLibsFolder"] = gameLibsFolder
             });
         Equal(AllVariants.Length, inputs.Count);
         foreach (SyncVariantInput input in inputs)
@@ -229,11 +227,12 @@ internal static class ProductionCatalogCommandTests
 
         SyncCatalogScan catalog = SyncSurfaceScanner.ScanCatalogVariants(inputs);
         True(catalog.Entries.Count > 0, "actual ONI catalog has no entries");
-        SyncEntryKind[] missingKinds = Enum.GetValues<SyncEntryKind>()
-            .Except(catalog.Entries.Select(entry => entry.Kind))
-            .ToArray();
-        True(missingKinds.Length == 0,
-            $"actual ONI catalog is missing kinds: {string.Join(",", missingKinds)}");
+        Equal(9, catalog.Entries.Count(entry =>
+            entry.Kind == SyncEntryKind.HarmonyPatch));
+        Equal(1, catalog.Entries.Count(entry =>
+            entry.Kind == SyncEntryKind.EventPublish));
+        True(catalog.Entries.All(entry => entry.Status == SyncEntryStatus.Active),
+            "actual ONI catalog contains a non-active production entry");
         string[] expectedVariants = AllVariants.Select(variant => variant.Key)
             .Order(StringComparer.Ordinal).ToArray();
         string[] actualVariants = catalog.Entries.SelectMany(entry => entry.Variants)
@@ -245,11 +244,9 @@ internal static class ProductionCatalogCommandTests
             "actual ONI catalog has compilation or metadata reference errors");
         True(!catalog.Entries.Any(entry =>
             entry.Status == SyncEntryStatus.Active &&
-            (entry.Kind is SyncEntryKind.PacketRegistration or SyncEntryKind.PacketSend or
-                SyncEntryKind.PacketRelay or SyncEntryKind.PacketDeserialize or
-                SyncEntryKind.PacketDispatch or SyncEntryKind.HarmonyPatch) &&
+            entry.Kind == SyncEntryKind.HarmonyPatch &&
             string.IsNullOrWhiteSpace(entry.ResolvedTargetSignature)),
-            "actual ONI catalog has unresolved active packet/Harmony targets");
+            "actual ONI catalog has unresolved active Harmony targets");
     }
 
     private static SyncCatalogCommandOptions Options(

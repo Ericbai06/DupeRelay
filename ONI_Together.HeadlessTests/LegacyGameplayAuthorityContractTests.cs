@@ -278,11 +278,16 @@ internal static partial class LegacyGameplayAuthorityContractTests
 			&& deserializeManifest.Contains("stableRootKey,", StringComparison.Ordinal)
 			&& validate.Contains("entry.StableRootKey.Length > MaxStableRootKeyChars", StringComparison.Ordinal),
 			"baseline manifest must bound UTF-8 allocation and round-trip each stable key into the immutable manifest identity");
-		True(AppearsBefore(applyBaseline, "ApplyManifest(baseline.EntityManifest)",
+		True(AppearsBefore(applyBaseline, "ReconcileAndApplyManifest",
 			"RestoreDeterministicAllocatorState")
-			&& AppearsBefore(startHost, "ApplyManifest(baseline.EntityManifest)",
+			&& applyBaseline.Contains(
+				"out int runtimeNextNetId", StringComparison.Ordinal)
+			&& applyBaseline.Contains(
+				"_pendingBaselineNextNetId = runtimeNextNetId",
+				StringComparison.Ordinal)
+			&& AppearsBefore(startHost, "ReconcileAndApplyPersistedManifest",
 				"RestoreDeterministicAllocatorState"),
-			"baseline apply must bind existing roots before restoring the new-spawn allocator");
+			"baseline apply must bind existing roots before restoring and publishing the resolved new-spawn allocator high-water");
 	}
 
 	private static void EnsureDeterministicGameplayHandlersDoNotRequireOriginalHost(string root)
@@ -356,13 +361,19 @@ internal static partial class LegacyGameplayAuthorityContractTests
 	private static void EnsureWorldLoadReconnectLifecycleRemainsTerminal(string root)
 	{
 		string ready = Read(root, "Networking/ReadyManager.cs");
+		string client = Read(root, "Networking/GameClient.cs");
 		string reconnect = Read(root, "Networking/GameClient.Reconnect.cs");
 		string phases = Read(root, "Networking/GameClient.WorldLoadPhases.cs");
 		True(ready.Contains("SendReadyStatusPacket(ClientReadyState.Loading)", StringComparison.Ordinal)
 			&& ready.Contains("BeginLoadingApprovalWait", StringComparison.Ordinal)
 			&& ready.Contains("TryRunApprovedWorldLoad", StringComparison.Ordinal)
-			&& ready.Contains("EndLoadingApprovalWait", StringComparison.Ordinal),
-			"world load must retain loading approval through approved local load completion");
+			&& ready.Contains("EndLoadingApprovalWait", StringComparison.Ordinal)
+			&& AppearsBefore(
+				ready, "GameClient.EndLoadingApprovalWait(", "TryRunApprovedWorldLoad(")
+			&& client.Contains("DisconnectForWorldLoad", StringComparison.Ordinal)
+			&& client.Contains(
+				"ShouldCancelPendingWorldLoadOnDisconnect", StringComparison.Ordinal),
+			"approved world loading must close its phase before the explicit non-terminal transport handoff");
 		True(reconnect.Contains("BeginWorldBaselineWait", StringComparison.Ordinal)
 			&& reconnect.Contains("ClientReadyState.Ready", StringComparison.Ordinal)
 			&& reconnect.Contains("OnReadyAccepted", StringComparison.Ordinal)
@@ -370,9 +381,11 @@ internal static partial class LegacyGameplayAuthorityContractTests
 			"reconnect must return to ready acknowledgement before entering the game");
 		True(phases.Contains("CancelWorldLoadPhase", StringComparison.Ordinal)
 			&& phases.Contains("CancelPendingClientWorldLoad", StringComparison.Ordinal)
-			&& phases.Contains("SetState(ClientState.Error)", StringComparison.Ordinal)
+			&& phases.Contains("SetError(message)", StringComparison.Ordinal)
+			&& client.Contains("_lastError = string.IsNullOrWhiteSpace(message)", StringComparison.Ordinal)
+			&& client.Contains("SetState(ClientState.Error)", StringComparison.Ordinal)
 			&& phases.Contains("Disconnect();", StringComparison.Ordinal),
-			"world-load failures must clear pending work and end in terminal disconnect/error state");
+			"world-load failures must clear pending work, retain the exact reason, and end in terminal disconnect/error state");
 	}
 
 	private static void EnsureAllCoroutineOverloadsUseGameplayRootOwnership(string root)

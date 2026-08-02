@@ -157,6 +157,28 @@ internal static class SyncCatalogTests
         {
             public static void Prefix() { }
         }
+        public static class ProviderLoopPatchBootstrap
+        {
+            private static System.Collections.Generic.IEnumerable<MethodInfo>
+                TargetMethods()
+            {
+                yield return AccessTools.Method(
+                    typeof(SyncTarget), nameof(SyncTarget.Receive));
+            }
+            public static void Register(Harmony harmony)
+            {
+                foreach (MethodInfo method in TargetMethods())
+                    harmony.Patch(
+                        method,
+                        prefix: new HarmonyMethod(
+                            typeof(ProviderLoopPatch),
+                            nameof(ProviderLoopPatch.Prefix)));
+            }
+        }
+        public static class ProviderLoopPatch
+        {
+            public static void Prefix() { }
+        }
         public static class SyncTarget
         {
             public static void Receive() { }
@@ -203,6 +225,17 @@ internal static class SyncCatalogTests
             entry.Bootstrap.Contains("DynamicPatch", StringComparison.Ordinal)));
         True(dynamicPatch.Contains("MissingTarget", StringComparison.Ordinal),
             "dynamic Harmony.Patch target was not retained");
+
+        SyncEntry providerLoopPatch = catalog.Entries.Single(entry =>
+            entry.FullyQualifiedSymbol.Contains(
+                "ProviderLoopPatchBootstrap.Register",
+                StringComparison.Ordinal));
+        True(!string.IsNullOrWhiteSpace(
+                providerLoopPatch.ResolvedTargetSignature),
+            "foreach-provided dynamic Harmony.Patch target was not resolved");
+        True(providerLoopPatch.ResolvedTargetSignature.Contains(
+                "SyncTarget.Receive", StringComparison.Ordinal),
+            "foreach-provided dynamic Harmony.Patch resolved the wrong target");
     }
 
     public static void CatalogFindsEventSubscribeAndUnsubscribe()

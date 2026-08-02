@@ -1,0 +1,125 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using ONI_Together.Multiplayer.GameBridge.U59.Abi;
+
+namespace ONI_Together.HeadlessTests;
+
+internal static partial class GenerationOperationalOwnerRuntimeTests
+{
+    private const string SteamManagedDirectory =
+        "/Users/eric/Library/Application Support/Steam/steamapps/common/" +
+        "OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed";
+    private const string ExpectedManifestFingerprint =
+        // Rebound 2026-08-02 after world.incubation.go-to moved off StateMachine.GoTo
+        // (abstract root; the only override shares native code across every generic
+        // instantiation) onto the static IncubationMonitor.IsReadyToHatch predicate.
+        "u59-game-abi-v1:73af9e4cf1c500e24a9fccd57aae5938301ac903962aecdce0627449f7c4a090";
+
+    private static readonly AssemblyExpectation[] ExpectedAssemblies =
+    [
+        new("Assembly-CSharp.dll", U59GameAbiManifest.AssemblyCSharpFullName,
+            "20cdadc4-12bf-48a5-b773-8fca8b598338",
+            U59GameAbiManifest.AssemblyCSharpSha256),
+        new("Assembly-CSharp-firstpass.dll", U59GameAbiManifest.FirstPassFullName,
+            "d1331fd2-ec41-4db9-aebd-95f197063e59",
+            U59GameAbiManifest.FirstPassSha256),
+        new("UnityEngine.CoreModule.dll", U59GameAbiManifest.UnityCoreFullName,
+            "9a777389-c899-4bc1-849d-78eaee164e3d",
+            U59GameAbiManifest.UnityCoreSha256)
+    ];
+
+    private static void InstalledSteamU59AbiResolvesExactly()
+    {
+        Require(Directory.Exists(SteamManagedDirectory),
+            "installed Steam Managed directory is missing: " + SteamManagedDirectory);
+        foreach (AssemblyExpectation expected in ExpectedAssemblies)
+        {
+            string path = Path.Combine(SteamManagedDirectory, expected.FileName);
+            Require(File.Exists(path), "installed Steam assembly is missing: " + path);
+            ManagedAssemblyMetadata metadata = ManagedAssemblyMetadataReader.Read(
+                SteamManagedDirectory, path);
+            Require(metadata.Identity.FullName == expected.FullName,
+                expected.FileName + " identity changed: " + metadata.Identity.FullName);
+            Require(metadata.Mvid == expected.Mvid,
+                expected.FileName + " MVID changed: " + metadata.Mvid);
+            Require(metadata.Sha256 == "sha256:" + expected.Sha256,
+                expected.FileName + " SHA-256 changed: " + metadata.Sha256);
+            Console.WriteLine("INFO steam-abi " + path
+                + " mvid=" + metadata.Mvid + " " + metadata.Sha256);
+        }
+
+        string productionAssembly = typeof(U59GameAbiManifest).Assembly.Location;
+        using var context = new SteamManagedLoadContext(
+            SteamManagedDirectory, AppContext.BaseDirectory);
+        Assembly isolatedProduction = context.LoadFromAssemblyPath(productionAssembly);
+        Type catalogType = isolatedProduction.GetType(
+            "ONI_Together.Multiplayer.GameBridge.U59.Harmony.U59HarmonyTargetCatalog",
+            throwOnError: true)!;
+        object catalog = InvokeIsolated(catalogType.GetMethod(
+            "Create", BindingFlags.Public | BindingFlags.Static)!, null)!;
+        object manifest = ReadIsolated(catalog, "AbiManifest")!;
+        object targets = ReadIsolated(manifest, "Targets")!;
+        object assemblies = ReadIsolated(manifest, "Assemblies")!;
+        string fingerprint = (string)ReadIsolated(manifest, "Fingerprint")!;
+
+        Require((int)ReadIsolated(targets, "Count")! == 117,
+            "installed Steam ABI did not resolve 117/117 targets");
+        Require((int)ReadIsolated(assemblies, "Count")! == 3,
+            "installed Steam ABI did not retain three assembly identities");
+        Require(fingerprint == ExpectedManifestFingerprint,
+            "installed Steam ABI manifest fingerprint changed: " + fingerprint);
+        Console.WriteLine("INFO steam-abi targets=117/117 assemblies=3 fingerprint="
+            + fingerprint);
+    }
+
+    private static object? InvokeIsolated(
+        MethodInfo method, object? target, params object?[] arguments)
+    {
+        try { return method.Invoke(target, arguments); }
+        catch (TargetInvocationException error) when (error.InnerException != null)
+        {
+            throw new InvalidOperationException(
+                "isolated installed-Steam ABI execution failed", error.InnerException);
+        }
+    }
+
+    private static object? ReadIsolated(object target, string property)
+        => target.GetType().GetProperty(property,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            ?.GetValue(target)
+            ?? throw new MissingMemberException(target.GetType().FullName, property);
+
+    private sealed record AssemblyExpectation(
+        string FileName, string FullName, string Mvid, string Sha256);
+
+    private sealed class SteamManagedLoadContext : AssemblyLoadContext, IDisposable
+    {
+        private readonly string _managed;
+        private readonly string _application;
+
+        internal SteamManagedLoadContext(string managed, string application)
+            : base("generation-operational-steam-abi", isCollectible: true)
+        {
+            _managed = managed;
+            _application = application;
+        }
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            if (assemblyName.Name is "mscorlib" or "netstandard"
+                || assemblyName.Name?.StartsWith("System", StringComparison.Ordinal) == true
+                || assemblyName.Name?.StartsWith("Microsoft", StringComparison.Ordinal) == true)
+                return null;
+            string fileName = assemblyName.Name + ".dll";
+            string managedPath = Path.Combine(_managed, fileName);
+            if (File.Exists(managedPath))
+                return LoadFromAssemblyPath(managedPath);
+            string applicationPath = Path.Combine(_application, fileName);
+            return File.Exists(applicationPath)
+                ? LoadFromAssemblyPath(applicationPath)
+                : null;
+        }
+
+        public void Dispose() => Unload();
+    }
+}

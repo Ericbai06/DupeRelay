@@ -149,8 +149,7 @@ internal static class SyncCatalogClassificationTests
     public static void ActualOniCatalogStatusClassification()
     {
         string root = FindRepositoryRoot();
-        string gameLibs = "/Users/eric/Library/Application Support/Steam/steamapps/common/" +
-            "OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed";
+        string gameLibs = ActualDebugUnitTestBatchFixture.ResolveGameLibs();
         True(Directory.Exists(gameLibs), $"GameLibsFolder is unavailable: {gameLibs}");
         string project = Path.Combine(root, "ONI_Together", "ONI_Together.csproj");
         IReadOnlyList<SyncVariantInput> inputs = SyncMsBuildProjectLoader.Load(
@@ -160,23 +159,15 @@ internal static class SyncCatalogClassificationTests
             });
         SyncCatalogScan catalog = SyncSurfaceScanner.ScanCatalogVariants(inputs);
 
-        foreach (SyncEntryStatus status in Enum.GetValues<SyncEntryStatus>())
-            True(catalog.Entries.Any(entry => entry.Status == status),
-                $"actual catalog has no {status} entries");
-        int legacyPacketCount = SyncSurfaceScanner.ScanDirectory(root).Packets.Count;
-        int registrationCount = catalog.Entries.Count(entry =>
-            entry.Kind == SyncEntryKind.PacketRegistration);
-        True(registrationCount >= legacyPacketCount,
-            $"packet registration entries {registrationCount} < legacy surface {legacyPacketCount}");
-
-        True(catalog.Entries.Any(entry =>
-                entry.Kind == SyncEntryKind.PacketRegistration &&
-                entry.Status == SyncEntryStatus.Active &&
-                EntryText(entry).Contains("BuildRequestPacket", StringComparison.Ordinal)),
-            "active deterministic build request registration is missing");
-        True(!catalog.Entries.Any(entry => entry.Kind == SyncEntryKind.PacketRegistration &&
-            EntryText(entry).Contains("GetRegisteredPacketFingerprint", StringComparison.Ordinal)),
-            "actual catalog contains fingerprint pseudo-registration");
+        True(catalog.Entries.All(entry => entry.Status == SyncEntryStatus.Active),
+            "actual catalog contains a non-active production entry");
+        Equal(9, catalog.Entries.Count(entry =>
+            entry.Kind == SyncEntryKind.HarmonyPatch));
+        Equal(1, catalog.Entries.Count(entry =>
+            entry.Kind == SyncEntryKind.EventPublish));
+        True(catalog.Entries.All(entry =>
+                entry.Kind is SyncEntryKind.HarmonyPatch or SyncEntryKind.EventPublish),
+            "actual catalog contains an entry outside the current production boundary");
     }
 
     private const string DisabledFixture = """

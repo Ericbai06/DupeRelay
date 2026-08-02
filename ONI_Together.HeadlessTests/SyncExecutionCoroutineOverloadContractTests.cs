@@ -8,6 +8,7 @@ internal static class SyncExecutionCoroutineOverloadContractTests
 {
     private const string Owner =
         "ONI_Together.Patches.DLC.SpacedOut.ArtifactGameplaySync";
+    private const string IteratorReturn = "System.Collections.IEnumerator";
     private const string SpawnPacket =
         "ONI_Together.Networking.Packets.DLC.SpacedOut.ArtifactSpawnStatePacket";
     private const string PoiPacket =
@@ -41,7 +42,7 @@ internal static class SyncExecutionCoroutineOverloadContractTests
                 new SyncCatalogScan([spawn, poi], []), input.Assembly);
         AssertBound(both, spawnIterator.FullName, SpawnId, PoiId);
         AssertBound(both, poiIterator.FullName, PoiId, SpawnId);
-        InvalidSignatureFailsClosed(input, poi);
+        IncompleteAndUnknownSignaturesFailClosed(input, poi);
     }
 
     private static SyncEntry Entry(
@@ -49,8 +50,7 @@ internal static class SyncExecutionCoroutineOverloadContractTests
         string id,
         string parameter)
     {
-        string signature =
-            $"System.Collections.IEnumerator {Owner}.Retry({parameter})";
+        string signature = RetrySignature(parameter);
         SyncEntry entry = input.Catalog.Entries.Single(item =>
             item.Id == id && item.Kind == SyncEntryKind.Coroutine);
         Equal(signature, entry.ResolvedTargetSignature);
@@ -61,23 +61,32 @@ internal static class SyncExecutionCoroutineOverloadContractTests
         AssemblyDefinition assembly,
         string parameter)
     {
-        MethodDefinition source = Types(assembly)
+        string targetSignature = RetrySignature(parameter);
+        MethodDefinition[] sources = Types(assembly)
             .SelectMany(type => type.Methods)
-            .Single(method => method.DeclaringType.FullName == Owner &&
-                method.Name == "Retry" &&
-                method.ReturnType.FullName == "System.Collections.IEnumerator" &&
-                method.Parameters.Count == 1 &&
-                method.Parameters[0].ParameterType.FullName == parameter);
-        CustomAttribute binding = source.CustomAttributes.Single(attribute =>
+            .Where(method => SourceSignature(method) == targetSignature)
+            .OrderBy(method => method.MetadataToken.ToInt32())
+            .ToArray();
+        if (sources.Length != 1)
+            throw new InvalidOperationException(
+                $"{targetSignature} resolved to {sources.Length} coroutine methods");
+        CustomAttribute[] bindings = sources[0].CustomAttributes.Where(attribute =>
             attribute.AttributeType.FullName ==
-            "System.Runtime.CompilerServices.IteratorStateMachineAttribute");
-        TypeReference iterator = binding.ConstructorArguments.Count == 1 &&
-            binding.ConstructorArguments[0].Value is TypeReference value
-                ? value
-                : throw new InvalidOperationException(
-                    $"Retry({parameter}) lacks exact iterator binding");
-        return Types(assembly).Single(type =>
-            type.FullName == iterator.FullName);
+            "System.Runtime.CompilerServices.IteratorStateMachineAttribute")
+            .ToArray();
+        if (bindings.Length != 1
+            || bindings[0].ConstructorArguments.Count != 1
+            || bindings[0].ConstructorArguments[0].Value is not TypeReference iterator)
+            throw new InvalidOperationException(
+                $"{targetSignature} lacks one exact iterator binding");
+        TypeDefinition[] iterators = Types(assembly)
+            .Where(type => type.FullName == iterator.FullName)
+            .OrderBy(type => type.MetadataToken.ToInt32())
+            .ToArray();
+        if (iterators.Length != 1)
+            throw new InvalidOperationException(
+                $"{targetSignature} resolved to {iterators.Length} iterator types");
+        return iterators[0];
     }
 
     private static SyncExecutionInstrumentedAssembly Instrument(
@@ -138,13 +147,26 @@ internal static class SyncExecutionCoroutineOverloadContractTests
             instruction.Next.Next?.OpCode == OpCodes.Call)
         .Count();
 
-    private static void InvalidSignatureFailsClosed(
+    private static void IncompleteAndUnknownSignaturesFailClosed(
         ActualDebugUnitTestBatchInput input,
         SyncEntry basis)
     {
+        foreach (string signature in new[]
+        {
+            $"{IteratorReturn} {Owner}.Retry()",
+            $"{Owner}.Retry({PoiPacket})",
+            RetrySignature("Missing.Packet"),
+        })
+            InvalidSignatureFailsClosed(input, basis, signature);
+    }
+
+    private static void InvalidSignatureFailsClosed(
+        ActualDebugUnitTestBatchInput input,
+        SyncEntry basis,
+        string signature)
+    {
         SyncEntry invalid = basis with {
-            ResolvedTargetSignature =
-                $"System.Collections.IEnumerator {Owner}.Retry(Missing.Packet)"
+            ResolvedTargetSignature = signature,
         };
         try
         {
@@ -159,6 +181,14 @@ internal static class SyncExecutionCoroutineOverloadContractTests
         throw new InvalidOperationException(
             "invalid coroutine source signature did not fail closed");
     }
+
+    private static string RetrySignature(string parameter) =>
+        $"{IteratorReturn} {Owner}.Retry({parameter})";
+
+    private static string SourceSignature(MethodDefinition method) =>
+        $"{method.ReturnType.FullName} {method.DeclaringType.FullName}." +
+        $"{method.Name}({string.Join(", ", method.Parameters.Select(parameter =>
+            parameter.ParameterType.FullName))})";
 
     private static IEnumerable<TypeDefinition> Types(
         AssemblyDefinition assembly) =>

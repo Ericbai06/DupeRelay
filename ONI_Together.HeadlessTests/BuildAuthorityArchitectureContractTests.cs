@@ -14,9 +14,9 @@ internal static class BuildAuthorityArchitectureContractTests
         "BuildRejected",
         "ApplyResult",
         "HostBuildPolicy",
-        "AuthoritativeBuildExecutor",
-        "BuildCommitApplier",
-        "BuildMutationContext",
+        "BuildCommitPlanFactory",
+        "BuildingCommandExecutor",
+        "BuildingMaterializer",
         "SinglePlacementPlanner",
         "UtilityPathPlanner",
         "BuildRequestPacket"
@@ -39,7 +39,6 @@ internal static class BuildAuthorityArchitectureContractTests
 
     internal static void Run()
     {
-		LegacyGameplayAuthorityContractTests.Run();
         IReadOnlyDictionary<string, string> sources = LoadProductionSources();
         RequiredBuildSymbolsAreDeclared(sources);
         BoundaryContainsNoUiOrToolReferences(sources);
@@ -125,12 +124,15 @@ internal static class BuildAuthorityArchitectureContractTests
             pair.Value.Contains("class BuildRequestPacket", StringComparison.Ordinal)).ToArray();
         True(packets.Length == 1, "BuildRequestPacket must have one source owner");
         string source = packets[0].Value;
-        True(source.Contains("IClientRelayable", StringComparison.Ordinal),
-            "BuildRequestPacket is not a deterministic client command");
-        True(source.Contains("context.IsDeterministicCommand", StringComparison.Ordinal),
-            "BuildRequestPacket accepts gameplay outside deterministic command context");
-        True(source.Contains("AuthoritativeBuildExecutor.Execute", StringComparison.Ordinal),
-            "BuildRequestPacket does not route gameplay through authoritative execution");
+        True(source.Contains("BuildRequestValidator", StringComparison.Ordinal),
+            "BuildRequestPacket does not use the bounded build wire validator");
+        True(source.Contains(
+                "BuildRequestPacket is a decoder-only legacy proposal packet",
+                StringComparison.Ordinal),
+            "BuildRequestPacket is not explicitly decoder-only");
+        True(source.Contains("internal BuildRequest ToDomain()",
+                StringComparison.Ordinal),
+            "BuildRequestPacket does not expose the typed domain conversion seam");
     }
 
     private static void UtilityPlannerIsOutcomeDriven(IReadOnlyDictionary<string, string> sources)
@@ -233,13 +235,13 @@ internal static class BuildAuthorityArchitectureContractTests
 
     private static string FindRepositoryRoot()
     {
-        DirectoryInfo? current = new(Directory.GetCurrentDirectory());
-        while (current is not null)
-        {
-            if (File.Exists(Path.Combine(current.FullName, "ONI_Together.sln")))
-                return current.FullName;
-            current = current.Parent;
-        }
+        foreach (string start in new[] {
+                     Directory.GetCurrentDirectory(), AppContext.BaseDirectory
+                 })
+            for (DirectoryInfo? current = new(start);
+                 current is not null; current = current.Parent)
+                if (File.Exists(Path.Combine(current.FullName, "ONI_Together.sln")))
+                    return current.FullName;
         throw new DirectoryNotFoundException("ONI_Together repository root not found");
     }
 

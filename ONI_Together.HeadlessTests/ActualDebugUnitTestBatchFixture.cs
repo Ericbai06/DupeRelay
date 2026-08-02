@@ -52,7 +52,7 @@ internal static class ActualDebugUnitTestBatchFixture
             GameLibsDirectory: gameLibs);
     }
 
-    private static string ResolveGameLibs(string? overridePath) =>
+    internal static string ResolveGameLibs(string? overridePath = null) =>
         overridePath ?? Environment.GetEnvironmentVariable("ONI_GAME_LIBS") ??
         Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.UserProfile),
@@ -240,11 +240,14 @@ internal static class ActualDebugUnitTestBatchFixture
 
     internal static string RepositoryRoot()
     {
-        for (DirectoryInfo? directory = new(Directory.GetCurrentDirectory());
-             directory is not null; directory = directory.Parent)
-            if (Directory.Exists(Path.Combine(directory.FullName, "Shared")) &&
-                Directory.Exists(Path.Combine(directory.FullName, "ONI_Together")))
-                return directory.FullName;
+        foreach (string start in new[] {
+                     Directory.GetCurrentDirectory(), AppContext.BaseDirectory
+                 })
+            for (DirectoryInfo? directory = new(start);
+                 directory is not null; directory = directory.Parent)
+                if (Directory.Exists(Path.Combine(directory.FullName, "Shared")) &&
+                    Directory.Exists(Path.Combine(directory.FullName, "ONI_Together")))
+                    return directory.FullName;
         throw new InvalidOperationException("repository root was not found");
     }
 

@@ -12,7 +12,7 @@ internal sealed record CatalogHarmonyTarget(
     public bool HasSignature => !string.IsNullOrWhiteSpace(Signature);
 }
 
-internal static class CatalogHarmonyTargetResolver
+internal static partial class CatalogHarmonyTargetResolver
 {
     public static CatalogHarmonyTarget ResolveAttributes(
         SemanticModel model,
@@ -145,13 +145,23 @@ internal static class CatalogHarmonyTargetResolver
             return ResolveInvocation(model, invocation, visited, depth + 1);
         ISymbol? symbol = model.GetSymbolInfo(expression).Symbol;
         SyntaxReference? declaration = symbol?.DeclaringSyntaxReferences.FirstOrDefault();
-        if (declaration?.GetSyntax() is VariableDeclaratorSyntax variable &&
+        SyntaxNode? syntax = declaration?.GetSyntax();
+        if (syntax is VariableDeclaratorSyntax variable &&
             variable.Initializer?.Value is ExpressionSyntax initializer)
         {
             SemanticModel declarationModel = model.Compilation.GetSemanticModel(
                 initializer.SyntaxTree);
             return ResolveExpression(declarationModel, initializer, visited, depth + 1);
         }
+        if (syntax is ForEachStatementSyntax loop)
+        {
+            SemanticModel declarationModel = model.Compilation.GetSemanticModel(
+                loop.Expression.SyntaxTree);
+            return ResolveExpression(
+                declarationModel, loop.Expression, visited, depth + 1);
+        }
+        if (symbol is IParameterSymbol parameter)
+            return ResolveParameter(model, parameter, visited, depth + 1);
         return CatalogHarmonyTarget.Empty;
     }
 
@@ -164,6 +174,9 @@ internal static class CatalogHarmonyTargetResolver
         IMethodSymbol? method = CatalogSymbolHelpers.InvocationMethod(model, invocation);
         if (method is null)
             return CatalogHarmonyTarget.Empty;
+        if (method.Name == "Get" &&
+            method.ContainingType.Name == "U59HarmonyTargetCatalog")
+            return ResolveCatalogTarget(model, invocation);
         if (method.ContainingType.Name == "AccessTools")
             return ResolveAccessTools(model, invocation, method.Name);
         if (method.ContainingType.Name == "Type" &&

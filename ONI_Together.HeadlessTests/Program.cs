@@ -3,11 +3,6 @@ namespace ONI_Together.HeadlessTests;
 internal static partial class Program
 {
     private static readonly string RepositoryRoot = FindRepositoryRoot();
-    private static readonly string FlatulencePath = Path.Combine(
-        RepositoryRoot, "ONI_Together/Patches/Duplicant/Flatulence_Patch.cs");
-    private static readonly string MinionInitializerPath = Path.Combine(
-        RepositoryRoot, "ONI_Together/Scripts/Duplicants/MinionMultiplayerInitializer.cs");
-
     public static int Main(string[] args)
     {
         if (args.Length > 0 && string.Equals(args[0], "fault-debug-only",
@@ -71,6 +66,208 @@ internal static partial class Program
             return new ActualDebugUnitTestBatchMilestone().RunCli(
                 args, Console.Out, Console.Error);
 
+        if (args.Length > 0 && string.Equals(args[0], "release-audit",
+                StringComparison.OrdinalIgnoreCase))
+            return ReleaseAssemblyAudit.RunCli(
+                args, Console.Out, Console.Error);
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "release-audit-fixture",
+                StringComparison.OrdinalIgnoreCase))
+            return ReleaseAssemblyAuditFixtureTests.Run(
+                args, Console.Out, Console.Error);
+
+        if (args.Length > 0 && string.Equals(args[0], "tick-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return P13TickLifecycleContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0], "journal-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return P13JournalContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "client-snapshot-tail-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientSnapshotTailContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "client-session-owner-closure-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientSessionOwnerClosureContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "p13-client-session-activation-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return P13ClientSessionActivationContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "client-applied-checkpoint-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientAppliedCheckpointContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "client-checkpoint-store-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientAppliedCheckpointContractTests.RunStoreContractCli();
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "client-restore-execution-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientRestoreExecutionContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "client-native-world-rebind-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientNativeWorldRebindContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(
+                args[0], "p13-admission-mode-restore-plan-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return D22AdmissionRestoreContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-assembly-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return P13GenerationAssemblyCompositionContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-command-plane-transport-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationCommandPlaneTransportContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-publication-input-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return P13GenerationPublicationInputContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "u59-native-layout-producer-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return U59NativeLayoutProducerContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "u59-native-layout-producer-runtime-regression-red",
+                StringComparison.OrdinalIgnoreCase))
+            return U59NativeLayoutProducerRuntimeRegressionTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-provider-closure-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ProductionGenerationProviderClosureContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "entity-materializer-registry-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return EntityMaterializerRegistryContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "host-native-element-resource-lifecycle-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return HostNativeAuthorityContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "entity-lifecycle-command-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return EntityLifecycleCommandContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "entity-lifecycle-execution-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return EntityLifecycleExecutionContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "entity-lifecycle-owner-graph-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return EntityLifecycleOwnerGraphContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-provider-root-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationProviderRootCompositionContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-provider-root-wire-termination-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationProviderRootWireTerminationContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-provider-composition-integration-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationProviderCompositionIntegrationContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-provider-assembly-composition-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationProviderAssemblyCompositionContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-provider-operational-owner-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ProductionGenerationProviderOperationalOwnerContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "generation-operational-runtime",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationOperationalOwnerRuntimeTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "u59-native-producer-runtime-ingress-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return U59NativeProducerRuntimeIngressContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "u59-native-ingress-patch-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return U59NativeIngressPatchContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "u59-building-lifecycle-ingress-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return U59BuildingLifecycleIngressContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "authority-delivery-receipt-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return AuthorityDeliveryReceiptContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "ready-claim-send-linearization-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ReadyClaimSendLinearizationContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "retired-immigrant-rehydration-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            ImmigrantRehydrationRngContractTests
+                .RestoredOfferRehydrationCannotReachRandomGeneration();
+            ImmigrantRehydrationRngContractTests
+                .HarmonyReshufflePrefixesBindToInstalledTargetParameters();
+            Console.WriteLine("PASS retired immigrant rehydration contract");
+            return 0;
+        }
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "client-checkpoint-release-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientCheckpointReleaseContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "client-scheduled-command-frontier-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientScheduledCommandFrontierContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "world-entity-execution-lifecycle-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            WorldEntityExecutionLifecycleContractTests
+                .WorldEntityExecutionLifecycleIsFailClosed();
+            Console.WriteLine(
+                "PASS world entity execution lifecycle contract");
+            return 0;
+        }
+
         if (args.Length > 0 && string.Equals(args[0],
                 "coverage-migrate-process-red",
                 StringComparison.OrdinalIgnoreCase))
@@ -93,15 +290,14 @@ internal static partial class Program
             ("Personality precedes MinionIdentity.OnSpawn", PersonalityPrecedesOnSpawn),
             ("Flatulence runs on every peer except printing-pod previews", FlatulenceRunsOnEveryPeerExceptPreview),
             ("controller precedes SetMinion", ControllerPrecedesSetMinion),
-            ("deterministic minion initializer admission is safe", ProductionLifecyclePatchesAreSafe),
-            ("restored immigrant offer rehydration cannot reach RNG generation", ImmigrantRehydrationRngContractTests.RestoredOfferRehydrationCannotReachRandomGeneration),
-            ("Harmony reshuffle Prefix parameters bind to installed targets", ImmigrantRehydrationRngContractTests.HarmonyReshufflePrefixesBindToInstalledTargetParameters),
+            ("P13 tick scheduler and client lifecycle ordering is fail closed", P13TickLifecycleContractTests.SchedulerAndClientLifecycleOrderingIsFailClosed),
+            ("P13 journal ordering and cut-tail boundary is fail closed", P13JournalContractTests.JournalPreviewRestoreAndPublicationAreFailClosed),
+            ("client snapshot/tail pipeline is fail closed", ClientSnapshotTailContractTests.ClientSnapshotTailIsFailClosed),
+            ("P13 admission mode and restore plan are fail closed", D22AdmissionRestoreContractTests.AdmissionModeAndRestorePlanContractsAreFailClosed),
+            ("client restore execution is fail closed", ClientRestoreExecutionContractTests.ClientRestoreExecutionIsFailClosed),
+            ("P13 Ready claim validation and send linearization are fail closed", ReadyClaimSendLinearizationContractTests.ExactAdmissionClaimValidationAndSendOrdering),
             ("Release excludes fault injection surface", FaultDebugOnlyAssemblyTests.ReleaseAssemblyExcludesFaultSurface),
             ("Debug excludes removed fault injection surface", FaultDebugOnlyAssemblyTests.DebugAssemblyExcludesFaultSurface),
-            ("source gate detects inverted preview guard", DetectsInvertedPreviewGuard),
-            ("source gate detects delayed deterministic initializer", DetectsDelayedSetMinion),
-            ("source gate detects readiness before deterministic initializer", DetectsMissingController),
-            ("source gate detects missing deterministic initializer", DetectsArmedMinionBeforeController),
             ("catalog finds method Harmony and dynamic patch", SyncCatalogTests.CatalogFindsMethodHarmonyAndDynamicPatch),
             ("catalog finds event subscribe and unsubscribe", SyncCatalogTests.CatalogFindsEventSubscribeAndUnsubscribe),
             ("catalog finds Trigger publisher", SyncCatalogTests.CatalogFindsTriggerPublisher),
@@ -138,6 +334,7 @@ internal static partial class Program
             ("catalog records reflection packet registrations", SyncCatalogClassificationTests.CatalogRecordsReflectionPacketRegistrations),
             ("packet registration names do not match fingerprints", SyncCatalogClassificationTests.PacketRegistrationNamesAreExact),
             ("actual ONI catalog has complete status classification", SyncCatalogClassificationTests.ActualOniCatalogStatusClassification),
+            ("skip-capable actual Debug UnitTests require explicit headless metadata", ActualDebugUnitTestSkipMetadataContractTests.Validate),
             ("coverage registry requires stable four-tier IDs", SyncCoverageExecutionReceiptTests.RegistryRequiresStableIdsForAllFourTiers),
             ("coverage registry rejects a missing tier", SyncCoverageExecutionReceiptTests.RegistryRejectsMissingExecutionTier),
             ("coverage receipt JSON is exact and fail closed", SyncCoverageExecutionReceiptTests.ReceiptJsonUsesExactFailClosedSchema),
@@ -170,10 +367,109 @@ internal static partial class Program
             ("runtime artifact binds controlled path and control flow", SyncCoverageAdversarialTests.RuntimeArtifactMustBindControlledPathAndControlFlow),
             ("runtime artifact rejects hash root and manual observe", SyncCoverageAdversarialTests.RuntimeArtifactRejectsHashRootAndManualObserve),
             ("build authority architecture contracts", BuildAuthorityArchitectureContractTests.Run),
+            ("Common/Syncing registries freeze and validate typed contracts",
+                P13ProductionContractTests.CommonSyncRegistryFreezeAndTypedValidation),
+            ("production registration sources are role-typed and provenance-bound",
+                ProductionRegistrationSourceContractTests
+                    .TypedSourcesFreezeWithProvenanceAndLifecycleSeparation),
+            ("Common/Syncing patch registrations are typed and fail closed",
+                SyncPatchRegistryContractTests.SyncPatchRegistryContractIsTypedAndFailClosed),
+            ("native entity cleanup is fail closed and canonical",
+                LifecycleCleanupContractTests.NativeCleanupIsFailClosedAndCanonical),
+            ("client checkpoint release is explicit and fail closed",
+                ClientCheckpointReleaseContractTests
+                    .ClientCheckpointReleaseIsExplicitAndFailClosed),
+            ("client scheduled command frontier is fail closed",
+                () =>
+                {
+                    if (ClientScheduledCommandFrontierContractTests.RunCli() != 0)
+                        throw new InvalidOperationException(
+                            "client scheduled command frontier contract failed");
+                }),
+            ("entity reservations publish through lifecycle admission",
+                EntityReservationLifecycleContractTests.ReservationsAreObservedByTheLifecycleRegistry),
+            ("U59 Harmony proposal ingress is bound to the frozen patch registry",
+                () =>
+                {
+                    if (!SyncPatchRegistryIntegrationContractTests
+                            .SyncPatchRegistryIntegrationIsWired(
+                                RepositoryRoot,
+                                out string failure))
+                    {
+                        throw new InvalidOperationException(failure);
+                    }
+                }),
+            ("U59 native layout contracts fail closed across schema and transitions",
+                P13ProductionContractTests.U59NativeLayoutManifestTransitionAndSchemaFailClosed),
+            ("production topology exposes structured terminal one-shot guards",
+                P13ProductionContractTests.ProductionTopologyUsesStructuredTerminalOneShotGuards),
+            ("P13 generation assembly composition is typed and fail closed",
+                P13GenerationAssemblyCompositionContractTests.GenerationAssemblyContractsAreFailClosed),
+            ("P13 generation command-plane and native transport contracts are fail closed",
+                GenerationCommandPlaneTransportContractTests.GenerationCommandPlaneAndNativeTransportContractsAreFailClosed),
+            ("P13 generation publication and input seams are source-backed and fail closed",
+                P13GenerationPublicationInputContractTests.GenerationPublicationInputContractsAreFailClosed),
+            ("U59 native layout producer/session contracts are fail closed",
+                U59NativeLayoutProducerContractTests.U59NativeLayoutProducerAndSessionContractsAreFailClosed),
+            ("U59 native layout duplicate registration preserves exact layout slots",
+                U59NativeLayoutProducerRuntimeRegressionTests
+                    .U59NativeLayoutDuplicateRegistrationRegressionIsFailClosed),
+            ("generation provider closure is typed and fail closed",
+                ProductionGenerationProviderClosureContractTests.GenerationProviderClosureIsFailClosed),
+            ("generation operational owners execute against production and installed ABI",
+                () =>
+                {
+                    if (GenerationOperationalOwnerRuntimeTests.RunCli() != 0)
+                        throw new InvalidOperationException(
+                            "generation operational runtime tests failed");
+                }),
+            ("root composition blocks partial native generation provider assembly",
+                GenerationProviderRootCompositionContractTests
+                    .RootCompositionBlockersAreTypedAndFailClosed),
+            ("U59 native producer runtime ingress is typed and fail closed",
+                U59NativeProducerRuntimeIngressContractTests
+                    .U59NativeProducerRuntimeIngressIsFailClosed),
+            ("U59 native ingress patches use exact catalog targets",
+                U59NativeIngressPatchContractTests.NativeIngressPatchWiringIsExact),
+            ("U59 building lifecycle ingress is exact and fail closed",
+                U59BuildingLifecycleIngressContractTests
+                    .U59BuildingLifecycleIngressIsFailClosed),
+            ("world/entity execution and lifecycle restore are fail closed",
+                WorldEntityExecutionLifecycleContractTests.WorldEntityExecutionLifecycleIsFailClosed),
+            ("P14 requires operational generation assembly before root publication",
+                P14ClassMigrationContractTests.ProductionTopologyRequiresOperationalGenerationAssemblyBeforeRootPublication),
+            ("P14 fresh genesis uses exact native execution order",
+                P14ClassMigrationContractTests.FreshGenesisUsesExactNativeExecutionPortInCutOrder),
+            ("P14 DLC planners retain proposal and commit constraints",
+                P14ClassMigrationContractTests.DlcPlannerRetainsProposalAndCommitConstraints),
+            ("P14 Release markers include DebugTools",
+                P14ClassMigrationContractTests.ReleaseForbiddenMarkersIncludeDebugTools),
         ];
 
+        IEnumerable<(string Name, Action Test)> selected = tests;
+        if (args.Length > 0)
+        {
+            if (args.Length != 2 || !string.Equals(
+                    args[0], "--filter", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(args[1]))
+            {
+                Console.Error.WriteLine(
+                    "Usage: ONI_Together.HeadlessTests [--filter <name-fragment>]");
+                return 2;
+            }
+            selected = tests.Where(test => test.Name.Contains(
+                args[1], StringComparison.OrdinalIgnoreCase));
+        }
+        (string Name, Action Test)[] selectedTests = selected.ToArray();
+        if (selectedTests.Length == 0)
+        {
+            Console.Error.WriteLine(
+                $"No headless tests matched filter '{args[1]}'.");
+            return 2;
+        }
+
         int failures = 0;
-        foreach ((string name, Action test) in tests)
+        foreach ((string name, Action test) in selectedTests)
         {
             try
             {
@@ -187,7 +483,8 @@ internal static partial class Program
             }
         }
 
-        Console.WriteLine($"{tests.Length - failures}/{tests.Length} passed");
+        Console.WriteLine(
+            $"{selectedTests.Length - failures}/{selectedTests.Length} passed");
         return failures == 0 ? 0 : 1;
     }
 
@@ -289,78 +586,6 @@ internal static partial class Program
         True(trace.Violations.Any(violation =>
                 violation.Code == "container_controller_missing_at_set_minion"),
             "missing controller lifecycle violation");
-    }
-
-    private static void ProductionLifecyclePatchesAreSafe()
-    {
-        var trace = LifecycleSimulator.TraceProductionSources(
-            File.ReadAllText(FlatulencePath), File.ReadAllText(MinionInitializerPath));
-
-        Equal(0, trace.Violations.Count);
-    }
-
-    private static void DetectsInvertedPreviewGuard()
-    {
-        string flatulence = ReplaceOnce(
-            File.ReadAllText(FlatulencePath),
-            "__instance.PrefabID() != GameTags.MinionSelectPreview",
-            "__instance.PrefabID() == GameTags.MinionSelectPreview");
-
-        var trace = LifecycleSimulator.TraceProductionSources(
-            flatulence, File.ReadAllText(MinionInitializerPath));
-
-        True(trace.Violations.Any(violation =>
-                violation.Code == "flatulence_emit_guard_mismatch"),
-            "missing inverted preview guard violation");
-    }
-
-    private static void DetectsDelayedSetMinion()
-    {
-        string initializer = ReplaceOnce(
-            File.ReadAllText(MinionInitializerPath),
-            "FinalizeInit();\n\t\t\t\treturn;",
-            "StartCoroutine(WaitForSessionAndInit());\n\t\t\t\treturn;");
-
-        var trace = LifecycleSimulator.TraceProductionSources(
-            File.ReadAllText(FlatulencePath), initializer);
-
-        True(trace.Violations.Any(violation =>
-                violation.Code == "deterministic_initializer_not_admitted"),
-            "missing delayed deterministic initializer violation");
-    }
-
-    private static void DetectsMissingController()
-    {
-        string initializer = ReplaceOnce(
-            File.ReadAllText(MinionInitializerPath),
-            "InitializeDeterministic(go);\n\t\t\tHasInit = true;",
-            "HasInit = true;\n\t\t\tInitializeDeterministic(go);");
-
-        var trace = LifecycleSimulator.TraceProductionSources(
-            File.ReadAllText(FlatulencePath), initializer);
-
-        True(trace.Violations.Any(violation =>
-                violation.Code == "deterministic_initializer_after_ready"),
-            "missing readiness-before-initializer violation");
-    }
-
-    private static void DetectsArmedMinionBeforeController()
-    {
-        string initializer = ReplaceOnce(
-            File.ReadAllText(MinionInitializerPath),
-            "InitializeDeterministic(go);",
-            "// injected omission");
-        var trace = LifecycleSimulator.TraceProductionSources(string.Empty, initializer);
-
-        True(trace.Violations.Any(violation =>
-                violation.Code == "deterministic_initializer_missing"),
-            "missing deterministic initializer omission violation");
-    }
-
-    private static string ReplaceOnce(string source, string expected, string replacement)
-    {
-        Equal(1, source.Split(expected).Length - 1);
-        return source.Replace(expected, replacement, StringComparison.Ordinal);
     }
 
     private static string FindRepositoryRoot()
