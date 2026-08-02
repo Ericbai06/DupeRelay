@@ -99,13 +99,13 @@ internal static class U59NativeLayoutProducerContractTests
             .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText
                 == "ObserveBucketRegistration");
-        RequireInvocation(observation, "Capture");
+        RequireInvocation(observation, "TryCapture");
         RequireInvocation(observation, "RequireActiveGeneration");
         RequireInvocation(observation, "RequireRegisteredTarget");
         RequireInvocationAny(observation,
             "CreateBucketContext", "CreateBucketRegistration");
         RequireInvocationOrder(observation,
-            "Capture",
+            "TryCapture",
             "RequireActiveGeneration",
             "RequireRegisteredTarget");
         RequireInvocation(observation, "RecordBucketRegistration");

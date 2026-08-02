@@ -27,6 +27,8 @@ namespace ONI_Together.Multiplayer.GameBridge.U59.Simulation
         private readonly U59NativeLayoutProductionSession _session;
         private readonly FieldInfo _bucketGroups;
         private readonly FieldInfo _simBucketGroups;
+        private readonly FieldInfo _renderBucketGroups;
+        private readonly FieldInfo _renderEveryTickBucketGroups;
         private readonly FieldInfo _bucketFrames;
         private readonly FieldInfo _bucketFrame;
         private readonly FieldInfo _bucketName;
@@ -37,6 +39,10 @@ namespace ONI_Together.Multiplayer.GameBridge.U59.Simulation
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _bucketGroups = RequireField(typeof(StateMachineUpdater), "bucketGroups");
             _simBucketGroups = RequireField(typeof(StateMachineUpdater), "simBucketGroups");
+            _renderBucketGroups = RequireField(
+                typeof(StateMachineUpdater), "renderBucketGroups");
+            _renderEveryTickBucketGroups = RequireField(
+                typeof(StateMachineUpdater), "renderEveryTickBucketGroups");
             _bucketFrames = RequireField(
                 typeof(StateMachineUpdater.BucketGroup), "bucketFrames");
             _bucketFrame = RequireField(
@@ -56,7 +62,14 @@ namespace ONI_Together.Multiplayer.GameBridge.U59.Simulation
         {
             try
             {
-                BucketRegistrationFacts facts = Capture(updater, rate, bucket);
+                // SimAndRenderScheduler drives sim and render updaters through the
+                // same AddBucket call. Render buckets are presentation state and are
+                // excluded from the canonical layout by design, so they are skipped
+                // rather than faulted; only a group belonging to no known array is a
+                // real ABI fault.
+                if (!TryCapture(updater, rate, bucket,
+                        out BucketRegistrationFacts facts))
+                    return;
                 _session.RequireActiveGeneration();
                 _session.RequireRegisteredTarget(
                     target, U59NativeLayoutObservationKind.BucketRegistration);
@@ -94,15 +107,20 @@ namespace ONI_Together.Multiplayer.GameBridge.U59.Simulation
                 failure ?? throw new ArgumentNullException(nameof(failure)));
         }
 
-        private BucketRegistrationFacts Capture(
+        private bool TryCapture(
             StateMachineUpdater updater,
             UpdateRate rate,
-            StateMachineUpdater.BaseUpdateBucket bucket)
+            StateMachineUpdater.BaseUpdateBucket bucket,
+            out BucketRegistrationFacts facts)
         {
+            facts = null;
             if (updater == null) throw new ArgumentNullException(nameof(updater));
             if (bucket == null) throw new ArgumentNullException(nameof(bucket));
             if (!(_bucketGroups.GetValue(updater) is IList allGroups)
-                || !(_simBucketGroups.GetValue(updater) is IList simGroups))
+                || !(_simBucketGroups.GetValue(updater) is IList simGroups)
+                || !(_renderBucketGroups.GetValue(updater) is IList renderGroups)
+                || !(_renderEveryTickBucketGroups.GetValue(updater)
+                    is IList renderEveryTickGroups))
                 throw new InvalidOperationException(
                     "U59 state-machine bucket group ABI is unavailable.");
             int rateIndex = (int)rate;
@@ -111,10 +129,18 @@ namespace ONI_Together.Multiplayer.GameBridge.U59.Simulation
                     "U59 state-machine update rate has no bucket group.");
             object group = allGroups[rateIndex];
             int groupIndex = IndexOfReference(simGroups, group);
-            if (groupIndex < 0
-                || !(_bucketFrames.GetValue(group) is IList frames))
+            if (groupIndex < 0)
+            {
+                if (IndexOfReference(renderGroups, group) >= 0
+                    || IndexOfReference(renderEveryTickGroups, group) >= 0)
+                    return false;
                 throw new InvalidOperationException(
-                    "U59 render or unknown bucket groups cannot enter canonical layout.");
+                    "U59 bucket group belongs to no known state-machine group array "
+                    + "and cannot be classified for canonical layout.");
+            }
+            if (!(_bucketFrames.GetValue(group) is IList frames))
+                throw new InvalidOperationException(
+                    "U59 simulation bucket group exposes no frame layout.");
             int frame = Convert.ToInt32(_bucketFrame.GetValue(bucket));
             if (frame < 0 || frame >= frames.Count || !(frames[frame] is IList frameItems))
                 throw new InvalidOperationException(
@@ -124,8 +150,9 @@ namespace ONI_Together.Multiplayer.GameBridge.U59.Simulation
             if (frameLocalSlot < 0 || string.IsNullOrWhiteSpace(name))
                 throw new InvalidOperationException(
                     "U59 bucket registration identity is unavailable.");
-            return new BucketRegistrationFacts(
+            facts = new BucketRegistrationFacts(
                 name, groupIndex, frame, frameLocalSlot);
+            return true;
         }
 
         private static int IndexOfReference(IList values, object target)
