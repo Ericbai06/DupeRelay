@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Tools.Build;
 using ONI_Together.Patches.ToolPatches.Build;
@@ -15,16 +17,27 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			var direct = new DispatchContext(41, false);
 			var verified = direct.AsVerifiedHostBroadcast();
-			var host = new DispatchContext(1, true);
-			if (new BuildRequestPacket() is not IClientRelayable
-			    || BuildRequestPacket.ShouldAccept(direct, true)
-			    || BuildRequestPacket.ShouldAccept(verified, false)
-			    || !BuildRequestPacket.ShouldAccept(verified, true)
-			    || !AuthoritativeBuildExecutor.Execute(
-				    null, new HostBuildPolicy(false), out _, out BuildRejected invalid)
-			    || invalid?.Reason != BuildRejectionReason.InvalidRequest)
-				return UnitTestResult.Fail("Build authority gate is incorrect");
-			return UnitTestResult.Pass("Only verified deterministic build requests reach the host executor");
+			FieldInfo simulating = typeof(DeterministicSimulation).GetField(
+				"_simulating", BindingFlags.Static | BindingFlags.NonPublic);
+			bool originalSimulating = (bool)simulating.GetValue(null);
+			try
+			{
+				simulating.SetValue(null, true);
+				if (new BuildRequestPacket() is not IClientRelayable
+				    || BuildRequestPacket.ShouldAccept(direct, true)
+				    || BuildRequestPacket.ShouldAccept(verified, false)
+				    || !BuildRequestPacket.ShouldAccept(verified, true)
+				    || AuthoritativeBuildExecutor.Execute(
+					    null, new HostBuildPolicy(false), out _, out BuildRejected invalid)
+				    || invalid?.Reason != BuildRejectionReason.InvalidRequest)
+					return UnitTestResult.Fail("Build authority gate is incorrect");
+				return UnitTestResult.Pass(
+					"Only verified deterministic build requests reach the host executor");
+			}
+			finally
+			{
+				simulating.SetValue(null, originalSimulating);
+			}
 		}
 
 		[UnitTest(name: "Build request preserves deterministic intent", category: "Sync")]

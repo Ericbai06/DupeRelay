@@ -1,5 +1,9 @@
 #if DEBUG
+using HarmonyLib;
 using ONI_Together.Misc;
+using ONI_Together.Networking;
+using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 
 namespace ONI_Together.DebugTools.UnitTests
 {
@@ -45,6 +49,36 @@ namespace ONI_Together.DebugTools.UnitTests
 			       && keepsDesired && keepsNewer
 				? UnitTestResult.Pass("Only supported unassigned or obsolete items are removed")
 				: UnitTestResult.Fail("Snapshot removal crossed the supported-item boundary");
+		}
+
+		[UnitTest(
+			name: "Storage snapshot observation cannot allocate identities",
+			category: "Networking")]
+		public static UnitTestResult ObservationAndAuthorityResolutionAreSeparated()
+		{
+			var observe = AccessTools.Method(
+				typeof(StorageSnapshotSync),
+				nameof(StorageSnapshotSync.CollectSnapshotItemsForObservation));
+			var prepare = AccessTools.Method(
+				typeof(StorageSnapshotSync),
+				nameof(StorageSnapshotSync.CollectSnapshotItemsForAuthority));
+			var register = AccessTools.Method(
+				typeof(NetworkIdentity), nameof(NetworkIdentity.RegisterIdentity));
+			var reconcile = AccessTools.Method(
+				typeof(DeterministicEntityRegistry),
+				nameof(DeterministicEntityRegistry.ReconcileAll));
+			bool observationPure =
+				!ReflectionExecutionGraph.Reaches(observe, register)
+				&& !ReflectionExecutionGraph.Reaches(observe, reconcile);
+			bool authorityOwnsRegistration =
+				ReflectionExecutionGraph.Reaches(prepare, register);
+			return observationPure && authorityOwnsRegistration
+				? UnitTestResult.Pass(
+					"Storage hashing and verification use existing identities while authority preparation owns registration")
+				: UnitTestResult.Fail(
+					$"Storage identity resolution boundary drifted: "
+					+ $"observationPure={observationPure}, "
+					+ $"authorityRegisters={authorityOwnsRegistration}");
 		}
 	}
 }

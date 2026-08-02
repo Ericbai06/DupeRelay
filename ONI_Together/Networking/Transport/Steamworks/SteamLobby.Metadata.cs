@@ -1,4 +1,4 @@
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using ONI_Together.Misc;
 using ONI_Together.UI;
 using Steamworks;
@@ -51,8 +51,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 
 		private static void OnLobbyJoinRequested(GameLobbyJoinRequested_t request)
 		{
-			DebugConsole.Log($"[SteamLobby] Joining lobby invited by {request.m_steamIDFriend}");
-			NetworkConfig.UpdateTransport(NetworkConfig.NetworkTransport.STEAMWORKS);
+			ProductionLog.Log($"[SteamLobby] Joining lobby invited by {request.m_steamIDFriend}");
 			RequestLobbyMetadata(request.m_steamIDLobby, HandleInvitedLobbyMetadata);
 		}
 
@@ -60,7 +59,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
 		{
 			if (!success || !TryGetLobbyPasswordRequirement(lobbyId, out bool requiresPassword))
 			{
-				DebugConsole.LogWarning($"[SteamLobby] Could not read access metadata for lobby {lobbyId}");
+				ProductionLog.LogWarning($"[SteamLobby] Could not read access metadata for lobby {lobbyId}");
 				return;
 			}
 

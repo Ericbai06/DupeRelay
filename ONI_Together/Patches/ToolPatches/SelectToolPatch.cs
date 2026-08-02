@@ -1,6 +1,5 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
+using ONI_Together.Diagnostics;
 using ONI_Together.Networking.Components;
 using Shared.Profiling;
 using UnityEngine;
@@ -27,14 +26,11 @@ namespace ONI_Together.Patches.ToolPatches
 			Texture2D cursor = Assets.GetTexture("cursor_arrow") as Texture2D;
 			if (cursor == null)
 			{
-				DebugConsole.LogWarning("[ONI_Together] Default cursor_arrow texture not found.");
+				ProductionLog.LogWarning("Default cursor_arrow texture not found.");
 				return;
 			}
 
-			// Use the multiplayer session cursor color or fallback to white
-			Color tint = MultiplayerSession.InSession
-					? CursorManager.Instance?.color ?? Color.white
-					: Color.white;
+			Color tint = CursorManager.Instance?.color ?? Color.white;
 
 			Texture2D tinted = TintTexture(cursor, tint);
 			Cursor.SetCursor(tinted, Vector2.zero, CursorMode.Auto);

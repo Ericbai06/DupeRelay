@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using System.IO;
 using System.Reflection;
 using Shared.Profiling;
@@ -17,7 +17,7 @@ namespace ONI_Together.Misc
 			{
 				if (stream == null)
 				{
-					DebugConsole.LogError($"Embedded resource not found: {resourceName}");
+					ProductionLog.LogError($"Embedded resource not found: {resourceName}");
 					return null;
 				}
 
@@ -51,7 +51,7 @@ namespace ONI_Together.Misc
 			{
 				if (stream == null)
 				{
-					DebugConsole.LogError($"Embedded resource not found: {resourceName}");
+					ProductionLog.LogError($"Embedded resource not found: {resourceName}");
 					return null;
 				}
 
@@ -61,7 +61,7 @@ namespace ONI_Together.Misc
 				AssetBundle bundle = AssetBundle.LoadFromMemory(buffer);
 				if (bundle == null)
 				{
-					DebugConsole.LogError($"Failed to load AssetBundle from resource: {resourceName}");
+					ProductionLog.LogError($"Failed to load AssetBundle from resource: {resourceName}");
 				}
 				return bundle;
 			}
@@ -73,17 +73,17 @@ namespace ONI_Together.Misc
 
 			if(!MultiplayerMod.LoadedBundles.TryGetValue(bundleKey, out var bundle))
 			{
-                DebugConsole.LogError($"LoadFromBundle: AssetBundle with key '{bundleKey}' is not loaded!");
+                ProductionLog.LogError($"LoadFromBundle: AssetBundle with key '{bundleKey}' is not loaded!");
 				return null;
             }
 
 			T asset = bundle.LoadAsset<T>(resourceName);
 			if (asset == null)
 			{
-                DebugConsole.LogError($"LoadFromBundle: Asset '{resourceName}' not found in bundle '{bundleKey}'!");
+                ProductionLog.LogError($"LoadFromBundle: Asset '{resourceName}' not found in bundle '{bundleKey}'!");
             } else
 			{
-                DebugConsole.Log($"LoadShaderFromBundle: Successfully loaded asset '{resourceName}' from bundle '{bundleKey}'.");
+                ProductionLog.Log($"LoadShaderFromBundle: Successfully loaded asset '{resourceName}' from bundle '{bundleKey}'.");
             }
 
 			return asset;

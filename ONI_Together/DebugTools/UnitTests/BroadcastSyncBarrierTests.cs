@@ -1,6 +1,7 @@
 #if DEBUG
 using System.Collections.Generic;
 using ONI_Together.Networking;
+using ONI_Together.Networking.JoinPoints;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.Packets.World;
@@ -26,9 +27,9 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
-			name: "Broadcast prioritizes an active sync barrier over stale Ready state",
+			name: "Ready handoff control bypasses an active sync barrier",
 			category: "Networking")]
-		public static UnitTestResult BroadcastUsesActiveBarrierBeforeReadyState()
+		public static UnitTestResult BroadcastsReadyHandoffControlAcrossActiveBarrier()
 		{
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
 			bool originalHost = MultiplayerSession.IsTransportHost;
@@ -46,14 +47,21 @@ namespace ONI_Together.DebugTools.UnitTests
 					return UnitTestResult.Fail("Stale Ready bypassed the active barrier or Ready client was not sent");
 
 				barrierClient.readyState = ClientReadyState.Unready;
-				PacketSender.SendToAllClients(new LoadingAcceptedPacket
+				PacketSender.SendToAllClients(new ReadyAcceptedPacket
 				{
 					ReconnectToken = 7,
-					SnapshotGeneration = 3
+					SnapshotGeneration = 3,
+					Phase = ReadyAcceptancePhase.Prepared,
+					Revision = 1,
+					HandoffProof = CreateReadyReplayHandoffProof(
+						reconnectToken: 7,
+						snapshotGeneration: 3),
 				}, PacketSendMode.ReliableImmediate);
 				return ReliableSyncBacklog.CountForTests(2) == 1 && sender.Packets.Count == 3
-					? UnitTestResult.Pass("Barrier gameplay buffered, control bypassed, and non-barrier Ready sent")
-					: UnitTestResult.Fail("Barrier control did not bypass the backlog");
+					? UnitTestResult.Pass(
+						"Barrier gameplay stayed buffered while the full Ready handoff control envelope bypassed it")
+					: UnitTestResult.Fail(
+						"Ready handoff control did not bypass the active barrier backlog");
 			}
 			finally
 			{
@@ -73,6 +81,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			out MultiplayerPlayer barrierClient)
 		{
 			PacketRegistry.TryRegister(typeof(ReliableReadyReplayTests.ReplayProbePacket));
+			PacketRegistry.TryRegister(typeof(ReadyAcceptedPacket));
 			NetworkConfig.TransportPacketSender = sender;
 			ReadyManager.ResetSessionState();
 			PacketSender.ResetSessionState();
@@ -98,6 +107,23 @@ namespace ONI_Together.DebugTools.UnitTests
 			client.readyState = ClientReadyState.Ready;
 			MultiplayerSession.ConnectedPlayers.Add(clientId, client);
 			return client;
+		}
+
+		private static ReadyHandoffProof CreateReadyReplayHandoffProof(
+			ulong reconnectToken,
+			long snapshotGeneration)
+		{
+			ReadyReplayProof replayProof = ReadyReplayProof.Create(
+				reconnectToken,
+				snapshotGeneration,
+				replayId: 1,
+				batchCount: 0,
+				canonicalGenesisReceipt: default,
+				canonicalStartReceipt: default,
+				canonicalResultReceipt: default,
+				orderedFramesCommitment:
+					new byte[CanonicalTailReceipt.CommitmentLength]);
+			return ReadyHandoffProof.ForReadyReplay(replayProof);
 		}
 	}
 }

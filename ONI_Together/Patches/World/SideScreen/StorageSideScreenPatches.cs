@@ -1,11 +1,11 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
+using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.U59.World;
 using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
 using Shared;
 using Shared.Profiling;
-using UnityEngine;
 
 namespace ONI_Together.Patches.World.SideScreen
 {
@@ -23,23 +23,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (__instance.targetLogicCounter == null) return false;
-
-			var identity = __instance.targetLogicCounter.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetLogicCounter.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("CounterMaxCount"),
-				Value = newValue,
-				ConfigType = BuildingConfigType.Float
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -53,23 +37,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (__instance.targetLogicCounter == null) return false;
-
-			var identity = __instance.targetLogicCounter.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetLogicCounter.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("CounterAdvancedMode"),
-				Value = __instance.targetLogicCounter.advancedMode ? 0f : 1f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -83,23 +51,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (__instance.targetLogicCounter == null) return false;
-
-			var identity = __instance.targetLogicCounter.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetLogicCounter.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("CounterReset"),
-				Value = 1f,
-				ConfigType = BuildingConfigType.Float
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -113,22 +65,24 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
 
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
+				return false;
 
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("StorageSweepOnly"),
 				Value = is_set ? 1f : 0f,
-				ConfigType = BuildingConfigType.Boolean
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Boolean
 			};
 
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.storage-sweep", target, packet);
 		}
 	}
 
@@ -144,32 +98,34 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			try
 			{
-				DebugConsole.Log($"[ComplexFabricator] SetRecipeQueueCount Prefix called: recipe={recipe?.id ?? "null"}, count={count}");
+				ProductionLog.Log($"[ComplexFabricator] SetRecipeQueueCount Prefix called: recipe={recipe?.id ?? "null"}, count={count}");
 
-				if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+				if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+					return true;
 				if (recipe == null) return false;
 
-				var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-				identity.RegisterIdentity();
+				if (!U59WorldProposalTargetCapture.TryCapture(
+						__instance.gameObject, CommandScope.Building, out SyncTargetId target))
+					return false;
 
 				// Use recipe ID hash and pack count into Value
-				var packet = new BuildingConfigPacket
+				var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 				{
-					NetId = identity.NetId,
+					Target = target,
 					Cell = Grid.PosToCell(__instance.gameObject),
 					ConfigHash = NetworkingHash.ForConfigKey(recipe.id),
 					Value = count,
-					ConfigType = BuildingConfigType.RecipeQueue
+					ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.RecipeQueue
 				};
 
-				DebugConsole.Log($"[ComplexFabricator] Sending recipe={recipe.id}, count={count}, NetId={identity.NetId}, Hash={packet.ConfigHash}");
+				ProductionLog.Log($"[ComplexFabricator] Sending recipe={recipe.id}, count={count}, Hash={packet.ConfigHash}");
 
-				BuildingConfigPacket.SubmitCommand(packet);
-				return false;
+				return WorldProposalSubmission.SubmitBuildingConfiguration(
+					"world.config.recipe-queue", target, packet);
 			}
 			catch (System.Exception ex)
 			{
-				DebugConsole.Log($"[ComplexFabricator] ERROR in Prefix: {ex.Message}");
+				ProductionLog.Log($"[ComplexFabricator] ERROR in Prefix: {ex.Message}");
 				return false;
 			}
 		}
@@ -185,22 +141,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("FoodStorageSpicedFoodOnly"),
-				Value = value ? 1f : 0f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 }

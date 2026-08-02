@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
-using Shared;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.World.SideScreen
@@ -19,26 +17,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (option == null) return false;
-
-			string optionId = option.GetID().Name;
-			if (string.IsNullOrEmpty(optionId)) return false;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = ConfigHash,
-				ConfigType = BuildingConfigType.String,
-				StringValue = optionId
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 
 		internal static bool ShouldApplyOption(string currentId, string requestedId)

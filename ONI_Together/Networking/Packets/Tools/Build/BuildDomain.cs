@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ONI_Together.Multiplayer.GameBridge.Entity;
 
 namespace ONI_Together.Networking.Packets.Tools.Build
 {
@@ -88,10 +89,46 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 		}
 	}
 
+	public readonly struct BuildProposalTarget : IEquatable<BuildProposalTarget>
+	{
+		public int WorldId { get; }
+		public int CellStart { get; }
+		public int CellEnd { get; }
+
+		public BuildProposalTarget(int worldId, int cellStart, int cellEnd)
+		{
+			if (worldId < 0)
+				throw new ArgumentOutOfRangeException(nameof(worldId));
+			if (cellStart < 0 || cellEnd < cellStart)
+				throw new ArgumentOutOfRangeException(nameof(cellStart));
+			WorldId = worldId;
+			CellStart = cellStart;
+			CellEnd = cellEnd;
+		}
+
+		public bool Equals(BuildProposalTarget other)
+			=> WorldId == other.WorldId && CellStart == other.CellStart &&
+				CellEnd == other.CellEnd;
+
+		public override bool Equals(object obj)
+			=> obj is BuildProposalTarget other && Equals(other);
+
+		public override int GetHashCode()
+			=> HashCode.Combine(WorldId, CellStart, CellEnd);
+	}
+
+	public enum BuildRequestLifecyclePhase : byte
+	{
+		Proposal = 1,
+		HostCommit = 2
+	}
+
 	public sealed class BuildRequest
 	{
 		public BuildOperationId OperationId { get; }
+		public BuildProposalTarget Target { get; }
 		public string PrefabId { get; }
+		public int PrefabHash { get; }
 		public BuildGeometry Geometry { get; }
 		public IReadOnlyList<string> MaterialTags { get; }
 		public string FacadeId { get; }
@@ -101,7 +138,9 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 
 		public BuildRequest(
 			BuildOperationId operationId,
+			BuildProposalTarget target,
 			string prefabId,
+			int prefabHash,
 			BuildGeometry geometry,
 			IEnumerable<string> materialTags,
 			string facadeId,
@@ -110,7 +149,9 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 			int objectLayer)
 		{
 			OperationId = operationId;
+			Target = target;
 			PrefabId = prefabId ?? string.Empty;
+			PrefabHash = prefabHash;
 			Geometry = geometry;
 			MaterialTags = (materialTags ?? Enumerable.Empty<string>()).ToArray();
 			FacadeId = facadeId ?? string.Empty;
@@ -134,19 +175,64 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 	{
 		public int Cell { get; }
 		public BuildPlacementKind Kind { get; }
-		public int NetId { get; }
-		public ulong LifecycleRevision { get; }
+		public BuildLifecycleIdentity Lifecycle { get; }
+		public long NetId => Lifecycle?.NetId ?? 0;
+		public long LifecycleRevision => Lifecycle?.LifecycleRevision ?? 0;
 
 		public PlacementOutcome(
-			int cell, BuildPlacementKind kind, int netId = 0, ulong lifecycleRevision = 0)
+			int cell, BuildPlacementKind kind, BuildLifecycleIdentity lifecycle)
 		{
 			Cell = cell;
 			Kind = kind;
-			NetId = netId;
-			LifecycleRevision = lifecycleRevision;
+			Lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
 		}
 
-		public bool HasIdentity => NetId != 0 && LifecycleRevision != 0;
+		public bool HasIdentity => Lifecycle.IsValid;
+	}
+
+	public sealed class BuildLifecycleIdentity : IEquatable<BuildLifecycleIdentity>
+	{
+		public EntityFamily Family { get; }
+		public int WorldId { get; }
+		public long NetId { get; }
+		public long LifecycleRevision { get; }
+		public int PrefabHash { get; }
+
+		public BuildLifecycleIdentity(
+			EntityFamily family,
+			int worldId,
+			long netId,
+			long lifecycleRevision,
+			int prefabHash)
+		{
+			if (!Enum.IsDefined(typeof(EntityFamily), family))
+				throw new ArgumentOutOfRangeException(nameof(family));
+			if (worldId < 0)
+				throw new ArgumentOutOfRangeException(nameof(worldId));
+			if (netId <= 0)
+				throw new ArgumentOutOfRangeException(nameof(netId));
+			if (lifecycleRevision <= 0)
+				throw new ArgumentOutOfRangeException(nameof(lifecycleRevision));
+			if (prefabHash == 0)
+				throw new ArgumentOutOfRangeException(nameof(prefabHash));
+			Family = family;
+			WorldId = worldId;
+			NetId = netId;
+			LifecycleRevision = lifecycleRevision;
+			PrefabHash = prefabHash;
+		}
+
+		public bool IsValid => Family == EntityFamily.Building && WorldId >= 0 &&
+			NetId > 0 && LifecycleRevision > 0 && PrefabHash != 0;
+
+		public bool Equals(BuildLifecycleIdentity other)
+			=> other != null && Family == other.Family && WorldId == other.WorldId &&
+				NetId == other.NetId && LifecycleRevision == other.LifecycleRevision &&
+				PrefabHash == other.PrefabHash;
+
+		public override bool Equals(object obj) => Equals(obj as BuildLifecycleIdentity);
+
+		public override int GetHashCode() => HashCode.Combine(NetId, LifecycleRevision);
 	}
 
 	public readonly struct UtilityEdge : IEquatable<UtilityEdge>
@@ -200,6 +286,9 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 		public IReadOnlyList<PlacementOutcome> Placements { get; }
 		public IReadOnlyList<UtilityEdge> Connections { get; }
 		public BuildRevision Revision { get; }
+		public BuildProposalTarget ProposalTarget => Request.Target;
+		public IReadOnlyList<BuildLifecycleIdentity> LifecycleIdentities
+			=> Placements.Select(placement => placement.Lifecycle).ToArray();
 
 		public BuildCommit(
 			BuildOperationId operationId,

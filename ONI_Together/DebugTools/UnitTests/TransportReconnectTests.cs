@@ -22,6 +22,21 @@ namespace ONI_Together.DebugTools.UnitTests
 				: UnitTestResult.Fail("Riptide rejected a valid IP address or DNS hostname");
 		}
 
+		[UnitTest(name: "Riptide connection timeout advances while simulation is paused", category: "Transport")]
+		public static UnitTestResult RiptideConnectionTimeoutUsesRealtime()
+		{
+			if (RiptideClient.HasConnectionWaitExpired(10f, 39.999f, 30f))
+				return UnitTestResult.Fail("Riptide connection timeout expired before its realtime deadline");
+			if (!RiptideClient.HasConnectionWaitExpired(10f, 40f, 30f))
+				return UnitTestResult.Fail("Riptide connection timeout did not expire at its realtime deadline");
+			if (!RiptideClient.HasConnectionWaitExpired(float.NaN, 40f, 30f)
+			    || !RiptideClient.HasConnectionWaitExpired(10f, 40f, 0f))
+				return UnitTestResult.Fail("Riptide accepted an invalid timeout clock");
+
+			return UnitTestResult.Pass(
+				"Riptide connection timeout is based on realtime and remains active while simulation time is paused");
+		}
+
 		[UnitTest(name: "Steam reconnect requires host and connection handle", category: "Transport")]
 		public static UnitTestResult SteamRequiresHostAndConnectionHandle()
 		{

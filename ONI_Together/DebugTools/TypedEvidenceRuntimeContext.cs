@@ -1,14 +1,8 @@
 #if DEBUG
 using System;
-using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Transport.Steamworks;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.DebugTools
 {
@@ -26,16 +20,21 @@ namespace ONI_Together.DebugTools
 		private static readonly object Sync = new object();
 		private static TypedEvidenceContextSnapshot _current;
 		private static long _sequence;
-		private static string _dllHash;
 
 		public static void Configure(TypedEvidenceContextSnapshot context)
 		{
 			if (context == null || string.IsNullOrEmpty(context.RunId)
-			    || context.SessionEpoch < 0 || context.ConnectionGeneration < 0
-			    || context.SnapshotGeneration < 0)
-				throw new ArgumentException("Typed evidence context is incomplete.", nameof(context));
+				|| context.SessionEpoch < 0 || context.ConnectionGeneration < 0
+				|| context.SnapshotGeneration < 0)
+			{
+				throw new ArgumentException(
+					"Typed evidence context is incomplete.", nameof(context));
+			}
 			if (!IsHash(context.DllHash))
-				throw new ArgumentException("Typed evidence DLL hash is invalid.", nameof(context));
+			{
+				throw new ArgumentException(
+					"Typed evidence DLL hash is invalid.", nameof(context));
+			}
 			lock (Sync)
 			{
 				_current = Copy(context);
@@ -45,117 +44,104 @@ namespace ONI_Together.DebugTools
 
 		public static void Reset()
 		{
-			lock (Sync) _current = null;
+			lock (Sync)
+				_current = null;
 			Interlocked.Exchange(ref _sequence, 0);
 		}
 
 		internal static TypedEvidenceEnvelope Create(
-			string scenario, string phase, long revision,
-			ITypedEvidenceTarget target, ITypedEvidenceState state,
-			string entryId, string revisionDomain = null,
-			long? connectionGeneration = null, long? snapshotGeneration = null,
-			long actionGeneration = 0, string actionCorrelation = "",
+			string scenario,
+			string phase,
+			long revision,
+			ITypedEvidenceTarget target,
+			ITypedEvidenceState state,
+			string entryId,
+			string revisionDomain = null,
+			long? connectionGeneration = null,
+			long? snapshotGeneration = null,
+			long actionGeneration = 0,
+			string actionCorrelation = "",
 			long actionSequence = 0)
 		{
-			TypedEvidenceContextSnapshot context = CurrentOrSession();
-			bool isHost = MultiplayerSession.IsTransportHost;
-			if (!PhaseAllowedForEndpoint(isHost, phase))
+			TypedEvidenceContextSnapshot context = CurrentConfigured();
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+					out RuntimeSessionStatus status))
+			{
 				throw new InvalidOperationException(
-					$"Typed evidence phase '{phase}' is invalid for the " +
-					(isHost ? "host" : "client") + " endpoint.");
+					"Typed evidence requires an installed P13 runtime status port.");
+			}
+			if (!status.IsLive)
+			{
+				throw new InvalidOperationException(
+					"Typed evidence requires a live P13 runtime session.");
+			}
+
 			var envelope = new TypedEvidenceEnvelope
 			{
-				SchemaVersion = 1, RunId = context.RunId, DllHash = context.DllHash,
-				Scenario = scenario, EntryId = entryId,
-				Role = isHost ? "host" : "client",
+				SchemaVersion = 1,
+				RunId = context.RunId,
+				DllHash = context.DllHash,
+				Scenario = scenario,
+				EntryId = entryId,
+				Role = DescribeRole(status.Role),
 				SessionEpoch = context.SessionEpoch,
-				ConnectionGeneration = connectionGeneration ?? context.ConnectionGeneration,
+				ConnectionGeneration = connectionGeneration
+					?? context.ConnectionGeneration,
 				SnapshotGeneration = snapshotGeneration ?? context.SnapshotGeneration,
-				Phase = phase, RevisionDomain = revisionDomain ?? scenario,
-				Revision = revision, Sequence = Interlocked.Increment(ref _sequence),
+				Phase = phase,
+				RevisionDomain = revisionDomain ?? scenario,
+				Revision = revision,
+				Sequence = Interlocked.Increment(ref _sequence),
 				ActionGeneration = actionGeneration,
 				ActionCorrelation = actionCorrelation ?? string.Empty,
 				ActionSequence = actionSequence,
-				Target = target, State = state,
+				Target = target,
+				State = state,
 			};
 			envelope.StateHash = TypedEvidenceContract.ComputeStateHash(state);
 			return envelope;
 		}
 
 		internal static string CurrentRunId()
-			=> CurrentOrSession().RunId;
+			=> CurrentConfigured().RunId;
 
-		private static bool PhaseAllowedForEndpoint(bool isHost, string phase)
-			=> isHost
-				? phase is "host-submit" or "final-state" or "post-reconnect-state"
-				: phase is "revision-accepted" or "revision-duplicate"
-					or "revision-out-of-order" or "client-apply"
-					or "client-original-blocked" or "final-state"
-					or "post-reconnect-state";
-
-		private static TypedEvidenceContextSnapshot CurrentOrSession()
+		private static TypedEvidenceContextSnapshot CurrentConfigured()
 		{
 			lock (Sync)
 			{
-				if (_current != null) return Copy(_current);
+				if (_current == null)
+				{
+					throw new InvalidOperationException(
+						"Typed evidence requires an explicit configured context.");
+				}
+				return Copy(_current);
 			}
-			return DeriveCurrentSession();
 		}
 
-		private static TypedEvidenceContextSnapshot DeriveCurrentSession()
-		{
-			if (!MultiplayerSession.InSession || !MultiplayerSession.HostUserID.IsValid())
-				throw new InvalidOperationException("Typed evidence requires an active multiplayer session or explicit context.");
-			string runId = SteamLobby.InLobby
-				? "steam:" + SteamLobby.CurrentLobby.m_SteamID.ToString(CultureInfo.InvariantCulture)
-				: "direct:" + MultiplayerSession.HostUserID.ToString(CultureInfo.InvariantCulture)
-				  + ":" + MultiplayerSession.ServerIp + ":" + MultiplayerSession.ServerPort;
-			long epoch = StableNonNegativeInt64(runId);
-			MultiplayerPlayer peer = MultiplayerSession.LocalPlayer
-			                         ?? MultiplayerSession.ConnectedPlayers.Values.FirstOrDefault();
-			return new TypedEvidenceContextSnapshot
+		private static string DescribeRole(MultiplayerRuntimeRole? role)
+			=> role switch
 			{
-				RunId = runId, DllHash = CurrentDllHash(), SessionEpoch = epoch,
-				ConnectionGeneration = peer?.ConnectionGeneration ?? 0,
-				SnapshotGeneration = ReadyManager.ClientSnapshotGeneration,
+				MultiplayerRuntimeRole.Host => "host",
+				MultiplayerRuntimeRole.Client => "client",
+				_ => throw new InvalidOperationException(
+					"Typed evidence requires a bound P13 runtime role."),
 			};
-		}
-
-		private static long StableNonNegativeInt64(string value)
-		{
-			using (SHA256 sha = SHA256.Create())
-			{
-				byte[] bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(value));
-				return BitConverter.ToInt64(bytes, 0) & long.MaxValue;
-			}
-		}
-
-		private static string CurrentDllHash()
-		{
-			if (_dllHash != null) return _dllHash;
-			string path = Assembly.GetExecutingAssembly().Location;
-			using (SHA256 sha = SHA256.Create())
-			using (FileStream stream = File.OpenRead(path))
-			{
-				byte[] digest = sha.ComputeHash(stream);
-				var result = new StringBuilder("sha256:", 71);
-				foreach (byte value in digest) result.Append(value.ToString("x2", CultureInfo.InvariantCulture));
-				_dllHash = result.ToString();
-				return _dllHash;
-			}
-		}
 
 		private static TypedEvidenceContextSnapshot Copy(TypedEvidenceContextSnapshot value)
 			=> new TypedEvidenceContextSnapshot
 			{
-				RunId = value.RunId, DllHash = value.DllHash, SessionEpoch = value.SessionEpoch,
+				RunId = value.RunId,
+				DllHash = value.DllHash,
+				SessionEpoch = value.SessionEpoch,
 				ConnectionGeneration = value.ConnectionGeneration,
 				SnapshotGeneration = value.SnapshotGeneration,
 			};
 
 		private static bool IsHash(string value)
-			=> value != null && value.Length == 71 && value.StartsWith("sha256:", StringComparison.Ordinal)
-			   && value.Substring(7).All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
+			=> value != null && value.Length == 71
+				&& value.StartsWith("sha256:", StringComparison.Ordinal)
+				&& value.Substring(7).All(character =>
+					character is >= '0' and <= '9' or >= 'a' and <= 'f');
 	}
 }
 #endif

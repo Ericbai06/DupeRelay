@@ -1,47 +1,32 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Patches.DLC.Cosmetics;
 using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 {
-	public enum OutfitTargetKind : byte
-	{
-		Minion,
-		Template
-	}
-
 	public sealed class OutfitStateData
 	{
 		internal const int MaxItemCount = 16;
-		internal const int MaxOutfitIdLength = 128;
 		internal const int MaxItemIdLength = 256;
-		public OutfitTargetKind TargetKind;
-		public int TargetNetId;
-		public string OutfitId = "";
+		internal const int MaxOutfitIdLength = 128;
 		public ClothingOutfitUtility.OutfitType OutfitType;
 		public List<string> ItemIds = new();
 
 		internal bool IsWireValid()
 		{
-			if (TargetKind > OutfitTargetKind.Template ||
-			    (int)OutfitType < 0 || OutfitType >= ClothingOutfitUtility.OutfitType.LENGTH ||
-			    ItemIds == null || ItemIds.Count > MaxItemCount)
+			if ((int)OutfitType < 0
+			    || OutfitType >= ClothingOutfitUtility.OutfitType.LENGTH
+			    || ItemIds == null || ItemIds.Count > MaxItemCount)
 				return false;
-			if (TargetKind == OutfitTargetKind.Minion)
-			{
-				if (TargetNetId == 0 || !string.IsNullOrEmpty(OutfitId))
-					return false;
-			}
-			else if (TargetNetId != 0 || string.IsNullOrEmpty(OutfitId) || OutfitId.Length > MaxOutfitIdLength)
-				return false;
-
 			var seen = new HashSet<string>(StringComparer.Ordinal);
 			foreach (string itemId in ItemIds)
 			{
-				if (string.IsNullOrEmpty(itemId) || itemId.Length > MaxItemIdLength || !seen.Add(itemId))
+				if (string.IsNullOrEmpty(itemId) || itemId.Length > MaxItemIdLength
+				    || !seen.Add(itemId))
 					return false;
 			}
 			return true;
@@ -51,9 +36,6 @@ namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 		{
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid outfit state");
-			writer.Write((byte)TargetKind);
-			writer.Write(TargetNetId);
-			writer.Write(OutfitId);
 			writer.Write((byte)OutfitType);
 			writer.Write(ItemIds.Count);
 			foreach (string itemId in ItemIds)
@@ -64,18 +46,13 @@ namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 		{
 			var data = new OutfitStateData
 			{
-				TargetKind = (OutfitTargetKind)reader.ReadByte(),
-				TargetNetId = reader.ReadInt32(),
-				OutfitId = reader.ReadString(),
-				OutfitType = (ClothingOutfitUtility.OutfitType)reader.ReadByte()
+				OutfitType = (ClothingOutfitUtility.OutfitType)reader.ReadByte(),
 			};
-			if (data.OutfitId.Length > MaxOutfitIdLength)
-				throw new InvalidDataException("Outfit ID is too long");
 			int count = reader.ReadInt32();
 			if (count < 0 || count > MaxItemCount)
 				throw new InvalidDataException("Invalid outfit item count");
 			data.ItemIds = new List<string>(count);
-			for (int i = 0; i < count; i++)
+			for (int index = 0; index < count; index++)
 			{
 				string itemId = reader.ReadString();
 				if (itemId.Length > MaxItemIdLength)
@@ -88,28 +65,80 @@ namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 		}
 	}
 
-	public sealed class OutfitWriteRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class OutfitMinionWriteRequestPacket : IPacket, IClientRelayable,
+		IPacketSkipsRegistration
 	{
+		public int WorldId;
+		public long NetId;
+		public long LifecycleRevision;
+		public int StablePrefabHash;
 		public OutfitStateData Data = new();
 
-		public OutfitWriteRequestPacket()
+		public SyncTargetId ProposalTarget => SyncTargetId.Entity(
+			WorldId, NetId, LifecycleRevision, StablePrefabHash);
+
+		public void Serialize(BinaryWriter writer)
 		{
+			ValidateWire();
+			writer.Write(WorldId);
+			writer.Write(NetId);
+			writer.Write(LifecycleRevision);
+			writer.Write(StablePrefabHash);
+			Data.Serialize(writer);
 		}
 
-		internal OutfitWriteRequestPacket(OutfitStateData data) => Data = data;
-
-		public void Serialize(BinaryWriter writer) => Data.Serialize(writer);
-		public void Deserialize(BinaryReader reader) => Data = OutfitStateData.Deserialize(reader);
-
-		public void OnDispatched()
+		public void Deserialize(BinaryReader reader)
 		{
-			DispatchContext context = PacketHandler.CurrentContext;
-			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
-			if (ShouldAccept(context, protocolVerified))
-				OutfitWriteSync.TryApply(Data);
+			WorldId = reader.ReadInt32();
+			NetId = reader.ReadInt64();
+			LifecycleRevision = reader.ReadInt64();
+			StablePrefabHash = reader.ReadInt32();
+			Data = OutfitStateData.Deserialize(reader);
+			ValidateWire();
 		}
 
-		internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
-			=> context.IsDeterministicCommand && protocolVerified;
+		public void OnDispatched() => throw new InvalidOperationException(
+			"Legacy outfit packets must enter through the named proposal decoder.");
+
+		private void ValidateWire()
+		{
+			if (WorldId < 0 || NetId <= 0 || LifecycleRevision <= 0
+			    || StablePrefabHash == 0 || Data == null || !Data.IsWireValid())
+				throw new InvalidDataException("Invalid minion outfit request");
+		}
+	}
+
+	public sealed class OutfitTemplateWriteRequestPacket : IPacket, IClientRelayable,
+		IPacketSkipsRegistration
+	{
+		internal const int MaxOutfitIdLength = 128;
+		public string OutfitId = string.Empty;
+		public OutfitStateData Data = new();
+
+		public SyncTargetId ProposalTarget => SyncTargetId.Global();
+
+		public void Serialize(BinaryWriter writer)
+		{
+			ValidateWire();
+			writer.Write(OutfitId);
+			Data.Serialize(writer);
+		}
+
+		public void Deserialize(BinaryReader reader)
+		{
+			OutfitId = reader.ReadString();
+			Data = OutfitStateData.Deserialize(reader);
+			ValidateWire();
+		}
+
+		public void OnDispatched() => throw new InvalidOperationException(
+			"Legacy outfit packets must enter through the named proposal decoder.");
+
+		private void ValidateWire()
+		{
+			if (string.IsNullOrEmpty(OutfitId) || OutfitId.Length > MaxOutfitIdLength
+			    || Data == null || !Data.IsWireValid())
+				throw new InvalidDataException("Invalid outfit template request");
+		}
 	}
 }

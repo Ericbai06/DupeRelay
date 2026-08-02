@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.DLC.Common;
 using ONI_Together.Patches.Bionics;
 using Shared.Interfaces.Networking;
 
@@ -8,39 +10,51 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 {
 	public sealed class BionicAssignmentData
 	{
-		public int UpgradeNetId;
+		public SyncTargetId UpgradeReference;
 		public bool HasAssignee;
-		public int AssigneeNetId;
+		public SyncTargetId AssigneeReference;
+
+		public SyncTargetId ProposalTarget => UpgradeReference;
 
 		internal bool IsWireValid()
-			=> UpgradeNetId != 0 && (!HasAssignee || AssigneeNetId != 0);
+			=> DlcLifecycleTargets.IsWireValid(UpgradeReference)
+			   && UpgradeReference.Scope == CommandScope.Entity
+			   && (HasAssignee
+				   ? DlcLifecycleTargets.IsWireValid(AssigneeReference)
+				     && AssigneeReference.Scope == CommandScope.Entity
+				   : AssigneeReference == null);
 
 		internal void Serialize(BinaryWriter writer)
 		{
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid bionic assignment");
-			writer.Write(UpgradeNetId);
+			DlcLifecycleTargets.Serialize(writer, UpgradeReference);
 			writer.Write(HasAssignee);
-			writer.Write(AssigneeNetId);
+			if (HasAssignee)
+				DlcLifecycleTargets.Serialize(writer, AssigneeReference);
 		}
 
 		internal static BionicAssignmentData Deserialize(BinaryReader reader)
 		{
 			var data = new BionicAssignmentData
 			{
-				UpgradeNetId = reader.ReadInt32(),
+				UpgradeReference = DlcLifecycleTargets.Deserialize(reader),
 				HasAssignee = reader.ReadBoolean(),
-				AssigneeNetId = reader.ReadInt32()
+				AssigneeReference = null
 			};
+			if (data.HasAssignee)
+				data.AssigneeReference = DlcLifecycleTargets.Deserialize(reader);
 			if (!data.IsWireValid())
 				throw new InvalidDataException("Invalid bionic assignment");
 			return data;
 		}
 	}
 
-	public sealed class BionicAssignmentRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class BionicAssignmentRequestPacket : IPacket, IClientRelayable
 	{
 		public BionicAssignmentData Data = new();
+		public SyncTargetId ProposalTarget => Data.ProposalTarget;
+		public SyncTargetId AssigneeReference => Data.AssigneeReference;
 
 		public BionicAssignmentRequestPacket()
 		{
@@ -51,13 +65,8 @@ namespace ONI_Together.Networking.Packets.DLC.Bionic
 		public void Serialize(BinaryWriter writer) => Data.Serialize(writer);
 		public void Deserialize(BinaryReader reader) => Data = BionicAssignmentData.Deserialize(reader);
 
-		public void OnDispatched()
-		{
-			DispatchContext context = PacketHandler.CurrentContext;
-			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
-			if (ShouldAccept(context, protocolVerified))
-				BionicUpgradeAssignmentSync.TryApply(Data);
-		}
+		public void OnDispatched() => throw new InvalidOperationException(
+			"Legacy DLC packets must enter through the named proposal decoder.");
 
 		internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
 			=> context.IsDeterministicCommand && protocolVerified;

@@ -2,10 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using UnityEngine;
 
 namespace ONI_Together.Patches.GamePatches
@@ -29,50 +28,51 @@ namespace ONI_Together.Patches.GamePatches
 
 		private static bool Prefix(StateMachine.Instance __instance)
 		{
-			if (!DeterministicSimulation.ControlsSimulation
-			    || DeterministicSimulation.IsSimulating)
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime)
+			    || TypedGameplayPresentationAdmission.IsAuthorityExecution(runtime))
 				return true;
 			Type callbackType = __instance.GetType();
 			if (!DeterministicGameplayEventPacket.IsApprovedFocusStart(
 				    callbackType, out _))
 				throw new InvalidOperationException(
 					$"Unsupported FocusTarget start {callbackType.FullName}");
-			if (MultiplayerSession.IsTransportHost)
-				DeterministicGameplayEventPacket.Submit(
-					DeterministicGameplayEventKind.FocusTargetStarted,
-					__instance.gameObject, callbackType.FullName);
-			return false;
+			return runtime.Role == MultiplayerRuntimeRole.Client
+				? false
+				: TypedGameplayPresentationAdmission.Reject("focus-target-started");
 		}
 	}
 
 	[HarmonyPatch(typeof(FocusTargetSequence), nameof(FocusTargetSequence.Start))]
 	internal static class DeterministicFocusTargetPatch
 	{
-		private static void Prefix(
+		private static bool Prefix(
 			MonoBehaviour coroutineRunner,
 			ref FocusTargetSequence.Data sequenceData)
 		{
-			if (!DeterministicSimulation.ControlsSimulation
-			    || sequenceData.CompleteCB == null)
-				return;
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime))
+				return true;
+			if (!runtime.IsLive)
+				return false;
+			if (sequenceData.CompleteCB == null)
+				return true;
 			Type callbackType = sequenceData.CompleteCB.Target?.GetType();
 			if (!DeterministicGameplayEventPacket.IsApprovedFocusCallback(
 				    callbackType, out _))
 				throw new InvalidOperationException(
 					$"Unsupported FocusTarget callback {callbackType?.FullName}");
-			GameObject target = coroutineRunner?.gameObject
-			                    ?? throw new InvalidOperationException(
-				                    "FocusTarget runner is unavailable");
-			string callbackTypeName = callbackType.FullName;
+			if (coroutineRunner == null)
+				throw new InvalidOperationException(
+					"FocusTarget runner is unavailable");
 			DeterministicPresentationContext.BeginFocusTarget();
 			sequenceData.CompleteCB = () =>
 			{
-				if (!MultiplayerSession.IsTransportHost
-				    || DeterministicGameplayEventPacket.Submit(
-						DeterministicGameplayEventKind.FocusTargetCompleted,
-						target, callbackTypeName))
-					DeterministicPresentationContext.CompleteFocusTarget();
+				if (runtime.Role == MultiplayerRuntimeRole.Host)
+					TypedGameplayPresentationAdmission.Reject("focus-target-completed");
+				DeterministicPresentationContext.CompleteFocusTarget();
 			};
+			return true;
 		}
 	}
 
@@ -101,11 +101,12 @@ namespace ONI_Together.Patches.GamePatches
 			    || __args[0] is not int hash
 			    || hash != SequenceCompleted)
 				return true;
-			if (MultiplayerSession.IsTransportHost)
-				DeterministicGameplayEventPacket.Submit(
-					DeterministicGameplayEventKind.LargeImpactorRevealCompleted,
-					__instance.gameObject);
-			return false;
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime))
+				return true;
+			return runtime.Role == MultiplayerRuntimeRole.Client
+				? false
+				: TypedGameplayPresentationAdmission.Reject("large-impactor-reveal-completed");
 		}
 	}
 
@@ -122,14 +123,13 @@ namespace ONI_Together.Patches.GamePatches
 
 		private static bool Prefix(GravitasBathroomStall.Instance __instance)
 		{
-			if (!DeterministicSimulation.ControlsSimulation
-			    || DeterministicSimulation.IsSimulating)
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime)
+			    || TypedGameplayPresentationAdmission.IsAuthorityExecution(runtime))
 				return true;
-			if (MultiplayerSession.IsTransportHost)
-				DeterministicGameplayEventPacket.Submit(
-					DeterministicGameplayEventKind.GravitasBathroomPopupCompleted,
-					__instance.gameObject);
-			return false;
+			return runtime.Role == MultiplayerRuntimeRole.Client
+				? false
+				: TypedGameplayPresentationAdmission.Reject("gravitas-bathroom-popup-completed");
 		}
 	}
 
@@ -141,14 +141,13 @@ namespace ONI_Together.Patches.GamePatches
 		private static bool Prefix(
 			MinnowImperativePOIStates.Instance __instance)
 		{
-			if (!DeterministicSimulation.ControlsSimulation
-			    || DeterministicSimulation.IsSimulating)
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime)
+			    || TypedGameplayPresentationAdmission.IsAuthorityExecution(runtime))
 				return true;
-			if (MultiplayerSession.IsTransportHost)
-				DeterministicGameplayEventPacket.Submit(
-					DeterministicGameplayEventKind.MinnowPopupCompleted,
-					__instance.gameObject);
-			return false;
+			return runtime.Role == MultiplayerRuntimeRole.Client
+				? false
+				: TypedGameplayPresentationAdmission.Reject("minnow-popup-completed");
 		}
 	}
 
@@ -157,14 +156,13 @@ namespace ONI_Together.Patches.GamePatches
 	{
 		private static bool Prefix(string unlockID)
 		{
-			if (!DeterministicSimulation.ControlsSimulation
-			    || DeterministicSimulation.IsSimulating)
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime)
+			    || TypedGameplayPresentationAdmission.IsAuthorityExecution(runtime))
 				return true;
-			if (MultiplayerSession.IsTransportHost)
-				DeterministicGameplayEventPacket.Submit(
-					DeterministicGameplayEventKind.Unlock,
-					text: unlockID);
-			return false;
+			return runtime.Role == MultiplayerRuntimeRole.Client
+				? false
+				: TypedGameplayPresentationAdmission.Reject("unlock");
 		}
 	}
 }

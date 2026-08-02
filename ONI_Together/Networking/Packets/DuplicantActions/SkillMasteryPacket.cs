@@ -2,52 +2,54 @@ using System.IO;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Patches.Duplicant;
 using Shared.Interfaces.Networking;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Integration;
+using ONI_Together.Networking.Components;
 
 namespace ONI_Together.Networking.Packets.DuplicantActions;
 
-public sealed class SkillMasteryRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+public sealed class SkillMasteryRequestPacket : IPacket, IClientRelayable
 {
 	internal const int MaxSkillIdLength = 256;
-	public int NetId;
+	public int WorldId;
+	public long NetId;
+	public long LifecycleRevision;
+	public int StablePrefabHash;
 	public string SkillId = string.Empty;
+
+	public SyncTargetId ProposalTarget => SyncTargetId.Entity(
+		WorldId, NetId, LifecycleRevision, StablePrefabHash);
 
 	public void Serialize(BinaryWriter writer)
 	{
 		if (!IsWireValid())
 			throw new InvalidDataException("Invalid skill mastery request");
+		writer.Write(WorldId);
 		writer.Write(NetId);
+		writer.Write(LifecycleRevision);
+		writer.Write(StablePrefabHash);
 		writer.Write(SkillId);
 	}
 
 	public void Deserialize(BinaryReader reader)
 	{
-		NetId = reader.ReadInt32();
+		WorldId = reader.ReadInt32();
+		NetId = reader.ReadInt64();
+		LifecycleRevision = reader.ReadInt64();
+		StablePrefabHash = reader.ReadInt32();
 		SkillId = reader.ReadString();
 		if (!IsWireValid())
 			throw new InvalidDataException("Invalid skill mastery request");
 	}
 
-	public void OnDispatched()
-	{
-		DispatchContext context = PacketHandler.CurrentContext;
-		bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
-		if (!ShouldAccept(context, protocolVerified) ||
-		    !SkillResumeSync.TryResolveResume(NetId, out MinionResume resume))
-			return;
-
-		var skill = Db.Get().Skills.TryGet(SkillId);
-		if (skill == null || skill.deprecated || !Game.IsCorrectDlcActiveForCurrentSave(skill) ||
-		    skill.requiredDuplicantModel != null && skill.requiredDuplicantModel != resume.GetIdentity.model ||
-		    resume.HasMasteredSkill(SkillId))
-			return;
-		MinionResume.SkillMasteryConditions[] conditions = resume.GetSkillMasteryConditions(SkillId);
-		if (resume.CanMasterSkill(conditions))
-			resume.MasterSkill(SkillId);
-	}
+	public void OnDispatched() => throw new System.InvalidOperationException(
+		"Legacy skill packets must enter through the named proposal decoder.");
 
 	internal static bool ShouldAccept(DispatchContext context, bool protocolVerified)
 		=> context.IsDeterministicCommand && protocolVerified;
 
 	private bool IsWireValid()
-		=> NetId != 0 && !string.IsNullOrEmpty(SkillId) && SkillId.Length <= MaxSkillIdLength;
+		=> WorldId >= 0 && NetId > 0 && LifecycleRevision > 0
+		   && StablePrefabHash != 0 && !string.IsNullOrEmpty(SkillId)
+		   && SkillId.Length <= MaxSkillIdLength;
 }

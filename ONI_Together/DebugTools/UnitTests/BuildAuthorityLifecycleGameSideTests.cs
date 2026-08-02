@@ -12,17 +12,19 @@ namespace ONI_Together.DebugTools.UnitTests
 		public static UnitTestResult LifecyclePublisherAndStaleIdentity()
 		{
 			Type publisher = FindBuildType("BuildPublisher");
-			if (publisher == null)
-				return UnitTestResult.Fail("BuildPublisher is missing");
-			MethodInfo[] publishMethods = publisher.GetMethods(
-				BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-				.Where(method => method.Name.StartsWith("Publish", StringComparison.Ordinal))
-				.ToArray();
-			if (publishMethods.Length != 2)
-				return UnitTestResult.Fail("Expected one commit and one rejection publisher");
+			if (publisher != null)
+				return UnitTestResult.Fail("Removed BuildPublisher still exists");
+			MethodInfo dispatch = typeof(BuildRequestPacket).GetMethod(
+				nameof(BuildRequestPacket.OnDispatched));
+			MethodInfo execute = typeof(AuthoritativeBuildExecutor).GetMethod(
+				nameof(AuthoritativeBuildExecutor.Execute));
+			if (!ReflectionExecutionGraph.Reaches(dispatch, execute))
+				return UnitTestResult.Fail(
+					"Build request no longer reaches deterministic execution");
 			Type spawn = FindSceneType("SpawnPrefabPacket");
-			if (spawn != null && publishMethods.Any(method => ReflectionExecutionGraph.ReachesType(method, spawn)))
-				return UnitTestResult.Fail("Build publisher reaches generic SpawnPrefab materialization");
+			if (spawn != null && ReflectionExecutionGraph.ReachesType(dispatch, spawn))
+				return UnitTestResult.Fail(
+					"Build request reaches generic SpawnPrefab materialization");
 			if (NetworkIdentityRegistry.ShouldAcceptLifecycleRevision(7, 6)
 			    || NetworkIdentityRegistry.ShouldAcceptLifecycleRevision(7, 7)
 			    || !NetworkIdentityRegistry.ShouldAcceptLifecycleRevision(7, 8)
@@ -33,7 +35,8 @@ namespace ONI_Together.DebugTools.UnitTests
 			    || !BuildLifecycleAdmission.CanComplete(true, true, true, true, true)
 			    || BuildLifecycleAdmission.CanComplete(true, true, false, true, true))
 				return UnitTestResult.Fail("Stale or tombstoned build lifecycle identity was accepted");
-			return UnitTestResult.Pass("Exactly one dedicated publisher owns build lifecycle and stale identities are gated");
+			return UnitTestResult.Pass(
+				"Deterministic build execution owns lifecycle and rejects stale identities");
 		}
 
 		private static Type FindBuildType(string name)

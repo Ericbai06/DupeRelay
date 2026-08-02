@@ -145,7 +145,6 @@ namespace UI.lib.UI.FUI.Unity_UI_Extensions.Scripts.Controls.Sliders
 			this.minValue = wholeNumbers ? Mathf.RoundToInt(minValue) : minValue;
 			this.maxValue = wholeNumbers ? Mathf.RoundToInt(maxValue) : maxValue;
 			SetLimits(minLimit, maxLimit);
-			//DebugConsole.Log($"minmaxSlider updated: min:{minValue}, max: {maxValue}+minlimit:{minLimit}, maxLimit:{maxLimit}");
 			RefreshSliders();
 			UpdateMiddleGraphic();
 			UpdateText();

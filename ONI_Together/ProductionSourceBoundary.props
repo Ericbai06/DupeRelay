@@ -1,0 +1,58 @@
+<Project>
+	<PropertyGroup>
+		<!--
+			The P13 runtime owns the production assembly.  The SDK's recursive
+			Compile glob would otherwise pull the retired P12 packet plane, old
+			Harmony entrypoints, UI callsites, and in-mod test suites back into the
+			new command graph.
+		-->
+		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+	</PropertyGroup>
+
+	<ItemGroup Label="P13 production source ownership">
+		<Compile Include="Configuration.cs" />
+		<Compile Include="Diagnostics/**/*.cs" />
+		<Compile Include="Multiplayer/**/*.cs" />
+		<Compile Include="MultiplayerMod.cs" />
+		<Compile Include="STRINGS.cs" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(Configuration)' == 'Debug'"
+	           Label="Debug-only typed control surface">
+		<Compile Include="DebugTools/AgentControl/**/*.cs"
+		         Exclude="DebugTools/AgentControl/**/*Tests.cs" />
+		<Compile Include="DebugTools/ConnectionTraceLog.cs" />
+		<Compile Include="DebugTools/DebugConsole.cs" />
+		<Compile Include="DebugTools/DebugMenu.cs" />
+		<Compile Include="DebugTools/DebugMenu.AgentControl.cs" />
+		<Compile Include="DebugTools/DebugMenu.AgentQueries.cs" />
+		<Compile Include="DebugTools/DebugMenu.IntegrationStatus.cs" />
+		<Compile Include="DebugTools/DebugRuntimeDependencies.cs" />
+		<Compile Include="DebugTools/HierarchyViewer.cs" />
+		<Compile Include="DebugTools/MultiplayerRuntimeBootstrap.DebugDiagnostics.cs" />
+	</ItemGroup>
+
+	<Target Name="ValidateP13CompileSourceOwnership"
+	        BeforeTargets="CoreCompile">
+		<ItemGroup>
+			<_RetiredCompile Include="@(Compile)"
+				Condition="$([System.String]::Copy('%(Compile.Identity)').StartsWith('Networking/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Patches/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Scripts/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('UI/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Menus/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Misc/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Integrations/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Tests/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('DebugTools/UnitTests/'))
+				        Or $([System.String]::Copy('%(Compile.Identity)').EndsWith('Tests.cs'))" />
+			<_ReleaseDebugCompile Include="@(Compile)"
+				Condition="'$(Configuration)' != 'Debug'
+				        And $([System.String]::Copy('%(Compile.Identity)').StartsWith('DebugTools/'))" />
+		</ItemGroup>
+		<Error Condition="'@(_RetiredCompile)' != ''"
+		       Text="Retired or test source re-entered the P13 production graph: @(_RetiredCompile, ', ')" />
+		<Error Condition="'@(_ReleaseDebugCompile)' != ''"
+		       Text="DebugTools source entered a non-Debug assembly: @(_ReleaseDebugCompile, ', ')" />
+	</Target>
+</Project>

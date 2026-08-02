@@ -9,7 +9,7 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class IntegrationPreflightStatusTests
 	{
-		private const string ExpectedGameBuild = "U59-740622-S";
+		private const string ExpectedGameBuild = "U59-744825-S";
 		private const string SteamLobbyId = "109775241058992817";
 
 		[UnitTest(name: "Integration preflight: exposes exact machine identity", category: "Integration")]

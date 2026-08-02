@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using ONI_Together.Networking;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.DebugTools
 {
@@ -73,7 +73,9 @@ namespace ONI_Together.DebugTools
                     failure = "No unit tests were discovered";
                     return false;
                 }
-                foreach (var test in discovered)
+                foreach (var test in discovered
+	                         .OrderBy(test => test.Category, StringComparer.Ordinal)
+	                         .ThenBy(test => test.Name, StringComparer.Ordinal))
                     destination.Add(test);
                 return true;
             }
@@ -86,24 +88,60 @@ namespace ONI_Together.DebugTools
 
         public static bool RunAll()
         {
-            bool liveSession = MultiplayerSession.InSession;
+            if (!TryReadLiveSession(out bool liveSession))
+            {
+                DebugConsole.LogError(
+                    "[UnitTests] Typed P13 runtime status is unavailable.", false);
+                return false;
+            }
             foreach (var test in _tests)
-                test.Run(liveSession);
+                RunIsolated(test, liveSession);
 
             return ReportResults("all");
         }
 
         public static bool RunFailed()
         {
-            bool liveSession = MultiplayerSession.InSession;
+            if (!TryReadLiveSession(out bool liveSession))
+            {
+                DebugConsole.LogError(
+                    "[UnitTests] Typed P13 runtime status is unavailable.", false);
+                return false;
+            }
             foreach (var test in _tests)
             {
                 if (test.HasRun && test.IsFailed)
-                    test.Run(liveSession);
+                    RunIsolated(test, liveSession);
             }
 
             return ReportResults("failed");
         }
+
+        internal static void RunSelected(IEnumerable<UnitTest> tests)
+        {
+            if (!TryReadLiveSession(out bool liveSession))
+            {
+                throw new InvalidOperationException(
+                    "Typed P13 runtime status is unavailable.");
+            }
+            foreach (UnitTest test in tests)
+                RunIsolated(test, liveSession);
+        }
+
+        private static bool TryReadLiveSession(out bool liveSession)
+        {
+            liveSession = false;
+            if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+                    out RuntimeSessionStatus status))
+            {
+                return false;
+            }
+            liveSession = status.IsLive;
+            return true;
+        }
+
+        private static void RunIsolated(UnitTest test, bool liveSession)
+            => test.Run(liveSession);
 
         internal static UnitTestRunSummary CreateSummary(
             IReadOnlyCollection<UnitTest> tests,

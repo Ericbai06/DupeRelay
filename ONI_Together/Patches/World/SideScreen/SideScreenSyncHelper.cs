@@ -1,8 +1,8 @@
-using ONI_Together.DebugTools;
+using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.U59.World;
 using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
-using System.Security.Principal;
 using Shared;
 using Shared.Profiling;
 using UnityEngine;
@@ -15,194 +15,139 @@ namespace ONI_Together.Patches.World.SideScreen
 	/// </summary>
 	public static class SideScreenSyncHelper
 	{
-			public static void SyncSliderChange(GameObject target, float value, int sliderIndex = 0)
+		public static bool SyncSliderChange(GameObject target, float value, int sliderIndex = 0)
 		{
 			using var _ = Profiler.Scope();
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
+			if (target == null)
+				return false;
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (!MultiplayerSession.InSession) return;
-			if (target == null) return;
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					target, CommandScope.Building, out SyncTargetId syncTarget))
+				return false;
 
-				var identity = target.AddOrGet<NetworkIdentity>();
-
-				bool indexed = target.GetComponent<ISliderControl>() != null ||
-				               target.GetSMI<ISliderControl>() != null;
-				var packet = new BuildingConfigPacket
-				{
-					NetId = identity.NetId,
-					Cell = Grid.PosToCell(target),
+			bool indexed = target.GetComponent<ISliderControl>() != null ||
+			               target.GetSMI<ISliderControl>() != null;
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
+			{
+				Target = syncTarget,
+				Cell = Grid.PosToCell(target),
 				ConfigHash = NetworkingHash.ForConfigKey(indexed ? "SliderIndex" : "Slider"),
 				Value = value,
-				ConfigType = indexed ? BuildingConfigType.SliderIndex : BuildingConfigType.Float,
+				ConfigType = indexed ? ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.SliderIndex : ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float,
 				SliderIndex = sliderIndex
 			};
 
-				BuildingConfigPacket.SubmitCommand(packet);
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.slider-set", syncTarget, packet);
 		}
 
-		public static void SyncThresholdChange(GameObject target, float value)
+		public static bool SyncThresholdChange(GameObject target, float value)
 		{
 			using var _ = Profiler.Scope();
 
-			DebugConsole.Log($"[SideScreenSyncHelper.SyncThresholdChange] Called for {target?.name ?? "null"}, value={value}");
+			ProductionLog.Log($"[SideScreenSyncHelper.SyncThresholdChange] Called for {target?.name ?? "null"}, value={value}");
 
-			if (BuildingConfigPacket.IsApplyingPacket)
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
+			if (target == null)
+				return false;
+
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					target, CommandScope.Building, out SyncTargetId syncTarget))
+				return false;
+
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				DebugConsole.Log("[SideScreenSyncHelper.SyncThresholdChange] IsApplyingPacket=true, skipping");
-				return;
-			}
-			if (target == null) return;
-
-			var identity = target.AddOrGet<NetworkIdentity>();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
+				Target = syncTarget,
 				Cell = Grid.PosToCell(target),
 				ConfigHash = NetworkingHash.ForConfigKey("Threshold"),
 				Value = value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			DebugConsole.Log($"[SideScreenSyncHelper.SyncThresholdChange] Sending packet: ConfigHash={packet.ConfigHash}, Value={value}");
+			ProductionLog.Log($"[SideScreenSyncHelper.SyncThresholdChange] Sending packet: ConfigHash={packet.ConfigHash}, Value={value}");
 
-				BuildingConfigPacket.SubmitCommand(packet);
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.threshold", syncTarget, packet);
 		}
 
-		public static void SyncThresholdDirection(GameObject target, bool activateAbove)
+		public static bool SyncThresholdDirection(GameObject target, bool activateAbove)
 		{
 			using var _ = Profiler.Scope();
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
+			if (target == null)
+				return false;
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (target == null) return;
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					target, CommandScope.Building, out SyncTargetId syncTarget))
+				return false;
 
-			var identity = target.AddOrGet<NetworkIdentity>();
-
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = syncTarget,
 				Cell = Grid.PosToCell(target),
 				ConfigHash = NetworkingHash.ForConfigKey("ThresholdDir"),
 				Value = activateAbove ? 1f : 0f,
-				ConfigType = BuildingConfigType.Boolean
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Boolean
 			};
 
-				BuildingConfigPacket.SubmitCommand(packet);
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.threshold-direction", syncTarget, packet);
 		}
 
-		public static void SyncCheckboxChange(GameObject target, bool value)
+		public static bool SyncCapacityChange(GameObject target, float value)
 		{
 			using var _ = Profiler.Scope();
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
+			if (target == null)
+				return false;
 
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (target == null) return;
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					target, CommandScope.Building, out SyncTargetId syncTarget))
+				return false;
 
-			var identity = target.AddOrGet<NetworkIdentity>();
-
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(target),
-				ConfigHash = NetworkingHash.ForConfigKey("Checkbox"),
-				Value = value ? 1f : 0f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-				BuildingConfigPacket.SubmitCommand(packet);
-		}
-
-		public static void SyncCapacityChange(GameObject target, float value)
-		{
-			using var _ = Profiler.Scope();
-
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (target == null) return;
-
-			var identity = target.AddOrGet<NetworkIdentity>();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
+				Target = syncTarget,
 				Cell = Grid.PosToCell(target),
 				ConfigHash = NetworkingHash.ForConfigKey("Capacity"),
 				Value = value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-				BuildingConfigPacket.SubmitCommand(packet);
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.capacity", syncTarget, packet);
 		}
 
-		public static void SyncDoorState(GameObject target, Door.ControlState state)
-		{
-			using var _ = Profiler.Scope();
-
-			if (BuildingConfigPacket.IsApplyingPacket) return;
-			if (target == null) return;
-
-			var identity = target.GetNetIdentity();
-			if (identity == null || identity.NetId == 0)
-				return;
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(target),
-				ConfigHash = NetworkingHash.ForConfigKey("DoorState"),
-				Value = (float)(int)state,
-				ConfigType = BuildingConfigType.Float
-			};
-
-				BuildingConfigPacket.SubmitCommand(packet);
-		}
-
-        public static void SyncQueueToggleable(GameObject target, int targetIndex, bool expectedQueue)
+        public static bool SyncQueueToggleable(GameObject target, int targetIndex, bool expectedQueue)
         {
 	        using var _ = Profiler.Scope();
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
+            if (target == null) return false;
 
-            if (BuildingConfigPacket.IsApplyingPacket) return;
-            if (target == null) return;
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					target, CommandScope.Building, out SyncTargetId syncTarget))
+				return false;
 
-            var identity = target.AddOrGet<NetworkIdentity>();
-            identity.RegisterIdentity();
-
-            var packet = new BuildingConfigPacket
+            var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
             {
-                NetId = identity.NetId,
+				Target = syncTarget,
                 Cell = Grid.PosToCell(target),
                 ConfigHash = NetworkingHash.ForConfigKey("QueueToggleable"),
                 Value = expectedQueue ? 1f : 0f,
-                ConfigType = BuildingConfigType.Boolean,
+                ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Boolean,
 				SliderIndex = targetIndex
             };
 
-            DebugConsole.Log($"[SideScreenSyncHelper.SyncQueueToggleable] Sending packet: ConfigHash={packet.ConfigHash}, Value={packet.Value}");
+            ProductionLog.Log($"[SideScreenSyncHelper.SyncQueueToggleable] Sending packet: ConfigHash={packet.ConfigHash}, Value={packet.Value}");
 
-            BuildingConfigPacket.SubmitCommand(packet);
+            return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.queue-toggle", syncTarget, packet);
         }
-
-        public static void SyncToggleableState(GameObject target, int targetIndex, bool buildingEnabled)
-        {
-	        using var _ = Profiler.Scope();
-
-            if (BuildingConfigPacket.IsApplyingPacket) return;
-            if (target == null) return;
-
-            var identity = target.AddOrGet<NetworkIdentity>();
-            identity.RegisterIdentity();
-
-            var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(target),
-				ConfigHash = NetworkingHash.ForConfigKey("ToggleableChange"),
-				Value = buildingEnabled ? 1f : 0f,
-				ConfigType = BuildingConfigType.Boolean,
-				SliderIndex = targetIndex
-			};
-
-            DebugConsole.Log($"[SideScreenSyncHelper.SyncToggleableState] Sending packet: ConfigHash={packet.ConfigHash}, Value={packet.Value}");
-
-            BuildingConfigPacket.SubmitCommand(packet);
-		}
     }
 }

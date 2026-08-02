@@ -1,6 +1,3 @@
-using ONI_Together.DebugTools;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using Shared.Interfaces.Networking;
 using Shared.Profiling;
@@ -9,7 +6,7 @@ using System.IO;
 namespace ONI_Together.Networking.Packets.Social
 {
 	internal sealed class ImmigrantOfferGenerationPacket
-		: IPacket, IDeterministicGameCommand
+		: IPacket
 	{
 		public int PrintingPodNetId;
 		public int OfferGeneration;
@@ -41,32 +38,8 @@ namespace ONI_Together.Networking.Packets.Social
 
 		public void OnDispatched()
 		{
-			using var _ = Profiler.Scope();
-			DispatchContext context = PacketHandler.CurrentContext;
-			if (!MultiplayerSession.InSession
-			    || !context.IsDeterministicCommand
-			    || !PacketHandler.IsVerifiedCommandSender(context)
-			    || !TryResolveCurrentTelepad(out Telepad telepad)
-			    || !ImmigrantOfferState.Generate(
-				    new ImmigrantOfferGenerationRequest(
-					    telepad,
-					    new ImmigrantOfferIdentity(
-						    PrintingPodNetId,
-						    OfferGeneration),
-					    DeterministicCommandContext.IssuedBySelf)))
-				DebugConsole.LogWarning(
-					$"[ImmigrantOfferGenerationPacket] Rejected generation from {context.SenderId}");
-		}
-
-		private bool TryResolveCurrentTelepad(out Telepad telepad)
-		{
-			telepad = null;
-			Immigration immigration = Immigration.Instance;
-			return immigration != null
-			       && immigration.ImmigrantsAvailable
-			       && immigration.spawnIdx == OfferGeneration
-			       && NetworkIdentityRegistry.TryGetComponent(
-				       PrintingPodNetId, out telepad);
+			throw new System.InvalidOperationException(
+				"Immigration offers are host-planned typed commands.");
 		}
 
 		private void ValidateWire()

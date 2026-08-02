@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using ONI_Together.Networking.Determinism;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Patches.GamePatches
 {
@@ -45,11 +46,14 @@ namespace ONI_Together.Patches.GamePatches
 				       sequence.ReturnType.FullName, "MoveNext");
 		}
 
-		private static void Prefix(out bool __state)
+		private static bool Prefix(out bool __state)
 		{
-			__state = DeterministicSimulation.ControlsSimulation;
+			__state = MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				              out RuntimeSessionStatus runtime)
+			          && runtime.IsLive;
 			if (__state)
 				DeterministicPresentationContext.Enter();
+			return __state || runtime == null;
 		}
 
 		private static Exception Finalizer(Exception __exception, bool __state)
@@ -64,11 +68,14 @@ namespace ONI_Together.Patches.GamePatches
 	[HarmonyPatch(typeof(FocusTargetSequence), nameof(FocusTargetSequence.Cancel))]
 	internal static class DeterministicFocusTargetCancelPatch
 	{
-		private static void Prefix(out bool __state)
+		private static bool Prefix(out bool __state)
 		{
-			__state = DeterministicSimulation.ControlsSimulation;
+			__state = MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				              out RuntimeSessionStatus runtime)
+			          && runtime.IsLive;
 			if (__state)
 				DeterministicPresentationContext.Enter();
+			return __state || runtime == null;
 		}
 
 		private static Exception Finalizer(

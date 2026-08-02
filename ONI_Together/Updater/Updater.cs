@@ -1,7 +1,7 @@
 ﻿using System;
 using System.IO;
 using System.Text.RegularExpressions;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using Shared.Helpers;
 using Shared.Profiling;
 using Steamworks;
@@ -25,7 +25,7 @@ namespace ONI_Together.ModUpdater
 
             if (!SteamManager.Initialized)
             {
-                DebugConsole.LogError("[Updater] Steam is not initialized.", false);
+                ProductionLog.LogError("[Updater] Steam is not initialized.");
                 return;
             }
 
@@ -35,7 +35,7 @@ namespace ONI_Together.ModUpdater
             CallResult<SteamUGCQueryCompleted_t> result = CallResult<SteamUGCQueryCompleted_t>.Create(OnUGCQueryCompleted);
             result.Set(apiCall);
 
-            DebugConsole.Log("[Updater] Sent workshop query for update check.");
+            ProductionLog.Log("[Updater] Sent workshop query for update check.");
         }
 
         private static void OnUGCQueryCompleted(SteamUGCQueryCompleted_t data, bool bIOFailure)
@@ -44,7 +44,7 @@ namespace ONI_Together.ModUpdater
 
             if (bIOFailure || data.m_eResult != EResult.k_EResultOK)
             {
-                DebugConsole.LogError("[Updater] Workshop query failed!", false);
+                ProductionLog.LogError("[Updater] Workshop query failed!");
                 return;
             }
 
@@ -53,13 +53,13 @@ namespace ONI_Together.ModUpdater
 
             if (!ok)
             {
-                DebugConsole.LogError("[Updater] Failed to get UGC result.", false);
+                ProductionLog.LogError("[Updater] Failed to get UGC result.");
                 return;
             }
 
             System.DateTime workshopUpdated = System.DateTimeOffset.FromUnixTimeSeconds(details.m_rtimeUpdated).UtcDateTime;
 
-            DebugConsole.Log($"[Updater] Workshop last updated at {workshopUpdated.ToLocalTime()}");
+            ProductionLog.Log($"[Updater] Workshop last updated at {workshopUpdated.ToLocalTime()}");
             WORKSHOP_VERSION = GetWorkshopVersion(details.m_rgchDescription);
             CompareLocalModVersion(details.m_nPublishedFileId.m_PublishedFileId, workshopUpdated);
         }
@@ -70,10 +70,6 @@ namespace ONI_Together.ModUpdater
 
             string SteamPath = Path.Combine(KMod.Manager.GetDirectory(), "Steam");
             string localPath = Path.Combine(SteamPath, fileId.ToString());
-#if DEBUG
-            SteamPath = Path.Combine(KMod.Manager.GetDirectory(), "dev"); // Goto the dev folder instead
-            localPath = Path.Combine(SteamPath, "ONI_Together_dev"); // Use the dev build instead
-#endif
             if (!Directory.Exists(localPath))
             {
                 // Just in case
@@ -89,18 +85,18 @@ namespace ONI_Together.ModUpdater
             // Workshop has been update since the last time we updated the mod
             if (workshopUpdated > localModTime)
             {
-                DebugConsole.Log("[Updater] Update available based on workshop timestamp!");
+                ProductionLog.Log("[Updater] Update available based on workshop timestamp!");
                 OnUpdateAvailable();
             }
             // The mod has attempted to update since the workshop was updated but the versions are still mismatched (in theory these should ALWAYS be less then the workshop version)
             else if (localVer < workshopVer)
             {
-                DebugConsole.Log("[Updater] Version mismatch found! Local: " + localVer + " | Workshop: " + workshopVer);
+                ProductionLog.Log("[Updater] Version mismatch found! Local: " + localVer + " | Workshop: " + workshopVer);
                 OnUpdateAvailable();
             }
             else
             {
-                DebugConsole.Log("[Updater] Mod is up to date.");
+                ProductionLog.Log("[Updater] Mod is up to date.");
             }
         }
 
@@ -134,7 +130,7 @@ namespace ONI_Together.ModUpdater
                     var versionNode = root.Children[new YamlScalarNode("version")];
 
 					string version = versionNode.ToString().Trim();
-					DebugConsole.Log($"[Updater] Current Version: {version}");
+					ProductionLog.Log($"[Updater] Current Version: {version}");
 					return version;
                 }
             }
@@ -160,13 +156,13 @@ namespace ONI_Together.ModUpdater
 
             if (!match.Success)
             {
-                DebugConsole.LogWarning("[Updater] Failed to parse workshop version.");
+                ProductionLog.LogWarning("[Updater] Failed to parse workshop version.");
                 return "Unknown";
             }
 
             string version = match.Groups["version"].Value;
 
-            DebugConsole.Log($"[Updater] Workshop Version: {version}");
+            ProductionLog.Log($"[Updater] Workshop Version: {version}");
             return version;
         }
 

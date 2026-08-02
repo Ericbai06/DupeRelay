@@ -1,8 +1,9 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
+using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.U59.World;
 using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
 using Shared;
 using Shared.Profiling;
 using UnityEngine;
@@ -31,11 +32,12 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			DebugConsole.Log($"[ActiveRangeSideScreen_SetTarget] Called for {new_target?.name ?? "null"}");
+			ProductionLog.Log($"[ActiveRangeSideScreen_SetTarget] Called for {new_target?.name ?? "null"}");
 
 			if (__instance.target == null)
 			{
-				DebugConsole.Log("[ActiveRangeSideScreen_SetTarget] Target is null, returning");
+				ProductionLog.Log("[ActiveRangeSideScreen_SetTarget] Target is null, returning");
+				IsSettingTarget = false;
 				return;
 			}
 
@@ -43,7 +45,7 @@ namespace ONI_Together.Patches.World.SideScreen
 			float activateVal = __instance.target.ActivateValue;
 			float deactivateVal = __instance.target.DeactivateValue;
 
-			DebugConsole.Log($"[ActiveRangeSideScreen_SetTarget] Reading values: activate={activateVal}, deactivate={deactivateVal}");
+			ProductionLog.Log($"[ActiveRangeSideScreen_SetTarget] Reading values: activate={activateVal}, deactivate={deactivateVal}");
 
 			__instance.activateValueSlider.value = activateVal;
 			__instance.deactivateValueSlider.value = deactivateVal;
@@ -51,7 +53,7 @@ namespace ONI_Together.Patches.World.SideScreen
 			__instance.deactivateValueLabel.SetDisplayValue(deactivateVal.ToString());
 			__instance.RefreshTooltips();
 
-			DebugConsole.Log("[ActiveRangeSideScreen_SetTarget] Updated sliders and labels");
+			ProductionLog.Log("[ActiveRangeSideScreen_SetTarget] Updated sliders and labels");
 			IsSettingTarget = false;
 		}
 
@@ -72,24 +74,26 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
-			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
+				return false;
 
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("MassageTableActivate"),
 				Value = value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.massage-activate", target, packet);
 		}
 	}
 
@@ -103,24 +107,26 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
-			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
+				return false;
 
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("MassageTableDeactivate"),
 				Value = value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.massage-deactivate", target, packet);
 		}
 	}
 
@@ -136,24 +142,26 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
-			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
+				return false;
 
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("Activate"),
 				Value = value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.battery-activate", target, packet);
 		}
 	}
 
@@ -167,24 +175,26 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
-			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
+				return false;
 
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("Deactivate"),
 				Value = value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.battery-deactivate", target, packet);
 		}
 	}
 
@@ -202,24 +212,26 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
-			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
+				return false;
 
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("SmartReservoirActivate"),
 				Value = value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.reservoir-activate", target, packet);
 		}
 	}
 
@@ -233,24 +245,26 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget ||
-			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
+				return false;
 
-			var packet = new BuildingConfigPacket
+			var packet = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("SmartReservoirDeactivate"),
 				Value = value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.reservoir-deactivate", target, packet);
 		}
 	}
 

@@ -1,5 +1,4 @@
 using ONI_Together.Networking.Packets.DLC.Cosmetics;
-using ONI_Together.Patches.DLC.Cosmetics;
 using System;
 using System.Collections.Generic;
 
@@ -31,19 +30,7 @@ namespace ONI_Together.Networking.Packets.Social
 		}
 
 		internal bool TryApplyOutfitSnapshot()
-		{
-			if (string.IsNullOrEmpty(OutfitOverrideId))
-				return HasValidOutfitSnapshot();
-			if (!HasValidOutfitSnapshot())
-				return false;
-			return OutfitWriteSync.TryApply(new OutfitStateData
-			{
-				TargetKind = OutfitTargetKind.Template,
-				OutfitId = OutfitOverrideId,
-				OutfitType = (ClothingOutfitUtility.OutfitType)OutfitTypeValue,
-				ItemIds = new List<string>(OutfitItemIds),
-			});
-		}
+			=> HasValidOutfitSnapshot();
 
 		private bool HasValidOutfitSnapshot()
 		{

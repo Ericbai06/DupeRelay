@@ -2,6 +2,15 @@ using System.Collections.Generic;
 using HarmonyLib;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Packets.DLC.Cosmetics;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.Social;
+using ONI_Together.Multiplayer.GameBridge.U59;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
+using ONI_Together.Patches.Social;
+using NetworkOutfitTemplateMutationKind =
+	ONI_Together.Networking.Packets.DLC.Cosmetics.OutfitTemplateMutationKind;
+using SocialOutfitTemplateMutationKind =
+	ONI_Together.Multiplayer.GameBridge.Social.OutfitTemplateMutationKind;
 
 namespace ONI_Together.Patches.DLC.Cosmetics
 {
@@ -32,16 +41,17 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 			ClothingOutfitTarget target,
 			ClothingOutfitUtility.OutfitType outfitType,
 			IEnumerable<string> itemIds,
-			out OutfitStateData data)
+			out OutfitStateData data,
+			out SyncTargetId minionTarget,
+			out string outfitId)
 		{
 			data = null;
-			if (!TryIdentifyTarget(target, out OutfitTargetKind targetKind, out int targetNetId, out string outfitId))
+			minionTarget = null;
+			outfitId = string.Empty;
+			if (!TryIdentifyTarget(target, out minionTarget, out outfitId))
 				return false;
 			data = new OutfitStateData
 			{
-				TargetKind = targetKind,
-				TargetNetId = targetNetId,
-				OutfitId = outfitId,
 				OutfitType = outfitType,
 				ItemIds = itemIds == null ? new List<string>() : new List<string>(itemIds)
 			};
@@ -49,49 +59,8 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 		}
 
 		internal static bool TryCapture(ClothingOutfitTarget target, out OutfitStateData data)
-			=> TryBuildData(target, target.OutfitType, target.ReadItems(), out data);
-
-		internal static bool TryApply(OutfitStateData data)
-		{
-			if (data == null || !data.IsWireValid() || !ValidateItems(data) ||
-			    !TryResolveTarget(data, createTemplate: true, out ClothingOutfitTarget target) ||
-			    !target.CanWriteItems)
-				return false;
-
-			string[] current = target.ReadItems();
-			if (ItemsEqual(current, data.ItemIds))
-				return true;
-			string[] items = data.ItemIds.ToArray();
-			CosmeticsSyncGuard.Run(() => target.WriteItems(data.OutfitType, items));
-			return true;
-		}
-
-		internal static bool TryResolveTarget(
-			OutfitStateData data,
-			bool createTemplate,
-			out ClothingOutfitTarget target)
-		{
-			target = default;
-			if (data.TargetKind == OutfitTargetKind.Minion)
-			{
-				if (!NetworkIdentityRegistry.TryGet(data.TargetNetId, out var identity) ||
-				    identity?.gameObject == null || identity.GetComponent<WearableAccessorizer>() == null)
-					return false;
-				target = ClothingOutfitTarget.FromMinion(data.OutfitType, identity.gameObject);
-				return true;
-			}
-
-			Option<ClothingOutfitTarget> existing = ClothingOutfitTarget.TryFromTemplateId(data.OutfitId);
-			if (existing.HasValue)
-			{
-				target = existing.Value;
-				return target.OutfitType == data.OutfitType && target.CanWriteItems;
-			}
-			if (!createTemplate)
-				return false;
-			target = ClothingOutfitTarget.ForNewTemplateOutfit(data.OutfitType, data.OutfitId);
-			return true;
-		}
+			=> TryBuildData(target, target.OutfitType, target.ReadItems(), out data,
+				out _, out _);
 
 		internal static bool ItemsEqual(IReadOnlyCollection<string> current, IReadOnlyCollection<string> target)
 		{
@@ -106,91 +75,67 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 			return true;
 		}
 
-		internal static void SendRequest(
+		internal static bool SendRequest(
 			ClothingOutfitTarget target,
 			ClothingOutfitUtility.OutfitType outfitType,
 			string[] items)
 		{
-			if (TryBuildData(target, outfitType, items, out OutfitStateData data))
-				PacketSender.SendToAllOtherPeers(new OutfitWriteRequestPacket(data));
+			if (!TryBuildData(target, outfitType, items, out OutfitStateData data,
+				    out SyncTargetId minionTarget, out string outfitId))
+				return false;
+			var outfit = new OutfitStateValue(data.OutfitType.ToString(), data.ItemIds);
+			if (minionTarget != null)
+				return SocialProposalSubmission.ShouldRunOriginal(
+					SocialProposalSubmission.RequireBindings().OutfitItems,
+					SocialContractIds.MinionOutfitProposal,
+					new MinionOutfitProposal(minionTarget, outfit));
+			return SocialProposalSubmission.ShouldRunOriginal(
+				SocialProposalSubmission.RequireBindings().OutfitItems,
+				SocialContractIds.OutfitTemplateWriteProposal,
+				new OutfitTemplateWriteProposal(outfitId, outfit));
 		}
 
 		private static bool TryIdentifyTarget(
 			ClothingOutfitTarget target,
-			out OutfitTargetKind targetKind,
-			out int targetNetId,
+			out SyncTargetId minionTarget,
 			out string outfitId)
 		{
-			targetKind = OutfitTargetKind.Template;
-			targetNetId = 0;
+			minionTarget = null;
 			outfitId = "";
 			if (target.Is<ClothingOutfitTarget.MinionInstance>(out var minion))
-			{
-				targetKind = OutfitTargetKind.Minion;
-				targetNetId = minion.minionInstance?.GetNetIdentity()?.NetId ?? 0;
-				return targetNetId != 0;
-			}
+				return SocialProposalSubmission.TryCapture(
+					minion.minionInstance, CommandScope.Entity, out minionTarget);
 			if (!target.Is<ClothingOutfitTarget.UserAuthoredTemplate>())
 				return false;
 			outfitId = target.OutfitId;
 			return !string.IsNullOrEmpty(outfitId);
 		}
 
-		private static bool ValidateItems(OutfitStateData data)
-		{
-			foreach (string itemId in data.ItemIds)
-			{
-				Database.ClothingItemResource item = Db.Get().Permits.ClothingItems.TryGet(itemId);
-				if (item == null || item.outfitType != data.OutfitType)
-					return false;
-			}
-			return true;
-		}
 	}
 
 	internal static class OutfitTemplateMutationSync
 	{
-		internal static bool TryApply(OutfitTemplateMutationData data)
+		internal static bool SendRequest(
+			OutfitTemplateMutationData data,
+			bool deleting)
 		{
-			if (data == null || !data.IsWireValid())
+			if (!data.IsWireValid())
 				return false;
-			Option<ClothingOutfitTarget> option = ClothingOutfitTarget.TryFromTemplateId(data.OutfitId);
-			if (!option.HasValue)
-				return IsAlreadyApplied(data);
-			ClothingOutfitTarget target = option.Value;
-			if (!target.Is<ClothingOutfitTarget.UserAuthoredTemplate>() ||
-			    target.OutfitType != data.OutfitType)
-				return false;
-
-			if (data.Kind == OutfitTemplateMutationKind.Rename &&
-			    ClothingOutfitTarget.DoesTemplateExist(data.NewOutfitId))
-				return false;
-			CosmeticsSyncGuard.Run(() => Apply(target, data));
-			return true;
+			var proposal = new OutfitTemplateMutationProposal(
+				data.Kind == NetworkOutfitTemplateMutationKind.Rename
+					? SocialOutfitTemplateMutationKind.Rename
+					: SocialOutfitTemplateMutationKind.Delete,
+				data.OutfitType.ToString(),
+				data.OutfitId,
+				data.NewOutfitId);
+			return SocialProposalSubmission.ShouldRunOriginal(
+				deleting
+					? SocialProposalSubmission.RequireBindings().OutfitDelete
+					: SocialProposalSubmission.RequireBindings().OutfitName,
+				SocialContractIds.OutfitTemplateMutationProposal,
+				proposal);
 		}
 
-		internal static void SendRequest(OutfitTemplateMutationData data)
-		{
-			if (data.IsWireValid())
-				PacketSender.SendToAllOtherPeers(new OutfitTemplateMutationRequestPacket(data));
-		}
-
-		private static void Apply(ClothingOutfitTarget target, OutfitTemplateMutationData data)
-		{
-			if (data.Kind == OutfitTemplateMutationKind.Rename)
-				target.WriteName(data.NewOutfitId);
-			else
-				target.Delete();
-		}
-
-		private static bool IsAlreadyApplied(OutfitTemplateMutationData data)
-		{
-			if (data.Kind == OutfitTemplateMutationKind.Delete)
-				return true;
-			Option<ClothingOutfitTarget> renamed = ClothingOutfitTarget.TryFromTemplateId(data.NewOutfitId);
-			return renamed.HasValue && renamed.Value.OutfitType == data.OutfitType &&
-			       renamed.Value.Is<ClothingOutfitTarget.UserAuthoredTemplate>();
-		}
 	}
 
 	[HarmonyPatch(typeof(ClothingOutfitTarget), nameof(ClothingOutfitTarget.WriteItems))]
@@ -201,10 +146,10 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 			ClothingOutfitUtility.OutfitType outfitType,
 			string[] items)
 		{
-			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession)
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				    out RuntimeSessionStatus status) || !status.IsLive)
 				return true;
-			OutfitWriteSync.SendRequest(__instance, outfitType, items);
-			return false;
+			return OutfitWriteSync.SendRequest(__instance, outfitType, items);
 		}
 	}
 
@@ -222,12 +167,12 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 			out OutfitTemplateMutationPatchState __state)
 		{
 			__state = OutfitTemplateMutationPatchHelper.BuildState(
-				__instance, OutfitTemplateMutationKind.Rename, name);
-			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession)
+				__instance, NetworkOutfitTemplateMutationKind.Rename, name);
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				    out RuntimeSessionStatus status) || !status.IsLive)
 				return true;
-			if (__state?.Data != null)
-				OutfitTemplateMutationSync.SendRequest(__state.Data);
-			return false;
+			return __state?.Data != null
+				&& OutfitTemplateMutationSync.SendRequest(__state.Data, false);
 		}
 	}
 
@@ -239,12 +184,12 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 			out OutfitTemplateMutationPatchState __state)
 		{
 			__state = OutfitTemplateMutationPatchHelper.BuildState(
-				__instance, OutfitTemplateMutationKind.Delete, "");
-			if (CosmeticsSyncGuard.IsApplying || !MultiplayerSession.InSession)
+				__instance, NetworkOutfitTemplateMutationKind.Delete, "");
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				    out RuntimeSessionStatus status) || !status.IsLive)
 				return true;
-			if (__state?.Data != null)
-				OutfitTemplateMutationSync.SendRequest(__state.Data);
-			return false;
+			return __state?.Data != null
+				&& OutfitTemplateMutationSync.SendRequest(__state.Data, true);
 		}
 	}
 
@@ -252,7 +197,7 @@ namespace ONI_Together.Patches.DLC.Cosmetics
 	{
 		internal static OutfitTemplateMutationPatchState BuildState(
 			ClothingOutfitTarget target,
-			OutfitTemplateMutationKind kind,
+			NetworkOutfitTemplateMutationKind kind,
 			string newId)
 		{
 			if (!target.Is<ClothingOutfitTarget.UserAuthoredTemplate>())

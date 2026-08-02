@@ -1,5 +1,6 @@
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.States;
 using System.Linq;
 using UnityEngine;
@@ -24,6 +25,162 @@ public static class WorldLoadAuthorityTests
 
 		return UnitTestResult.Pass(
 			"Only standalone and host NetId overrides create lifecycle revisions");
+	}
+
+	[UnitTest(
+		name: "Committed peers mirror deferred lifecycle registration",
+		category: "Networking")]
+	public static UnitTestResult CommittedPeersMirrorDeferredLifecycleRegistration()
+	{
+		bool ownership =
+			NetworkIdentity.ShouldBeginLifecycleForRegistration(
+				inSession: false, isHost: false, isSimulating: false,
+				deterministicActive: false)
+			&& NetworkIdentity.ShouldBeginLifecycleForRegistration(
+				inSession: true, isHost: true, isSimulating: false,
+				deterministicActive: false)
+			&& NetworkIdentity.ShouldBeginLifecycleForRegistration(
+				inSession: true, isHost: false, isSimulating: true,
+				deterministicActive: true)
+			&& NetworkIdentity.ShouldBeginLifecycleForRegistration(
+				inSession: true, isHost: false, isSimulating: false,
+				deterministicActive: true)
+			&& !NetworkIdentity.ShouldBeginLifecycleForRegistration(
+				inSession: true, isHost: false, isSimulating: false,
+				deterministicActive: false);
+		bool recoveryIsolation =
+			DeterministicSimulation.CanMirrorDeferredLifecycleRegistrationForState(
+				active: true,
+				applyingBaseline: false,
+				syncBarrierActive: false)
+			&& !DeterministicSimulation.CanMirrorDeferredLifecycleRegistrationForState(
+				active: true,
+				applyingBaseline: true,
+				syncBarrierActive: false)
+			&& !DeterministicSimulation.CanMirrorDeferredLifecycleRegistrationForState(
+				active: true,
+				applyingBaseline: false,
+				syncBarrierActive: true);
+		bool registrationBoundary =
+			NetworkIdentity.ResolveRegistrationDisposition(
+				inSession: false,
+				isHost: false,
+				isClient: false,
+				deterministicActive: false,
+				isSimulating: false,
+				applyingBaseline: false,
+				syncBarrierActive: false)
+			== NetworkIdentityRegistrationDisposition.Proceed
+			&& NetworkIdentity.ResolveRegistrationDisposition(
+				inSession: true,
+				isHost: true,
+				isClient: false,
+				deterministicActive: true,
+				isSimulating: true,
+				applyingBaseline: false,
+				syncBarrierActive: false)
+			== NetworkIdentityRegistrationDisposition.Proceed
+			&& NetworkIdentity.ResolveRegistrationDisposition(
+				inSession: true,
+				isHost: false,
+				isClient: true,
+				deterministicActive: false,
+				isSimulating: false,
+				applyingBaseline: false,
+				syncBarrierActive: false)
+			== NetworkIdentityRegistrationDisposition.DeferToAuthority
+			&& NetworkIdentity.ResolveRegistrationDisposition(
+				inSession: true,
+				isHost: false,
+				isClient: true,
+				deterministicActive: true,
+				isSimulating: false,
+				applyingBaseline: false,
+				syncBarrierActive: true)
+			== NetworkIdentityRegistrationDisposition.DeferToAuthority
+			&& NetworkIdentity.ResolveRegistrationDisposition(
+				inSession: true,
+				isHost: true,
+				isClient: false,
+				deterministicActive: true,
+				isSimulating: false,
+				applyingBaseline: false,
+				syncBarrierActive: false)
+			== NetworkIdentityRegistrationDisposition
+				.RejectOutsideDeterministicTick
+			&& NetworkIdentity.ResolveRegistrationDisposition(
+				inSession: true,
+				isHost: false,
+				isClient: true,
+				deterministicActive: true,
+				isSimulating: false,
+				applyingBaseline: false,
+				syncBarrierActive: false)
+			== NetworkIdentityRegistrationDisposition
+				.RejectOutsideDeterministicTick;
+		bool registrationUsesPolicy =
+			ReflectionExecutionGraph.Reaches(
+				HarmonyLib.AccessTools.Method(
+					typeof(NetworkIdentityRegistry),
+					nameof(NetworkIdentityRegistry.Register)),
+				HarmonyLib.AccessTools.Method(
+					typeof(NetworkIdentity),
+					nameof(NetworkIdentity.ShouldBeginLifecycleForRegistration)))
+			&& ReflectionExecutionGraph.Reaches(
+				HarmonyLib.AccessTools.Method(
+					typeof(NetworkIdentity),
+					nameof(NetworkIdentity.RegisterIdentity)),
+				HarmonyLib.AccessTools.Method(
+					typeof(NetworkIdentity),
+					nameof(NetworkIdentity.ShouldBeginLifecycleForRegistration)));
+		return ownership && recoveryIsolation && registrationBoundary
+		       && registrationUsesPolicy
+			? UnitTestResult.Pass(
+				"Standalone, host, deterministic-tick, and committed peer registration advance the lifecycle journal, while baseline and barrier recovery cannot")
+			: UnitTestResult.Fail(
+				$"Registration lifecycle ownership drifted: ownership={ownership}, "
+				+ $"recoveryIsolation={recoveryIsolation}, "
+				+ $"boundary={registrationBoundary}, wired={registrationUsesPolicy}");
+	}
+
+	[UnitTest(
+		name: "Authoritative manifest binding accepts an unallocated local identity",
+		category: "Networking")]
+	public static UnitTestResult AuthoritativeManifestBindsZeroNetId()
+	{
+		const int authoritativeNetId = -1_912_345_699;
+		bool originalSession = MultiplayerSession.InSession;
+		bool originalHost = MultiplayerSession.IsTransportHost;
+		var gameObject = new GameObject(
+			"AuthoritativeManifestBindsZeroNetId");
+		gameObject.AddComponent<KPrefabID>().PrefabTag =
+			new Tag("AuthoritativeManifestBindsZeroNetId");
+		NetworkIdentity identity = gameObject.AddComponent<NetworkIdentity>();
+		try
+		{
+			MultiplayerSession.InSession = true;
+			MultiplayerSession.SetTransportHost(false);
+			bool bound = DeterministicEntityRegistry.ApplyBindingsTransaction(
+				new[] { (identity, authoritativeNetId) },
+				static (candidate, netId) => candidate.OverrideNetId(netId));
+			return bound
+			       && identity.NetId == authoritativeNetId
+			       && NetworkIdentityRegistry.IsRegistered(
+				       identity, authoritativeNetId)
+				? UnitTestResult.Pass(
+					"Runtime baseline binding assigns authority directly to a local identity whose NetId is still zero")
+				: UnitTestResult.Fail(
+					$"Unallocated authority binding failed: bound={bound}, "
+					+ $"netId={identity.NetId}, registered="
+					+ $"{NetworkIdentityRegistry.IsRegistered(identity, authoritativeNetId)}");
+		}
+		finally
+		{
+			NetworkIdentityRegistry.Unregister(identity, identity.NetId);
+			UnityEngine.Object.DestroyImmediate(gameObject);
+			MultiplayerSession.SetTransportHost(originalHost);
+			MultiplayerSession.InSession = originalSession;
+		}
 	}
 
 	[UnitTest(name: "Authority NetId remap journals new and tombstones old", category: "Networking")]

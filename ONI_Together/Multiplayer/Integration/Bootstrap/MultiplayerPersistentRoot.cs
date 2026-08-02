@@ -1,0 +1,561 @@
+using System;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Syncing;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Integration.Transport;
+using ONI_Together.Multiplayer.Host.Admission;
+using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.Client.Syncing;
+using ONI_Together.Multiplayer.Client;
+using ONI_Together.Multiplayer.Client.Joining;
+using ONI_Together.Multiplayer.Host;
+using ONI_Together.Multiplayer.Integration.Runtime;
+using ONI_Together.Multiplayer.Common.Persistence;
+using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Multiplayer.Common.Session;
+
+namespace ONI_Together.Multiplayer.Integration.Bootstrap
+{
+    public enum PersistentIngressStatus
+    {
+        Applied = 1,
+        Quarantined = 2,
+        Rejected = 3,
+        Terminal = 4
+    }
+
+    public sealed class MultiplayerPersistentRoot :
+        IRuntimeStatusPort,
+        ICanonicalSnapshotCaptureSource,
+        IFreshHostRandomBindingPort,
+        IInitialHostArtifactCapturePort,
+        IClientSessionRuntimePublication,
+        IP13CanonicalWireIngress
+    {
+        public const int MaximumWireBytes = 16 * 1024 * 1024;
+        public const int MaximumProposalBytes = 1024 * 1024;
+
+        private const int AuthorityEnvelopeMagic = 0x46494E4F;
+        private const int ClientIntentEnvelopeMagic = 0x544e4943;
+        private readonly AuthorityFrameEnvelopeCodec _authorityCodec;
+        private readonly AuthenticatedClientIntentDecoder _clientIntentDecoder;
+        private readonly ReadyCommittedMessageCodec _readyCodec;
+        private readonly IAuthorityTransportPort _authorityTransport;
+        private readonly IP13SessionControlIngress _sessionControl;
+        private readonly ITrustedProposalIdentityResolver _proposalIdentities;
+        private readonly ITrustedAuthorityBindingResolver _authorityBindings;
+        private readonly object _sessionGate = new object();
+        private readonly MultiplayerCommandPlanes _planes;
+        private readonly RuntimeRoleSlot _roles;
+        private readonly NativeMutationGate _mutations;
+        private readonly ISessionRandomStatePort _random;
+        private readonly P13SealedArtifactLifecycle _sessionArtifacts;
+        private readonly ICanonicalSnapshotCaptureSource _snapshotCapture;
+        private readonly P13SealedArtifactCaptureHandoff _initialCapture;
+
+        private readonly PersistentSimulationLoop _simulationLoop;
+        internal WorldLoadDispatchGate WorldLoadDispatchGate { get; }
+        internal ISimulationLoopSink GenerationSimulationLoop
+            => _simulationLoop;
+        internal IIntentPort IntentPort { get; }
+        public RuntimeSessionStatus Read()
+        {
+            lock (_sessionGate)
+            {
+                MultiplayerRuntimeRole? role = _roles.TryGet(
+                    out MultiplayerRuntimeRole boundRole)
+                    ? boundRole
+                    : null;
+                WorldLoadDispatchStatus worldLoad =
+                    WorldLoadDispatchGate.CaptureStatus();
+                ClientRuntimeStatus client =
+                    _planes.ClientStatus.ReadStatus();
+                return new RuntimeSessionStatus(
+                    role,
+                    worldLoad,
+                    client,
+                    _mutations.Current?.Kind);
+            }
+        }
+
+        internal MultiplayerPersistentRoot(
+            MultiplayerCommandPlanes planes,
+            BootstrapBoundaries boundaries,
+            ProductionProtocolCodecs codecs,
+            IP13SessionControlIngress sessionControl,
+            IP13ProcessSessionControl processSessionControl,
+            IAuthorityTransportPort authorityTransport,
+            IClientProposalTransportPort clientProposalTransport,
+            NativeMutationGate mutationGate,
+            WorldLoadDispatchGate worldLoadDispatchGate,
+            RuntimeRoleSlot roles,
+            ISessionRandomStatePort random,
+            P13SealedArtifactLifecycle sessionArtifacts,
+            ICanonicalSnapshotCaptureSource snapshotCapture,
+            P13SealedArtifactCaptureHandoff initialCapture)
+        {
+            if (planes == null)
+                throw new ArgumentNullException(nameof(planes));
+            _planes = planes;
+            if (boundaries == null)
+                throw new ArgumentNullException(nameof(boundaries));
+            if (codecs == null) throw new ArgumentNullException(nameof(codecs));
+            _authorityCodec = codecs.AuthorityEnvelope;
+            _clientIntentDecoder = new AuthenticatedClientIntentDecoder(
+                codecs.ClientIntentEnvelope);
+            _readyCodec = codecs.ReadyCommitted;
+            _sessionControl = sessionControl
+                ?? throw new ArgumentNullException(nameof(sessionControl));
+            _authorityTransport = authorityTransport
+                ?? throw new ArgumentNullException(nameof(authorityTransport));
+            _mutations = mutationGate
+                ?? throw new ArgumentNullException(nameof(mutationGate));
+            _random = random ?? throw new ArgumentNullException(nameof(random));
+            _sessionArtifacts = sessionArtifacts
+                ?? throw new ArgumentNullException(nameof(sessionArtifacts));
+            _snapshotCapture = snapshotCapture
+                ?? throw new ArgumentNullException(nameof(snapshotCapture));
+            _initialCapture = initialCapture
+                ?? throw new ArgumentNullException(nameof(initialCapture));
+            WorldLoadDispatchGate = worldLoadDispatchGate
+                ?? throw new ArgumentNullException(nameof(worldLoadDispatchGate));
+            _roles = roles ?? throw new ArgumentNullException(nameof(roles));
+            IntentPort = new RoleAwareIntentPort(
+                _roles,
+                boundaries.LocalProposalIdentity,
+                WorldLoadDispatchGate,
+                codecs.ClientIntentEnvelope,
+                clientProposalTransport ?? throw new ArgumentNullException(nameof(clientProposalTransport)));
+            _simulationLoop = new PersistentSimulationLoop(
+                planes.Host,
+                planes.ClientSimulation,
+                WorldLoadDispatchGate,
+                _roles,
+                processSessionControl
+                    ?? throw new ArgumentNullException(nameof(processSessionControl)),
+                HandleTransportFault);
+            _proposalIdentities = boundaries.ProposalIdentities;
+            _authorityBindings = boundaries.AuthorityBindings;
+        }
+
+        public CanonicalSnapshotCaptureSections Capture(
+            CanonicalSnapshotCaptureRequest request)
+            => _snapshotCapture.Capture(
+                request ?? throw new ArgumentNullException(nameof(request)));
+
+        public P13SealedCanonicalArtifact CaptureAndPublishInitialArtifact(
+            CanonicalSnapshotCaptureRequest request,
+            SnapshotGeneration snapshotGeneration)
+        {
+            lock (_sessionGate)
+            {
+                if (_roles.TryGet(out _) || !_random.IsBound)
+                    throw new InvalidOperationException(
+                        "Initial canonical capture requires an unbound root with exact random state.");
+                return _initialCapture.CaptureAndPublish(
+                    request ?? throw new ArgumentNullException(nameof(request)),
+                    snapshotGeneration);
+            }
+        }
+
+        public bool TryBindFreshHostRandom(FreshHostWorldRandomFact fact)
+        {
+            if (fact == null) throw new ArgumentNullException(nameof(fact));
+            lock (_sessionGate)
+            {
+                if (_roles.TryGet(out _) || _random.IsBound)
+                    return false;
+                _random.RestoreCanonicalSnapshotState(fact.RandomState);
+                return true;
+            }
+        }
+
+        private void HandleTransportFault()
+        {
+            lock (_sessionGate)
+            {
+                WorldLoadDispatchGate.FailClosed();
+                ResetSession();
+            }
+        }
+
+        private void BindOrAdoptHostRandom(ImmutablePayload canonicalState)
+        {
+            if (!_random.IsBound)
+            {
+                _random.RestoreCanonicalSnapshotState(canonicalState);
+                return;
+            }
+            byte[] bound = _random.CaptureCanonicalSnapshotState().ToArray();
+            byte[] expected = canonicalState?.ToArray()
+                ?? throw new ArgumentNullException(nameof(canonicalState));
+            if (bound.Length != expected.Length)
+                throw RandomStateMismatch();
+            for (int index = 0; index < bound.Length; index++)
+                if (bound[index] != expected[index])
+                    throw RandomStateMismatch();
+        }
+
+        private static InvalidOperationException RandomStateMismatch()
+            => new InvalidOperationException(
+                "Prebound host random state differs from the canonical snapshot.");
+
+        internal void TerminateCanonicalSessionArtifacts()
+            => _sessionArtifacts.Terminate();
+
+        public void BindHostSession(HostAuthoritySeed seed)
+        {
+            if (seed == null)
+                throw new ArgumentNullException(nameof(seed));
+            lock (_sessionGate)
+            {
+                EnsureNoSessionRole();
+                HostAuthorityCoordinator coordinator = null;
+                try
+                {
+                    BindOrAdoptHostRandom(
+                        seed.Snapshot.DeterministicState.RandomState);
+                    coordinator = _planes.HostSessions.Create(seed);
+                    WorldLoadDispatchGate.BindHostGeneration(
+                        seed.Position.CanonicalGeneration);
+                    _roles.Bind(MultiplayerRuntimeRole.Host);
+                    _planes.Host.Bind(coordinator);
+                }
+                catch
+                {
+                    coordinator?.TerminateSession();
+                    WorldLoadDispatchGate.ResetSession();
+                    _random.ResetSessionBinding();
+                    _roles.Reset();
+                    throw;
+                }
+            }
+        }
+
+        public bool TryCommitHostWorldActivation()
+        {
+            lock (_sessionGate)
+            {
+                var record = _planes.Host.CommitWorldActivation();
+                return record?.Proof != null
+                    && WorldLoadDispatchGate.Phase == WorldLoadDispatchPhase.Live;
+            }
+        }
+
+        public void BindClientSession(ClientSessionStart start)
+        {
+            if (start == null)
+                throw new ArgumentNullException(nameof(start));
+            lock (_sessionGate)
+            {
+                EnsureNoSessionRole();
+                if (_random.IsBound)
+                    throw new InvalidOperationException(
+                        "Session random state is already bound.");
+                ClientSessionRuntime runtime = null;
+                try
+                {
+                    _random.RestoreCanonicalSnapshotState(
+                        start.Epoch.Snapshot.DeterministicState.RandomState);
+                    if (_authorityBindings is IClientLeaseBindingSink bindingSink)
+                        bindingSink.Bind(start);
+                    runtime = _planes.ClientRuntimeFactory.Create(start);
+                    WorldLoadDispatchGate.BindClientGeneration(
+                        start.Epoch.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration);
+                    _roles.Bind(MultiplayerRuntimeRole.Client);
+                    _planes.ClientSessions.Bind(runtime);
+                }
+                catch
+                {
+                    runtime?.Terminate(
+                        "Client session binding failed before publication.");
+                    if (_authorityBindings is IClientLeaseBindingSink failedBinding)
+                        failedBinding.Reset();
+                    WorldLoadDispatchGate.ResetSession();
+                    _random.ResetSessionBinding();
+                    _roles.Reset();
+                    throw;
+                }
+            }
+        }
+
+        public void Publish(
+            ClientSessionStart start,
+            ClientSessionRuntime runtime)
+        {
+            if (start == null)
+                throw new ArgumentNullException(nameof(start));
+            if (runtime == null)
+                throw new ArgumentNullException(nameof(runtime));
+            if (runtime.CanonicalGeneration
+                    != start.Epoch.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration
+                || start.Simulation.InitialCheckpoint == null
+                || !runtime.CheckpointIdentity.ExactlyEquals(
+                    start.Simulation.InitialCheckpoint.Identity))
+            {
+                throw new ArgumentException(
+                    "Client runtime publication must retain the exact reconnect identity.",
+                    nameof(runtime));
+            }
+            lock (_sessionGate)
+            {
+                EnsureNoSessionRole();
+                if (_random.IsBound)
+                    throw new InvalidOperationException(
+                        "Session random state is already bound.");
+                try
+                {
+                    _random.RestoreCanonicalSnapshotState(
+                        start.Epoch.Snapshot.DeterministicState.RandomState);
+                    if (_authorityBindings is IClientLeaseBindingSink bindingSink)
+                        bindingSink.Bind(start);
+                    WorldLoadDispatchGate.BindClientGeneration(
+                        start.Epoch.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration);
+                    _roles.Bind(MultiplayerRuntimeRole.Client);
+                    _planes.ClientSessions.Bind(runtime);
+                }
+                catch
+                {
+                    runtime.Terminate(
+                        "Client session publication failed before publication.");
+                    if (_authorityBindings is IClientLeaseBindingSink failedBinding)
+                        failedBinding.Reset();
+                    WorldLoadDispatchGate.ResetSession();
+                    _random.ResetSessionBinding();
+                    _roles.Reset();
+                    throw;
+                }
+            }
+        }
+
+        public ClientStepResult PrepareClientReady()
+        {
+            lock (_sessionGate)
+            {
+                RequireClientLoadingRole();
+                ClientStepResult result = _planes.Client.PrepareReady();
+                if (result?.IsFailure != false)
+                    WorldLoadDispatchGate.FailClosed();
+                return result;
+            }
+        }
+
+        public void ResetSession()
+        {
+            lock (_sessionGate)
+                ResetSessionCore();
+        }
+
+        public void ReleaseSessionCheckpoint()
+        {
+            lock (_sessionGate)
+            {
+                _planes.ClientSessions.ReleaseCheckpoint();
+                ResetSessionCore();
+            }
+        }
+
+        private void ResetSessionCore()
+        {
+            _sessionArtifacts.TryReadPublished(
+                out P13SealedCanonicalArtifact artifact);
+            WorldLoadDispatchGate.ResetSession();
+            _simulationLoop.ResetSession();
+            _planes.ClientSessions.Reset();
+            _planes.Host.Reset();
+            if (_authorityBindings is IClientLeaseBindingSink bindingSink)
+                bindingSink.Reset();
+            _random.ResetSessionBinding();
+            if (artifact != null)
+            {
+                _sessionArtifacts.TryInvalidate(
+                    artifact.PrefixAnchor.CanonicalGeneration);
+            }
+            _roles.Reset();
+        }
+
+        public PersistentIngressStatus ReceiveWire(
+            byte[] wireBytes,
+            TrustedTransportIdentity source)
+        {
+            if (wireBytes == null
+                || wireBytes.Length < sizeof(int)
+                || wireBytes.Length > MaximumWireBytes
+                || source == null)
+                return PersistentIngressStatus.Rejected;
+
+            var immutableWire = new ImmutablePayload(wireBytes);
+            P13SessionControlIngressStatus sessionControl =
+                _sessionControl.TryReceive(immutableWire, source);
+            if (sessionControl != P13SessionControlIngressStatus.NotP13)
+                return MapSessionControl(sessionControl);
+
+            return ReceiveNonSessionWire(immutableWire, source);
+        }
+
+        public P13CanonicalWireIngressResult Receive(
+            ImmutablePayload canonicalBytes,
+            TrustedTransportIdentity source)
+        {
+            if (canonicalBytes == null || source == null)
+                return P13CanonicalWireIngressResult.Rejected;
+            return MapCanonicalWireResult(
+                ReceiveNonSessionWire(canonicalBytes, source));
+        }
+
+        private PersistentIngressStatus ReceiveNonSessionWire(
+            ImmutablePayload immutableWire,
+            TrustedTransportIdentity source)
+        {
+            if (immutableWire == null
+                || immutableWire.Length < sizeof(int)
+                || immutableWire.Length > MaximumWireBytes
+                || source == null)
+                return PersistentIngressStatus.Rejected;
+            byte[] wireBytes = immutableWire.ToArray();
+
+            bool isAuthorityEnvelope =
+                BitConverter.ToInt32(wireBytes, 0) == AuthorityEnvelopeMagic;
+            if (isAuthorityEnvelope)
+            {
+                if (!_authorityCodec.TryDecode(
+                        immutableWire,
+                        out CanonicalAuthorityEnvelope envelope,
+                        out _)
+                    || envelope == null)
+                {
+                    WorldLoadDispatchGate.FailClosed();
+                    return PersistentIngressStatus.Terminal;
+                }
+                if (!_authorityBindings.TryResolve(
+                        source,
+                        envelope,
+                        out AuthorityReceiveBinding binding)
+                    || binding == null)
+                    return PersistentIngressStatus.Rejected;
+                if (_planes.Client.TryReceiveAuthorityEnvelope(
+                        envelope,
+                        immutableWire,
+                        binding))
+                {
+                    return PersistentIngressStatus.Applied;
+                }
+                WorldLoadDispatchGate.FailClosed();
+                return PersistentIngressStatus.Terminal;
+            }
+
+            if (_readyCodec.TryDecode(
+                    immutableWire,
+                    out ReadyCommittedMessage ready,
+                    out _)
+                && ready != null)
+            {
+                if (!_authorityBindings.TryResolveReady(
+                        source,
+                        out AuthorityReceiveBinding readyBinding)
+                    || readyBinding == null)
+                    return PersistentIngressStatus.Rejected;
+                return Map(WorldLoadDispatchGate.DispatchReadyCommitted(
+                    readyBinding,
+                    immutableWire));
+            }
+
+            bool isClientIntentEnvelope =
+                BitConverter.ToInt32(wireBytes, 0) == ClientIntentEnvelopeMagic;
+            if (isClientIntentEnvelope)
+            {
+                if (source.SenderIsHost
+                    || !_proposalIdentities.TryResolve(
+                        source,
+                        out TrustedProposalIdentity authenticatedIdentity)
+                    || authenticatedIdentity == null)
+                    return PersistentIngressStatus.Rejected;
+                if (!_clientIntentDecoder.TryDecode(
+                        authenticatedIdentity,
+                        wireBytes,
+                        out TrustedProposalIngress ingress,
+                        out _))
+                    return PersistentIngressStatus.Rejected;
+                return Map(WorldLoadDispatchGate.DispatchProposal(ingress));
+            }
+
+            return PersistentIngressStatus.Rejected;
+        }
+
+        private static P13CanonicalWireIngressResult MapCanonicalWireResult(
+            PersistentIngressStatus status)
+        {
+            return status switch
+            {
+                PersistentIngressStatus.Applied =>
+                    P13CanonicalWireIngressResult.Applied,
+                PersistentIngressStatus.Rejected =>
+                    P13CanonicalWireIngressResult.Rejected,
+                PersistentIngressStatus.Quarantined =>
+                    P13CanonicalWireIngressResult.Rejected,
+                PersistentIngressStatus.Terminal =>
+                    P13CanonicalWireIngressResult.Terminal,
+                _ => P13CanonicalWireIngressResult.Terminal
+            };
+        }
+
+        public bool TrySendAuthorityFrame(
+            AuthorityFrame frame,
+            AuthorityPeerTarget target)
+        {
+            if (frame == null || target == null)
+                return false;
+            byte[] encoded = frame.CanonicalBytes.ToArray();
+            return encoded != null
+                   && encoded.Length >= sizeof(int)
+                   && encoded.Length <= MaximumWireBytes
+                   && _authorityTransport.TrySend(target, encoded);
+        }
+
+        private static PersistentIngressStatus Map(GateDispatchStatus status)
+        {
+            return status switch
+            {
+                GateDispatchStatus.Applied => PersistentIngressStatus.Applied,
+                GateDispatchStatus.Quarantined => PersistentIngressStatus.Quarantined,
+                GateDispatchStatus.Rejected => PersistentIngressStatus.Rejected,
+                GateDispatchStatus.Terminal => PersistentIngressStatus.Terminal,
+                _ => PersistentIngressStatus.Terminal
+            };
+        }
+
+        private PersistentIngressStatus MapSessionControl(
+            P13SessionControlIngressStatus status)
+        {
+            switch (status)
+            {
+                case P13SessionControlIngressStatus.Applied:
+                    return PersistentIngressStatus.Applied;
+                case P13SessionControlIngressStatus.Rejected:
+                    return PersistentIngressStatus.Rejected;
+                case P13SessionControlIngressStatus.Terminal:
+                    WorldLoadDispatchGate.FailClosed();
+                    return PersistentIngressStatus.Terminal;
+                default:
+                    WorldLoadDispatchGate.FailClosed();
+                    return PersistentIngressStatus.Terminal;
+            }
+        }
+
+        private void EnsureNoSessionRole()
+        {
+            if (_roles.TryGet(out _))
+                throw new InvalidOperationException(
+                    "A multiplayer session is already bound; reset it before rebinding.");
+        }
+
+        private void RequireClientLoadingRole()
+        {
+            if (!_roles.TryGet(out MultiplayerRuntimeRole role)
+                || role != MultiplayerRuntimeRole.Client
+                || WorldLoadDispatchGate.Phase != WorldLoadDispatchPhase.Loading)
+                throw new InvalidOperationException(
+                    "Typed client tail/Ready flow requires a loading client root.");
+        }
+    }
+}

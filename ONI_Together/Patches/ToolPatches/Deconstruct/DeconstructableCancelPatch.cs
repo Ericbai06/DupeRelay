@@ -1,9 +1,7 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.Packets.Tools;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.ToolPatches.Deconstruct
@@ -14,32 +12,13 @@ namespace ONI_Together.Patches.ToolPatches.Deconstruct
 		public static bool Prefix(Deconstructable __instance)
 		{
 			using var _ = Profiler.Scope();
-			if (!ShouldHandle())
-				return true;
-			if (!TryCreate(__instance, out BuildingActionPacket packet))
-				return true;
-
-			PacketSender.SendToAllOtherPeers(packet);
-#if DEBUG
-			packet.LogOriginalBlocked("sync:408a825c6e7bfddc820bc98e");
-#endif
-			return false;
-		}
-
-		private static bool ShouldHandle()
-			=> MultiplayerSession.InSession && !BuildingActionPacket.ProcessingIncoming
-			   && !DragToolPacket.ProcessingIncoming;
-
-		private static bool TryCreate(
-			Deconstructable target, out BuildingActionPacket packet)
-		{
-			packet = null;
-			NetworkIdentity identity = target?.GetComponent<NetworkIdentity>();
-			if (identity == null || identity.NetId == 0)
-				return false;
-			packet = BuildingActionPacket.CreateLocal(
-				identity.NetId, BuildingActionKind.CancelDeconstruct);
-			return packet.LifecycleRevision != 0;
+			return ToolProposalSubmission.ShouldRunOriginal(
+				BuildingLifecycleAction.CancelDeconstruction,
+				() => ToolProposalCapture.TryCreateBuildingLifecycleProposal(
+					__instance?.GetComponent<NetworkIdentity>(),
+					BuildingLifecycleAction.CancelDeconstruction,
+					out BuildingLifecycleProposal proposal)
+						? proposal : null);
 		}
 	}
 }

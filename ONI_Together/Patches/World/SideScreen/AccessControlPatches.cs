@@ -1,9 +1,5 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
-using Shared;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.World.SideScreen
@@ -19,23 +15,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AccessControlDefault"),
-				Value = (float)(int)permission,
-				ConfigType = BuildingConfigType.String,
-				StringValue = groupTag.Name
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -46,38 +26,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			int minionNetId = 0;
-			var targetGO = key.GetTargetGameObject();
-			if (targetGO != null)
-			{
-				var minionIdentity = targetGO.GetComponent<NetworkIdentity>();
-				if (minionIdentity != null)
-				{
-					minionNetId = minionIdentity.NetId;
-				}
-			}
-
-			if (minionNetId == 0) return false;
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AccessControlMinion"),
-				Value = (int)permission,
-				ReferenceNetId = minionNetId,
-				ConfigType = BuildingConfigType.Float
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[AccessControl_SetPermission_Patch] Scheduled: door={__instance.name}, minionNetId={minionNetId}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -88,38 +37,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			int minionNetId = 0;
-			var targetGO = key.GetTargetGameObject();
-			if (targetGO != null)
-			{
-				var minionIdentity = targetGO.GetComponent<NetworkIdentity>();
-				if (minionIdentity != null)
-				{
-					minionNetId = minionIdentity.NetId;
-				}
-			}
-
-			if (minionNetId == 0) return false;
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AccessControlClear"),
-				Value = 0f,
-				ReferenceNetId = minionNetId,
-				ConfigType = BuildingConfigType.Float
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[AccessControl_ClearPermission_Patch] Scheduled clear for minionNetId={minionNetId} on {__instance.name}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -133,25 +51,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AccessControlRobot"),
-				Value = (float)(int)permission,
-				ConfigType = BuildingConfigType.String,
-				StringValue = gameTag.Name
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[AccessControl_SetPermission_Robot_Patch] Scheduled: door={__instance.name}, robotTag={gameTag.Name}, permission={permission}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -165,25 +65,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AccessControlRobotClear"),
-				Value = 0f,
-				ConfigType = BuildingConfigType.String,
-				StringValue = tag.Name
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[AccessControl_ClearPermission_Robot_Patch] Scheduled robot permission clear for {tag.Name} on {__instance.name}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 }

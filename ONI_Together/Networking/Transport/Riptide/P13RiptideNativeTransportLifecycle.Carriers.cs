@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Integration.Transport;
+using Riptide;
+
+namespace ONI_Together.Networking.Transport.Lan
+{
+    internal sealed partial class P13RiptideNativeTransportLifecycle
+    {
+        private void RegisterHostCarrier(Connection connection)
+        {
+            if (connection == null) return;
+            P13RiptideHostTransportConfiguration configuration;
+            IP13NativeCarrierEventSink carriers;
+            lock (_gate)
+            {
+                configuration = _hostConfiguration;
+                carriers = _carrierEvents;
+                if (_hostCarriers.ContainsKey(connection)) return;
+            }
+            if (connection.Id == 0 || configuration == null || carriers == null)
+                return;
+            var identity = new TrustedTransportIdentity(
+                connection.Id,
+                senderIsHost: false,
+                _connectionGenerations.Next(),
+                configuration.SessionEpoch);
+            var carrier = new P13NativeTransportCarrier(identity, connection);
+            if (!carriers.TryRegisterCarrier(carrier))
+            {
+                DisconnectHostConnection(connection);
+                return;
+            }
+            lock (_gate) _hostCarriers[connection] = carrier;
+        }
+
+        private bool RegisterClientHostCarrier(
+            Connection connection,
+            TrustedTransportIdentity identity)
+        {
+            if (connection == null || identity == null) return false;
+            IP13NativeCarrierEventSink carriers;
+            P13RiptideClientTransportConfiguration configuration;
+            lock (_gate)
+            {
+                if (_clientHostCarrier != null)
+                    return ReferenceEquals(connection, _clientConnection);
+                carriers = _carrierEvents;
+                configuration = _clientConfiguration;
+            }
+            if (!IsExpectedClientHost(identity, connection, configuration)) return false;
+            var carrier = new P13NativeTransportCarrier(identity, connection);
+            if (carriers == null || !carriers.TryRegisterCarrier(carrier))
+                return false;
+            lock (_gate)
+            {
+                if (!ReferenceEquals(connection, _client?.Connection))
+                {
+                    carriers.TryRemoveCarrier(carrier.Identity);
+                    return false;
+                }
+                _clientConnection = connection;
+                _clientHostCarrier = carrier;
+                return true;
+            }
+        }
+
+        private void RemoveHostCarrier(Connection connection)
+        {
+            P13NativeTransportCarrier carrier = null;
+            IP13NativeCarrierEventSink carriers;
+            lock (_gate)
+            {
+                if (connection != null)
+                    _hostCarriers.TryGetValue(connection, out carrier);
+                if (carrier != null) _hostCarriers.Remove(connection);
+                carriers = _carrierEvents;
+            }
+            if (carrier != null) carriers?.TryRemoveCarrier(carrier.Identity);
+        }
+
+        private bool TryGetHostCarrier(
+            Connection connection,
+            out TrustedTransportIdentity identity)
+        {
+            lock (_gate)
+            {
+                identity = null;
+                if (connection == null
+                    || !_hostCarriers.TryGetValue(
+                        connection, out P13NativeTransportCarrier carrier)
+                    || !ReferenceEquals(carrier.Connection, connection)
+                    || !IsExpectedHostPeer(
+                        carrier.Identity, connection, _hostConfiguration))
+                {
+                    return false;
+                }
+                identity = carrier.Identity;
+                return true;
+            }
+        }
+
+        private bool TryGetClientHostCarrier(
+            Connection connection,
+            out TrustedTransportIdentity identity)
+        {
+            lock (_gate)
+            {
+                identity = null;
+                P13NativeTransportCarrier carrier = _clientHostCarrier;
+                if (!ReferenceEquals(connection, _clientConnection)
+                    || !ReferenceEquals(connection, _client?.Connection)
+                    || carrier == null
+                    || !ReferenceEquals(carrier.Connection, connection)
+                    || !IsExpectedClientHost(
+                        carrier.Identity, connection, _clientConfiguration))
+                {
+                    return false;
+                }
+                identity = carrier.Identity;
+                return true;
+            }
+        }
+
+        private void DispatchFramed(
+            byte[] raw,
+            TrustedTransportIdentity source)
+        {
+            RiptideFrameResult result = RiptideFrameCodec.Accept(
+                raw, source, out byte[] complete);
+            if (result == RiptideFrameResult.Complete)
+            {
+                P13CanonicalWireIngressResult ingress = _ingress.Dispatch(complete, source);
+                if (ingress == P13CanonicalWireIngressResult.Terminal)
+                    ReportTerminal();
+            }
+        }
+
+        private bool TrySendNative(Connection connection, Message message)
+        {
+            Server server;
+            Client client;
+            bool hostCarrier;
+            bool clientCarrier;
+            lock (_gate)
+            {
+                server = _server;
+                client = _client;
+                hostCarrier = connection != null && _hostCarriers.ContainsKey(connection);
+                clientCarrier = connection != null
+                    && ReferenceEquals(connection, _clientConnection)
+                    && _clientHostCarrier != null;
+            }
+            try
+            {
+                if (server != null && hostCarrier)
+                {
+                    server.Send(message, connection);
+                    return true;
+                }
+                if (client != null && clientCarrier && client.IsConnected)
+                {
+                    client.Send(message);
+                    return true;
+                }
+            }
+            catch (Exception exception)
+            {
+                ReportTerminal();
+                ProductionLog.LogWarning(
+                    "[P13/Riptide] Native send failed: "
+                    + exception.GetBaseException().Message);
+            }
+            return false;
+        }
+
+        private bool TrySendCanonical(
+            P13NativeTransportCarrier carrier,
+            Connection connection,
+            byte[] bytes)
+        {
+            if (!IsExactCarrier(carrier, connection)) return false;
+            if (bytes.Length <= RiptideFrameCodec.MaxNativePayloadBytes)
+                return SendCanonicalFrame(connection, bytes);
+            if (!RiptideFrameCodec.TryCreateFrames(bytes, out List<byte[]> frames))
+                return false;
+            foreach (byte[] frame in frames)
+            {
+                if (!SendCanonicalFrame(connection, frame)) return false;
+            }
+            return true;
+        }
+
+        private bool SendCanonicalFrame(Connection connection, byte[] bytes)
+        {
+            Message message = Message.Create(
+                MessageSendMode.Reliable, NativeMessageId);
+            message.AddBytes(bytes);
+            return TrySendNative(connection, message);
+        }
+
+        private bool IsExactCarrier(
+            P13NativeTransportCarrier carrier,
+            Connection connection)
+        {
+            lock (_gate)
+            {
+                bool exactHost = _hostCarriers.TryGetValue(
+                    connection, out P13NativeTransportCarrier host)
+                    && ReferenceEquals(carrier, host)
+                    && ReferenceEquals(carrier.Connection, connection)
+                    && IsExpectedHostPeer(
+                        carrier.Identity, connection, _hostConfiguration);
+                bool exactClient = ReferenceEquals(connection, _clientConnection)
+                    && ReferenceEquals(connection, _client?.Connection)
+                    && ReferenceEquals(carrier, _clientHostCarrier)
+                    && ReferenceEquals(carrier.Connection, connection)
+                    && IsExpectedClientHost(
+                        carrier.Identity, connection, _clientConfiguration);
+                return exactHost || exactClient;
+            }
+        }
+
+        private static bool IsExpectedHostPeer(
+            TrustedTransportIdentity identity,
+            Connection connection,
+            P13RiptideHostTransportConfiguration configuration)
+        {
+            return identity != null && connection != null && configuration != null
+                && connection.Id != 0
+                && !identity.SenderIsHost
+                && identity.AuthenticatedSenderId == connection.Id
+                && identity.ConnectionGeneration > 0
+                && identity.SessionEpoch == configuration.SessionEpoch;
+        }
+
+        private static bool IsExpectedClientHost(
+            TrustedTransportIdentity identity,
+            Connection connection,
+            P13RiptideClientTransportConfiguration configuration)
+        {
+            return identity != null && connection != null && configuration != null
+                && identity.SenderIsHost
+                && identity.AuthenticatedSenderId == configuration.HostSenderId
+                && identity.ConnectionGeneration > 0
+                && identity.SessionEpoch == configuration.SessionEpoch;
+        }
+
+        private static bool IsWireCategory(P13WirePayloadCategory category)
+            => category is P13WirePayloadCategory.SessionControl
+                or P13WirePayloadCategory.Authority
+                or P13WirePayloadCategory.ClientIntent
+                or P13WirePayloadCategory.Ready;
+
+        private bool IsCurrentServer(Server server)
+        {
+            lock (_gate) return server != null && ReferenceEquals(server, _server);
+        }
+
+        private bool IsCurrentClient(Client client)
+        {
+            lock (_gate) return client != null && ReferenceEquals(client, _client);
+        }
+
+        private void DisconnectHostConnection(Connection connection)
+        {
+            Server server;
+            lock (_gate) server = _server;
+            if (server != null && connection != null)
+                server.DisconnectClient(connection);
+        }
+
+        private void DetachAndStop(Server server, Client client)
+        {
+            if (server != null)
+            {
+                server.MessageReceived -= OnHostMessageReceived;
+                server.ClientConnected -= OnHostClientConnected;
+                server.ClientDisconnected -= OnHostClientDisconnected;
+                server.ConnectionFailed -= OnHostConnectionFailed;
+                if (server.IsRunning) server.Stop();
+            }
+            if (client != null)
+            {
+                client.Connected -= OnClientConnected;
+                client.ConnectionFailed -= OnClientConnectionFailed;
+                client.Disconnected -= OnClientDisconnected;
+                client.MessageReceived -= OnClientMessageReceived;
+                if (!client.IsNotConnected) client.Disconnect();
+            }
+        }
+    }
+}

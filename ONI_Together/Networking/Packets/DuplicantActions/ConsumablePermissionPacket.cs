@@ -1,88 +1,85 @@
-using ONI_Together.Networking.Packets.Architecture;
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Components;
+using ONI_Together.Networking.Packets.Architecture;
 using Shared.Interfaces.Networking;
-using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.DuplicantActions
 {
-    public class ConsumablePermissionPacket : IPacket, IClientRelayable, IDeterministicGameCommand
-    {
-        private TableRow.RowType         RowType;
-        private string                   ConsumableID;
-        private TableScreen.ResultValues NewValue;
-        private int                      NetId;
+	public abstract class ConsumablePermissionPacket : IPacket, IClientRelayable
+	{
+		public string ConsumableId = string.Empty;
+		public TableScreen.ResultValues NewValue;
 
-        public ConsumablePermissionPacket()
-        {
-        }
+		public abstract SyncTargetId ProposalTarget { get; }
 
-        public ConsumablePermissionPacket(TableRow.RowType rowType, string consumableID, TableScreen.ResultValues newValue, int netId)
-        {
-            using var _ = Profiler.Scope();
+		public void Serialize(BinaryWriter writer)
+		{
+			if (!IsWireValid())
+				throw new InvalidDataException("Invalid consumable permission request");
+			SerializeTarget(writer);
+			writer.Write(ConsumableId);
+			writer.Write((int)NewValue);
+		}
 
-            RowType      = rowType;
-            ConsumableID = consumableID;
-            NewValue     = newValue;
-            NetId        = netId;
-        }
+		public void Deserialize(BinaryReader reader)
+		{
+			DeserializeTarget(reader);
+			ConsumableId = reader.ReadString();
+			NewValue = (TableScreen.ResultValues)reader.ReadInt32();
+			if (!IsWireValid())
+				throw new InvalidDataException("Invalid consumable permission request");
+		}
 
-        public void Serialize(BinaryWriter writer)
-        {
-            using var _ = Profiler.Scope();
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy consumable packets must enter through the named proposal decoder.");
 
-            writer.Write((int)RowType);
-            writer.Write(ConsumableID);
-            writer.Write((int)NewValue);
+		protected abstract bool IsTargetWireValid();
+		protected abstract void SerializeTarget(BinaryWriter writer);
+		protected abstract void DeserializeTarget(BinaryReader reader);
 
-            if (RowType == TableRow.RowType.Minion)
-                writer.Write(NetId);
-        }
+		private bool IsWireValid()
+			=> !string.IsNullOrEmpty(ConsumableId) && IsTargetWireValid();
+	}
 
-        public void Deserialize(BinaryReader reader)
-        {
-            using var _ = Profiler.Scope();
+	public sealed class ConsumableDefaultPermissionPacket : ConsumablePermissionPacket
+	{
+		public override SyncTargetId ProposalTarget => SyncTargetId.Global();
 
-            RowType      = (TableRow.RowType)reader.ReadInt32();
-            ConsumableID = reader.ReadString();
-            NewValue     = (TableScreen.ResultValues)reader.ReadInt32();
+		protected override bool IsTargetWireValid() => true;
+		protected override void SerializeTarget(BinaryWriter writer) { }
+		protected override void DeserializeTarget(BinaryReader reader) { }
 
-            if (RowType == TableRow.RowType.Minion)
-                NetId = reader.ReadInt32();
-        }
+	}
 
-        public void OnDispatched()
-        {
-            using var _ = Profiler.Scope();
-            if (!PacketHandler.CurrentContext.IsDeterministicCommand)
-                return;
+	public sealed class ConsumableMinionPermissionPacket : ConsumablePermissionPacket
+	{
+		public int WorldId;
+		public long NetId;
+		public long LifecycleRevision;
+		public int StablePrefabHash;
 
-            switch (RowType)
-            {
-                case TableRow.RowType.Default:
-                {
-                    if (NewValue == TableScreen.ResultValues.True)
-                        ConsumerManager.instance.DefaultForbiddenTagsList.Remove(ConsumableID.ToTag());
-                    else
-                        ConsumerManager.instance.DefaultForbiddenTagsList.Add(ConsumableID.ToTag());
+		public override SyncTargetId ProposalTarget => SyncTargetId.Entity(
+			WorldId, NetId, LifecycleRevision, StablePrefabHash);
 
-                    break;
-                }
-                case TableRow.RowType.Minion:
-                {
-                    NetworkIdentity identity;
-                    if (!NetworkIdentityRegistry.TryGet(NetId, out identity))
-                        return;
+		protected override bool IsTargetWireValid()
+			=> WorldId >= 0 && NetId > 0 && LifecycleRevision > 0 && StablePrefabHash != 0;
 
-                    ConsumableConsumer component   = identity.GetComponent<ConsumableConsumer>();
-                    bool               can_consume = NewValue is TableScreen.ResultValues.True or TableScreen.ResultValues.ConditionalGroup;
+		protected override void SerializeTarget(BinaryWriter writer)
+		{
+			writer.Write(WorldId);
+			writer.Write(NetId);
+			writer.Write(LifecycleRevision);
+			writer.Write(StablePrefabHash);
+		}
 
-                    component?.SetPermitted(ConsumableID, can_consume);
-                    break;
-                }
-            }
+		protected override void DeserializeTarget(BinaryReader reader)
+		{
+			WorldId = reader.ReadInt32();
+			NetId = reader.ReadInt64();
+			LifecycleRevision = reader.ReadInt64();
+			StablePrefabHash = reader.ReadInt32();
+		}
 
-            ManagementMenu.Instance.consumablesScreen.MarkRowsDirty();
-        }
-    }
+	}
 }

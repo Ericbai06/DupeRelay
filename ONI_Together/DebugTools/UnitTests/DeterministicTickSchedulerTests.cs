@@ -89,6 +89,70 @@ namespace ONI_Together.DebugTools.UnitTests
 				: UnitTestResult.Fail("Client scheduler exceeded or ignored the confirmed catch-up cap");
 		}
 
+		[UnitTest(name: "Ready client catch-up crosses only its authenticated barrier backlog", category: "Determinism")]
+		public static UnitTestResult ReadyClientCatchUpCrossesOnlyAuthenticatedBarrierBacklog()
+		{
+			int limit = DeterministicSimulation.MaxCatchUpTicksPerFrame;
+			DeterministicFramePlan readyClient = DeterministicTickScheduler.PlanFrame(
+				new DeterministicFrameInput(
+					new DeterministicFrameInput.FreezeState(
+						true, true, false, allowReadyClientCatchUp: true),
+					new DeterministicFrameInput.TimingState(
+						SpeedChangePacket.SpeedState.Paused, 0d, 2f),
+					DeterministicFrameInput.PeerState.Client(
+						17, 17 + limit + 9)));
+			DeterministicFramePlan host = DeterministicTickScheduler.PlanFrame(
+				new DeterministicFrameInput(
+					new DeterministicFrameInput.FreezeState(
+						true, true, false, allowReadyClientCatchUp: true),
+					new DeterministicFrameInput.TimingState(
+						SpeedChangePacket.SpeedState.Paused, 0d, 2f),
+					DeterministicFrameInput.PeerState.Host(true)));
+			DeterministicFramePlan unprovedClient =
+				DeterministicTickScheduler.PlanFrame(
+					new DeterministicFrameInput(
+						new DeterministicFrameInput.FreezeState(
+							true, true, false),
+						new DeterministicFrameInput.TimingState(
+							SpeedChangePacket.SpeedState.Paused, 0d, 2f),
+						DeterministicFrameInput.PeerState.Client(17, 25)));
+			DeterministicFramePlan restoreAtCurrentTick =
+				DeterministicTickScheduler.PlanFrame(
+					new DeterministicFrameInput(
+						new DeterministicFrameInput.FreezeState(
+							true, true, true, allowReadyClientCatchUp: true),
+						new DeterministicFrameInput.TimingState(
+							SpeedChangePacket.SpeedState.Paused, 0d, 2f),
+						DeterministicFrameInput.PeerState.Client(17, 25)));
+
+			bool proofScope = DeterministicSimulation.ShouldRunReadyClientCatchUp(
+				isClient: true,
+				deterministicActive: true,
+				barrierPaused: true,
+				readyGeneration: 8,
+				currentGeneration: 8,
+				currentTick: 17,
+				confirmedTick: 25);
+			bool staleProof = DeterministicSimulation.ShouldRunReadyClientCatchUp(
+				true, true, true, 7, 8, 17, 25);
+			bool unlocked = DeterministicSimulation.ShouldRunReadyClientCatchUp(
+				true, true, false, 8, 8, 17, 25);
+			bool noBacklog = DeterministicSimulation.ShouldRunReadyClientCatchUp(
+				true, true, true, 8, 8, 25, 25);
+
+			return readyClient.GameplayTicks == limit
+			       && !readyClient.ProcessControlCommand
+			       && host.GameplayTicks == 0
+			       && unprovedClient.GameplayTicks == 0
+			       && restoreAtCurrentTick.GameplayTicks == 0
+			       && restoreAtCurrentTick.ProcessControlCommand
+			       && proofScope && !staleProof && !unlocked && !noBacklog
+				? UnitTestResult.Pass(
+					"Only an exact Ready client drains confirmed barrier backlog, capped per frame and behind restore control")
+				: UnitTestResult.Fail(
+					"Ready catch-up escaped its proof, peer, barrier, cap, or control-command boundary");
+		}
+
 		[UnitTest(name: "Protocol 12 host backpressure blocks scheduler at its exact lead boundary", category: "Determinism")]
 		public static UnitTestResult HostBackpressureBlocksScheduler()
 		{
@@ -244,9 +308,9 @@ namespace ONI_Together.DebugTools.UnitTests
 				new SpeedChangePacket(
 					SpeedChangePacket.SpeedState.Paused,
 					SpeedChangePacket.BarrierTransition.Pause), true, 0);
-			bool malformed = IsRejectedWithoutTimelineMutation(
+			bool restoreWithoutBarrier = IsRejectedWithoutTimelineMutation(
 				new SpeedChangePacket(
-					SpeedChangePacket.SpeedState.Paused,
+					SpeedChangePacket.SpeedState.Normal,
 					SpeedChangePacket.BarrierTransition.Restore), true, 0);
 			bool nonSpeed = IsRejectedWithoutTimelineMutation(
 				new ChatMessagePacket
@@ -258,7 +322,8 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool frozenGameplay = IsRejectedWithoutTimelineMutation(
 				new SpeedChangePacket(SpeedChangePacket.SpeedState.Normal), false, 1);
 
-			return pause && unpaused && barrier && malformed && nonSpeed && frozenGameplay
+			return pause && unpaused && barrier && restoreWithoutBarrier
+			       && nonSpeed && frozenGameplay
 				? UnitTestResult.Pass("Invalid control commands cannot advance sequence or enter either timeline lane")
 				: UnitTestResult.Fail("Invalid control command advanced sequence or remained pending");
 		}

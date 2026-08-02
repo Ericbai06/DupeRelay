@@ -2,51 +2,60 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Determinism;
-using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Patches.GamePatches
 {
+	internal static class TypedGameplayPresentationAdmission
+	{
+		internal static bool Reject(string eventId)
+			=> throw new InvalidOperationException(
+				$"Gameplay ingress '{eventId}' has no registered typed command.");
+
+		internal static bool TryRead(out RuntimeSessionStatus runtime)
+			=> MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(out runtime);
+
+		internal static bool IsAuthorityExecution(
+			RuntimeSessionStatus runtime)
+			=> runtime.IsLive
+			   && runtime.NativeMutationContext ==
+			   NativeMutationContextKind.CommandExecution;
+	}
+
 	[HarmonyPatch(typeof(AutoRocketUtility), nameof(AutoRocketUtility.StartAutoRocket))]
 	internal static class DeterministicAutoRocketPatch
 	{
 		private static bool Prefix(LaunchPad selectedPad)
 		{
-			if (!DeterministicSimulation.ControlsSimulation
-			    || DeterministicSimulation.IsSimulating)
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime)
+			    || TypedGameplayPresentationAdmission.IsAuthorityExecution(runtime))
 				return true;
-			DeterministicGameplayEventPacket.Submit(
-				DeterministicGameplayEventKind.AutoRocket,
-				selectedPad?.gameObject);
-			return false;
+			return runtime.Role == MultiplayerRuntimeRole.Client
+				? false
+				: TypedGameplayPresentationAdmission.Reject("auto-rocket");
 		}
 	}
 
 	[HarmonyPatch]
 	internal static class DeterministicVictorySequencePatch
 	{
-		private static readonly Dictionary<string, DeterministicGameplayEventKind> Kinds =
-			new()
-			{
-				["ArtifactSequence"] = DeterministicGameplayEventKind.ArtifactVictory,
-				["EnterTemporalTearSequence"] = DeterministicGameplayEventKind.EnterTemporalTear,
-				["FindingMinnowCompleteSequence"] =
-					DeterministicGameplayEventKind.FindingMinnowVictory,
-				["GeothermalFirstEmissionSequence"] =
-					DeterministicGameplayEventKind.GeothermalFirstEmission,
-				["GeothermalVictorySequence"] =
-					DeterministicGameplayEventKind.GeothermalVictory,
-				["LargeImpactorDestroyedSequence"] =
-					DeterministicGameplayEventKind.LargeImpactorDestroyed,
-				["ReachedDistantPlanetSequence"] =
-					DeterministicGameplayEventKind.ReachedDistantPlanet,
-				["ThrivingSequence"] = DeterministicGameplayEventKind.ThrivingVictory,
-			};
+		private static readonly HashSet<string> TargetTypeNames = new()
+		{
+			"ArtifactSequence",
+			"EnterTemporalTearSequence",
+			"FindingMinnowCompleteSequence",
+			"GeothermalFirstEmissionSequence",
+			"GeothermalVictorySequence",
+			"LargeImpactorDestroyedSequence",
+			"ReachedDistantPlanetSequence",
+			"ThrivingSequence",
+		};
 
 		private static IEnumerable<MethodBase> TargetMethods()
 		{
-			foreach (string typeName in Kinds.Keys)
+			foreach (string typeName in TargetTypeNames)
 			{
 				Type type = AccessTools.TypeByName(typeName);
 				MethodInfo method = type == null ? null : AccessTools.Method(type, "Start");
@@ -54,31 +63,15 @@ namespace ONI_Together.Patches.GamePatches
 			}
 		}
 
-		private static bool Prefix(MethodBase __originalMethod, object[] __args)
+		private static bool Prefix(MethodBase __originalMethod)
 		{
-			if (!DeterministicSimulation.ControlsSimulation
-			    || DeterministicSimulation.IsSimulating)
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime)
+			    || TypedGameplayPresentationAdmission.IsAuthorityExecution(runtime))
 				return true;
-			if (MultiplayerSession.IsTransportHost)
-			{
-				DeterministicGameplayEventKind kind =
-					Kinds[__originalMethod.DeclaringType.Name];
-				UnityEngine.GameObject target = kind ==
-					DeterministicGameplayEventKind.GeothermalFirstEmission
-					? GameObjectTarget(__args)
-					: null;
-				DeterministicGameplayEventPacket.Submit(
-					kind, target);
-			}
-			return false;
-		}
-
-		private static UnityEngine.GameObject GameObjectTarget(
-			IReadOnlyList<object> arguments)
-		{
-			if (arguments.Count == 0 || arguments[0] is not UnityEngine.Component component)
-				return null;
-			return component.gameObject;
+			if (runtime.Role == MultiplayerRuntimeRole.Client) return false;
+			return TypedGameplayPresentationAdmission.Reject(
+				__originalMethod.DeclaringType.Name);
 		}
 	}
 
@@ -90,13 +83,12 @@ namespace ONI_Together.Patches.GamePatches
 
 		private static bool Prefix(WarpPortal __instance)
 		{
-			if (!DeterministicSimulation.ControlsSimulation)
+			if (!TypedGameplayPresentationAdmission.TryRead(
+				    out RuntimeSessionStatus runtime))
 				return true;
-			if (MultiplayerSession.IsTransportHost)
-				DeterministicGameplayEventPacket.Submit(
-					DeterministicGameplayEventKind.WarpDuplicant,
-					__instance.gameObject);
-			return false;
+			return runtime.Role == MultiplayerRuntimeRole.Client
+				? false
+				: TypedGameplayPresentationAdmission.Reject("warp-duplicant");
 		}
 	}
 }

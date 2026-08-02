@@ -1,6 +1,6 @@
 ﻿//using Harmony;
 using HarmonyLib;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -57,7 +57,7 @@ namespace UI.lib.UIcmp //Source: Aki
 		{
 			foreach (var screen in screens)
 			{
-				DebugConsole.Log(screen.name + screen?.screenPrefab.GetType());
+				ProductionLog.Log(screen.name + screen?.screenPrefab.GetType());
 			}
 
 			var result = screens.Find(s => s.name == name).screenPrefab;
@@ -72,7 +72,7 @@ namespace UI.lib.UIcmp //Source: Aki
 		{
 			foreach (var screen in screens)
 			{
-				DebugConsole.Log(screen.name + screen.GetType());
+				ProductionLog.Log(screen.name + screen.GetType());
 			}
 
 			var result = screens.Find(s => s?.screenPrefab.GetType() == type)?.screenPrefab;

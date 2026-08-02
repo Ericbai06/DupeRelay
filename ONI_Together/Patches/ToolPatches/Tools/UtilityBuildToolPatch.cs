@@ -1,9 +1,8 @@
-using System;
 using System.Linq;
 using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Tools.Build;
+using ONI_Together.Multiplayer.GameBridge.Build;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.ToolPatches.Build
@@ -14,45 +13,43 @@ namespace ONI_Together.Patches.ToolPatches.Build
 		static bool Prefix(BaseUtilityBuildTool __instance)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || BuildMutationContext.IsManaged)
-				return true;
-			try
-			{
-				if (!TryCapture(__instance, out BuildRequest request))
-					return false;
-				PacketSender.SendToAllOtherPeers(new BuildRequestPacket(request));
-			}
-			catch (Exception exception)
-			{
-				DebugConsole.LogError($"[UtilityBuildToolPatch.Prefix] {exception}");
-			}
-			return false;
+			return ToolProposalSubmission.ShouldRunOriginal(
+				() => TryCapture(__instance, out BuildProposal proposal)
+					? proposal
+					: null,
+				utilityBuild: true);
 		}
 
 		internal static bool TryCapture(
 			BaseUtilityBuildTool tool,
-			out BuildRequest request)
+			out BuildProposal proposal)
 		{
-			request = null;
-			if (tool?.def == null || tool.path == null || tool.path.Count == 0 ||
-				tool.selectedElements == null)
+			proposal = null;
+			int worldId = ClusterManager.Instance?.activeWorldId ?? -1;
+			if (tool?.def == null || tool.path == null || tool.path.Count == 0
+				|| tool.selectedElements == null || tool.selectedElements.Count == 0
+				|| worldId < 0)
 				return false;
+
+			int[] cells = tool.path.Select(node => node.cell).ToArray();
+			if (cells.Distinct().Count() != cells.Length
+				|| cells.Any(cell => !Grid.IsValidCell(cell)
+					|| !Grid.IsVisible(cell) || Grid.WorldIdx[cell] != worldId))
+				return false;
+
 			PrioritySetting priority = PlanScreen.Instance != null
 				? PlanScreen.Instance.GetBuildingPriority()
 				: new PrioritySetting(PriorityScreen.PriorityClass.basic, 5);
-			request = new BuildRequest(
-				BuildToolPatch.NextOperationId(),
+			proposal = new BuildProposal(
+				worldId,
+				cells,
+				BuildOrientation.Neutral,
 				tool.def.PrefabID,
-				new UtilityPathGeometry(tool.path.Select(node => node.cell)),
 				tool.selectedElements.Select(tag => tag.ToString()),
 				tool.facadeID,
 				(int)priority.priority_class,
-				priority.priority_value,
-				(int)tool.def.ObjectLayer);
+				priority.priority_value);
 			return true;
 		}
-
-		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool processingIncoming)
-			=> !inSession || processingIncoming;
 	}
 }

@@ -1,7 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -21,13 +19,14 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (ThresholdSwitchSideScreen_SetTarget_Patch.IsSettingTarget ||
-			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (ThresholdSwitchSideScreen_SetTarget_Patch.IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (__instance.target == null) return false;
 
-			SideScreenSyncHelper.SyncThresholdChange(__instance.target, newValue);
-			return false;
+			return SideScreenSyncHelper.SyncThresholdChange(
+				__instance.target, newValue);
 		}
 	}
 
@@ -41,19 +40,17 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (ThresholdSwitchSideScreen_SetTarget_Patch.IsSettingTarget ||
-			    BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (ThresholdSwitchSideScreen_SetTarget_Patch.IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (__instance.target == null) return false;
 
-			SideScreenSyncHelper.SyncThresholdDirection(__instance.target, activate_above_threshold);
-			return false;
+			return SideScreenSyncHelper.SyncThresholdDirection(
+				__instance.target, activate_above_threshold);
 		}
 	}
 
-	/// <summary>
-	/// Register NetworkIdentity when the side screen is opened
-	/// </summary>
 	[HarmonyPatch(typeof(ThresholdSwitchSideScreen), nameof(ThresholdSwitchSideScreen.SetTarget))]
 	public static class ThresholdSwitchSideScreen_SetTarget_Patch
 	{
@@ -68,11 +65,6 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (new_target != null)
-			{
-				var identity = new_target.AddOrGet<NetworkIdentity>();
-				identity.RegisterIdentity();
-			}
 			IsSettingTarget = false;
 		}
 

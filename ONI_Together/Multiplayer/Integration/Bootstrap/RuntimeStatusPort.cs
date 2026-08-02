@@ -1,0 +1,93 @@
+using System;
+using ONI_Together.Multiplayer.Client;
+using ONI_Together.Multiplayer.Client.Session;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+
+namespace ONI_Together.Multiplayer.Integration.Bootstrap
+{
+    public interface IRuntimeStatusPort
+    {
+        RuntimeSessionStatus Read();
+    }
+
+    public sealed class WorldLoadDispatchStatus
+    {
+        public WorldLoadDispatchPhase Phase { get; }
+        public long? CanonicalGeneration { get; }
+
+        internal WorldLoadDispatchStatus(
+            WorldLoadDispatchPhase phase,
+            long canonicalGeneration)
+        {
+            if (!Enum.IsDefined(typeof(WorldLoadDispatchPhase), phase))
+                throw new ArgumentOutOfRangeException(nameof(phase));
+            if (canonicalGeneration < 0)
+                throw new ArgumentOutOfRangeException(nameof(canonicalGeneration));
+            if ((phase == WorldLoadDispatchPhase.Quarantined
+                    && canonicalGeneration != 0)
+                || (phase is WorldLoadDispatchPhase.Loading
+                        or WorldLoadDispatchPhase.Live
+                    && canonicalGeneration == 0))
+            {
+                throw new ArgumentException(
+                    "Only a quarantined dispatch gate can be generation-unbound.");
+            }
+            Phase = phase;
+            CanonicalGeneration = canonicalGeneration == 0
+                ? null
+                : canonicalGeneration;
+        }
+    }
+
+    public sealed class RuntimeSessionStatus
+    {
+        public MultiplayerRuntimeRole? Role { get; }
+        public bool IsRoleBound => Role.HasValue;
+        public WorldLoadDispatchStatus WorldLoad { get; }
+        public bool IsLive => IsRoleBound
+            && WorldLoad.Phase == WorldLoadDispatchPhase.Live;
+        public bool IsClientBound { get; }
+        public ClientEpochState? ClientEpoch { get; }
+        public long? ClientCanonicalGeneration { get; }
+        public bool IsClientTerminal { get; }
+        public NativeMutationContextKind? NativeMutationContext { get; }
+
+        internal RuntimeSessionStatus(
+            MultiplayerRuntimeRole? role,
+            WorldLoadDispatchStatus worldLoad,
+            ClientRuntimeStatus client,
+            NativeMutationContextKind? nativeMutationContext)
+        {
+            if (role.HasValue
+                && !Enum.IsDefined(typeof(MultiplayerRuntimeRole), role.Value))
+                throw new ArgumentOutOfRangeException(nameof(role));
+            WorldLoad = worldLoad
+                ?? throw new ArgumentNullException(nameof(worldLoad));
+            if (client == null)
+                throw new ArgumentNullException(nameof(client));
+            if ((role == MultiplayerRuntimeRole.Client) != client.IsBound)
+                throw new ArgumentException(
+                    "Client runtime binding must match the root session role.",
+                    nameof(client));
+            if (client.IsBound
+                && worldLoad.CanonicalGeneration.HasValue
+                && client.CanonicalGeneration.HasValue
+                && worldLoad.CanonicalGeneration.Value
+                    != client.CanonicalGeneration.Value.Value)
+            {
+                throw new ArgumentException(
+                    "Client runtime and world-load generations must match.",
+                    nameof(client));
+            }
+            Role = role;
+            IsClientBound = client.IsBound;
+            ClientEpoch = client.IsBound ? client.EpochState : null;
+            ClientCanonicalGeneration = client.IsBound
+                ? client.CanonicalGeneration.Value.Value
+                : null;
+            IsClientTerminal = client.IsTerminal;
+            NativeMutationContext = nativeMutationContext;
+        }
+    }
+}

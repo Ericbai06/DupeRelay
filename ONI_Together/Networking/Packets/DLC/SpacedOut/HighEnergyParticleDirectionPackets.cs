@@ -1,13 +1,15 @@
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.DLC.Common;
 using ONI_Together.Patches.DLC.SpacedOut;
 using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 {
-	public sealed class HighEnergyParticleDirectionRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class HighEnergyParticleDirectionRequestPacket : IPacket, IClientRelayable
 	{
-		public int TargetNetId;
+		public SyncTargetId TargetReference;
 		public EightDirection ExpectedDirection;
 		public EightDirection DesiredDirection;
 
@@ -15,28 +17,27 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		{
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid HEP direction request");
-			writer.Write(TargetNetId);
+			DlcLifecycleTargets.Serialize(writer, TargetReference);
 			writer.Write((byte)ExpectedDirection);
 			writer.Write((byte)DesiredDirection);
 		}
 
 		public void Deserialize(BinaryReader reader)
 		{
-			TargetNetId = reader.ReadInt32();
+			TargetReference = DlcLifecycleTargets.Deserialize(reader);
 			ExpectedDirection = (EightDirection)reader.ReadByte();
 			DesiredDirection = (EightDirection)reader.ReadByte();
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid HEP direction request");
 		}
 
-		public void OnDispatched()
-		{
-			if (ShouldAccept(PacketHandler.CurrentContext))
-				HighEnergyParticleDirectionSync.TryHandleRequest(this);
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy DLC packets must enter through the named proposal decoder.");
 
 		internal bool IsWireValid()
-			=> TargetNetId != 0 && ExpectedDirection != DesiredDirection &&
+			=> DlcLifecycleTargets.IsWireValid(TargetReference)
+			   && TargetReference.Scope == CommandScope.Entity
+			   && ExpectedDirection != DesiredDirection &&
 			   HighEnergyParticleDirectionSync.IsDirectionValid(ExpectedDirection) &&
 			   HighEnergyParticleDirectionSync.IsDirectionValid(DesiredDirection);
 

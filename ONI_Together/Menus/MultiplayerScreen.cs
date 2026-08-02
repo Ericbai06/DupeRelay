@@ -1,7 +1,5 @@
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
+using ONI_Together.Diagnostics;
 using Shared.Profiling;
-using Steamworks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -23,7 +21,7 @@ namespace ONI_Together.Menus
 
             if (_instance != null)
             {
-                DebugConsole.Log("[MultiplayerScreen] Screen already open.");
+                ProductionLog.Log("[MultiplayerScreen] Screen already open.");
                 return;
             }
 
@@ -93,43 +91,6 @@ namespace ONI_Together.Menus
 
             // Title
             CreateTMPLabel(contentGO.transform, STRINGS.UI.MULTIPLAYERMENU.TITLE, 32, TextAlignmentOptions.Center, 50);
-
-            // Divider
-            CreateDivider(contentGO.transform);
-
-            // Host World Button
-            CreateMenuButton(contentGO.transform, STRINGS.UI.MULTIPLAYERMENU.HOST_WORLD, STRINGS.UI.MULTIPLAYERMENU.HOST_WORLD_FLAVOR, () =>
-            {
-                var parent = _screenGO.transform.parent;
-                Close();
-                // Open lobby configuration screen first
-                HostLobbyConfigScreen.Show(parent);
-            });
-
-            // Divider
-            CreateDivider(contentGO.transform);
-
-            // Browse Lobbies Button
-            CreateMenuButton(contentGO.transform, STRINGS.UI.MULTIPLAYERMENU.BROWSE_LOBBIES, STRINGS.UI.MULTIPLAYERMENU.BROWSE_LOBBIES_FLAVOR, () =>
-            {
-                var parent = _screenGO.transform.parent;
-                Close();
-                LobbyBrowserScreen.Show(parent);
-            });
-
-            // Join by Code Button
-            CreateMenuButton(contentGO.transform, STRINGS.UI.MULTIPLAYERMENU.JOIN_BY_CODE, STRINGS.UI.MULTIPLAYERMENU.JOIN_BY_CODE_FLAVOR, () =>
-            {
-                var parent = _screenGO.transform.parent;
-                Close();
-                JoinByCodeDialog.Show(parent);
-            });
-
-            // Join via Steam Button
-            CreateMenuButton(contentGO.transform, STRINGS.UI.MULTIPLAYERMENU.JOIN_BY_STEAM, STRINGS.UI.MULTIPLAYERMENU.JOIN_BY_STEAM_FLAVOR, () =>
-            {
-                SteamFriends.ActivateGameOverlay("friends");
-            });
 
             // Divider
             CreateDivider(contentGO.transform);

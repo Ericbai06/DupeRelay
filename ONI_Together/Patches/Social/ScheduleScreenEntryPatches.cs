@@ -1,33 +1,31 @@
 using HarmonyLib;
-using ONI_Together.Misc;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Social;
-using Shared.Profiling;
-using System;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.Social;
 using UnityEngine;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using Shared.Profiling;
 
 namespace ONI_Together.Patches.Social
 {
 	internal static class ScheduleScreenEntryPatches
 	{
+		private const int BlocksPerTimetable = 24;
+
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.DuplicateSchedule))]
 		public static class DuplicateSchedulePatch
 		{
 			public static bool Prefix(ScheduleScreenEntry __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!MultiplayerSession.InSession ||
-				    ScheduleSyncCoordinator.IsApplyingCommand)
+				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+						out SocialHarmonyIngressBindings bindings))
 					return true;
-				if (!TryGetSchedule(__instance, out Schedule schedule, out int index) ||
-				    !ScheduleSyncCoordinator.CanDuplicateSchedule(schedule))
+				if (!TryGetSchedule(__instance, out _, out int index))
 					return false;
-				ScheduleSyncCoordinator.SubmitCommand(new ScheduleAddPacket
-				{
-					Duplicated = true,
-					SourceScheduleIndex = index
-				});
-				return false;
+				return SocialProposalSubmission.ShouldRunOriginal(
+					bindings.ScheduleDuplicate,
+					SocialContractIds.ScheduleAddProposal,
+					new ScheduleAddProposal(true, index));
 			}
 		}
 
@@ -35,14 +33,14 @@ namespace ONI_Together.Patches.Social
 		public static class DeleteSchedulePatch
 		{
 			public static bool Prefix(ScheduleScreenEntry __instance)
-				=> RequestDeleteOrRun(__instance);
+				=> RequestDeleteOrRun(__instance, false);
 		}
 
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.OnDeleteClicked))]
 		public static class OnDeleteClickedPatch
 		{
 			public static bool Prefix(ScheduleScreenEntry __instance)
-				=> RequestDeleteOrRun(__instance);
+				=> RequestDeleteOrRun(__instance, true);
 		}
 
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.DuplicateTimetableRow))]
@@ -51,21 +49,17 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance, int sourceTimetableIdx)
 			{
 				using var _ = Profiler.Scope();
-				if (!MultiplayerSession.InSession ||
-				    ScheduleSyncCoordinator.IsApplyingCommand)
+				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+						out SocialHarmonyIngressBindings bindings))
 					return true;
-				if (!TryGetSchedule(__instance, out Schedule schedule, out int index) ||
-				    sourceTimetableIdx < 0 ||
-				    sourceTimetableIdx >= schedule.blocks.Count / ScheduleSyncProtocol.BlocksPerTimetable ||
-				    !ScheduleSyncCoordinator.CanDuplicateRow(schedule))
+				if (!TryGetSchedule(__instance, out _, out int index) ||
+				    sourceTimetableIdx < 0)
 					return false;
-				ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
-				{
-					ScheduleIndex = index,
-					Action = ScheduleRowPacket.RowAction.DUPLICATE,
-					TimetableToIndex = sourceTimetableIdx
-				});
-				return false;
+				return SocialProposalSubmission.ShouldRunOriginal(
+					bindings.ScheduleDuplicateRow,
+					SocialContractIds.ScheduleRowProposal,
+					new ScheduleRowProposal(
+						index, ScheduleRowAction.Duplicate, sourceTimetableIdx));
 			}
 
 		}
@@ -73,22 +67,22 @@ namespace ONI_Together.Patches.Social
 		[HarmonyPatch(typeof(ScheduleScreenEntry), nameof(ScheduleScreenEntry.RemoveTimetableRow))]
 		public static class RemoveTimetableRowPatch
 		{
-			public static bool Prefix(ScheduleScreenEntry __instance, GameObject row, ref int __state)
+			public static bool Prefix(ScheduleScreenEntry __instance, GameObject row)
 			{
 				using var _ = Profiler.Scope();
-				__state = __instance?.timetableRows?.IndexOf(row) ?? -1;
-				if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
+				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+						out SocialHarmonyIngressBindings bindings))
 					return true;
-				if (!TryGetSchedule(__instance, out Schedule schedule, out int index) ||
-				    __state < 0 || schedule.blocks.Count <= ScheduleSyncProtocol.BlocksPerTimetable)
+				if (!TryGetSchedule(__instance, out _, out int index))
 					return false;
-				ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
-				{
-					ScheduleIndex = index,
-					Action = ScheduleRowPacket.RowAction.DELETE,
-					TimetableToIndex = __state
-				});
-				return false;
+				int timetableIndex = __instance.timetableRows?.IndexOf(row) ?? -1;
+				if (timetableIndex < 0)
+					return false;
+				return SocialProposalSubmission.ShouldRunOriginal(
+					bindings.ScheduleRemoveRow,
+					SocialContractIds.ScheduleRowProposal,
+					new ScheduleRowProposal(
+						index, ScheduleRowAction.Delete, timetableIndex));
 			}
 
 		}
@@ -99,21 +93,17 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance, string newName)
 			{
 				using var _ = Profiler.Scope();
-				if (!MultiplayerSession.InSession)
+				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+						out SocialHarmonyIngressBindings bindings))
 					return true;
-				if (!ScheduleSyncCoordinator.IsValidName(newName))
+				if (!TryGetSchedule(__instance, out _, out int index) ||
+				    string.IsNullOrWhiteSpace(newName))
 					return false;
-				if (ScheduleSyncCoordinator.IsApplyingCommand)
-					return true;
-				if (!TryGetSchedule(__instance, out Schedule unused, out int index))
-					return false;
-				ScheduleSyncCoordinator.SubmitCommand(new ScheduleDetailsUpdatePacket
-				{
-					ScheduleIndex = index,
-					Name = newName,
-					UpdateType = ScheduleDetailsUpdatePacket.DetailsUpdateType.NAME
-				});
-				return false;
+				return SocialProposalSubmission.ShouldRunOriginal(
+					bindings.ScheduleName,
+					SocialContractIds.ScheduleDetailsProposal,
+					new ScheduleDetailsProposal(
+						index, ScheduleDetailsKind.Name, newName, false));
 			}
 
 		}
@@ -124,17 +114,19 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!ShouldSubmitCommand())
+				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+						out SocialHarmonyIngressBindings bindings))
 					return true;
 				if (!TryGetSchedule(__instance, out Schedule schedule, out int index))
 					return false;
-				ScheduleSyncCoordinator.SubmitCommand(new ScheduleDetailsUpdatePacket
-				{
-					ScheduleIndex = index,
-					AlarmActivated = !schedule.alarmActivated,
-					UpdateType = ScheduleDetailsUpdatePacket.DetailsUpdateType.ALARM_STATE
-				});
-				return false;
+				return SocialProposalSubmission.ShouldRunOriginal(
+					bindings.ScheduleAlarm,
+					SocialContractIds.ScheduleDetailsProposal,
+					new ScheduleDetailsProposal(
+						index,
+						ScheduleDetailsKind.AlarmState,
+						string.Empty,
+						!schedule.alarmActivated));
 			}
 
 		}
@@ -148,10 +140,22 @@ namespace ONI_Together.Patches.Social
 				ref bool __result)
 			{
 				using var _ = Profiler.Scope();
-				if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
+				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+						out SocialHarmonyIngressBindings bindings))
 					return true;
-				__result = TrySendPaintRequest(__instance, blockButton);
-				return false;
+				if (!TryGetPaintProposal(
+						__instance, blockButton, out ScheduleBlockProposal proposal))
+				{
+					__result = false;
+					return false;
+				}
+				bool runOriginal = SocialProposalSubmission.ShouldRunOriginal(
+					bindings.SchedulePaint,
+					SocialContractIds.ScheduleBlockProposal,
+					proposal);
+				if (!runOriginal)
+					__result = true;
+				return runOriginal;
 			}
 
 		}
@@ -162,37 +166,41 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!ShouldSubmitCommand())
+				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+						out SocialHarmonyIngressBindings bindings))
 					return true;
-				if (!TryGetSchedule(__instance, out Schedule unused, out int index))
+				if (!TryGetSchedule(__instance, out _, out int index))
 					return false;
-				ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
-				{
-					ScheduleIndex = index,
-					Action = ScheduleRowPacket.RowAction.RESET_DEFAULT,
-					TimetableToIndex = 0
-				});
-				return false;
+				return SocialProposalSubmission.ShouldRunOriginal(
+					bindings.ScheduleReset,
+					SocialContractIds.ScheduleRowProposal,
+					new ScheduleRowProposal(index, ScheduleRowAction.ResetDefault, 0));
 			}
 
 		}
 
-		private static bool RequestDeleteOrRun(ScheduleScreenEntry entry)
+		private static bool RequestDeleteOrRun(
+			ScheduleScreenEntry entry,
+			bool fromDeleteClick)
 		{
 			using var _ = Profiler.Scope();
-			if (!ShouldSubmitCommand())
+			if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+					out SocialHarmonyIngressBindings bindings))
 				return true;
-			if (!TryGetSchedule(entry, out Schedule unused, out int index) ||
-			    ScheduleManager.Instance.schedules.Count <= 1)
+			if (!TryGetSchedule(entry, out _, out int index))
 				return false;
-			ScheduleSyncCoordinator.SubmitCommand(new ScheduleDeletePacket { ScheduleIndex = index });
-			return false;
+			return SocialProposalSubmission.ShouldRunOriginal(
+				fromDeleteClick ? bindings.ScheduleDeleteClick : bindings.ScheduleDelete,
+				SocialContractIds.ScheduleDeleteProposal,
+				new ScheduleDeleteProposal(index));
 		}
 
-		private static bool TrySendPaintRequest(
+		private static bool TryGetPaintProposal(
 			ScheduleScreenEntry entry,
-			ScheduleBlockButton blockButton)
+			ScheduleBlockButton blockButton,
+			out ScheduleBlockProposal proposal)
 		{
+			proposal = null;
 			if (!TryGetSchedule(entry, out Schedule schedule, out int scheduleIndex) ||
 			    blockButton == null || ScheduleScreen.Instance == null)
 				return false;
@@ -205,19 +213,14 @@ namespace ONI_Together.Patches.Social
 			{
 				for (int i = 0; i < pair.Value.Count; i++)
 				{
-					if (!ReferenceEquals(pair.Value[i], blockButton))
+					if (!object.ReferenceEquals(pair.Value[i], blockButton))
 						continue;
 					int row = entry.timetableRows.IndexOf(pair.Key);
-					int blockIndex = row * ScheduleSyncProtocol.BlocksPerTimetable + i;
+					int blockIndex = row * BlocksPerTimetable + i;
 					if (row < 0 || blockIndex < 0 || blockIndex >= schedule.blocks.Count ||
 					    schedule.blocks[blockIndex].GroupId == group.Id)
 						return false;
-					ScheduleSyncCoordinator.SubmitCommand(new ScheduleBlockUpdatePacket
-					{
-						ScheduleIndex = scheduleIndex,
-						BlockIndex = blockIndex,
-						GroupId = group.Id
-					});
+					proposal = new ScheduleBlockProposal(scheduleIndex, blockIndex, group.Id);
 					return true;
 				}
 			}
@@ -234,7 +237,5 @@ namespace ONI_Together.Patches.Social
 			return schedule != null && scheduleIndex >= 0;
 		}
 
-		private static bool ShouldSubmitCommand()
-			=> MultiplayerSession.InSession && !ScheduleSyncCoordinator.IsApplyingCommand;
 	}
 }

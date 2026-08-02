@@ -1,12 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 using ImGuiNET;
-using System.Linq;
 using Shared.Profiling;
-using ONI_Together.Networking;
 using System.IO;
 using System.Reflection;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.DebugTools
 {
@@ -57,23 +57,34 @@ namespace ONI_Together.DebugTools
 
 		public static void BeginConnectionTrace(string role, string target)
 		{
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+					out RuntimeSessionStatus status))
+			{
+				LogWarning(
+					"[ConnectionTrace] Typed P13 runtime status is unavailable; trace was not started.");
+				return;
+			}
+
 			var metadata = new Dictionary<string, string>
 			{
 				["machine_name"] = Environment.MachineName,
 				["player_log"] = GetUnityLogPath(),
-				["game_build"] = ReadMetadata(() => ProtocolCompatibility.GameBuild),
-				["mod_version"] = ReadMetadata(() => ProtocolCompatibility.ModVersion),
-				["mod_build_sha256"] = ReadMetadata(() => ProtocolCompatibility.ModBuildFingerprint),
-				["protocol"] = ProtocolCompatibility.CurrentProtocolVersion.ToString(),
-				["active_dlc_ids"] = ReadMetadata(() => string.Join(",", ProtocolCompatibility.ActiveDlcIds.OrderBy(id => id))),
-				["local_user_id"] = ReadMetadata(() => MultiplayerSession.LocalUserID),
-				["host_user_id"] = ReadMetadata(() => MultiplayerSession.HostUserID),
+				["requested_role"] = role ?? string.Empty,
+				["p13_role"] = status.Role?.ToString() ?? "unbound",
+				["p13_live"] = status.IsLive.ToString().ToLowerInvariant(),
+				["p13_world_load"] = status.WorldLoad.Phase.ToString(),
+				["p13_world_generation"] = DescribeGeneration(
+					status.WorldLoad.CanonicalGeneration),
+				["p13_client_bound"] = status.IsClientBound.ToString().ToLowerInvariant(),
+				["p13_client_generation"] = DescribeGeneration(
+					status.ClientCanonicalGeneration),
+				["p13_client_terminal"] = status.IsClientTerminal.ToString().ToLowerInvariant(),
 			};
 			string tracePath = ConnectionTraceLog.Begin(new ConnectionTraceContext
 			{
 				DirectoryPath = Path.Combine(Application.persistentDataPath, "ONI_Together", "ConnectionLogs"),
-				Role = role,
-				Transport = NetworkConfig.transport.ToString(),
+				Role = status.Role?.ToString() ?? "unbound",
+				Transport = "p13-runtime-status",
 				Target = target,
 				Metadata = metadata,
 			});
@@ -85,11 +96,10 @@ namespace ONI_Together.DebugTools
 
 		public static void EndConnectionTrace(string reason) => ConnectionTraceLog.End(reason);
 
-		private static string ReadMetadata(Func<object> reader)
-		{
-			try { return Convert.ToString(reader()) ?? string.Empty; }
-			catch { return "unavailable"; }
-		}
+		private static string DescribeGeneration(long? generation)
+			=> generation.HasValue
+				? generation.Value.ToString(CultureInfo.InvariantCulture)
+				: "unbound";
 
 		private static string GetUnityLogPath()
 		{

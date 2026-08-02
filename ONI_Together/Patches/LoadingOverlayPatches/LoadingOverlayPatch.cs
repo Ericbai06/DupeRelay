@@ -1,6 +1,5 @@
 ﻿using HarmonyLib;
 using ONI_Together;
-using ONI_Together.DebugTools;
 using ONI_Together.Misc;
 using UnityEngine;
 using UnityEngine.UI;
@@ -28,7 +27,7 @@ public class LoadingOverlayPatch
         if (usePuft)
         {
             var image = instance.transform.Find("Image").GetComponent<Image>();
-            var replacementImage = ResourceLoader.LoadEmbeddedSprite("ONI_Together.Assets.mod_mascot.png", out var texture);
+            var replacementImage = ResourceLoader.LoadEmbeddedSprite("ONI_Together.mod_mascot.png", out var texture);
             if (replacementImage == null)
                 return;
 

@@ -3,8 +3,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
+using ONI_Together.Networking.JoinPoints;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.States;
 using ONI_Together.Networking.Transport;
 using Shared.Interfaces.Networking;
@@ -20,6 +23,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			StaleGeneration,
 			StaleReplay,
 			ApplyFailure,
+			AckSendFailure,
 		}
 
 		public sealed class ReplayProbePacket : IPacket, IHostOnlyPacket
@@ -57,20 +61,26 @@ namespace ONI_Together.DebugTools.UnitTests
 		private sealed class RecordingSender : TransportPacketSender
 		{
 			internal readonly List<IPacket> Packets = new();
+			internal bool FailNextReadyReplayApplied;
 
 			public override bool SendPacket(
 				object connection,
 				SerializedPacket packet,
 				PacketSendMode sendMode = PacketSendMode.ReliableImmediate)
 			{
+				if (FailNextReadyReplayApplied
+				    && packet.Packet is ReadyReplayAppliedPacket)
+				{
+					FailNextReadyReplayApplied = false;
+					return false;
+				}
 				Packets.Add(packet.Packet);
 				return true;
 			}
 		}
 
 		[UnitTest(name: "Ready replay sends every batch before one application proof",
-			category: "Networking",
-			headlessUnsupportedReason: "Calls GameClient world-load ECall")]
+			category: "Networking")]
 		public static UnitTestResult ReadyReplayUsesOneFinalApplicationProof()
 			=> Run(ReplayScenario.Success);
 
@@ -78,13 +88,17 @@ namespace ONI_Together.DebugTools.UnitTests
 		public static UnitTestResult ReadyReplayIdUsesUnsignedWire()
 		{
 			const ulong expected = ulong.MaxValue;
-			var proof = new ReadyReplayProof
-			{
-				ReconnectToken = 1,
-				SnapshotGeneration = 2,
-				ReplayId = expected,
-				BatchCount = 1,
-			};
+			ReadyReplayProof proof = ReadyReplayProof.Create(
+				reconnectToken: 1,
+				snapshotGeneration: 2,
+				replayId: expected,
+				batchCount: 1,
+				canonicalGenesisReceipt: default,
+				canonicalStartReceipt: default,
+				canonicalResultReceipt: default,
+				orderedFramesCommitment:
+				ReadyReplayProof.ComputeOrderedFramesCommitment(
+					Array.Empty<byte[]>()));
 			byte[] bytes = PacketSender.SerializePacketForSending(
 				ReadyReplayCommitPacket.Create(proof));
 			var decoded = new ReadyReplayCommitPacket();
@@ -95,15 +109,34 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool zeroRejected = false;
 			try
 			{
-				proof.ReplayId = 0;
-				ReadyReplayCommitPacket.Create(proof);
+				ReadyReplayProof.Create(
+					reconnectToken: 1,
+					snapshotGeneration: 2,
+					replayId: 0,
+					batchCount: 1,
+					canonicalGenesisReceipt: default,
+					canonicalStartReceipt: default,
+					canonicalResultReceipt: default,
+					orderedFramesCommitment:
+					ReadyReplayProof.ComputeOrderedFramesCommitment(
+						Array.Empty<byte[]>()));
 			}
 			catch (InvalidDataException)
 			{
 				zeroRejected = true;
 			}
-			return decoded.Proof.ReplayId == expected && stream.Position == stream.Length
-			       && bytes.Length == 32 && zeroRejected
+			return decoded.Proof.ReplayId == expected
+			       && stream.Position == stream.Length
+			       && bytes.Length
+			       == sizeof(int)
+			          + sizeof(ulong)
+			          + sizeof(long)
+			          + sizeof(ulong)
+			          + sizeof(int)
+			          + sizeof(bool)
+			          + sizeof(int)
+			          + CanonicalTailReceipt.CommitmentLength
+			       && zeroRejected
 				? UnitTestResult.Pass("UInt64 max round-tripped and zero was rejected")
 				: UnitTestResult.Fail("Ready replay id is not a strict UInt64 wire value");
 		}
@@ -143,14 +176,12 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(name: "Ready replay holds an early commit until its missing batch arrives",
-			category: "Networking",
-			headlessUnsupportedReason: "Calls GameClient world-load ECall")]
+			category: "Networking")]
 		public static UnitTestResult ReadyReplayCompletesAfterMissingBatchArrives()
 			=> Run(ReplayScenario.MissingBatch);
 
 		[UnitTest(name: "Ready replay rejects stale batches",
-			category: "Networking",
-			headlessUnsupportedReason: "Calls GameClient world-load ECall")]
+			category: "Networking")]
 		public static UnitTestResult ReadyReplayRejectsStaleBatches()
 		{
 			UnitTestResult staleGeneration = Run(ReplayScenario.StaleGeneration);
@@ -160,10 +191,15 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(name: "Ready replay application exception withholds final proof",
-			category: "Networking",
-			headlessUnsupportedReason: "Calls GameClient world-load ECall")]
+			category: "Networking")]
 		public static UnitTestResult ReadyReplayRejectsApplicationFailure()
 			=> Run(ReplayScenario.ApplyFailure);
+
+		[UnitTest(
+			name: "Ready replay retries a lost apply proof without reapplying frames",
+			category: "Networking")]
+		public static UnitTestResult ReadyReplayRetriesLostApplicationProof()
+			=> Run(ReplayScenario.AckSendFailure);
 
 		[UnitTest(name: "Targeted reliable gameplay joins the active Ready replay backlog", category: "Networking")]
 		public static UnitTestResult TargetedReliableGameplayUsesReadyBacklog()
@@ -216,23 +252,32 @@ namespace ONI_Together.DebugTools.UnitTests
 			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
 			bool originalHost = MultiplayerSession.IsTransportHost;
 			ulong originalHostId = MultiplayerSession.HostUserID;
+			TransportServer originalServer = NetworkConfig.TransportServer;
 			var originalPlayers = new Dictionary<ulong, MultiplayerPlayer>(
 				MultiplayerSession.ConnectedPlayers);
 			var sender = new RecordingSender();
 			try
 			{
-				if (!ArrangeHost(sender, scenario, out MultiplayerPlayer client, out long generation))
-					return UnitTestResult.Fail("Could not arrange two Ready replay batches and one commit");
+				// This fixture exercises the transport-neutral Ready state machine.
+				// A real RiptideServer adds a separate LAN loading-proof gate.
+				NetworkConfig.TransportServer = null;
+				if (!ArrangeHost(
+					    sender, scenario, out MultiplayerPlayer client,
+					    out long generation, out string arrangeFailure))
+					return UnitTestResult.Fail(arrangeFailure);
 				var host = new MultiplayerPlayer(1);
 				host.BeginConnection(new object());
 				MultiplayerSession.ConnectedPlayers.Add(1, host);
 				MultiplayerSession.SetTransportHost(false);
 				ReadyManager.TryBeginClientSnapshot(generation);
-				GameClient.BeginReadyAcceptanceWait(99, generation);
+				GameClient.BeginReadyAcceptanceWaitForTests(
+					99, generation, now: 0f, timeoutSeconds: 30);
 				ReplayProbePacket.Applied = 0;
 				PacketHandler.BypassReadyGateForTests = true;
 				PacketHandler.BypassTrackingForTests = true;
 				var context = new DispatchContext(1, true, host.ConnectionGeneration);
+				sender.FailNextReadyReplayApplied =
+					scenario == ReplayScenario.AckSendFailure;
 				if (!Receive(sender.Packets[0], context))
 					return UnitTestResult.Fail("First deferred batch was rejected");
 				if (scenario is ReplayScenario.StaleGeneration or ReplayScenario.StaleReplay)
@@ -256,6 +301,21 @@ namespace ONI_Together.DebugTools.UnitTests
 				if (sender.Packets.Count != 3)
 					return UnitTestResult.Fail("A per-batch ACK escaped before the header-only commit");
 				bool committed = Receive(sender.Packets[2], context);
+				if (scenario == ReplayScenario.AckSendFailure)
+				{
+					if (committed || sender.Packets.Count != 3
+					    || ReplayProbePacket.Applied != 2)
+					{
+						return UnitTestResult.Fail(
+							"Failed Ready replay proof did not retain one applied frame cut");
+					}
+					committed = Receive(sender.Packets[2], context);
+					if (!committed || ReplayProbePacket.Applied != 2)
+					{
+						return UnitTestResult.Fail(
+							"Exact Ready replay commit retry reapplied gameplay frames");
+					}
+				}
 				if (scenario == ReplayScenario.MissingBatch)
 				{
 					if (!committed || sender.Packets.Count != 3
@@ -266,23 +326,79 @@ namespace ONI_Together.DebugTools.UnitTests
 					if (!Receive(sender.Packets[1], context))
 						return UnitTestResult.Fail("Missing deferred batch was rejected after the pending commit");
 				}
-				else if (scenario != ReplayScenario.Success)
+				else if (scenario is not (
+					         ReplayScenario.Success
+					         or ReplayScenario.AckSendFailure))
 					return ExpectRejected(committed, sender, client);
 				if (!committed || sender.Packets.Count != 4
 				    || sender.Packets[3] is not ReadyReplayAppliedPacket
 				    || ReplayProbePacket.Applied != 2)
 					return UnitTestResult.Fail("Client did not return exactly one proof after all apply work");
 				MultiplayerSession.SetTransportHost(true);
-				bool applied = PacketHandler.TryHandleIncoming(
+				bool replayApplied = PacketHandler.TryHandleIncoming(
 					PacketSender.SerializePacketForSending(sender.Packets[3]),
 					new DispatchContext(2, false, client.ConnectionGeneration));
-				return applied && client.readyState == ClientReadyState.Ready
-				       && sender.Packets.Count == 5
-					? UnitTestResult.Pass("One exact final proof is the sole Ready commit point")
-					: UnitTestResult.Fail("Host committed before or failed after the exact final proof");
+				bool awaitingReadyAcceptedAck =
+					replayApplied
+					&& sender.Packets.Count == 5
+					&& sender.Packets[4] is ReadyAcceptedPacket accepted
+					&& accepted.ReconnectToken == 99
+					&& accepted.SnapshotGeneration == generation
+					&& client.readyState == ClientReadyState.Loading
+					&& ReadyManager.HasActiveSyncBarrier
+					&& ReadyManager.HasPendingReadyCommitForTests(2);
+				bool staleUnreadyRejected =
+					!ReadyManager.SetPlayerReadyState(
+						client,
+						ClientReadyState.Unready,
+						reconnectToken: 99,
+						snapshotGeneration: generation)
+					&& client.readyState == ClientReadyState.Loading
+					&& ReadyManager.HasActiveSyncBarrier
+					&& ReadyManager.HasPendingReadyCommitForTests(2);
+				bool mismatchedAckRejected =
+					!ReadyManager.AcknowledgeReadyAccepted(
+						2,
+						reconnectToken: 99,
+						snapshotGeneration: generation + 1)
+					&& client.readyState == ClientReadyState.Loading
+					&& ReadyManager.HasActiveSyncBarrier;
+				bool exactAck =
+					ReadyManager.AcknowledgeReadyAccepted(
+						2,
+						reconnectToken: 99,
+						snapshotGeneration: generation);
+				bool finalizedExactlyOnce =
+					exactAck
+					&& client.readyState == ClientReadyState.Ready
+					&& !ReadyManager.HasActiveSyncBarrier
+					&& !ReadyManager.HasPendingReadyCommitForTests(2)
+					&& ReadyManager.AcknowledgeReadyAccepted(
+						2,
+						reconnectToken: 99,
+						snapshotGeneration: generation)
+					&& client.readyState == ClientReadyState.Ready
+					&& !ReadyManager.HasActiveSyncBarrier;
+				return awaitingReadyAcceptedAck
+				       && staleUnreadyRejected
+				       && mismatchedAckRejected
+				       && finalizedExactlyOnce
+					? UnitTestResult.Pass(
+						"Replay proof retains Loading against stale Unready; only the exact client ACK promotes Ready and releases the barrier")
+					: UnitTestResult.Fail(
+						$"Ready commit was not atomic: replay={replayApplied},"
+						+ $"awaitingAck={awaitingReadyAcceptedAck},"
+						+ $"staleUnready={staleUnreadyRejected},"
+						+ $"mismatchRejected={mismatchedAckRejected},"
+						+ $"exactAck={exactAck},final={finalizedExactlyOnce},"
+						+ $"state={client.readyState},barrier="
+						+ $"{ReadyManager.HasActiveSyncBarrier},packets="
+						+ $"{sender.Packets.Count}");
 			}
 			finally
 			{
+				MonotonicClock.ResetTestOverrides();
+				DeterministicSimulation.ForgetClientTick(2);
 				ReadyManager.ResetSessionState();
 				PacketHandler.BypassReadyGateForTests = false;
 				PacketHandler.BypassTrackingForTests = false;
@@ -292,6 +408,7 @@ namespace ONI_Together.DebugTools.UnitTests
 					MultiplayerSession.ConnectedPlayers.Add(pair.Key, pair.Value);
 				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.HostUserID = originalHostId;
+				NetworkConfig.TransportServer = originalServer;
 				NetworkConfig.TransportPacketSender = originalSender;
 			}
 		}
@@ -300,7 +417,8 @@ namespace ONI_Together.DebugTools.UnitTests
 			RecordingSender sender,
 			ReplayScenario scenario,
 			out MultiplayerPlayer client,
-			out long generation)
+			out long generation,
+			out string failure)
 		{
 			PacketRegistry.TryRegister(typeof(ReplayProbePacket));
 			NetworkConfig.TransportPacketSender = sender;
@@ -315,26 +433,108 @@ namespace ONI_Together.DebugTools.UnitTests
 			client.ProtocolVerified = true;
 			MultiplayerSession.ConnectedPlayers.Add(2, client);
 			generation = 0;
-			return ReadyManager.BeginSyncBarrier(2)
-			       && ReadyManager.BeginSnapshotEpoch(2, out generation)
-			       && ReadyManager.SetPlayerReadyState(
-				       client, ClientReadyState.Loading, 99, generation)
-			       && ReadyManager.TryBeginWorldBaseline(2, generation)
-			       && ReliableSyncBacklog.TryBuffer(
-				       2, Probe(1, 40 * 1024), PacketSendMode.Reliable)
-			       == SyncBacklogResult.Buffered
-			       && ReliableSyncBacklog.TryBuffer(
-				       2, Probe(scenario == ReplayScenario.ApplyFailure ? 2 : 3, 40 * 1024),
-				       PacketSendMode.Reliable) == SyncBacklogResult.Buffered
-			       && ReadyManager.SetPlayerReadyState(
-				       client, ClientReadyState.Ready, 99, generation)
-			       && sender.Packets.Count == 3
-			       && sender.Packets[0] is DeferredReliableBatchPacket
-			       && sender.Packets[1] is DeferredReliableBatchPacket
-			       && sender.Packets[2] is ReadyReplayCommitPacket
-			       && PacketSender.SerializePacketForSending(sender.Packets[2]).Length == 32
-			       && client.readyState != ClientReadyState.Ready;
+			failure = string.Empty;
+			if (!PacketRegistry.HasRegisteredPacket(typeof(ReplayProbePacket)))
+			{
+				failure = "Ready replay fixture packet was not registered";
+				return false;
+			}
+			if (!ReadyManager.TryBeginSyncBarrier(
+				    client, SpeedChangePacket.SpeedState.Paused, _ => false))
+			{
+				failure = "Could not arrange the pre-paused Ready sync barrier";
+				return false;
+			}
+			if (!ReadyManager.BeginSnapshotEpoch(2, out generation))
+			{
+				failure = "Could not begin a snapshot epoch after the observed barrier pause";
+				return false;
+			}
+			if (!ReadyManager.SetPlayerReadyState(
+				    client, ClientReadyState.Loading, 99, generation))
+			{
+				failure = "Could not bind the Loading proof to the snapshot epoch";
+				return false;
+			}
+			DeterministicRegistrationCommitment commitment =
+				Protocol12DeterministicFixture.CreateRegistrationCommitment(
+					"synthetic:ready-replay|.|state-machine|Fixture");
+			if (!ReadyManager.TryBeginWorldBaseline(2, generation))
+			{
+				failure = "Could not enter the Ready replay world-baseline phase";
+				return false;
+			}
+			if (!ReadyManager.RecordExpectedRegistrationCommitment(
+				    2, generation, commitment))
+			{
+				failure =
+					"Could not bind the expected Ready registration commitment";
+				return false;
+			}
+			if (!ReadyManager.MarkWorldDataComplete(2, generation))
+			{
+				failure = "Could not complete world data before Ready replay";
+				return false;
+			}
+			if (!ReadyManager.RecordClientReadyCommitProof(
+				    2,
+				    generation,
+				    new ClientReadyCommitProof(
+					    generation, commitment)))
+			{
+				failure = "Could not bind the exact Ready registration proof";
+				return false;
+			}
+			DeterministicSimulation.RegisterClientBaselineTick(
+				2, DeterministicSimulation.CurrentTick);
+			SyncBacklogResult first = ReliableSyncBacklog.TryBuffer(
+				2, Probe(1, 40 * 1024), PacketSendMode.Reliable);
+			if (first != SyncBacklogResult.Buffered)
+			{
+				failure = $"First Ready replay frame was not buffered: {first}";
+				return false;
+			}
+			SyncBacklogResult second = ReliableSyncBacklog.TryBuffer(
+				2,
+				Probe(scenario == ReplayScenario.ApplyFailure ? 2 : 3, 40 * 1024),
+				PacketSendMode.Reliable);
+			if (second != SyncBacklogResult.Buffered)
+			{
+				failure = $"Second Ready replay frame was not buffered: {second}";
+				return false;
+			}
+			if (!ReadyManager.SetPlayerReadyState(
+				    client, ClientReadyState.Ready, 99, generation))
+			{
+				failure = "Exact Ready proof did not start reliable replay";
+				return false;
+			}
+			if (sender.Packets.Count != 3
+			    || sender.Packets[0] is not DeferredReliableBatchPacket
+			    || sender.Packets[1] is not DeferredReliableBatchPacket
+			    || sender.Packets[2] is not ReadyReplayCommitPacket commit)
+			{
+				failure =
+					$"Ready replay emission shape changed: count={sender.Packets.Count}, "
+					+ $"types={PacketTypeAt(sender, 0)},{PacketTypeAt(sender, 1)},"
+					+ PacketTypeAt(sender, 2);
+				return false;
+			}
+			int commitBytes = PacketSender.SerializePacketForSending(commit).Length;
+			if (commitBytes != 32 || client.readyState == ClientReadyState.Ready)
+			{
+				failure =
+					$"Ready replay committed before application proof: "
+					+ $"commitBytes={commitBytes}, state={client.readyState}";
+				return false;
+			}
+			return true;
 		}
+
+		private static string PacketTypeAt(RecordingSender sender, int index)
+			=> index >= 0 && index < sender.Packets.Count
+				? sender.Packets[index]?.GetType().Name ?? "null"
+				: "missing";
 
 		private static bool Receive(IPacket packet, DispatchContext context)
 			=> PacketHandler.TryHandleIncoming(

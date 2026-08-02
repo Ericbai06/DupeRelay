@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.DLC.Common;
 using ONI_Together.Patches.DLC.SpacedOut;
 using Shared.Interfaces.Networking;
 
@@ -10,7 +12,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 	{
 		internal const int MaxLocationCount = 256;
 
-		public int TargetNetId;
+		public SyncTargetId TargetReference;
 		public bool ActiveInSpace;
 		public List<AxialI> ActiveLocations = new();
 
@@ -19,7 +21,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid cluster location filter payload");
 
-			writer.Write(TargetNetId);
+			DlcLifecycleTargets.Serialize(writer, TargetReference);
 			writer.Write(ActiveInSpace);
 			writer.Write(ActiveLocations.Count);
 			foreach (AxialI location in ActiveLocations)
@@ -33,7 +35,7 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		{
 			var data = new ClusterLocationFilterPacketData
 			{
-				TargetNetId = reader.ReadInt32(),
+				TargetReference = DlcLifecycleTargets.Deserialize(reader),
 				ActiveInSpace = reader.ReadBoolean()
 			};
 			int count = reader.ReadInt32();
@@ -59,7 +61,9 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		internal bool IsWireValid()
 		{
-			if (TargetNetId == 0 || ActiveLocations == null || ActiveLocations.Count > MaxLocationCount)
+			if (!DlcLifecycleTargets.IsWireValid(TargetReference)
+			    || TargetReference.Scope != CommandScope.Entity
+			    || ActiveLocations == null || ActiveLocations.Count > MaxLocationCount)
 				return false;
 			var seen = new HashSet<AxialI>();
 			foreach (AxialI location in ActiveLocations)
@@ -72,9 +76,10 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 		}
 	}
 
-	public sealed class ClusterLocationFilterRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class ClusterLocationFilterRequestPacket : IPacket, IClientRelayable
 	{
 		public ClusterLocationFilterPacketData Data = new();
+		public SyncTargetId ProposalTarget => Data.ProposalTarget;
 
 		public ClusterLocationFilterRequestPacket()
 		{
@@ -89,11 +94,8 @@ namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 
 		public void Deserialize(BinaryReader reader) => Data = ClusterLocationFilterPacketData.Deserialize(reader);
 
-		public void OnDispatched()
-		{
-			if (ShouldAccept(PacketHandler.CurrentContext))
-				ClusterLocationFilterSync.TryApply(Data);
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy DLC packets must enter through the named proposal decoder.");
 
 		internal static bool ShouldAccept(DispatchContext context)
 			=> context.IsDeterministicCommand;

@@ -64,12 +64,12 @@ namespace ONI_Together.DebugTools.UnitTests
 			staleGeneration.SnapshotGeneration = Generation - 1;
 			ReadyReplayBatchHeader staleReplay = Header(0);
 			staleReplay.ReplayId = ReplayId - 1;
-			ReadyReplayProof staleToken = Proof();
-			staleToken.ReconnectToken = Token - 1;
-			ReadyReplayProof staleCommitGeneration = Proof();
-			staleCommitGeneration.SnapshotGeneration = Generation - 1;
-			ReadyReplayProof staleCommitReplay = Proof();
-			staleCommitReplay.ReplayId = ReplayId - 1;
+			ReadyReplayProof staleToken = Proof(
+				reconnectToken: Token - 1);
+			ReadyReplayProof staleCommitGeneration = Proof(
+				snapshotGeneration: Generation - 1);
+			ReadyReplayProof staleCommitReplay = Proof(
+				replayId: ReplayId - 1);
 			var oldConnection = new DispatchContext(
 				HostContext.SenderId, true, HostContext.ConnectionGeneration - 1,
 				HostContext.SessionEpoch);
@@ -102,8 +102,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			ReadyReplayAssembly replay = NewReplay();
 			replay.AcceptBatch(Header(1), new[] { Frame(1) }, (HostContext, 1f));
-			ReadyReplayProof mismatch = Proof();
-			mismatch.BatchCount = 1;
+			ReadyReplayProof mismatch = Proof(batchCount: 1);
 			ReadyReplayAssemblyResult actual = replay.AcceptCommit(
 				mismatch, HostContext, 2f);
 			return ReadyReplayAssemblyResult.Terminal == actual
@@ -250,14 +249,21 @@ namespace ONI_Together.DebugTools.UnitTests
 				BatchCount = 2,
 			};
 
-		private static ReadyReplayProof Proof(ulong replayId = ReplayId)
-			=> new()
-			{
-				ReconnectToken = Token,
-				SnapshotGeneration = Generation,
-				ReplayId = replayId,
-				BatchCount = 2,
-			};
+		private static ReadyReplayProof Proof(
+			ulong replayId = ReplayId,
+			ulong reconnectToken = Token,
+			long snapshotGeneration = Generation,
+			int batchCount = 2)
+			=> ReadyReplayProof.Create(
+				reconnectToken,
+				snapshotGeneration,
+				replayId,
+				batchCount,
+				default,
+				default,
+				default,
+				ReadyReplayProof.ComputeOrderedFramesCommitment(
+					new byte[][] { Frame(0), Frame(1) }));
 
 		private static byte[] Frame(byte marker)
 			=> new byte[] { 4, 3, 2, 1, marker };

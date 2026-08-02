@@ -1,0 +1,274 @@
+using System;
+using System.Collections.Generic;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Syncing;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Integration.Transport;
+
+namespace ONI_Together.Multiplayer.Client.Syncing
+{
+    public sealed class ClientSimulatorEngine
+    {
+        private readonly ClientSessionStateGate _stateGate;
+        private readonly ScheduledCommandBuffer _commands;
+        private readonly ClientCommandExecutor _executor;
+        private readonly SimulationApplyCursor _applyCursor;
+        private readonly ClientPendingTickLedger _pendingTicks;
+        private readonly IClientStateHashPort _stateHash;
+        private readonly IZeroCommandTickRandomPort _zeroCommandRandom;
+        private readonly IP13GenerationNativeStepPlanPort _nativeStepPlans;
+        private readonly ClientAppliedCheckpointCoordinator _checkpointCoordinator;
+        private ClientStepResult _terminal;
+
+        public ClientSimulatorEngine(
+            ScheduledCommandBuffer commands,
+            ClientCommandExecutor executor,
+            ClientSimulatorRuntime runtime,
+            ClientAppliedCheckpointCoordinator checkpointCoordinator,
+            ClientSessionStateGate stateGate)
+        {
+            _commands = commands ?? throw new ArgumentNullException(nameof(commands));
+            _executor = executor ?? throw new ArgumentNullException(nameof(executor));
+            if (runtime == null)
+                throw new ArgumentNullException(nameof(runtime));
+            _applyCursor = runtime.ApplyCursor;
+            _pendingTicks = runtime.PendingTicks;
+            _stateHash = runtime.StateHash;
+            _zeroCommandRandom = runtime.ZeroCommandRandom;
+            _nativeStepPlans = runtime.NativeStepPlans;
+            _checkpointCoordinator = checkpointCoordinator
+                ?? throw new ArgumentNullException(nameof(checkpointCoordinator));
+            _stateGate = stateGate
+                ?? throw new ArgumentNullException(nameof(stateGate));
+            if (commands.CanonicalGeneration
+                != runtime.ApplyCursor.Receipt.CanonicalGeneration)
+                throw new ArgumentException(
+                    "Simulator components must share one generation.",
+                    nameof(commands));
+        }
+
+        public AppliedSimulationReceipt AppliedReceipt => _applyCursor.Receipt;
+
+        public ClientStepResult AdmitControl(
+            ReceivedAuthorityFrame control,
+            CommandExecutionMode mode)
+        {
+            if (control == null || control.IsCommand)
+                throw new ArgumentException(
+                    "A tick control frame is required.", nameof(control));
+            using (_stateGate.EnterApply())
+            {
+                if (_terminal != null)
+                    return _terminal;
+                if (control.IsTickStart)
+                {
+                    ClientStepResult preview = _pendingTicks.PreviewArm(
+                        control.TickStart,
+                        _applyCursor.Receipt,
+                        out long lastExecutedSequence);
+                    if (preview.IsFailure)
+                        return Terminate(preview);
+                    ClientStepResult prefix = FreezeCommands(
+                        control.TickStart,
+                        lastExecutedSequence,
+                        out _);
+                    if (prefix.Status != ClientStepStatus.Ready)
+                        return Terminate(prefix);
+                }
+                ClientStepResult admitted = _pendingTicks.Admit(
+                    control, mode, _applyCursor.Receipt);
+                if (admitted.IsFailure)
+                    return Terminate(admitted);
+                if (control.IsTickStart)
+                {
+                    try
+                    {
+                        _nativeStepPlans.Arm(
+                            control.TickStart.CanonicalGeneration,
+                            control.TickStart.NativeStepPlan);
+                    }
+                    catch (Exception exception)
+                    {
+                        return Terminate(ClientStepResult.Terminal(
+                            ClientFailureCode.TickStartMismatch,
+                            "Canonical native plan arm failed with "
+                            + exception.GetType().FullName + "."));
+                    }
+                }
+                return control.IsTickCompletion
+                    ? ApplyPendingMatch()
+                    : admitted;
+            }
+        }
+
+        public ClientStepResult BeginTick(
+            CanonicalNativeStepPlan nativeStepPlan,
+            out SimulationTickLease lease)
+        {
+            if (nativeStepPlan == null)
+                throw new ArgumentNullException(nameof(nativeStepPlan));
+            using (_stateGate.EnterApply())
+            {
+                lease = null;
+                if (_terminal != null)
+                    return _terminal;
+                ClientStepResult opened = _pendingTicks.TryOpen(
+                    _applyCursor.Receipt,
+                    out ClientArmedTick armed,
+                    out lease);
+                if (opened.Status != ClientStepStatus.Ready)
+                    return opened;
+                if (!ReferenceEquals(nativeStepPlan, armed.Start.NativeStepPlan)
+                    || !ReferenceEquals(nativeStepPlan, lease.NativeStepPlan))
+                    return Terminate(ClientStepResult.Terminal(
+                        ClientFailureCode.TickStartMismatch,
+                        "Native invocation does not carry the exact armed tick plan."));
+                ClientStepResult frozen = FreezeCommands(
+                    armed.Start,
+                    _applyCursor.Receipt.LastExecutedSequence,
+                    out IReadOnlyList<ReceivedAuthorityFrame> commands);
+                if (frozen.Status != ClientStepStatus.Ready)
+                    return Terminate(frozen);
+                ClientStepResult executed = ExecuteCommands(commands, armed.ExecutionMode);
+                if (executed.IsFailure)
+                    return Terminate(executed);
+                if (commands.Count == 0)
+                {
+                    try
+                    {
+                        _zeroCommandRandom.Prepare(
+                            lease.CanonicalGeneration,
+                            lease.Tick);
+                    }
+                    catch (Exception exception)
+                    {
+                        return Terminate(ClientStepResult.Terminal(
+                            ClientFailureCode.StateHashFailed,
+                            "Zero-command tick random preparation threw "
+                            + exception.GetType().FullName + "."));
+                    }
+                }
+                return ClientStepResult.Of(ClientStepStatus.Ready);
+            }
+        }
+
+        public ClientStepResult CompleteTick(SimulationTickLease lease)
+        {
+            if (lease == null)
+                throw new ArgumentNullException(nameof(lease));
+            using (_stateGate.EnterApply())
+            {
+                if (_terminal != null)
+                    return _terminal;
+                ClientStateHashResult hash = ComputeStateHash(lease);
+                if (hash == null || !hash.Succeeded)
+                    return Terminate(ClientStepResult.Terminal(
+                        ClientFailureCode.StateHashFailed,
+                        hash == null
+                            ? "State hash port returned no result."
+                            : hash.FailureDetail));
+                ClientStepResult recorded = _pendingTicks.RecordLocalCompletion(
+                    lease, hash.StateHash, out ClientMatchedTick matched);
+                if (recorded.IsFailure)
+                    return Terminate(recorded);
+                return matched == null
+                    ? recorded
+                    : ApplyMatch(matched);
+            }
+        }
+
+        public ClientStepResult AbortTick(
+            SimulationTickLease lease,
+            Exception error)
+        {
+            if (error == null)
+                throw new ArgumentNullException(nameof(error));
+            using (_stateGate.EnterApply())
+            {
+                ClientStepResult aborted = _pendingTicks.Abort(
+                    lease,
+                    "Native SimEveryTick threw " + error.GetType().FullName + ".");
+                return Terminate(aborted);
+            }
+        }
+
+        public ClientStepResult EnterTerminal(string detail)
+        {
+            using (_stateGate.EnterApply())
+            {
+                if (_terminal != null)
+                    return _terminal;
+                ClientStepResult terminal = _pendingTicks.Terminate(
+                    ClientFailureCode.InvalidStateTransition,
+                    detail);
+                return Terminate(terminal);
+            }
+        }
+
+        private ClientStepResult FreezeCommands(
+            TickStartFrame start,
+            long lastExecutedSequence,
+            out IReadOnlyList<ReceivedAuthorityFrame> commands)
+        {
+            return _commands.FreezeTick(
+                new TickExecutionWindow(
+                    start.Tick,
+                    start.ExecutableThroughSequence,
+                    lastExecutedSequence),
+                out commands);
+        }
+
+        private ClientStepResult ExecuteCommands(
+            IReadOnlyList<ReceivedAuthorityFrame> commands,
+            CommandExecutionMode mode)
+        {
+            foreach (ReceivedAuthorityFrame command in commands)
+            {
+                ClientStepResult executed = _executor.Execute(command, mode);
+                if (executed.Status != ClientStepStatus.Applied)
+                    return executed;
+            }
+            return ClientStepResult.Of(ClientStepStatus.Applied);
+        }
+
+        private ClientStepResult ApplyPendingMatch()
+        {
+            ClientStepResult result = _pendingTicks.TryMatchPending(
+                out ClientMatchedTick matched);
+            if (result.IsFailure)
+                return Terminate(result);
+            return matched == null ? result : ApplyMatch(matched);
+        }
+
+        private ClientStepResult ApplyMatch(ClientMatchedTick matched)
+        {
+            ClientStepResult applied = _checkpointCoordinator.ApplyMatchedTick(matched);
+            if (applied.IsFailure)
+                return Terminate(applied);
+            return applied;
+        }
+
+        private ClientStateHashResult ComputeStateHash(
+            SimulationTickLease lease)
+        {
+            try
+            {
+                return _stateHash.Compute(
+                    lease.CanonicalGeneration,
+                    lease.Tick,
+                    lease.LastExecutedSequence);
+            }
+            catch (Exception exception)
+            {
+                return ClientStateHashResult.Failure(
+                    "State hash port threw " + exception.GetType().FullName + ".");
+            }
+        }
+
+        private ClientStepResult Terminate(ClientStepResult failure)
+        {
+            _terminal = failure;
+            return failure;
+        }
+    }
+}

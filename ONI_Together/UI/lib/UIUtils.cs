@@ -1,5 +1,5 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -184,9 +184,6 @@ namespace ONI_Together.UI.lib
 			var toRemove = TryFindComponent<T>(parent, subCompName) as UnityEngine.Object;
 			if (toRemove != null)
 			{
-#if DEBUG
-				Debug.Log("Removing " + subCompName);
-#endif
 				UnityEngine.Object.Destroy(toRemove);
 				return true;
 			}
@@ -194,9 +191,6 @@ namespace ONI_Together.UI.lib
 		}
 		public static bool FindAndDisable(Transform parent, string name)
 		{
-#if DEBUG
-			//Debug.Log("Disabling " + name);
-#endif
 			var toDisable = parent.Find(name);
 			if (toDisable == null)
 				return false;
@@ -234,7 +228,7 @@ namespace ONI_Together.UI.lib
 
 			if (level == 0 && PreAmblel.Length > 0)
 			{
-				DebugConsole.Log(PreAmblel);
+				ProductionLog.Log(PreAmblel);
 			}
 
 			foreach (Transform child in parent)
@@ -308,7 +302,7 @@ namespace ONI_Together.UI.lib
 				screens.Add(NewSideScreen(name, newScreen, targetTab));
 			}
 			else
-				DebugConsole.LogError($"Couldnt add custom sidescreen {name}, sidescreen vars not found",false);
+				ProductionLog.LogError($"Couldnt add custom sidescreen {name}, sidescreen vars not found");
 		}
 
 		private static GameObject GetContentBodyForTab(SidescreenTabTypes targetTab, List<SidescreenTab> tabs)
@@ -320,7 +314,7 @@ namespace ONI_Together.UI.lib
 					return tab.bodyInstance;
 				}
 			}
-			DebugConsole.LogError(targetTab + " not found!", false);
+			ProductionLog.LogError(targetTab + " not found!");
 			return null;
 		}
 		private static bool GetElements(out List<SideScreenRef> screens, out List<SidescreenTab> tabs)
@@ -338,7 +332,7 @@ namespace ONI_Together.UI.lib
 			var result = screens.Find(s => s.name == name).screenPrefab;
 
 			if (result == null)
-				DebugConsole.LogWarning("Could not find a sidescreen with the name " + name);
+				ProductionLog.LogWarning("Could not find a sidescreen with the name " + name);
 
 			return result;
 		}

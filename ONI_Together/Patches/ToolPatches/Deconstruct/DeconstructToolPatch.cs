@@ -1,28 +1,23 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.Packets.Tools;
-using ONI_Together.Networking.Packets.Tools.Deconstruct;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.ToolPatches.Deconstruct
 {
-	[HarmonyPatch(typeof(DeconstructTool), nameof(DeconstructTool.OnDragTool))]
+	[HarmonyPatch(typeof(DeconstructTool), nameof(DeconstructTool.OnDragTool),
+		new[] { typeof(int), typeof(int) })]
 	public static class DeconstructToolPatch
 	{
 		public static bool Prefix(int cell, int distFromOrigin)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || DragToolPacket.ProcessingIncoming)
-				return true;
-
-			DeconstructPacket packet = DeconstructPacket.CreateLocal(cell, distFromOrigin);
-			PacketSender.SendToAllOtherPeers(packet);
-#if DEBUG
-			packet.LogOriginalBlocked("sync:cf4cb1fd5a23fdf78e8e377f");
-#endif
-			return false;
+			return ToolProposalSubmission.ShouldRunOriginal(
+				CellRangeToolAction.Deconstruct,
+				() => ToolProposalCapture.TryCreatePointToolProposal(
+					CellRangeToolAction.Deconstruct, cell, distFromOrigin, 0,
+					DeconstructTool.Instance, out CellRangeToolProposal proposal)
+						? proposal : null);
 		}
 
 	}

@@ -1,9 +1,5 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
-using Shared;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.World.SideScreen
@@ -19,22 +15,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("BottleEmptierAllowManualPump"),
-				Value = __instance.allowManualPumpingStationFetching ? 0f : 1f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -45,24 +26,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AutomationOnly"),
-				Value = only ? 1f : 0f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[Automatable] Scheduled AutomationOnly={only} for {__instance.name}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -73,24 +37,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("DirectionControl"),
-				Value = (int)new_direction,
-				ConfigType = BuildingConfigType.Float
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[DirectionControl] Scheduled direction={new_direction} for {__instance.name}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -101,22 +48,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("IceMachineElement"),
-				StringValue = option.tag.Name,
-				ConfigType = BuildingConfigType.String
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 }

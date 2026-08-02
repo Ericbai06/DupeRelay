@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ONI_Together.Misc;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.DLC.SpacedOut;
@@ -76,12 +77,6 @@ namespace ONI_Together.DebugTools
 		public bool HasClusterLocation;
 		public int ClusterQ;
 		public int ClusterR;
-		public bool HasDestinationSelector;
-		public bool HasDestination;
-		public int DestinationQ;
-		public int DestinationR;
-		public int PadNetId;
-		public bool Repeat;
 		public bool HasCurrentPad;
 		public int CurrentPadNetId;
 		public bool HasControlStation;
@@ -154,6 +149,18 @@ namespace ONI_Together.DebugTools
 			out SoakStateHashes hashes, out string failure)
 		{
 			hashes = null;
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+					out RuntimeSessionStatus status))
+			{
+				failure = "P13 runtime status is unavailable.";
+				return false;
+			}
+			if (!status.IsLive)
+			{
+				failure = "P13 runtime session is not live.";
+				return false;
+			}
+			bool isClient = status.Role == MultiplayerRuntimeRole.Client;
 			failure = string.Empty;
 			IReadOnlyList<NetworkIdentityRegistry.LifecycleRevisionSnapshotEntry> baseline =
 				NetworkIdentityRegistry.GetLifecycleRevisionSnapshot();
@@ -162,7 +169,8 @@ namespace ONI_Together.DebugTools
 			List<SoakCellState> cells = CaptureCells();
 			NetworkIdentity[] identities = CaptureIdentities();
 			List<SoakEntityState> entities = CaptureEntityLifecycle(identities);
-			List<SoakWorldMembershipState> worlds = CaptureWorldMembership(identities);
+			List<SoakWorldMembershipState> worlds = CaptureWorldMembership(
+				identities, isClient);
 			List<SoakStorageMembershipState> storage = CaptureStorageMembership(identities);
 			List<SoakClusterRocketState> rockets = CaptureClusterRocket(identities);
 			hashes = BuildHashes(cells, entities, worlds, storage, rockets, true);
@@ -289,7 +297,8 @@ namespace ONI_Together.DebugTools
 			};
 		}
 
-		private static List<SoakWorldMembershipState> CaptureWorldMembership(NetworkIdentity[] identities)
+		private static List<SoakWorldMembershipState> CaptureWorldMembership(
+			NetworkIdentity[] identities, bool isClient)
 		{
 			var states = new List<SoakWorldMembershipState>(identities.Length);
 			foreach (NetworkIdentity identity in identities)
@@ -297,12 +306,12 @@ namespace ONI_Together.DebugTools
 				UnityEngine.Vector3 position = identity.transform.position;
 				RemoteMotionPresenter motionPresenter =
 					identity.GetComponent<RemoteMotionPresenter>();
-				bool authoritative = MultiplayerSession.IsClient
+				bool authoritative = isClient
 				                     && motionPresenter?.AuthoritativeRevision > 0;
 				if (motionPresenter != null)
 				{
 					position = RemoteMotionPresenter.SelectHashPosition(
-						MultiplayerSession.IsClient, position,
+						isClient, position,
 						(motionPresenter.AuthoritativeRevision,
 						 motionPresenter.AuthoritativePosition));
 				}
@@ -347,8 +356,9 @@ namespace ONI_Together.DebugTools
 				{
 					Storage container = containers[storageIndex];
 					int capacity = NormalizeFloatBits(container.capacityKg);
-					List<UnityEngine.GameObject> items = StorageSnapshotSync.CollectSnapshotItems(
-						container, prepareIdentityMembership: false);
+					List<UnityEngine.GameObject> items =
+						StorageSnapshotSync.CollectSnapshotItemsForObservation(
+							container);
 					if (items.Count == 0)
 					{
 						states.Add(new SoakStorageMembershipState
@@ -421,8 +431,6 @@ namespace ONI_Together.DebugTools
 				DebugConsole.Log(
 					$"[SoakHash][CLUSTER_ROCKET_RECORD] side={side} phase={phase} " +
 					$"netId={state.NetId} cluster={state.HasClusterLocation}:{state.ClusterQ},{state.ClusterR} " +
-					$"selector={state.HasDestinationSelector} destination={state.HasDestination}:" +
-					$"{state.DestinationQ},{state.DestinationR} pad={state.PadNetId} repeat={state.Repeat} " +
 					$"station={state.HasControlStation} restrict={state.RestrictWhenGrounded}");
 			}
 		}
@@ -441,18 +449,6 @@ namespace ONI_Together.DebugTools
 
 		private static bool TryCaptureRocket(NetworkIdentity identity, ref SoakClusterRocketState state)
 		{
-			RocketModuleCluster module = identity.GetComponent<RocketModuleCluster>();
-			RocketClusterDestinationSelector selector = module?.CraftInterface?.GetClusterDestinationSelector();
-			if (selector != null && RocketSettingsSync.TryCapture(selector, out RocketSettingsPacketData data))
-			{
-				state.HasDestinationSelector = true;
-				state.HasDestination = data.HasDestination;
-				state.DestinationQ = data.DestinationQ;
-				state.DestinationR = data.DestinationR;
-				state.PadNetId = data.HasPad ? data.PadNetId : 0;
-				state.Repeat = data.Repeat;
-				return true;
-			}
 			RocketControlStation station = identity.GetComponent<RocketControlStation>();
 			if (station == null)
 				return false;

@@ -1,25 +1,44 @@
 ﻿using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Tools.Attack;
+using ONI_Together.Multiplayer.GameBridge.Build;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 using UnityEngine;
 
 namespace ONI_Together.Patches.ToolPatches.Attack;
 
-[HarmonyPatch(typeof(AttackTool), nameof(AttackTool.OnDragComplete))]
+[HarmonyPatch(typeof(AttackTool), nameof(AttackTool.OnDragComplete),
+    new[] { typeof(Vector3), typeof(Vector3) })]
 public class AttackToolPatch
 {
     private static bool Prefix(Vector3 downPos, Vector3 upPos, AttackTool __instance)
     {
         using var _ = Profiler.Scope();
 
-        if (!MultiplayerSession.InSession)
-            return true;
-
-        Vector2 min_object = __instance.GetRegularizedPos(Vector2.Min(downPos, upPos), true);
-        Vector2 max_object = __instance.GetRegularizedPos(Vector2.Max(downPos, upPos), false);
-
-        PacketSender.SendToAllOtherPeers(new AttackToolPacket(min_object, max_object));
-        return false;
+        return ToolProposalSubmission.ShouldRunOriginal(
+            CellRangeToolAction.Attack,
+            () =>
+            {
+                Vector2 min_object = __instance.GetRegularizedPos(
+                    Vector2.Min(downPos, upPos), true);
+                Vector2 max_object = __instance.GetRegularizedPos(
+                    Vector2.Max(downPos, upPos), false);
+                int minCell = Grid.PosToCell(
+                    new Vector3(min_object.x, min_object.y, 0f));
+                int maxCell = Grid.PosToCell(
+                    new Vector3(max_object.x, max_object.y, 0f));
+                return ToolProposalCapture.TryCreateCellRangeProposal(
+                    CellRangeToolAction.Attack,
+                    minCell,
+                    maxCell,
+                    new WorldPosition(min_object.x, min_object.y, 0f),
+                    new WorldPosition(max_object.x, max_object.y, 0f),
+                    distanceFromOrigin: 0,
+                    animationDelay: 0,
+                    __instance,
+                    out CellRangeToolProposal proposal)
+                    ? proposal
+                    : null;
+            });
     }
 }

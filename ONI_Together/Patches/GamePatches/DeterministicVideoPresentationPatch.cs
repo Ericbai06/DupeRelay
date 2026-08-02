@@ -4,8 +4,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using FMODUnity;
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Determinism;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using UnityEngine;
 
 namespace ONI_Together.Patches.GamePatches
@@ -167,8 +166,9 @@ namespace ONI_Together.Patches.GamePatches
 			GameScreenManager manager, GameObject prefab, GameObject parent,
 			GameScreenManager.UIRenderTarget renderTarget)
 		{
-			if (DeterministicSimulation.ControlsSimulation
-			    && !MultiplayerSession.IsTransportHost
+			if (MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				    out RuntimeSessionStatus runtime)
+			    && runtime.Role == MultiplayerRuntimeRole.Client
 			    && prefab == ScreenPrefabs.Instance.VideoScreen.gameObject)
 				return null;
 			return manager.StartScreen(prefab, parent, renderTarget);

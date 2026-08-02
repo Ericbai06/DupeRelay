@@ -1,10 +1,11 @@
 using ONI_Together.Networking.Packets.Architecture;
 using Shared.Interfaces.Networking;
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 
 namespace ONI_Together.Networking.Packets.Social
 {
-	public sealed class ScheduleDetailsUpdatePacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class ScheduleDetailsUpdatePacket : IPacket, IClientRelayable
 	{
 		public enum DetailsUpdateType : byte
 		{
@@ -18,6 +19,7 @@ namespace ONI_Together.Networking.Packets.Social
 		public string Name = string.Empty;
 		public bool AlarmActivated;
 		public DetailsUpdateType UpdateType;
+		public SyncTargetId ProposalTarget => SyncTargetId.Global();
 
 		public void Serialize(BinaryWriter writer)
 		{
@@ -47,10 +49,8 @@ namespace ONI_Together.Networking.Packets.Social
 				throw new InvalidDataException("Invalid schedule details request");
 		}
 
-		public void OnDispatched()
-		{
-			ScheduleSyncCoordinator.Handle(this);
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy schedule packets must enter through the named proposal decoder.");
 
 		internal bool IsWireValid()
 			=> ClientRequestId != 0 && BaseRevision >= 0 &&

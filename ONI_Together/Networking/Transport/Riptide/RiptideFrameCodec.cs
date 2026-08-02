@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.Networking.Transport.Lan
 {
@@ -19,7 +19,7 @@ namespace ONI_Together.Networking.Transport.Lan
 		private const int MaxFrameDataBytes = MaxNativePayloadBytes - HeaderBytes;
 		private const int MaxFrames = 32768;
 		private const int MaxPendingAssemblies = 64;
-		private const int MaxPendingDataBytes = PacketHandler.MaxPacketSize * 4;
+		private const int MaxPendingDataBytes = P13WirePayload.MaximumPayloadBytes * 4;
 		private const int MaxCompletedAssemblies = 1024;
 		private const ulong Magic = 0x52465054494E4F31UL;
 		private static readonly System.TimeSpan PendingTimeout = System.TimeSpan.FromSeconds(30);
@@ -35,11 +35,11 @@ namespace ONI_Together.Networking.Transport.Lan
 			private readonly long _generation;
 			private readonly long _epoch;
 
-			internal SenderKey(DispatchContext context)
+			internal SenderKey(TrustedTransportIdentity identity)
 			{
-				_senderId = context.SenderId;
-				_generation = context.ConnectionGeneration;
-				_epoch = context.SessionEpoch;
+				_senderId = identity.AuthenticatedSenderId;
+				_generation = identity.ConnectionGeneration;
+				_epoch = identity.SessionEpoch;
 			}
 
 			public bool Equals(SenderKey other)
@@ -114,7 +114,7 @@ namespace ONI_Together.Networking.Transport.Lan
 		{
 			frames = null;
 			if (payload == null || payload.Length <= MaxNativePayloadBytes
-			    || payload.Length > PacketHandler.MaxPacketSize)
+			    || payload.Length > P13WirePayload.MaximumPayloadBytes)
 				return false;
 			int frameCount = (payload.Length - 1) / MaxFrameDataBytes + 1;
 			if (frameCount > MaxFrames)
@@ -136,10 +136,11 @@ namespace ONI_Together.Networking.Transport.Lan
 		}
 
 		internal static RiptideFrameResult Accept(
-			byte[] raw, DispatchContext context, out byte[] complete)
+			byte[] raw, TrustedTransportIdentity source, out byte[] complete)
 		{
 			complete = null;
-			if (raw == null || raw.Length == 0 || raw.Length > MaxNativePayloadBytes)
+			if (raw == null || source == null
+			    || raw.Length == 0 || raw.Length > MaxNativePayloadBytes)
 				return RiptideFrameResult.Rejected;
 			if (raw.Length < HeaderBytes || BitConverter.ToUInt64(raw, 0) != Magic)
 			{
@@ -147,7 +148,7 @@ namespace ONI_Together.Networking.Transport.Lan
 				return RiptideFrameResult.Complete;
 			}
 			CleanupExpired(System.DateTime.UtcNow);
-			return AcceptFrame(raw, new SenderKey(context), out complete);
+			return AcceptFrame(raw, new SenderKey(source), out complete);
 		}
 
 		private static RiptideFrameResult AcceptFrame(
@@ -222,7 +223,7 @@ namespace ONI_Together.Networking.Transport.Lan
 			=> header.FrameCount > 0 && header.FrameCount <= MaxFrames
 			   && header.Index >= 0 && header.Index < header.FrameCount
 			   && header.TotalBytes > MaxNativePayloadBytes
-			   && header.TotalBytes <= PacketHandler.MaxPacketSize
+			   && header.TotalBytes <= P13WirePayload.MaximumPayloadBytes
 			   && header.DataBytes > 0 && header.DataBytes <= MaxFrameDataBytes;
 
 		private static bool ValidFrameLayout(FrameHeader header)

@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using Shared.Profiling;
 using UnityEngine;
 using UnityEngine.EventSystems;

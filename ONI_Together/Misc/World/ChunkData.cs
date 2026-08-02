@@ -1,117 +1,82 @@
-﻿using System.Collections.Generic;
+using System;
 using System.IO;
-using ONI_Together.Networking.Packets.World;
 using Shared.Profiling;
 
 namespace ONI_Together.Misc.World
 {
-	public class ChunkData
-	{
-		public int TileX, TileY, Width, Height;
-		public ushort[] Tiles;
-		public float[] Temperatures, Masses;
-		public byte[] DiseaseIdx;
-		public int[] DiseaseCount;
+    public sealed class ChunkData
+    {
+        public int TileX;
+        public int TileY;
+        public int Width;
+        public int Height;
+        public ushort[] Tiles;
+        public float[] Temperatures;
+        public float[] Masses;
+        public byte[] DiseaseIdx;
+        public int[] DiseaseCount;
 
-		public void Serialize(BinaryWriter w)
-		{
-			using var _ = Profiler.Scope();
+        public void Serialize(BinaryWriter writer)
+        {
+            using var _ = Profiler.Scope();
+            if (writer == null)
+                throw new ArgumentNullException(nameof(writer));
+            int length = RequireCompleteCellData();
+            writer.Write(TileX);
+            writer.Write(TileY);
+            writer.Write(Width);
+            writer.Write(Height);
+            writer.Write(length);
+            for (int index = 0; index < length; index++)
+            {
+                writer.Write(Tiles[index]);
+                writer.Write(Temperatures[index]);
+                writer.Write(Masses[index]);
+                writer.Write(DiseaseIdx[index]);
+                writer.Write(DiseaseCount[index]);
+            }
+        }
 
-			w.Write(TileX); w.Write(TileY);
-			w.Write(Width); w.Write(Height);
-			int len = Width * Height;
-			w.Write(len);
-			for (int i = 0; i < len; i++)
-			{
-				w.Write(Tiles[i]);
-				w.Write(Temperatures[i]);
-				w.Write(Masses[i]);
-				w.Write(DiseaseIdx[i]);
-				w.Write(DiseaseCount[i]);
-			}
-		}
+        public void Deserialize(BinaryReader reader)
+        {
+            using var _ = Profiler.Scope();
+            if (reader == null)
+                throw new ArgumentNullException(nameof(reader));
+            TileX = reader.ReadInt32();
+            TileY = reader.ReadInt32();
+            Width = reader.ReadInt32();
+            Height = reader.ReadInt32();
+            int length = reader.ReadInt32();
+            if (Width < 0 || Height < 0 || length < 0
+                || (long)Width * Height != length)
+                throw new InvalidDataException(
+                    "Snapshot chunk dimensions do not match its cell count.");
+            Tiles = new ushort[length];
+            Temperatures = new float[length];
+            Masses = new float[length];
+            DiseaseIdx = new byte[length];
+            DiseaseCount = new int[length];
+            for (int index = 0; index < length; index++)
+            {
+                Tiles[index] = reader.ReadUInt16();
+                Temperatures[index] = reader.ReadSingle();
+                Masses[index] = reader.ReadSingle();
+                DiseaseIdx[index] = reader.ReadByte();
+                DiseaseCount[index] = reader.ReadInt32();
+            }
+            RequireCompleteCellData();
+        }
 
-		public void Deserialize(BinaryReader r)
-		{
-			using var _ = Profiler.Scope();
-
-			TileX = r.ReadInt32(); TileY = r.ReadInt32();
-			Width = r.ReadInt32(); Height = r.ReadInt32();
-			int len = r.ReadInt32();
-			Tiles = new ushort[len];
-			Temperatures = new float[len];
-			Masses = new float[len];
-			DiseaseIdx = new byte[len];
-			DiseaseCount = new int[len];
-			for (int i = 0; i < len; i++)
-			{
-				Tiles[i] = r.ReadUInt16();
-				Temperatures[i] = r.ReadSingle();
-				Masses[i] = r.ReadSingle();
-				DiseaseIdx[i] = r.ReadByte();
-				DiseaseCount[i] = r.ReadInt32();
-			}
-		}
-
-		public void Apply()
-		{
-			TryApplyAndCaptureTargets(out _);
-		}
-
-		internal bool TryApplyAndCaptureTargets(out List<SnapshotGridCell> targets)
-		{
-			using var _ = Profiler.Scope();
-			targets = new List<SnapshotGridCell>();
-			if (!HasCompleteCellData())
-				return false;
-
-			for (int i = 0; i < Width; i++)
-				for (int j = 0; j < Height; j++)
-				{
-					int idx = i + j * Width;
-					int x = TileX + i, y = TileY + j;
-					if (x < 0 || x >= Grid.WidthInCells || y < 0 || y >= Grid.HeightInCells)
-						continue;
-					int cell = Grid.XYToCell(x, y);
-					if (!Grid.IsValidCell(cell)) continue;
-
-					float temperature = Temperatures[idx];
-					float mass = Masses[idx];
-					if (float.IsNaN(temperature) || float.IsInfinity(temperature)
-					    || float.IsNaN(mass) || float.IsInfinity(mass) || mass < 0f)
-						return false;
-
-					SimMessages.ModifyCell(
-							cell,
-							Tiles[idx],
-							temperature,
-							mass,
-							DiseaseIdx[idx],
-							DiseaseCount[idx],
-							SimMessages.ReplaceType.Replace
-					);
-					targets.Add(new SnapshotGridCell
-					{
-						Cell = cell,
-						ElementIdx = Tiles[idx],
-						Temperature = temperature,
-						Mass = mass,
-						DiseaseIdx = DiseaseIdx[idx],
-						DiseaseCount = DiseaseCount[idx],
-					}.Normalized());
-				}
-			return true;
-		}
-
-		private bool HasCompleteCellData()
-		{
-			long count = (long)Width * Height;
-			return count >= 0 && count <= int.MaxValue
-			       && Tiles?.Length == count && Temperatures?.Length == count
-			       && Masses?.Length == count && DiseaseIdx?.Length == count
-			       && DiseaseCount?.Length == count;
-		}
-	}
-
-
+        public int RequireCompleteCellData()
+        {
+            long count = (long)Width * Height;
+            if (Width < 0 || Height < 0 || count > int.MaxValue
+                || Tiles?.Length != count || Temperatures?.Length != count
+                || Masses?.Length != count || DiseaseIdx?.Length != count
+                || DiseaseCount?.Length != count)
+                throw new InvalidDataException(
+                    "Snapshot chunk cell arrays are incomplete.");
+            return (int)count;
+        }
+    }
 }

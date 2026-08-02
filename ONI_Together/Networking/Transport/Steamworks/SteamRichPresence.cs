@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using Shared.Profiling;
 using Steamworks;
 
@@ -12,12 +12,12 @@ namespace ONI_Together.Networking.Transport.Steamworks
 
 			if (!SteamManager.Initialized)
 			{
-				DebugConsole.LogWarning("SteamRichPresence: Not initialized.");
+				ProductionLog.LogWarning("SteamRichPresence: Not initialized.");
 				return;
 			}
 
 			SteamFriends.SetRichPresence("gamestatus", status);
-			DebugConsole.Log($"SteamRichPresence: Status set to \"{status}\"");
+			ProductionLog.Log($"SteamRichPresence: Status set to \"{status}\"");
 		}
 
 		public static void Clear()
@@ -26,12 +26,12 @@ namespace ONI_Together.Networking.Transport.Steamworks
 
 			if (!SteamManager.Initialized)
 			{
-				DebugConsole.LogWarning("SteamRichPresence: Not initialized.");
+				ProductionLog.LogWarning("SteamRichPresence: Not initialized.");
 				return;
 			}
 
 			SteamFriends.ClearRichPresence();
-			DebugConsole.Log("SteamRichPresence: Cleared.");
+			ProductionLog.Log("SteamRichPresence: Cleared.");
 		}
 
 		public static void SetLobbyInfo(CSteamID lobby, string status)

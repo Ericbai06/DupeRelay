@@ -1,13 +1,7 @@
-using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.Packets.World.Handlers;
-using ONI_Together.DebugTools;
 using System.IO;
-using UnityEngine;
 using Shared.Profiling;
 using Shared.Interfaces.Networking;
-using Shared;
-using ONI_Together.Networking.Determinism;
 
 namespace ONI_Together.Networking.Packets.World
 {
@@ -32,17 +26,8 @@ namespace ONI_Together.Networking.Packets.World
 		String = 4       // String value (tag names, text fields)
 	}
 
-	public partial class BuildingConfigPacket : IPacket, IViewportCullable,
-		IDeterministicGameCommand
+	public partial class BuildingConfigPacket : IPacket, IViewportCullable
 	{
-		internal static bool SubmitCommand(BuildingConfigPacket packet)
-		{
-			if (packet == null || !MultiplayerSession.InSession)
-				return false;
-			if (MultiplayerSession.IsTransportHost)
-				return Determinism.DeterministicSimulation.ScheduleHostCommand(packet);
-			return PacketSender.SendToHost(packet, PacketSendMode.ReliableImmediate);
-		}
 		private const int MaxCell = 16 * 1024 * 1024;
 		private const int MaxSliderIndex = 1024;
 		private const int MaxStringLength = 1024;
@@ -63,20 +48,12 @@ namespace ONI_Together.Networking.Packets.World
 		public string StringValue = ""; // For tag names and text fields
 		public string SecondaryStringValue = ""; // Paired string payloads that must apply atomically
 
-		public static bool IsApplyingPacket => DeterministicCommandContext.IsApplying;
-        
-		// Delay refreshing because things like storage lockers cause lag
-		private static float _lastRefreshTime = -999f;
-        private const float REFRESH_COOLDOWN = 0.1f; // ~30 frames at 60fps, consistent regardless of FPS
-
 		public void Serialize(BinaryWriter writer)
 		{
 			using var _ = Profiler.Scope();
 
-			PrepareForSerialize();
 			if (!IsValidMetadata(GetMetadata())
-			    || (SecondaryStringValue?.Length ?? 0) > MaxStringLength
-			    || !HasValidDeterministicFields())
+			    || (SecondaryStringValue?.Length ?? 0) > MaxStringLength)
 				throw new InvalidDataException("Invalid building config metadata");
 
 			writer.Write(Sender);
@@ -116,26 +93,13 @@ namespace ONI_Together.Networking.Packets.World
 			StringValue = reader.ReadString();
 			SecondaryStringValue = reader.ReadString();
 			if (!IsValidMetadata(GetMetadata())
-			    || SecondaryStringValue.Length > MaxStringLength
-			    || !HasValidDeterministicFields())
+			    || SecondaryStringValue.Length > MaxStringLength)
 				throw new InvalidDataException("Invalid building config metadata");
 		}
 
 		public void OnDispatched()
-		{
-			using var _ = Profiler.Scope();
-			DispatchDeterministic(PacketHandler.CurrentContext);
-		}
-
-		private void BindAuthoritativeIdentity()
-		{
-			if (NetId == 0 || !NetworkIdentityRegistry.TryGet(NetId, out NetworkIdentity identity)
-			    || identity == null)
-				return;
-
-			Cell = Grid.PosToCell(identity.gameObject);
-			DeterministicBuildingId = NetIdHelper.GetDeterministicBuildingId(identity.gameObject);
-		}
+			=> throw new InvalidDataException(
+				"Building-config packet ingress has no exact typed lifecycle target.");
 
 		private BuildingConfigMetadata GetMetadata() => new()
 		{
@@ -166,65 +130,7 @@ namespace ONI_Together.Networking.Packets.World
 		internal static bool IsInRange(float value, float minimum, float maximum)
 			=> value >= minimum && value <= maximum;
 
-		internal static void ResetSessionState()
-		{
-			_lastRefreshTime = -999f;
-			ResetDeterministicState();
-		}
-
 		public int GetViewportCell()
-		{
-			if (MultiplayerSession.IsTransportHost && MultiplayerSession.InSession)
-				PrepareForSerialize();
-			else
-				BindAuthoritativeIdentity();
-			return Cell;
-		}
-
-		internal static void ResetApplyingPacketForTests() => ResetSessionState();
-
-        /// <summary>
-        /// Applies the configuration to the target building.
-        /// All handlers are now in the BuildingConfigHandlerRegistry.
-        /// </summary>
-        private bool ApplyConfig(GameObject go)
-		{
-			using var _ = Profiler.Scope();
-
-			if (go == null) return false;
-
-            // All handlers are now in the registry
-            if (BuildingConfigHandlerRegistry.TryHandle(go, this))
-			{
-				DebugConsole.Log($"[BuildingConfigPacket] Handled by registry for {go.name}");
-				return true;
-			}
-
-			// Log unhandled configs for debugging
-			DebugConsole.LogWarning($"[BuildingConfigPacket] Unhandled config: Hash={ConfigHash}, Type={ConfigType}, Value={Value}, String={StringValue} on {go.name}");
-			return false;
-		}
-
-        private void RefreshSideScreenIfOpen(GameObject go)
-        {
-            using var _ = Profiler.Scope();
-            if (go == null) return;
-
-            if (Time.unscaledTime - _lastRefreshTime < REFRESH_COOLDOWN) return;
-            _lastRefreshTime = Time.unscaledTime;
-
-            try
-            {
-                if (go.TryGetComponent<KSelectable>(out var selectable) && SelectTool.Instance.selected == selectable)
-                {
-                    SelectTool.Instance.Select(null, true);
-                    SelectTool.Instance.Select(selectable, true);
-                }
-            }
-            catch (System.Exception e)
-            {
-                DebugConsole.Log($"[BuildingConfigPacket] UI refresh failed: {e.Message}");
-            }
-        }
+			=> Cell;
     }
 }

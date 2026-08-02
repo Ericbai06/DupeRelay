@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -13,7 +13,7 @@ namespace ONI_Together.Patches.MainMenuScreen
 			var sourceButton = menu.Button_NewGame;
 			if (sourceButton == null)
 			{
-				DebugConsole.LogError("Button_NewGame is null");
+				ProductionLog.LogError("Button_NewGame is null");
 				return;
 			}
 
@@ -34,7 +34,7 @@ namespace ONI_Together.Patches.MainMenuScreen
 
 			newButton.onClick += action;
 
-			DebugConsole.Log($"Button '{text}' added to main menu.");
+			ProductionLog.Log($"Button '{text}' added to main menu.");
 		}
 
 	}

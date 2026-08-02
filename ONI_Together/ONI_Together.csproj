@@ -3,7 +3,7 @@
 	<!-- General Package Properties -->
 	<PropertyGroup>
 		<PackageId>ItsLukesMultiplayerMod</PackageId>
-		<Version>1.0.9</Version>
+		<Version>1.10.0</Version>
 		<Authors>ItsLuke,Sgt_Lmalas</Authors>
 		<Copyright>$(AssemblyCopyright)</Copyright>
 	</PropertyGroup>
@@ -27,6 +27,8 @@
 		<IsPacked>true</IsPacked>
 	</PropertyGroup>
 
+	<Import Project="ProductionSourceBoundary.props" />
+
 	<PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
 		<DefineConstants>OS_WINDOWS</DefineConstants>
 	</PropertyGroup>
@@ -41,15 +43,24 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<EmbeddedResource Include="Assets\mod_mascot.png" />
-		<EmbeddedResource Include="Assets\oni_together_logo.png" />
-		<EmbeddedResource Include="Assets\discord.png" />
-		<EmbeddedResource Include="Assets\bundles\playercursor_win.bundle" />
-		<EmbeddedResource Include="Assets\bundles\playercursor_mac.bundle" />
-		<EmbeddedResource Include="Assets\bundles\playercursor_lin.bundle" />
-		<EmbeddedResource Include="Assets\bundles\networkindicators_lin.bundle" />
-		<EmbeddedResource Include="Assets\bundles\networkindicators_mac.bundle" />
-		<EmbeddedResource Include="Assets\bundles\networkindicators_win.bundle" />
+		<EmbeddedResource Include="Assets\mod_mascot.png"
+		                  LogicalName="ONI_Together.mod_mascot.png" />
+		<EmbeddedResource Include="Assets\oni_together_logo.png"
+		                  LogicalName="ONI_Together.oni_together_logo.png" />
+		<EmbeddedResource Include="Assets\discord.png"
+		                  LogicalName="ONI_Together.discord.png" />
+		<EmbeddedResource Include="Assets\bundles\playercursor_win.bundle"
+		                  LogicalName="ONI_Together.playercursor_win.bundle" />
+		<EmbeddedResource Include="Assets\bundles\playercursor_mac.bundle"
+		                  LogicalName="ONI_Together.playercursor_mac.bundle" />
+		<EmbeddedResource Include="Assets\bundles\playercursor_lin.bundle"
+		                  LogicalName="ONI_Together.playercursor_lin.bundle" />
+		<EmbeddedResource Include="Assets\bundles\networkindicators_lin.bundle"
+		                  LogicalName="ONI_Together.networkindicators_lin.bundle" />
+		<EmbeddedResource Include="Assets\bundles\networkindicators_mac.bundle"
+		                  LogicalName="ONI_Together.networkindicators_mac.bundle" />
+		<EmbeddedResource Include="Assets\bundles\networkindicators_win.bundle"
+		                  LogicalName="ONI_Together.networkindicators_win.bundle" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -71,7 +82,214 @@
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(Configuration)' != 'Debug'">
-		<Compile Remove="DebugTools/UnitTests/**/*.cs" />
+		<EmbeddedResource Remove="DebugTools/**/*" />
+		<Content Remove="DebugTools/**/*" />
+		<None Remove="DebugTools/**/*" />
+		<Resource Remove="DebugTools/**/*" />
+		<AdditionalFiles Remove="DebugTools/**/*" />
 	</ItemGroup>
+
+	<PropertyGroup>
+		<ReleaseForbiddenMarkerFile>$(MSBuildProjectDirectory)\..\scripts\release_forbidden_markers.txt</ReleaseForbiddenMarkerFile>
+	</PropertyGroup>
+
+	<UsingTask TaskName="ReleaseDebugBoundaryAudit"
+	           TaskFactory="RoslynCodeTaskFactory"
+	           AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+		<ParameterGroup>
+			<SourceFiles ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+			<ManifestItems ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+			<ForbiddenTokens ParameterType="System.String[]" />
+			<Violations ParameterType="Microsoft.Build.Framework.ITaskItem[]"
+			            Output="true" />
+		</ParameterGroup>
+		<Task>
+			<Using Namespace="System" />
+			<Using Namespace="System.Collections.Generic" />
+			<Using Namespace="System.IO" />
+			<Using Namespace="Microsoft.Build.Framework" />
+			<Using Namespace="Microsoft.Build.Utilities" />
+			<Code Type="Class" Language="cs"><![CDATA[
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
+
+public sealed class ReleaseDebugBoundaryAudit : Task
+{
+	private static readonly string[] MetadataNames =
+	{
+		"FullPath", "Link", "LogicalName", "ManifestResourceName",
+		"TargetPath", "DestinationSubDirectory", "RelativeDir"
+	};
+
+	public ITaskItem[] SourceFiles { get; set; }
+	public ITaskItem[] ManifestItems { get; set; }
+	public string[] ForbiddenTokens { get; set; }
+	[Output]
+	public ITaskItem[] Violations { get; set; }
+
+	public override bool Execute()
+	{
+		var violations = new List<ITaskItem>();
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		AuditManifestItems(violations, seen);
+		AuditSources(violations, seen);
+		Violations = violations.ToArray();
+		return true;
+	}
+
+	private void AuditManifestItems(
+		ICollection<ITaskItem> violations, ISet<string> seen)
+	{
+		foreach (ITaskItem item in ManifestItems ?? Array.Empty<ITaskItem>())
+		{
+			AddViolationIfForbidden(
+				violations, seen, item.ItemSpec, "item", item.ItemSpec);
+			foreach (string metadataName in MetadataNames)
+			{
+				string value = item.GetMetadata(metadataName);
+				AddViolationIfForbidden(
+					violations, seen, value, metadataName, item.ItemSpec);
+			}
+		}
+	}
+
+	private void AuditSources(ICollection<ITaskItem> violations, ISet<string> seen)
+	{
+		foreach (ITaskItem item in SourceFiles ?? Array.Empty<ITaskItem>())
+		{
+			string path = item.GetMetadata("FullPath");
+			if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+			{
+				AddViolation(violations, seen, $"unreadable source: {item.ItemSpec}");
+				continue;
+			}
+			string text;
+			try
+			{
+				text = File.ReadAllText(path);
+			}
+			catch (IOException)
+			{
+				AddViolation(violations, seen, $"unreadable source: {item.ItemSpec}");
+				continue;
+			}
+			AddViolationIfForbidden(violations, seen, text, "source", item.ItemSpec);
+		}
+	}
+
+	private void AddViolationIfForbidden(
+		ICollection<ITaskItem> violations, ISet<string> seen,
+		string value, string kind, string itemSpec)
+	{
+		if (string.IsNullOrEmpty(value))
+			return;
+		foreach (string token in ForbiddenTokens ?? Array.Empty<string>())
+		{
+			if (value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				AddViolation(violations, seen, $"{kind} contains '{token}': {itemSpec}");
+				return;
+			}
+		}
+	}
+
+	private static void AddViolation(
+		ICollection<ITaskItem> violations, ISet<string> seen, string description)
+	{
+		if (seen.Add(description))
+			violations.Add(new TaskItem(description));
+	}
+}
+			]]></Code>
+		</Task>
+	</UsingTask>
+
+	<Target Name="LoadReleaseForbiddenMarkers"
+	        Condition="'$(Configuration)' != 'Debug'">
+		<Error Condition="!Exists('$(ReleaseForbiddenMarkerFile)')"
+		       Text="Release forbidden-marker file is unavailable: $(ReleaseForbiddenMarkerFile)" />
+		<ReadLinesFromFile File="$(ReleaseForbiddenMarkerFile)">
+			<Output TaskParameter="Lines" ItemName="_ReleaseForbiddenMarker" />
+		</ReadLinesFromFile>
+		<Error Condition="'@(_ReleaseForbiddenMarker)' == ''"
+		       Text="Release forbidden-marker file is empty: $(ReleaseForbiddenMarkerFile)" />
+	</Target>
+
+	<Target Name="ValidateReleaseDebugSourceBoundary"
+	        BeforeTargets="CoreCompile"
+	        DependsOnTargets="LoadReleaseForbiddenMarkers"
+	        Condition="'$(Configuration)' != 'Debug'">
+		<ItemGroup>
+			<_ReleaseDebugSourceManifest Include="@(Compile)">
+				<AuditKind>Compile</AuditKind>
+			</_ReleaseDebugSourceManifest>
+			<_ReleaseDebugSourceManifest Include="@(EmbeddedResource)">
+				<AuditKind>EmbeddedResource</AuditKind>
+			</_ReleaseDebugSourceManifest>
+			<_ReleaseDebugSourceManifest Include="@(Content)">
+				<AuditKind>Content</AuditKind>
+			</_ReleaseDebugSourceManifest>
+			<_ReleaseDebugSourceManifest Include="@(None)">
+				<AuditKind>None</AuditKind>
+			</_ReleaseDebugSourceManifest>
+			<_ReleaseDebugSourceManifest Include="@(Resource)">
+				<AuditKind>Resource</AuditKind>
+			</_ReleaseDebugSourceManifest>
+			<_ReleaseDebugSourceManifest Include="@(AdditionalFiles)">
+				<AuditKind>AdditionalFiles</AuditKind>
+			</_ReleaseDebugSourceManifest>
+		</ItemGroup>
+
+		<ReleaseDebugBoundaryAudit
+			SourceFiles="@(Compile)"
+			ManifestItems="@(_ReleaseDebugSourceManifest)"
+			ForbiddenTokens="@(_ReleaseForbiddenMarker)">
+			<Output TaskParameter="Violations" ItemName="_ReleaseDebugSourceViolation" />
+		</ReleaseDebugBoundaryAudit>
+
+		<Error Condition="'@(_ReleaseDebugSourceViolation)' != ''"
+		       Text="Release debug source-boundary audit failed:%0A  - @(_ReleaseDebugSourceViolation, '%0A  - ')" />
+	</Target>
+
+	<Target Name="ValidateReleaseDebugArtifactManifest"
+	        AfterTargets="ILRepack"
+	        BeforeTargets="CopyModsToDevFolder"
+	        DependsOnTargets="LoadReleaseForbiddenMarkers;ValidateReleaseDebugSourceBoundary"
+	        Condition="'$(Configuration)' != 'Debug'">
+		<ItemGroup>
+			<_ReleaseDebugArtifactManifest Include="@(FileWrites)">
+				<AuditKind>FileWrites</AuditKind>
+			</_ReleaseDebugArtifactManifest>
+			<_ReleaseDebugArtifactManifest Include="@(BuiltProjectOutputGroupOutput)">
+				<AuditKind>BuiltProjectOutput</AuditKind>
+			</_ReleaseDebugArtifactManifest>
+			<_ReleaseDebugArtifactManifest Include="@(ContentWithTargetPath)">
+				<AuditKind>ContentWithTargetPath</AuditKind>
+			</_ReleaseDebugArtifactManifest>
+			<_ReleaseDebugArtifactManifest Include="@(ResolvedFileToPublish)">
+				<AuditKind>ResolvedFileToPublish</AuditKind>
+			</_ReleaseDebugArtifactManifest>
+			<_ReleaseDebugArtifactManifest Include="@(ReferenceCopyLocalPaths)">
+				<AuditKind>ReferenceCopyLocal</AuditKind>
+			</_ReleaseDebugArtifactManifest>
+		</ItemGroup>
+
+		<ReleaseDebugBoundaryAudit
+			SourceFiles=""
+			ManifestItems="@(_ReleaseDebugArtifactManifest)"
+			ForbiddenTokens="@(_ReleaseForbiddenMarker)">
+			<Output TaskParameter="Violations" ItemName="_ReleaseDebugArtifactViolation" />
+		</ReleaseDebugBoundaryAudit>
+
+		<Error Condition="'@(_ReleaseDebugArtifactViolation)' != ''"
+		       Text="Release debug artifact-manifest audit failed:%0A  - @(_ReleaseDebugArtifactViolation, '%0A  - ')" />
+	</Target>
+
+	<Target Name="ValidateReleaseDebugBoundary"
+	        DependsOnTargets="ValidateReleaseDebugSourceBoundary;ValidateReleaseDebugArtifactManifest"
+	        Condition="'$(Configuration)' != 'Debug'" />
 
 </Project>

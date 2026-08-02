@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using ONI_Together.Multiplayer.GameBridge.Entity;
 
 namespace ONI_Together.Networking.Packets.Tools.Build
 {
@@ -16,7 +18,11 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 		{
 			rejection = null;
 			if (request == null || !request.OperationId.IsValid ||
-				!IsBoundedId(request.PrefabId) || request.Geometry == null ||
+				!IsBoundedId(request.PrefabId) || request.PrefabHash == 0 ||
+				request.PrefabHash != Hash.SDBMLower(request.PrefabId) ||
+				request.Geometry == null ||
+				!IsTargetWireValid(request.Target.WorldId, request.Target.CellStart,
+					request.Target.CellEnd) ||
 				!IsBoundedFacade(request.FacadeId) ||
 				!IsPriorityAllowed(request.PriorityClass, request.PriorityValue) ||
 				!AreMaterialTagsWireValid(request.MaterialTags) ||
@@ -61,6 +67,26 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 		internal static bool IsWireCell(int cell)
 			=> cell >= 0 && cell < MaxWireCell;
 
+		internal static bool IsTargetWireValid(int worldId, int cellStart, int cellEnd)
+			=> worldId >= 0 && IsWireCell(cellStart) && IsWireCell(cellEnd) &&
+				cellEnd >= cellStart;
+
+		internal static bool TargetMatchesGeometry(
+			int worldId,
+			int cellStart,
+			int cellEnd,
+			byte geometryKind,
+			int singleCell,
+			IReadOnlyList<int> pathCells)
+		{
+			if (!IsTargetWireValid(worldId, cellStart, cellEnd))
+				return false;
+			if (geometryKind == 1)
+				return singleCell == cellStart && singleCell == cellEnd;
+			return geometryKind == 2 && pathCells != null && pathCells.Count > 0 &&
+				pathCells.Min() == cellStart && pathCells.Max() == cellEnd;
+		}
+
 		internal static bool IsPathShapeWireValid(IReadOnlyList<int> cells)
 		{
 			if (cells == null || cells.Count == 0 || cells.Count > MaxPathNodeCount)
@@ -96,7 +122,8 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 			Orientation orientation,
 			out BuildRejected rejection)
 		{
-			if (!IsWireCell(cell) || !IsKnownOrientationValue(orientation))
+			if (!IsWireCell(cell) || !IsKnownOrientationValue(orientation) ||
+				request.Target.CellStart != cell || request.Target.CellEnd != cell)
 				return Fail(request, BuildRejectionReason.InvalidGeometry,
 					"single placement geometry is invalid", out rejection);
 			rejection = null;
@@ -116,6 +143,9 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 				if (!IsWireCell(cell) || !seen.Add(cell))
 					return Fail(request, BuildRejectionReason.InvalidGeometry,
 						"utility path contains an invalid or duplicate cell", out rejection);
+			if (request.Target.CellStart != cells.Min() || request.Target.CellEnd != cells.Max())
+				return Fail(request, BuildRejectionReason.InvalidGeometry,
+					"utility path does not match canonical proposal bounds", out rejection);
 			rejection = null;
 			return true;
 		}
@@ -138,12 +168,20 @@ namespace ONI_Together.Networking.Packets.Tools.Build
 			error = string.Empty;
 			if (commit == null || !commit.OperationId.IsValid || !commit.Revision.IsValid)
 				return Fail("commit identity is invalid", out error);
+			if (!BuildRequestValidator.TryValidate(commit.Request, out _))
+				return Fail("commit request metadata is invalid", out error);
 			var cells = new HashSet<int>();
+			var lifecycleIds = new HashSet<long>();
 			foreach (PlacementOutcome outcome in commit.Placements)
 			{
 				if (outcome == null || !BuildRequestValidator.IsWireCell(outcome.Cell) ||
 					!cells.Add(outcome.Cell) ||
-					(outcome.NetId == 0) != (outcome.LifecycleRevision == 0))
+					!Enum.IsDefined(typeof(BuildPlacementKind), outcome.Kind) ||
+					outcome.Lifecycle == null || !outcome.Lifecycle.IsValid ||
+					outcome.Lifecycle.Family != EntityFamily.Building ||
+					outcome.Lifecycle.WorldId != commit.Request.Target.WorldId ||
+					outcome.Lifecycle.PrefabHash != commit.Request.PrefabHash ||
+					!lifecycleIds.Add(outcome.Lifecycle.NetId))
 					return Fail("commit contains an invalid placement outcome", out error);
 			}
 			var edges = new HashSet<UtilityEdge>();

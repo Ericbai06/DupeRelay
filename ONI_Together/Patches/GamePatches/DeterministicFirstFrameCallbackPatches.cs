@@ -2,7 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
-using ONI_Together.Networking.Determinism;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Patches.GamePatches
 {
@@ -30,20 +31,18 @@ namespace ONI_Together.Patches.GamePatches
 			}
 		}
 
-		private static bool Prefix(System.Action ffCb)
+		private static bool Prefix()
 		{
-			if (!DeterministicSimulation.ControlsSimulation)
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				    out RuntimeSessionStatus runtime))
 				return true;
-			if (!DeterministicSimulation.Active)
-			{
-				ffCb?.Invoke();
+			if (!runtime.IsLive)
 				return false;
-			}
-			if (!DeterministicSimulation.IsSimulating)
+			if (runtime.NativeMutationContext !=
+			    NativeMutationContextKind.CommandExecution)
 				throw new InvalidOperationException(
-					"Template gameplay callback started outside deterministic tick");
-			DeterministicFirstFrameCallbackScheduler.Start(ffCb);
-			return false;
+					"Template gameplay callback started outside authority execution.");
+			return true;
 		}
 	}
 }

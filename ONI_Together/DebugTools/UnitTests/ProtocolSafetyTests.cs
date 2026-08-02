@@ -168,6 +168,36 @@ public static class ProtocolSafetyTests
 			: UnitTestResult.Fail("Transport close can overwrite a validation or world-load state");
 	}
 
+	[UnitTest(
+		name: "World-load transport handoff is one-shot and never terminal",
+		category: "Networking")]
+	public static UnitTestResult WorldLoadTransportHandoffIsOneShot()
+	{
+		var handoff = new WorldLoadTransportHandoff();
+		handoff.Arm();
+		bool first = handoff.Consume();
+		bool second = handoff.Consume();
+		handoff.Arm();
+		handoff.Clear();
+		bool cleared = handoff.Consume();
+		bool cancellationGate =
+			!GameClient.ShouldCancelPendingWorldLoadOnDisconnect(
+				hasPendingWorldLoad: true,
+				expectedWorldLoadHandoff: true)
+			&& GameClient.ShouldCancelPendingWorldLoadOnDisconnect(
+				hasPendingWorldLoad: true,
+				expectedWorldLoadHandoff: false)
+			&& !GameClient.ShouldCancelPendingWorldLoadOnDisconnect(
+				hasPendingWorldLoad: false,
+				expectedWorldLoadHandoff: false);
+
+		return first && !second && !cleared && cancellationGate
+			? UnitTestResult.Pass(
+				"Only the intentional load disconnect preserves reconnect proof; later failures remain terminal")
+			: UnitTestResult.Fail(
+				"World-load disconnect intent leaked, replayed, or masked a terminal disconnect");
+	}
+
 	[UnitTest(name: "Protocol compatibility: DLL hash mismatch is rejected",
 		category: "Networking",
 		headlessUnsupportedReason: "Requires a file-backed mod assembly")]

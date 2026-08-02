@@ -1,27 +1,38 @@
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
 using System.IO;
 using HarmonyLib;
 using Shared.Profiling;
 using Shared.Interfaces.Networking;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Integration;
 
 namespace ONI_Together.Networking.Packets.DuplicantActions
 {
-	public class DuplicantPriorityPacket : IPacket, IDeterministicGameCommand
+	public class DuplicantPriorityPacket : IPacket
 	{
 		internal const int MaxChoreGroupIdChars = 128;
-		public int NetId;
+		public int WorldId;
+		public long NetId;
+		public long LifecycleRevision;
+		public int StablePrefabHash;
 		public string ChoreGroupId;
 		public int Priority;
+
+		public SyncTargetId ProposalTarget => SyncTargetId.Entity(
+			WorldId, NetId, LifecycleRevision, StablePrefabHash);
 
 		public void Serialize(BinaryWriter writer)
 		{
 			using var _ = Profiler.Scope();
-			if (!IsValidRequest(NetId, ChoreGroupId, Priority))
+			if (!IsValidRequest(ProposalTarget, ChoreGroupId, Priority))
 				throw new InvalidDataException("Invalid duplicant priority request");
 
+			writer.Write(WorldId);
 			writer.Write(NetId);
+			writer.Write(LifecycleRevision);
+			writer.Write(StablePrefabHash);
 			writer.Write(ChoreGroupId ?? string.Empty);
 			writer.Write(Priority);
 		}
@@ -30,80 +41,25 @@ namespace ONI_Together.Networking.Packets.DuplicantActions
 		{
 			using var _ = Profiler.Scope();
 
-			NetId = reader.ReadInt32();
+			WorldId = reader.ReadInt32();
+			NetId = reader.ReadInt64();
+			LifecycleRevision = reader.ReadInt64();
+			StablePrefabHash = reader.ReadInt32();
 			ChoreGroupId = reader.ReadString();
 			Priority = reader.ReadInt32();
-			if (!IsValidRequest(NetId, ChoreGroupId, Priority))
+			if (!IsValidRequest(ProposalTarget, ChoreGroupId, Priority))
 				throw new InvalidDataException("Invalid duplicant priority request");
 		}
 
-		public void OnDispatched()
-		{
-			using var _ = Profiler.Scope();
-			if (PacketHandler.CurrentContext.IsDeterministicCommand)
-				Apply();
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy priority packets must enter through the named proposal decoder.");
 
-		private bool Apply()
-		{
-			using var _ = Profiler.Scope();
-
-			if (!NetworkIdentityRegistry.TryGet(NetId, out var identity) || identity == null)
-			{
-				DebugConsole.LogWarning($"[DuplicantPriorityPacket] Signed NetId {NetId} is not registered.");
-				return false;
-			}
-
-			var consumer = identity.GetComponent<ChoreConsumer>();
-			if (consumer == null)
-			{
-				DebugConsole.LogWarning($"[DuplicantPriorityPacket] NetId {NetId} has no ChoreConsumer.");
-				return false;
-			}
-
-			// Find the ChoreGroup
-			ChoreGroup targetGroup = null;
-			foreach (var group in Db.Get().ChoreGroups.resources)
-			{
-				if (group.Id == ChoreGroupId)
-				{
-					targetGroup = group;
-					break;
-				}
-			}
-
-			if (targetGroup != null)
-			{
-				if (consumer.IsChoreGroupDisabled(targetGroup))
-					return false;
-				IsApplying = true;
-				try
-				{
-					consumer.SetPersonalPriority(targetGroup, Priority);
-					ManagementMenu.Instance?.jobsScreen?.MarkRowsDirty();
-					DebugConsole.Log($"[DuplicantPriorityPacket] Applied {ChoreGroupId} = {Priority} to {identity.name}");
-					return true;
-				}
-				finally
-				{
-					IsApplying = false;
-				}
-			}
-			else
-			{
-				DebugConsole.LogWarning($"[DuplicantPriorityPacket] ChoreGroup {ChoreGroupId} not found.");
-				return false;
-			}
-		}
-
-		internal static bool IsValidRequest(int netId, string choreGroupId, int priority)
-			=> netId != 0
+		internal static bool IsValidRequest(
+			SyncTargetId target, string choreGroupId, int priority)
+			=> target != null && target.Scope == CommandScope.Entity
 			   && !string.IsNullOrEmpty(choreGroupId)
 			   && choreGroupId.Length <= MaxChoreGroupIdChars
 			   && priority >= 0 && priority <= 5;
 
-		public static bool IsApplying = false;
-
-		internal static void ResetSessionState() => IsApplying = false;
 	}
 }

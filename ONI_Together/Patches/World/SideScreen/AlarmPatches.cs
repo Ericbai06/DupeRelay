@@ -1,8 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
-using Shared;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -20,26 +17,9 @@ namespace ONI_Together.Patches.World.SideScreen
 	{
 			public static bool Prefix(AlarmSideScreen __instance)
 		{
-			using var _ = Profiler.Scope();
+				using var _ = Profiler.Scope();
 
-				if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-				if (__instance.targetAlarm == null) return false;
-
-			var identity = __instance.targetAlarm.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetAlarm.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AlarmName"),
-				ConfigType = BuildingConfigType.String,
-					StringValue = Traverse.Create(__instance).Field<KInputField>("nameInputField")
-						.Value?.field?.text ?? ""
-				};
-
-				BuildingConfigPacket.SubmitCommand(packet);
-				return false;
+					return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -51,26 +31,9 @@ namespace ONI_Together.Patches.World.SideScreen
 	{
 			public static bool Prefix(AlarmSideScreen __instance)
 		{
-			using var _ = Profiler.Scope();
+				using var _ = Profiler.Scope();
 
-				if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-				if (__instance.targetAlarm == null) return false;
-
-			var identity = __instance.targetAlarm.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetAlarm.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AlarmTooltip"),
-				ConfigType = BuildingConfigType.String,
-					StringValue = Traverse.Create(__instance).Field<KInputField>("tooltipInputField")
-						.Value?.field?.text ?? ""
-				};
-
-				BuildingConfigPacket.SubmitCommand(packet);
-				return false;
+					return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -82,25 +45,9 @@ namespace ONI_Together.Patches.World.SideScreen
 	{
 			public static bool Prefix(AlarmSideScreen __instance)
 		{
-			using var _ = Profiler.Scope();
+				using var _ = Profiler.Scope();
 
-				if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-				if (__instance.targetAlarm == null) return false;
-
-			var identity = __instance.targetAlarm.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetAlarm.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AlarmPause"),
-					Value = __instance.targetAlarm.pauseOnNotify ? 0f : 1f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-				BuildingConfigPacket.SubmitCommand(packet);
-				return false;
+					return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -112,25 +59,9 @@ namespace ONI_Together.Patches.World.SideScreen
 	{
 			public static bool Prefix(AlarmSideScreen __instance)
 		{
-			using var _ = Profiler.Scope();
+				using var _ = Profiler.Scope();
 
-				if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-				if (__instance.targetAlarm == null) return false;
-
-			var identity = __instance.targetAlarm.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetAlarm.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AlarmZoom"),
-					Value = __instance.targetAlarm.zoomOnNotify ? 0f : 1f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-				BuildingConfigPacket.SubmitCommand(packet);
-				return false;
+					return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -142,25 +73,9 @@ namespace ONI_Together.Patches.World.SideScreen
 	{
 			public static bool Prefix(AlarmSideScreen __instance, NotificationType type)
 		{
-			using var _ = Profiler.Scope();
+				using var _ = Profiler.Scope();
 
-				if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-				if (__instance.targetAlarm == null) return false;
-
-			var identity = __instance.targetAlarm.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetAlarm.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("AlarmType"),
-				Value = (int)type,
-				ConfigType = BuildingConfigType.Float
-			};
-
-				BuildingConfigPacket.SubmitCommand(packet);
-				return false;
+					return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 

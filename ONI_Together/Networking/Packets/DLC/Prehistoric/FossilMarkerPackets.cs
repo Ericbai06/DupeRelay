@@ -1,5 +1,7 @@
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.DLC.Common;
 using ONI_Together.Patches.DLC.Prehistoric;
 using Shared.Interfaces.Networking;
 
@@ -15,8 +17,9 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 	public sealed class FossilMarkerPacketData
 	{
 		public FossilMarkerTarget TargetKind;
-		public int TargetNetId;
+		public SyncTargetId TargetReference;
 		public bool MarkedForDig;
+		public SyncTargetId ProposalTarget => TargetReference;
 
 		internal void Serialize(BinaryWriter writer)
 		{
@@ -24,7 +27,7 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 				throw new InvalidDataException("Invalid fossil marker payload");
 
 			writer.Write((byte)TargetKind);
-			writer.Write(TargetNetId);
+			DlcLifecycleTargets.Serialize(writer, TargetReference);
 			writer.Write(MarkedForDig);
 		}
 
@@ -33,7 +36,7 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 			var data = new FossilMarkerPacketData
 			{
 				TargetKind = (FossilMarkerTarget)reader.ReadByte(),
-				TargetNetId = reader.ReadInt32(),
+				TargetReference = DlcLifecycleTargets.Deserialize(reader),
 				MarkedForDig = reader.ReadBoolean()
 			};
 			if (!data.IsWireValid())
@@ -42,12 +45,15 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 		}
 
 		internal bool IsWireValid()
-			=> TargetNetId != 0 && TargetKind <= FossilMarkerTarget.MajorFossilDigSite;
+			=> DlcLifecycleTargets.IsWireValid(TargetReference)
+			   && TargetReference.Scope == CommandScope.Entity
+			   && TargetKind <= FossilMarkerTarget.MajorFossilDigSite;
 	}
 
-	public sealed class FossilMarkerRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class FossilMarkerRequestPacket : IPacket, IClientRelayable
 	{
 		public FossilMarkerPacketData Data = new();
+		public SyncTargetId ProposalTarget => Data.ProposalTarget;
 
 		public FossilMarkerRequestPacket()
 		{
@@ -62,13 +68,8 @@ namespace ONI_Together.Networking.Packets.DLC.Prehistoric
 
 		public void Deserialize(BinaryReader reader) => Data = FossilMarkerPacketData.Deserialize(reader);
 
-		public void OnDispatched()
-		{
-			DispatchContext context = PacketHandler.CurrentContext;
-			bool protocolVerified = PacketHandler.IsVerifiedCommandSender(context);
-			if (ShouldAccept(context, protocolVerified))
-				FossilMarkerSync.TryApply(Data);
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy DLC packets must enter through the named proposal decoder.");
 
 		internal static bool ShouldAccept(
 			DispatchContext context,

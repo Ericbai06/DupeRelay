@@ -1,15 +1,16 @@
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.DLC.Common;
 using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.Frosty
 {
 	public sealed class GeothermalControllerRequestPacket :
 		IPacket,
-		IClientRelayable,
-		IDeterministicGameCommand
+		IClientRelayable
 	{
-		public int TargetNetId;
+		public SyncTargetId TargetReference;
 		public GeothermalController.ProgressState ExpectedProgress;
 		public GeothermalController.ProgressState DesiredProgress;
 
@@ -18,11 +19,11 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 		}
 
 		internal GeothermalControllerRequestPacket(
-			int targetNetId,
+			SyncTargetId targetReference,
 			GeothermalController.ProgressState expectedProgress,
 			GeothermalController.ProgressState desiredProgress)
 		{
-			TargetNetId = targetNetId;
+			TargetReference = targetReference;
 			ExpectedProgress = expectedProgress;
 			DesiredProgress = desiredProgress;
 		}
@@ -31,35 +32,27 @@ namespace ONI_Together.Networking.Packets.DLC.Frosty
 		{
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid geothermal controller target");
-			writer.Write(TargetNetId);
+			DlcLifecycleTargets.Serialize(writer, TargetReference);
 			writer.Write((byte)ExpectedProgress);
 			writer.Write((byte)DesiredProgress);
 		}
 
 		public void Deserialize(BinaryReader reader)
 		{
-			TargetNetId = reader.ReadInt32();
+			TargetReference = DlcLifecycleTargets.Deserialize(reader);
 			ExpectedProgress = (GeothermalController.ProgressState)reader.ReadByte();
 			DesiredProgress = (GeothermalController.ProgressState)reader.ReadByte();
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid geothermal controller target");
 		}
 
-		public void OnDispatched()
-		{
-			DispatchContext context = PacketHandler.CurrentContext;
-			if (!ShouldAccept(context, PacketHandler.IsVerifiedCommandSender(context)) ||
-			    !NetworkIdentityRegistry.TryGetComponent(TargetNetId, out GeothermalController controller) ||
-			    controller?.smi == null || controller.State != ExpectedProgress)
-				return;
-
-			ISidescreenButtonControl control = controller.smi;
-			if (control.SidescreenEnabled() && control.SidescreenButtonInteractable())
-				control.OnSidescreenButtonPressed();
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy DLC packets must enter through the named proposal decoder.");
 
 		internal bool IsWireValid()
-			=> TargetNetId != 0 && IsValidTransition(ExpectedProgress, DesiredProgress);
+			=> DlcLifecycleTargets.IsWireValid(TargetReference)
+			   && TargetReference.Scope == CommandScope.Entity
+			   && IsValidTransition(ExpectedProgress, DesiredProgress);
 
 		internal static bool IsValidTransition(
 			GeothermalController.ProgressState expected,

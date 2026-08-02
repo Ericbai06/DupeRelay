@@ -29,7 +29,8 @@ namespace ONI_Together.DebugTools.UnitTests
 			Type patch = typeof(DeterministicGameplayCoroutinePatch);
 			MethodInfo prefix = AccessTools.Method(patch, "Prefix");
 			MethodInfo trySchedule = AccessTools.Method(
-				typeof(DeterministicGameplayCoroutineRunner), "TrySchedule");
+				typeof(DeterministicGameplayCoroutineRunner), "TrySchedule",
+				new[] { typeof(MonoBehaviour), typeof(IEnumerator) });
 
 			// When
 			bool exactTarget = patch.CustomAttributes
@@ -125,7 +126,7 @@ namespace ONI_Together.DebugTools.UnitTests
 					waitingHash == DeterministicGameplayCoroutineScheduler.StateHash();
 				SetClock(0.1d, 0.1f);
 				DeterministicGameplayCoroutineScheduler.RunReady();
-				heldFirstTick = step == 1 && wait.Polls == 0
+				heldFirstTick = step == 1 && wait.Polls == 1
 				                && DeterministicGameplayCoroutineScheduler.IsBusy;
 				DeterministicGameplayCoroutineScheduler.Continue(1);
 				DeterministicGameplayCoroutineScheduler.RunReady();

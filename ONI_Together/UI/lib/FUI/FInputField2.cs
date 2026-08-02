@@ -1,5 +1,4 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
 
 //using PeterHan.PLib.Core;
 using System;
@@ -78,16 +77,12 @@ namespace UI.lib.UIcmp //Source: Aki
 				if (!initialized)
 				{
 					// rehook references, these were lost on LocText conversion
-#if DEBUG
-					DebugConsole.Log("rehooking text input references");
-#endif
 					inputField.textComponent = inputField.textViewport.transform.Find(textPath).gameObject.AddOrGet<LocText>();
 					inputField.placeholder = inputField.textViewport.transform.Find(placeHolderPath).gameObject.AddOrGet<LocText>();
 
 					initialized = true;
 				}
 
-				//DebugConsole.Log("setting text " + value);
 				//SgtLogger.Assert("inputField", inputField);
 				//SgtLogger.Assert("textViewport", inputField.textViewport);
 				//SgtLogger.Assert("textcomponent", inputField.textComponent);

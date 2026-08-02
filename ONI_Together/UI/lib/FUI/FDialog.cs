@@ -1,6 +1,6 @@
 ﻿using Newtonsoft.Json;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
+using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -36,7 +36,7 @@ namespace UI.lib.UIcmp //Source: Aki
 
 		public virtual void OnClickCancel()
 		{
-			DebugConsole.Log("cancel");
+			ProductionLog.Log("cancel");
 			Reset();
 			Deactivate();
 		}
@@ -82,7 +82,9 @@ namespace UI.lib.UIcmp //Source: Aki
 		public override void OnShow(bool show)
 		{
 			base.OnShow(show);
-			if (pause && !MultiplayerSession.InSession
+			bool sessionLive = MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				out RuntimeSessionStatus status) && status.IsLive;
+			if (pause && !sessionLive
 			    && SpeedControlScreen.Instance != null)
 			{
 				if (show && !shown)

@@ -1,13 +1,20 @@
 using HarmonyLib;
-using ONI_Together.Networking.Determinism;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Patches.GamePatches
 {
 	internal static class DeterministicFrameManagerGate
 	{
 		internal static bool ShouldRun()
-			=> !DeterministicSimulation.ControlsSimulation
-			   || DeterministicSimulation.IsSimulating;
+		{
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				    out RuntimeSessionStatus runtime))
+				return true;
+			return runtime.IsLive
+			       && runtime.NativeMutationContext ==
+			       NativeMutationContextKind.CommandExecution;
+		}
 	}
 
 	[HarmonyPatch(typeof(UtilityNetworkManager<FlowUtilityNetwork, Vent>), "Update")]

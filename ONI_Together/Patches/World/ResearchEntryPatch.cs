@@ -1,6 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.World;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.World
@@ -12,17 +11,15 @@ namespace ONI_Together.Patches.World
 		{
 			using var _ = Profiler.Scope();
 
-			if (!MultiplayerSession.InSession) return true; // Offline, operate normally
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
 			var targetTech = __instance.targetTech;
-			if (MultiplayerSession.IsTransportHost)
-			{
-				if (targetTech != null)
-					ResearchSyncCoordinator.TryScheduleHostRequest(targetTech.Id);
+			if (targetTech == null)
 				return false;
-			}
-			if (targetTech != null && ResearchSyncCoordinator.TrySendRequest(targetTech.Id))
-				ONI_Together.DebugTools.DebugConsole.Log($"[Client] Requested research: {targetTech.Id}");
-			return false;
+			bool runOriginal = WorldProposalSubmission.SubmitResearch(targetTech.Id);
+			if (!runOriginal)
+				ONI_Together.Diagnostics.ProductionLog.Log($"[Client] Requested research: {targetTech.Id}");
+			return runOriginal;
 		}
 	}
 }

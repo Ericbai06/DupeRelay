@@ -1,7 +1,10 @@
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.World;
+using ONI_Together.Multiplayer.Integration.Modules.World;
+using ONI_Together.Patches.World;
 using Shared;
 using Shared.Profiling;
 
@@ -15,25 +18,26 @@ namespace ONI_Together.Patches.World.SideScreen
 
 		public static bool Prefix(Door __instance)
 		{
-			using var _ = Profiler.Scope();
+			using var profiler = Profiler.Scope();
 
 			if (!ShouldOrderUnseal(__instance)) return false;
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out _))
+				return true;
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.gameObject,
+					CommandScope.Building,
+					out SyncTargetId target))
+				return false;
+			var intent = new NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.gameObject),
 				ConfigHash = ConfigHash,
-				ConfigType = BuildingConfigType.Boolean,
+				ConfigType = BuildingConfigurationKind.Boolean,
 				Value = 1f
 			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.door-unseal", target, intent);
 		}
 
 		internal static bool ShouldOrderUnseal(Door door)
@@ -42,38 +46,6 @@ namespace ONI_Together.Patches.World.SideScreen
 			       door.isSealed &&
 			       door.controller != null &&
 			       door.controller.IsInsideState(door.controller.sm.Sealed.closed);
-		}
-	}
-
-	/// <summary>
-	/// Patches for door state synchronization
-	/// </summary>
-
-	/// <summary>
-	/// Sync door state changes (Open/Close/Auto)
-	/// </summary>
-	///
-
-	///DO NOT PATCH "Door" DIRECTLY !!
-
-	//[HarmonyPatch(typeof(Door), "QueueStateChange")]
-	public static class Door_QueueStateChange_Patch
-	{
-		public static bool Prefix(Door __instance, Door.ControlState nextState)
-		{
-			using var _ = Profiler.Scope();
-
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			SideScreenSyncHelper.SyncDoorState(__instance.gameObject, nextState);
-			return false;
-		}
-		public static void ExecutePatch()
-		{
-			using var _ = Profiler.Scope();
-
-			var m_TargetMethod = AccessTools.Method("Door, Assembly-CSharp:QueueStateChange");
-			var m_Prefix = AccessTools.Method(typeof(Door_QueueStateChange_Patch), "Prefix");
-			MultiplayerMod.Harmony.Patch(m_TargetMethod, new HarmonyMethod(m_Prefix));
 		}
 	}
 

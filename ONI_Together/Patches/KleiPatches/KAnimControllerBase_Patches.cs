@@ -1,4 +1,4 @@
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.KleiPatches
@@ -37,7 +37,7 @@ namespace ONI_Together.Patches.KleiPatches
 				if (Assets.TryGetAnim(kanim, out var anim))
 					kbac.AddAnimOverrides(anim, priority);
 				else
-					DebugConsole.LogWarning("could not find anim " + kanim);
+					ProductionLog.LogWarning("could not find anim " + kanim);
 			});
 		}
 
@@ -50,7 +50,7 @@ namespace ONI_Together.Patches.KleiPatches
 				if (Assets.TryGetAnim(kanim, out var anim))
 					kbac.RemoveAnimOverrides(anim);
 				else
-					DebugConsole.LogWarning("could not find anim " + kanim);
+					ProductionLog.LogWarning("could not find anim " + kanim);
 			});
 		}
 	}

@@ -1,0 +1,241 @@
+using System;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Host;
+using ONI_Together.Multiplayer.Host.Admission;
+using ONI_Together.Multiplayer.Host.Simulation;
+using ONI_Together.Multiplayer.Host.Joining;
+using ONI_Together.Multiplayer.GameBridge.World;
+using ONI_Together.Multiplayer.Integration.Transport;
+
+namespace ONI_Together.Multiplayer.Integration.Bootstrap
+{
+    internal sealed class HostAuthorityGenerationReservation
+    {
+        private readonly HostAuthoritySessionSlot _owner;
+        private bool _released;
+
+        internal CanonicalEpochGeneration CanonicalGeneration { get; }
+        internal P13HostSessionAdmissionSlot Admissions { get; }
+
+        internal HostAuthorityGenerationReservation(
+            HostAuthoritySessionSlot owner,
+            CanonicalEpochGeneration generation,
+            P13HostSessionAdmissionSlot admissions)
+        {
+            _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+            CanonicalGeneration = generation.Value > 0
+                ? generation
+                : throw new ArgumentOutOfRangeException(nameof(generation));
+            Admissions = admissions
+                ?? throw new ArgumentNullException(nameof(admissions));
+        }
+
+        internal void Commit()
+            => _owner.CommitGeneration(this);
+
+        internal void ReleaseUnpublished()
+            => _owner.ReleaseUnpublishedGeneration(this);
+
+        internal bool IsReleased => _released;
+
+        internal void MarkReleased()
+            => _released = true;
+    }
+
+    public sealed class HostAuthoritySessionSlot :
+        IHostSimulationTickAuthority,
+        IHostTickHoldGate,
+        IHostNativeObservationCapturePort,
+        IHostNativeObservationPort
+    {
+        private readonly object _gate = new object();
+        private HostAuthorityCoordinator _coordinator;
+        private IHostNativeObservationPort _observations;
+        private HostAuthorityGenerationReservation _generation;
+        private bool _generationCommitted;
+
+        internal HostAuthorityGenerationReservation PrepareGeneration(
+            CanonicalEpochGeneration generation,
+            P13HostSessionAdmissionSlot admissions)
+        {
+            if (admissions == null)
+                throw new ArgumentNullException(nameof(admissions));
+            lock (_gate)
+            {
+                if (_generation != null || _coordinator != null)
+                    throw new InvalidOperationException(
+                        "A host authority generation is already reserved or bound.");
+                _generation = new HostAuthorityGenerationReservation(
+                    this, generation, admissions);
+                _generationCommitted = false;
+                return _generation;
+            }
+        }
+
+        internal void CommitGeneration(
+            HostAuthorityGenerationReservation reservation)
+        {
+            lock (_gate)
+            {
+                if (reservation?.IsReleased == true)
+                    return;
+                RequireExactGeneration(reservation);
+                if (_generationCommitted)
+                    throw new InvalidOperationException(
+                        "The host authority generation is already committed.");
+                _generationCommitted = true;
+            }
+        }
+
+        internal void ReleaseUnpublishedGeneration(
+            HostAuthorityGenerationReservation reservation)
+        {
+            lock (_gate)
+            {
+                RequireExactGeneration(reservation);
+                if (_coordinator != null)
+                    throw new InvalidOperationException(
+                        "A published host authority generation cannot release as unpublished.");
+                ClearGeneration();
+            }
+        }
+
+        public void Bind(HostAuthorityCoordinator coordinator)
+        {
+            if (coordinator == null)
+                throw new ArgumentNullException(nameof(coordinator));
+            lock (_gate)
+            {
+                if (_coordinator != null)
+                    throw new InvalidOperationException(
+                        "A host authority session is already bound.");
+                HostAuthorityGenerationReservation generation = _generation;
+                if (generation == null || !_generationCommitted)
+                    throw new InvalidOperationException(
+                        "Host authority requires an exact committed generation reservation.");
+                IHostNativeObservationPort observations = new HostNativeObservationPort(
+                    coordinator,
+                    coordinator);
+                generation.Admissions.Bind(coordinator.SessionAdmission);
+                _coordinator = coordinator;
+                _observations = observations;
+            }
+        }
+
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                ResetCore();
+            }
+        }
+
+        internal void ResetExact(CanonicalEpochGeneration generation)
+        {
+            lock (_gate)
+            {
+                if (_generation == null
+                    || _generation.CanonicalGeneration != generation)
+                {
+                    throw new InvalidOperationException(
+                        "Only the exact host authority generation may reset.");
+                }
+                ResetCore();
+            }
+        }
+
+        public bool TryCommitProposal(
+            TrustedProposalIngress proposal,
+            out AuthorityProposalOutcome outcome)
+        {
+            lock (_gate)
+            {
+                outcome = _coordinator?.CommitProposal(proposal);
+                return outcome != null;
+            }
+        }
+
+        public HostTickBeginOutcome BeginTick(HostTickTrigger trigger)
+        {
+            lock (_gate)
+                return RequireBound().BeginTick(trigger);
+        }
+
+        public bool ShouldHoldTicks
+        {
+            get
+            {
+                lock (_gate)
+                    return RequireBound().ShouldHoldTicks;
+            }
+        }
+
+        public HostTickCompletionOutcome CompleteTick(HostTickHandle handle)
+        {
+            lock (_gate)
+                return RequireBound().CompleteTick(handle);
+        }
+
+        public void AbortTick(HostTickHandle handle, HostTickAbort abort)
+        {
+            lock (_gate)
+                RequireBound().AbortTick(handle, abort);
+        }
+
+        public HostWorldActivationRecord CommitWorldActivation()
+        {
+            lock (_gate)
+                return RequireBound().CommitHostWorldActivation();
+        }
+
+        public void Capture(HostNativeObservationCapture capture)
+        {
+            if (capture == null)
+                throw new ArgumentNullException(nameof(capture));
+            lock (_gate)
+                RequireBound().Capture(capture);
+        }
+
+        public HostNativeObservationOutcome Observe(
+            HostNativeObservation observation)
+        {
+            if (observation == null)
+                throw new ArgumentNullException(nameof(observation));
+            lock (_gate)
+            {
+                return (_observations ?? throw new InvalidOperationException(
+                    "No host native observation route is bound."))
+                    .Observe(observation);
+            }
+        }
+
+        private HostAuthorityCoordinator RequireBound()
+            => _coordinator ?? throw new InvalidOperationException(
+                "No host authority session is bound.");
+
+        private void RequireExactGeneration(
+            HostAuthorityGenerationReservation reservation)
+        {
+            if (reservation == null)
+                throw new ArgumentNullException(nameof(reservation));
+            if (!ReferenceEquals(_generation, reservation))
+                throw new InvalidOperationException(
+                    "Only the exact host authority generation reservation may transition.");
+        }
+
+        private void ClearGeneration()
+        {
+            _generation?.MarkReleased();
+            _generation = null;
+            _generationCommitted = false;
+        }
+
+        private void ResetCore()
+        {
+            _coordinator?.TerminateSession();
+            _coordinator = null;
+            _observations = null;
+            ClearGeneration();
+        }
+    }
+}

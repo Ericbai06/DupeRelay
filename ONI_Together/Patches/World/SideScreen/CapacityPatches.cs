@@ -1,7 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 using System.Runtime.CompilerServices;
 using UnityEngine;
@@ -32,18 +30,16 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
 			if (__instance.target == null) return false;
 
-			if (!Targets.TryGetValue(__instance, out SideScreenTarget target)) return true;
-			SideScreenSyncHelper.SyncCapacityChange(target.GameObject, newValue);
-			return false;
+			if (!Targets.TryGetValue(__instance, out SideScreenTarget target))
+				return false;
+			return SideScreenSyncHelper.SyncCapacityChange(target.GameObject, newValue);
 		}
 	}
 
-	/// <summary>
-	/// Register NetworkIdentity when capacity side screen is opened
-	/// </summary>
 	[HarmonyPatch(typeof(CapacityControlSideScreen), nameof(CapacityControlSideScreen.SetTarget))]
 	public static class CapacityControlSideScreen_SetTarget_Patch
 	{
@@ -55,8 +51,6 @@ namespace ONI_Together.Patches.World.SideScreen
 			using var _ = Profiler.Scope();
 
 			if (new_target == null) return;
-			var identity = new_target.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
 			CapacityControlSideScreen_UpdateMaxCapacity_Patch.Bind(__instance, new_target);
 		}
 	}

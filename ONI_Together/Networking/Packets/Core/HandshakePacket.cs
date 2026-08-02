@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using ONI_Together.DebugTools;
+using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
 using ONI_Together.Networking.Packets.Architecture;
 using Shared.Profiling;
 
@@ -35,7 +35,7 @@ namespace ONI_Together.Tests
 
         public void OnDispatched()
         {
-            //DebugConsole.Log($"[HandshakePacket] Recieved handshake packet from: {ClientID}");
+            //ProductionLog.Log($"[HandshakePacket] Recieved handshake packet from: {ClientID}");
         }
     }
 }

@@ -10,7 +10,9 @@ public static class ImmigrationDeckStateTests
 {
 	[UnitTest(
 		name: "Immigration: baseline deck restore preserves exact active-deck order",
-		category: "Determinism")]
+		category: "Determinism",
+		headlessUnsupportedReason:
+			"Requires populated duplicant rarity and pod-trait decks")]
 	public static UnitTestResult RestorePreservesDeckOrder()
 	{
 		DeterministicImmigrantDeckState original = DeterministicImmigrantDecks.Capture();
@@ -32,7 +34,9 @@ public static class ImmigrationDeckStateTests
 
 	[UnitTest(
 		name: "Immigration: deck state rejects over-bound active rarity and pod-trait payloads",
-		category: "Determinism")]
+		category: "Determinism",
+		headlessUnsupportedReason:
+			"Requires populated duplicant rarity and pod-trait decks")]
 	public static UnitTestResult OversizedDecksAreRejected()
 	{
 		DeterministicImmigrantDeckState original = DeterministicImmigrantDecks.Capture();

@@ -1,36 +1,38 @@
-﻿using ONI_Together.DebugTools;
-using ONI_Together.Networking.Packets.Architecture;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using HarmonyLib;
-using Shared.Interfaces.Networking;
+using ONI_Together.Networking.Packets.Architecture;
 using Shared.Profiling;
 using UnityEngine;
-using static STRINGS.INPUT_BINDINGS;
 
 namespace ONI_Together.Networking.Packets.Tools
 {
-	public abstract class DragToolPacket : IPacket, IBulkablePacket, IClientRelayable, IDeterministicGameCommand
+	public interface ICellRangeProposalPacket
+	{
+		int WorldId { get; }
+		int CellStart { get; }
+		int CellEnd { get; }
+	}
+
+	public readonly struct CellRangeProposalTarget
+	{
+		public int WorldId { get; }
+		public int CellStart { get; }
+		public int CellEnd { get; }
+
+		internal CellRangeProposalTarget(int worldId, int cellStart, int cellEnd)
+		{
+			WorldId = worldId;
+			CellStart = cellStart;
+			CellEnd = cellEnd;
+		}
+	}
+
+	public abstract class DragToolPacket : IPacket, ICellRangeProposalPacket
 	{
 		internal const int MaxFilterCount = 256;
 		private const int MaxFilterNameLength = 256;
-		// Per-cell OnDragTool fires once per frame during a drag. Batching
-		// coalesces the fan-out leg (host -> N clients) and the host-receive
-		// side so a 60-cell drag becomes ~1 bulk message instead of 60.
-		public int MaxPackSize => 64;
-		public uint IntervalMs => 100;
-
-		/// <summary>
-		/// Gets a value indicating whether incoming messages are currently being processed.
-		/// Use in patches to prevent recursion when applying tool changes.
-		/// </summary>
-		public static bool ProcessingIncoming { get; private set; } = false;
-
-		private static long _restoredCount;
 
 		public enum DragToolMode
 		{
@@ -39,32 +41,87 @@ namespace ONI_Together.Networking.Packets.Tools
 			OnDragComplete = 1
 		}
 
-		///set these two in the derived tool packet
 		protected DragToolMode ToolMode = DragToolMode.Invalid;
 		protected DragTool ToolInstance;
 
-		HashSet<string> currentFilterTargets = [];
-		public Vector3 downPos, upPos;
-		public int cell, distFromOrigin;
+		private HashSet<string> _currentFilterTargets = [];
+		public Vector3 downPos;
+		public Vector3 upPos;
+		public int cell;
+		public int distFromOrigin;
+		public int WorldId { get; private set; } = -1;
+		public int CellStart { get; private set; } = -1;
+		public int CellEnd { get; private set; } = -1;
 		protected PrioritySetting Priority;
+
+		internal DragToolMode Mode => ToolMode;
+		internal PrioritySetting CapturedPriority => Priority;
+		internal IReadOnlyCollection<string> EnabledFilters
+			=> _currentFilterTargets.ToArray();
+
+		internal void SetCellRangeTarget(int worldId, int cellStart, int cellEnd)
+		{
+			ValidateCellRangeTarget(worldId, cellStart, cellEnd);
+			WorldId = worldId;
+			CellStart = cellStart;
+			CellEnd = cellEnd;
+		}
+
+		internal static bool TryCaptureCellRange(
+			int firstCell, int secondCell, out CellRangeProposalTarget target)
+		{
+			target = default;
+			int cellStart = Math.Min(firstCell, secondCell);
+			int cellEnd = Math.Max(firstCell, secondCell);
+			if (!Grid.IsValidCell(cellStart) || !Grid.IsValidCell(cellEnd))
+				return false;
+
+			int worldId = Grid.WorldIdx[cellStart];
+			if (worldId == byte.MaxValue)
+				return false;
+			for (int candidate = cellStart; candidate <= cellEnd; candidate++)
+			{
+				if (!Grid.IsValidCell(candidate) || Grid.WorldIdx[candidate] != worldId)
+					return false;
+			}
+			target = new CellRangeProposalTarget(worldId, cellStart, cellEnd);
+			return true;
+		}
+
+		internal static bool HasCellRange(
+			ICellRangeProposalPacket packet, CellRangeProposalTarget target)
+			=> packet.WorldId == target.WorldId
+				&& packet.CellStart == target.CellStart
+				&& packet.CellEnd == target.CellEnd;
+
+		internal static void ValidateCellRangeTarget(
+			int worldId, int cellStart, int cellEnd)
+		{
+			if (!TryCaptureCellRange(cellStart, cellEnd, out CellRangeProposalTarget target)
+				|| target.WorldId != worldId
+				|| target.CellStart != cellStart
+				|| target.CellEnd != cellEnd)
+				throw new InvalidDataException("Invalid cell-range proposal target");
+		}
 
 		public virtual void Serialize(BinaryWriter writer)
 		{
 			using var _ = Profiler.Scope();
+			ValidateCellRangeTarget(WorldId, CellStart, CellEnd);
+			ValidatePayloadTarget();
+			writer.Write(WorldId);
+			writer.Write(CellStart);
+			writer.Write(CellEnd);
 
 			if (ToolMenu.Instance?.PriorityScreen != null)
 				Priority = ToolMenu.Instance.PriorityScreen.GetLastSelectedPriority();
-
-			if(ToolInstance is FilteredDragTool filteredToolInstance)
-				StoreFilterData(filteredToolInstance);
-
+			if (ToolInstance is FilteredDragTool filteredTool)
+				StoreFilterData(filteredTool);
 			if (ToolInstance is FilteredDragTool)
 			{
-				writer.Write(currentFilterTargets.Count);
-				foreach (var target in currentFilterTargets)
-				{
+				writer.Write(_currentFilterTargets.Count);
+				foreach (string target in _currentFilterTargets)
 					writer.Write(target);
-				}
 			}
 
 			switch (ToolMode)
@@ -77,6 +134,8 @@ namespace ONI_Together.Networking.Packets.Tools
 					writer.Write(downPos.x); writer.Write(downPos.y); writer.Write(downPos.z);
 					writer.Write(upPos.x); writer.Write(upPos.y); writer.Write(upPos.z);
 					break;
+				default:
+					throw new InvalidDataException("Invalid drag tool mode");
 			}
 
 			writer.Write((int)Priority.priority_class);
@@ -86,19 +145,23 @@ namespace ONI_Together.Networking.Packets.Tools
 		public virtual void Deserialize(BinaryReader reader)
 		{
 			using var _ = Profiler.Scope();
+			WorldId = reader.ReadInt32();
+			CellStart = reader.ReadInt32();
+			CellEnd = reader.ReadInt32();
+			ValidateCellRangeTarget(WorldId, CellStart, CellEnd);
 
 			if (ToolInstance is FilteredDragTool)
 			{
-				var count = reader.ReadInt32();
+				int count = reader.ReadInt32();
 				if (count < 0 || count > MaxFilterCount)
-					throw new InvalidDataException($"Invalid drag tool filter count: {count}");
-				currentFilterTargets = new HashSet<string>(count);
-				for (int i = 0; i < count; i++)
+					throw new InvalidDataException("Invalid drag tool filter count");
+				_currentFilterTargets = new HashSet<string>(count);
+				for (int index = 0; index < count; index++)
 				{
 					string filter = reader.ReadString();
 					if (filter.Length > MaxFilterNameLength)
 						throw new InvalidDataException("Drag tool filter name is too long");
-					currentFilterTargets.Add(filter);
+					_currentFilterTargets.Add(filter);
 				}
 			}
 
@@ -112,124 +175,48 @@ namespace ONI_Together.Networking.Packets.Tools
 					downPos = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
 					upPos = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
 					break;
+				default:
+					throw new InvalidDataException("Invalid drag tool mode");
 			}
 
-			Priority = new PrioritySetting((PriorityScreen.PriorityClass)reader.ReadInt32(), reader.ReadInt32());
+			Priority = new PrioritySetting(
+				(PriorityScreen.PriorityClass)reader.ReadInt32(), reader.ReadInt32());
+			ValidatePayloadTarget();
 		}
 
 		public virtual void OnDispatched()
+			=> throw new InvalidOperationException(
+				"DragToolPacket is a decoder-only legacy proposal packet.");
+
+		private void ValidatePayloadTarget()
 		{
-			using var _ = Profiler.Scope();
-			if (!PacketHandler.CurrentContext.IsDeterministicCommand)
-				return;
-
-			if (ToolInstance == null)
+			int firstCell;
+			int secondCell;
+			switch (ToolMode)
 			{
-				DebugConsole.LogWarning("[FilteredDragToolPacket] ToolInstance is null in OnDispatched");
-				return;
+				case DragToolMode.OnDragTool:
+					firstCell = cell;
+					secondCell = cell;
+					break;
+				case DragToolMode.OnDragComplete:
+					firstCell = Grid.PosToCell(downPos);
+					secondCell = Grid.PosToCell(upPos);
+					break;
+				default:
+					throw new InvalidDataException("Invalid drag tool mode");
 			}
 
-			FilteredDragTool filteredToolInstance = ToolInstance as FilteredDragTool;
-			bool             isFilteredTool       = filteredToolInstance != null;
-			HashSet<string>  cachedFilters        = [];
-			if (isFilteredTool)
-			{
-				cachedFilters = cachedFilters = filteredToolInstance.currentFilters
-					.Where(t => t.state == ToolParameterMenu.ToggleState.On)
-					.Select(t => t.name)
-					.ToHashSet(); ;
-				ApplyFilterData(filteredToolInstance, currentFilterTargets);
-			}
-
-			var priorityScreen = ToolMenu.Instance?.PriorityScreen;
-			Traverse lastSelectedPriority = null;
-			PrioritySetting prioritySetting = default;
-			bool hasPriorityScreen = priorityScreen != null;
-			if (hasPriorityScreen)
-			{
-				lastSelectedPriority = Traverse.Create(priorityScreen).Field("lastSelectedPriority");
-				prioritySetting = lastSelectedPriority.GetValue<PrioritySetting>();
-				lastSelectedPriority.SetValue(Priority);
-			}
-			else
-			{
-				DebugConsole.LogWarning("[FilteredDragToolPacket] PriorityScreen is null in OnDispatched; applying tool without overriding priority");
-			}
-
-			Vector3 cachedDownPos = ToolInstance.downPos;
-			ProcessingIncoming = true;
-			bool completed = false;
-			try
-			{
-				switch (ToolMode)
-				{
-					case DragToolMode.OnDragTool:
-						DebugConsole.Log($"[FilteredDragToolPacket] OnDispatched OnDragTool - cell: {cell}, distFromOrigin: {distFromOrigin}");
-						ToolInstance.OnDragTool(cell, distFromOrigin);
-						break;
-					case DragToolMode.OnDragComplete:
-						ToolInstance.downPos = downPos;
-						DebugConsole.Log($"[FilteredDragToolPacket] OnDispatched OnDragComplete - startPos: {downPos}, endPos: {upPos}");
-						ToolInstance.OnDragComplete(downPos, upPos);
-						break;
-					default:
-						DebugConsole.LogWarning("[FilteredDragToolPacket] OnDispatched called with invalid ToolMode");
-						break;
-				}
-				completed = true;
-			}
-			finally
-			{
-				ToolInstance.downPos = cachedDownPos;
-				// Always restore; otherwise a throw inside the tool's OnDragTool leaves the
-				// receiver-side guard stuck at true and every subsequent drag is silently dropped.
-				ProcessingIncoming = false;
-				if (!completed)
-				{
-					long n = System.Threading.Interlocked.Increment(ref _restoredCount);
-					if (n <= 5 || n % 100 == 0)
-						DebugConsole.LogWarning($"[DragTool] ProcessingIncoming restored after exception #{n}");
-				}
-				if (hasPriorityScreen)
-					lastSelectedPriority.SetValue(prioritySetting);
-
-				if (isFilteredTool)
-					ApplyFilterData(filteredToolInstance, cachedFilters);
-			}
-		}
-		public void ApplyFilterData(FilteredDragTool tool, HashSet<string> targets)
-		{
-			using var _ = Profiler.Scope();
-
-			var currentFilters = tool.currentFilters;
-
-			foreach(var toggle in currentFilters)
-			{
-				toggle.state = ToolParameterMenu.ToggleState.Off;
-			}
-
-			foreach(var target in targets)
-			{
-				foreach(var toggle in currentFilters)
-				{
-					if(toggle.name == target)
-					{
-						toggle.state = ToolParameterMenu.ToggleState.On;
-						break;
-                    }
-				}
-			}
+			if (!TryCaptureCellRange(firstCell, secondCell, out CellRangeProposalTarget target)
+				|| !HasCellRange(this, target))
+				throw new InvalidDataException(
+					"Drag payload does not match its cell-range proposal target");
 		}
 
-		public void StoreFilterData(FilteredDragTool tool)
+		private void StoreFilterData(FilteredDragTool tool)
 		{
-			using var _ = Profiler.Scope();
-
-			foreach (var target in tool.currentFilters)
-			{
-				if (target.state == ToolParameterMenu.ToggleState.On)
-					currentFilterTargets.Add(target.name);
-			}
+			foreach (var toggle in tool.currentFilters)
+				if (toggle.state == ToolParameterMenu.ToggleState.On)
+					_currentFilterTargets.Add(toggle.name);
 		}
 	}
 }

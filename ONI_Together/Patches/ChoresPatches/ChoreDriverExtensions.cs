@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using System;
 using Shared.Profiling;
 using UnityEngine;
@@ -15,14 +15,14 @@ namespace ONI_Together.Patches.Chores
 			{
 				if (newChore == null || dupeGO == null || !newChore.IsValid())
 				{
-					DebugConsole.LogWarning("[ChoreAssignment] Invalid chore or duplicant.");
+					ProductionLog.LogWarning("[ChoreAssignment] Invalid chore or duplicant.");
 					return;
 				}
 
 				var consumer = dupeGO.GetComponent<ChoreConsumer>();
 				if (consumer == null || consumer.choreDriver == null)
 				{
-					DebugConsole.LogWarning("[ChoreAssignment] Missing ChoreConsumer or ChoreDriver.");
+					ProductionLog.LogWarning("[ChoreAssignment] Missing ChoreConsumer or ChoreDriver.");
 					return;
 				}
 
@@ -41,11 +41,11 @@ namespace ONI_Together.Patches.Chores
 
 				newChore.Begin(context);
 
-				DebugConsole.Log($"[ChoreAssignment] Assigned chore {newChore.choreType.Id} to {dupeGO.name}");
+				ProductionLog.Log($"[ChoreAssignment] Assigned chore {newChore.choreType.Id} to {dupeGO.name}");
 			}
 			catch (Exception ex)
 			{
-				DebugConsole.LogException(ex);
+				ProductionLog.LogError(ex.ToString());
 			}
 		}
 	}

@@ -1,8 +1,7 @@
 using HarmonyLib;
-using ONI_Together.Misc;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.Social;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.Social;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.Social
@@ -13,56 +12,44 @@ namespace ONI_Together.Patches.Social
 		public static bool Prefix(Schedule targetSchedule, Schedulable schedulable)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
+			if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+					out SocialHarmonyIngressBindings bindings))
 				return true;
 			if (targetSchedule == null || schedulable == null || targetSchedule.IsAssigned(schedulable))
 				return false;
 
 			int scheduleIndex = targetSchedule.GetScheduleIndex();
-			int netId = schedulable.GetNetId();
-			if (scheduleIndex < 0 || netId == 0)
+			if (scheduleIndex < 0
+			    || !SocialProposalSubmission.TryCapture(
+				    schedulable.gameObject, CommandScope.Entity, out SyncTargetId target))
 				return false;
-			ScheduleSyncCoordinator.SubmitCommand(new ScheduleAssignmentPacket
-			{
-				NetId = netId,
-				ScheduleIndex = scheduleIndex
-			});
-			return false;
+			return SocialProposalSubmission.ShouldRunOriginal(
+				bindings.ScheduleAssignment,
+				SocialContractIds.ScheduleAssignmentProposal,
+				new ScheduleAssignmentProposal(target, scheduleIndex));
 		}
 	}
 
 	[HarmonyPatch(typeof(Schedule), nameof(Schedule.ShiftTimetable))]
 	public static class ScheduleShiftTimetablePatch
 	{
-		public static bool Prefix(
-			Schedule __instance,
-			bool up,
-			int timetableToShiftIdx,
-			ref bool __result)
+		public static bool Prefix(Schedule __instance, bool up, int timetableToShiftIdx)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
+			if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+					out SocialHarmonyIngressBindings bindings))
 				return true;
 
-			int rowCount = __instance?.blocks?.Count / ScheduleSyncProtocol.BlocksPerTimetable ?? 0;
 			int scheduleIndex = __instance?.GetScheduleIndex() ?? -1;
-			bool valid = scheduleIndex >= 0 && timetableToShiftIdx >= 0 &&
-			             timetableToShiftIdx < rowCount &&
-			             !(up && timetableToShiftIdx == 0) &&
-			             !(!up && timetableToShiftIdx == rowCount - 1);
-			if (valid)
-			{
-				ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
-				{
-					ScheduleIndex = scheduleIndex,
-					Action = up
-						? ScheduleRowPacket.RowAction.SHIFT_UP
-						: ScheduleRowPacket.RowAction.SHIFT_DOWN,
-					TimetableToIndex = timetableToShiftIdx
-				});
-			}
-			__result = valid;
-			return false;
+			if (scheduleIndex < 0 || timetableToShiftIdx < 0)
+				return false;
+			return SocialProposalSubmission.ShouldRunOriginal(
+				bindings.ScheduleShift,
+				SocialContractIds.ScheduleRowProposal,
+				new ScheduleRowProposal(
+					scheduleIndex,
+					up ? ScheduleRowAction.ShiftUp : ScheduleRowAction.ShiftDown,
+					timetableToShiftIdx));
 		}
 
 	}
@@ -73,22 +60,20 @@ namespace ONI_Together.Patches.Social
 		public static bool Prefix(Schedule __instance, bool directionLeft, int timetableToRotateIdx)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || ScheduleSyncCoordinator.IsApplyingCommand)
+			if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+					out SocialHarmonyIngressBindings bindings))
 				return true;
 
-			int rowCount = __instance?.blocks?.Count / ScheduleSyncProtocol.BlocksPerTimetable ?? 0;
 			int scheduleIndex = __instance?.GetScheduleIndex() ?? -1;
-			if (scheduleIndex < 0 || timetableToRotateIdx < 0 || timetableToRotateIdx >= rowCount)
+			if (scheduleIndex < 0 || timetableToRotateIdx < 0)
 				return false;
-			ScheduleSyncCoordinator.SubmitCommand(new ScheduleRowPacket
-			{
-				ScheduleIndex = scheduleIndex,
-				Action = directionLeft
-					? ScheduleRowPacket.RowAction.ROTATE_LEFT
-					: ScheduleRowPacket.RowAction.ROTATE_RIGHT,
-				TimetableToIndex = timetableToRotateIdx
-			});
-			return false;
+			return SocialProposalSubmission.ShouldRunOriginal(
+				bindings.ScheduleRotate,
+				SocialContractIds.ScheduleRowProposal,
+				new ScheduleRowProposal(
+					scheduleIndex,
+					directionLeft ? ScheduleRowAction.RotateLeft : ScheduleRowAction.RotateRight,
+					timetableToRotateIdx));
 		}
 
 	}

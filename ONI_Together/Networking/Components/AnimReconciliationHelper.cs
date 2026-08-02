@@ -1,5 +1,5 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using ONI_Together.Patches.KleiPatches;
 using System;
 using System.Reflection;
@@ -43,7 +43,7 @@ namespace ONI_Together.Networking.Components
             }
             catch (Exception ex)
 			{
-				DebugConsole.LogWarning($"[{source}] Anim reconciliation failed: {ex}");
+				ProductionLog.LogWarning($"[{source}] Anim reconciliation failed: {ex}");
 			}
 		}
 
@@ -54,7 +54,7 @@ namespace ONI_Together.Networking.Components
                 kbac.SetElapsedTime(elapsedTime);
             } catch(Exception e)
 			{
-				DebugConsole.LogWarning("[AnimReconciliationHelper] Something went wrong setting elapsed time");
+				ProductionLog.LogWarning("[AnimReconciliationHelper] Something went wrong setting elapsed time");
 			}
 		}
 
@@ -69,7 +69,7 @@ namespace ONI_Together.Networking.Components
 			}
 			catch (Exception ex)
 			{
-				DebugConsole.LogError($"[{source}] ForceAnimUpdate failed: {ex}");
+				ProductionLog.LogError($"[{source}] ForceAnimUpdate failed: {ex}");
 			}
 		}
 	}

@@ -1,5 +1,5 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using System.Reflection;
 using Shared.Profiling;
 
@@ -29,7 +29,7 @@ namespace ONI_Together.Patches
 		{
 			using var _ = Profiler.Scope();
 
-			DebugConsole.Log($"Loading {filename}");
+			ProductionLog.Log($"Loading {filename}");
 		}
 
 		[HarmonyPostfix]
@@ -37,7 +37,7 @@ namespace ONI_Together.Patches
 		{
 			using var _ = Profiler.Scope();
 
-			DebugConsole.Log($"Loaded {filename}");
+			ProductionLog.Log($"Loaded {filename}");
 		}
 	}
 }

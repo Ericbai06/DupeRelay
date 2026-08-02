@@ -1,42 +1,46 @@
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Networking.Packets.DLC.Common;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Patches.DLC.SpacedOut;
 using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 {
-	public sealed class StudyableRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class StudyableRequestPacket : IPacket, IClientRelayable
 	{
-		public int TargetNetId;
+		public SyncTargetId TargetReference;
 		public bool ExpectedMarked;
 		public bool DesiredMarked;
 
 		public void Serialize(BinaryWriter writer)
 		{
-			if (TargetNetId == 0 || ExpectedMarked == DesiredMarked)
+			if (!IsWireValid())
 				throw new InvalidDataException("Invalid studyable request");
-			writer.Write(TargetNetId);
+			DlcLifecycleTargets.Serialize(writer, TargetReference);
 			writer.Write(ExpectedMarked);
 			writer.Write(DesiredMarked);
 		}
 
 		public void Deserialize(BinaryReader reader)
 		{
-			TargetNetId = reader.ReadInt32();
+			TargetReference = DlcLifecycleTargets.Deserialize(reader);
 			ExpectedMarked = reader.ReadBoolean();
 			DesiredMarked = reader.ReadBoolean();
-			if (TargetNetId == 0 || ExpectedMarked == DesiredMarked)
+			if (!IsWireValid())
 				throw new InvalidDataException("Invalid studyable request");
 		}
 
-		public void OnDispatched()
-		{
-			if (ShouldAccept(PacketHandler.CurrentContext))
-				StudyableSync.TrySetMarked(TargetNetId, ExpectedMarked, DesiredMarked);
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy DLC packets must enter through the named proposal decoder.");
 
 		internal static bool ShouldAccept(DispatchContext context)
 			=> context.IsDeterministicCommand;
+
+		private bool IsWireValid()
+			=> DlcLifecycleTargets.IsWireValid(TargetReference)
+			   && TargetReference.Scope == CommandScope.Entity
+			   && ExpectedMarked != DesiredMarked;
 	}
 
 }

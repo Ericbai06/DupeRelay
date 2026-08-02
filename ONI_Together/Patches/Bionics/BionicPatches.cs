@@ -1,9 +1,5 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Determinism;
-using ONI_Together.Networking.Packets.DLC.Bionic;
-using ONI_Together.Networking.Packets.World;
+using ONI_Together.Patches.DLC;
 
 namespace ONI_Together.Patches.Bionics
 {
@@ -106,113 +102,8 @@ namespace ONI_Together.Patches.Bionics
 
 	internal static class BionicSyncGuard
 	{
-		private static int _applyDepth;
-		internal static bool IsApplying => _applyDepth > 0;
-
-		public static void ResetSessionState() => _applyDepth = 0;
-
-		internal static void Run(System.Action action)
+		public static void ResetSessionState()
 		{
-			_applyDepth++;
-			try
-			{
-				action();
-			}
-			finally
-			{
-				_applyDepth--;
-			}
-		}
-	}
-
-	internal static class BionicUpgradeAssignmentSync
-	{
-		internal static bool TryApply(BionicAssignmentData data)
-		{
-			if (data == null || !data.IsWireValid() ||
-			    !NetworkIdentityRegistry.TryGetComponent(data.UpgradeNetId, out BionicUpgradeComponent upgrade) ||
-			    upgrade == null)
-				return false;
-
-			if (!data.HasAssignee)
-			{
-				if (!upgrade.IsAssigned())
-					return true;
-				BionicSyncGuard.Run(upgrade.Unassign);
-				return true;
-			}
-
-			if (!TryResolveAssignee(data.AssigneeNetId, out IAssignableIdentity assignee) ||
-			    !upgrade.CanAssignTo(assignee))
-				return false;
-			if (upgrade.IsAssignedTo(assignee))
-				return true;
-			BionicSyncGuard.Run(() => upgrade.Assign(assignee));
-			return true;
-		}
-
-		internal static void SendRequest(BionicUpgradeComponent upgrade, IAssignableIdentity assignee)
-		{
-			if (!TryBuildData(upgrade, assignee, out BionicAssignmentData data))
-				return;
-			var request = new BionicAssignmentRequestPacket(data);
-			if (MultiplayerSession.IsTransportHost)
-				DeterministicSimulation.ScheduleHostCommand(request);
-			else
-				PacketSender.SendToAllOtherPeers(request);
-		}
-
-		private static bool TryBuildData(
-			BionicUpgradeComponent upgrade,
-			IAssignableIdentity assignee,
-			out BionicAssignmentData data)
-		{
-			data = null;
-			int upgradeNetId = upgrade?.GetNetIdentity()?.NetId ?? 0;
-			bool hasAssignee = assignee != null && !assignee.IsNull();
-			int assigneeNetId = 0;
-			if (upgradeNetId == 0 || (hasAssignee && !TryGetAssigneeNetId(assignee, out assigneeNetId)))
-				return false;
-			data = new BionicAssignmentData
-			{
-				UpgradeNetId = upgradeNetId,
-				HasAssignee = hasAssignee,
-				AssigneeNetId = assigneeNetId
-			};
-			return data.IsWireValid();
-		}
-
-		private static bool TryGetAssigneeNetId(IAssignableIdentity assignee, out int netId)
-		{
-			netId = 0;
-			UnityEngine.GameObject target = assignee is MinionAssignablesProxy proxy
-				? proxy.GetTargetGameObject()
-				: (assignee as KMonoBehaviour)?.gameObject;
-			netId = target?.GetNetIdentity()?.NetId ?? 0;
-			return netId != 0;
-		}
-
-		private static bool TryResolveAssignee(int netId, out IAssignableIdentity assignee)
-		{
-			assignee = null;
-			if (!NetworkIdentityRegistry.TryGet(netId, out var identity) || identity?.gameObject == null)
-				return false;
-
-			MinionIdentity minion = identity.GetComponent<MinionIdentity>();
-			if (minion != null)
-			{
-				MinionAssignablesProxy proxy = minion.GetSoleOwner()?.GetComponent<MinionAssignablesProxy>();
-				assignee = proxy ?? (IAssignableIdentity)minion;
-				return true;
-			}
-
-			StoredMinionIdentity stored = identity.GetComponent<StoredMinionIdentity>();
-			if (stored != null)
-			{
-				assignee = stored;
-				return true;
-			}
-			return false;
 		}
 	}
 
@@ -222,25 +113,13 @@ namespace ONI_Together.Patches.Bionics
 		internal static bool Prefix(
 			BionicUpgradeComponent __instance,
 			IAssignableIdentity new_assignee)
-		{
-			if (BionicSyncGuard.IsApplying || !DeterministicSimulation.ControlsSimulation ||
-			    DeterministicSimulation.IsSimulating)
-				return true;
-			BionicUpgradeAssignmentSync.SendRequest(__instance, new_assignee);
-			return false;
-		}
+			=> DlcUnsupportedLiveSessionGuard.ShouldRunOriginal();
 	}
 
 	[HarmonyPatch(typeof(BionicUpgradeComponent), nameof(BionicUpgradeComponent.Unassign))]
 	internal static class BionicUpgradeUnassignPatch
 	{
 		internal static bool Prefix(BionicUpgradeComponent __instance)
-		{
-			if (BionicSyncGuard.IsApplying || !DeterministicSimulation.ControlsSimulation ||
-			    DeterministicSimulation.IsSimulating)
-				return true;
-			BionicUpgradeAssignmentSync.SendRequest(__instance, null);
-			return false;
-		}
+			=> DlcUnsupportedLiveSessionGuard.ShouldRunOriginal();
 	}
 }

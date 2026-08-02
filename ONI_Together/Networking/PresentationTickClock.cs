@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Networking
 {
@@ -17,7 +18,9 @@ namespace ONI_Together.Networking
 			get
 			{
 				long local = Interlocked.Read(ref _localTick);
-				if (!MultiplayerSession.IsClient)
+				if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+					    out RuntimeSessionStatus status)
+				    || status.Role != MultiplayerRuntimeRole.Client)
 					return local;
 				return AdvanceEstimate(SaturatingAdd(
 					local, Interlocked.Read(ref _hostOffset)));
@@ -27,7 +30,9 @@ namespace ONI_Together.Networking
 		internal static void AdvanceLocalTick()
 		{
 			long local = Interlocked.Increment(ref _localTick);
-			if (MultiplayerSession.IsClient)
+			if (MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				    out RuntimeSessionStatus status)
+			    && status.Role == MultiplayerRuntimeRole.Client)
 				AdvanceEstimate(SaturatingAdd(
 					local, Interlocked.Read(ref _hostOffset)));
 		}

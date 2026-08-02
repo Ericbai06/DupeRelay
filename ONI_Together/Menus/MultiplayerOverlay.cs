@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using ONI_Together.Patches.LoadingOverlayPatch;
 using System;
 using Shared.Profiling;
@@ -60,14 +60,14 @@ namespace ONI_Together.Menus
 			var inst = instance;
 			if (inst == null)
 			{
-				DebugConsole.LogWarning("[MultiplayerOverlay] LoadingOverlayExtensions.GetSingleton() returned null.");
+				ProductionLog.LogWarning("[MultiplayerOverlay] LoadingOverlayExtensions.GetSingleton() returned null.");
 				return;
 			}
 
 			textComponent = inst.GetComponentInChildren<LocText>();
 			if (textComponent == null)
 			{
-				DebugConsole.LogWarning("[MultiplayerOverlay] Could not find LocText in LoadingOverlay.");
+				ProductionLog.LogWarning("[MultiplayerOverlay] Could not find LocText in LoadingOverlay.");
 				return;
 			}
 
@@ -78,7 +78,7 @@ namespace ONI_Together.Menus
 			var scaler = inst.GetComponentInParent<KCanvasScaler>();
 			if (scaler == null)
 			{
-				DebugConsole.LogWarning("[MultiplayerOverlay] KCanvasScaler missing.");
+				ProductionLog.LogWarning("[MultiplayerOverlay] KCanvasScaler missing.");
 				GetScale = () => 1.0f;
 			}
 			else
@@ -89,7 +89,7 @@ namespace ONI_Together.Menus
 			rect = textComponent.gameObject.GetComponent<RectTransform>();
 			if (rect == null)
 			{
-				DebugConsole.LogWarning("[MultiplayerOverlay] RectTransform missing on LocText GameObject.");
+				ProductionLog.LogWarning("[MultiplayerOverlay] RectTransform missing on LocText GameObject.");
 				return;
 			}
 			rect.sizeDelta = new Vector2(Screen.width / GetScale(), 0);

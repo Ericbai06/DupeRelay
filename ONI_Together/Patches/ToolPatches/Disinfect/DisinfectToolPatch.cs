@@ -1,9 +1,9 @@
 ﻿using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Tools.Disinfect;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 
-[HarmonyPatch(typeof(DisinfectTool), "OnDragTool")]
+[HarmonyPatch(typeof(DisinfectTool), "OnDragTool", new[] { typeof(int), typeof(int) })]
 public class DisinfectToolPatch
 {
     [HarmonyPrefix]
@@ -11,13 +11,11 @@ public class DisinfectToolPatch
     {
         using var _ = Profiler.Scope();
 
-        if (!MultiplayerSession.InSession)
-            return true;
-
-        if (DisinfectPacket.ProcessingIncoming)
-            return true;
-
-        PacketSender.SendToAllOtherPeers(new DisinfectPacket { cell = cell, distFromOrigin = distFromOrigin });
-        return false;
+        return ToolProposalSubmission.ShouldRunOriginal(
+            CellRangeToolAction.Disinfect,
+            () => ToolProposalCapture.TryCreatePointToolProposal(
+                CellRangeToolAction.Disinfect, cell, distFromOrigin, 0,
+                DisinfectTool.Instance, out CellRangeToolProposal proposal)
+                    ? proposal : null);
     }
 }

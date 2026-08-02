@@ -1,24 +1,23 @@
 ﻿using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Tools.Harvest;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.ToolPatches.Harvest;
 
-[HarmonyPatch(typeof(HarvestTool), nameof(HarvestTool.OnDragTool))]
+[HarmonyPatch(typeof(HarvestTool), nameof(HarvestTool.OnDragTool),
+    new[] { typeof(int), typeof(int) })]
 public class HarvestToolPatch
 {
     private static bool Prefix(int cell, int distFromOrigin)
     {
         using var _ = Profiler.Scope();
 
-        if (!MultiplayerSession.InSession)
-            return true;
-
-        if (HarvestToolPacket.ProcessingIncoming)
-            return true;
-
-        PacketSender.SendToAllOtherPeers(new HarvestToolPacket { cell = cell, distFromOrigin = distFromOrigin });
-        return false;
+        return ToolProposalSubmission.ShouldRunOriginal(
+            CellRangeToolAction.Harvest,
+            () => ToolProposalCapture.TryCreatePointToolProposal(
+                CellRangeToolAction.Harvest, cell, distFromOrigin, 0,
+                HarvestTool.Instance, out CellRangeToolProposal proposal)
+                    ? proposal : null);
     }
 }

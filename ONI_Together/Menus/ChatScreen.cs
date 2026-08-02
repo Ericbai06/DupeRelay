@@ -1,7 +1,4 @@
-﻿using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.Social;
+﻿using ONI_Together.Networking.Components;
 using System;
 using System.Collections.Generic;
 using Shared.Profiling;
@@ -102,11 +99,11 @@ namespace ONI_Together.UI
 
             inputField = CreateInputField("ChatInput", panel.transform, new Vector2(10, 15), new Vector2(380, 30));
 			inputField.characterLimit = 256;
+			inputField.interactable = false;
             var inputRT = inputField.GetComponent<RectTransform>();
             inputRT.anchorMax = new Vector2(1, 0);
             inputRT.offsetMin = new Vector2(10, 15);
             inputRT.offsetMax = new Vector2(-10, 45);
-            inputField.onEndEdit.AddListener(OnInputSubmitted);
 
             var headerTextGO = new GameObject("HeaderText", typeof(TextMeshProUGUI));
             headerTextGO.transform.SetParent(header.transform, false);
@@ -381,25 +378,6 @@ namespace ONI_Together.UI
 
 			Vector2 mousePos = Input.mousePosition;
 			return RectTransformUtility.RectangleContainsScreenPoint(Instance.panelRectTransform, mousePos, null);
-		}
-
-		private void OnInputSubmitted(string text)
-		{
-			using var _ = Profiler.Scope();
-
-			if (!Input.GetKeyDown(KeyCode.Return)) return;
-
-			if (!string.IsNullOrWhiteSpace(text))
-			{
-				inputField.text = "";
-				var packet = new ChatMessagePacket(text);
-				if (MultiplayerSession.IsTransportHost)
-					packet.PublishHostLocal();
-				else
-					PacketSender.SendToAllOtherPeers(packet);
-			}
-
-			inputField.DeactivateInputField();
 		}
 
         private void CreateResizeHandles(Transform parent, RectTransform target)

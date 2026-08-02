@@ -1,42 +1,50 @@
-﻿using ONI_Together.Networking.Packets.Architecture;
+using System;
 using System.IO;
+using ONI_Together.Networking.Packets.Architecture;
 using Shared.Profiling;
-using UnityEngine;
-using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.Tools.Dig
 {
-    public class DiggablePacket : IPacket, IClientRelayable, IDeterministicGameCommand
+    public class DiggablePacket : IPacket, ICellRangeProposalPacket
     {
-        /// <summary>
-        /// Gets a value indicating whether incoming messages are currently being processed.
-        /// Use in patches to prevent recursion when applying tool changes.
-        /// </summary>
-        public static bool ProcessingIncoming { get; private set; }
-
-        private int             Cell;
-        private int             AnimationDelay;
+        private int Cell;
+        private int AnimationDelay;
         private PrioritySetting Priority;
 
-        public DiggablePacket()
-        {
-        }
+        public int WorldId { get; private set; } = -1;
+        public int CellStart { get; private set; } = -1;
+        public int CellEnd { get; private set; } = -1;
+        internal int TargetCell => Cell;
+        internal int CapturedAnimationDelay => AnimationDelay;
+        internal PrioritySetting CapturedPriority => Priority;
+
+        public DiggablePacket() { }
 
         public DiggablePacket(int cell, int animationDelay)
         {
             using var _ = Profiler.Scope();
-
-            Cell           = cell;
+            Cell = cell;
             AnimationDelay = animationDelay;
+        }
+
+        internal void SetCellRangeTarget(int worldId, int cellStart, int cellEnd)
+        {
+            DragToolPacket.ValidateCellRangeTarget(worldId, cellStart, cellEnd);
+            WorldId = worldId;
+            CellStart = cellStart;
+            CellEnd = cellEnd;
         }
 
         public void Serialize(BinaryWriter writer)
         {
             using var _ = Profiler.Scope();
-
             if (ToolMenu.Instance?.PriorityScreen != null)
                 Priority = ToolMenu.Instance.PriorityScreen.GetLastSelectedPriority();
-
+            ValidatePayloadTarget();
+            DragToolPacket.ValidateCellRangeTarget(WorldId, CellStart, CellEnd);
+            writer.Write(WorldId);
+            writer.Write(CellStart);
+            writer.Write(CellEnd);
             writer.Write(Cell);
             writer.Write(AnimationDelay);
             writer.Write((int)Priority.priority_class);
@@ -46,36 +54,27 @@ namespace ONI_Together.Networking.Packets.Tools.Dig
         public void Deserialize(BinaryReader reader)
         {
             using var _ = Profiler.Scope();
-
-            Cell           = reader.ReadInt32();
+            WorldId = reader.ReadInt32();
+            CellStart = reader.ReadInt32();
+            CellEnd = reader.ReadInt32();
+            DragToolPacket.ValidateCellRangeTarget(WorldId, CellStart, CellEnd);
+            Cell = reader.ReadInt32();
             AnimationDelay = reader.ReadInt32();
-            Priority       = new PrioritySetting((PriorityScreen.PriorityClass)reader.ReadInt32(), reader.ReadInt32());
+            Priority = new PrioritySetting(
+                (PriorityScreen.PriorityClass)reader.ReadInt32(), reader.ReadInt32());
+            ValidatePayloadTarget();
         }
 
         public void OnDispatched()
+            => throw new InvalidOperationException(
+                "DiggablePacket is a decoder-only legacy proposal packet.");
+
+        private void ValidatePayloadTarget()
         {
-            using var _ = Profiler.Scope();
-            if (!PacketHandler.CurrentContext.IsDeterministicCommand)
-                return;
-
-            GameObject game_object = PlaceLocally(Cell, AnimationDelay);
-
-            Prioritizable prioritizable = game_object?.GetComponent<Prioritizable>();
-            prioritizable?.SetMasterPriority(Priority);
-        }
-
-        internal static GameObject PlaceLocally(int cell, int animationDelay)
-        {
-            bool wasProcessingIncoming = ProcessingIncoming;
-            ProcessingIncoming = true;
-            try
-            {
-                return DigTool.PlaceDig(cell, animationDelay);
-            }
-            finally
-            {
-                ProcessingIncoming = wasProcessingIncoming;
-            }
+            if (!DragToolPacket.TryCaptureCellRange(Cell, Cell, out CellRangeProposalTarget target)
+                || !DragToolPacket.HasCellRange(this, target))
+                throw new InvalidDataException(
+                    "Dig payload does not match its cell-range proposal target");
         }
     }
 }

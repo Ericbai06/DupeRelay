@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using System;
 using System.IO;
 using System.Linq;
@@ -25,7 +25,7 @@ namespace ONI_Together.UI.lib
 			sprite.name = spriteId;
 			if (!overrideExisting && instance.SpriteAssets.Any(spritef => spritef != null && spritef.name == spriteId))
 			{
-				DebugConsole.Log("Sprite " + spriteId + " was already existent in the sprite assets");
+				ProductionLog.Log("Sprite " + spriteId + " was already existent in the sprite assets");
 				return null;
 			}
 			if (overrideExisting)
@@ -50,7 +50,7 @@ namespace ONI_Together.UI.lib
 			sprite.name = spriteid;
 			if (!overrideExisting && instance.SpriteAssets.Any(spritef => spritef != null && spritef.name == spriteid))
 			{
-				DebugConsole.Log("Sprite " + spriteid + " was already existent in the sprite assets");
+				ProductionLog.Log("Sprite " + spriteid + " was already existent in the sprite assets");
 				return null;
 			}
 			if (overrideExisting)
@@ -66,20 +66,20 @@ namespace ONI_Together.UI.lib
 
 			if (instance.TextureAssets?.Any(foundsprite => foundsprite != null && foundsprite.name == spriteId) ?? false)
 			{
-				DebugConsole.Log("removed existing TextureAsset: " + spriteId);
+				ProductionLog.Log("removed existing TextureAsset: " + spriteId);
 				instance.TextureAssets.RemoveAll(foundsprite2 => foundsprite2 != null && foundsprite2.name == spriteId);
 			}
 			instance.TextureAssets?.Add(texture);
 			if (Assets.Textures?.Any(foundsprite => foundsprite != null && foundsprite.name == spriteId) ?? false)
 			{
-				DebugConsole.Log("removed existing Texture: " + spriteId);
+				ProductionLog.Log("removed existing Texture: " + spriteId);
 				Assets.Textures?.RemoveAll(foundsprite2 => foundsprite2 != null && foundsprite2.name == spriteId);
 			}
 			Assets.Textures?.Add(texture);
 
 			if (instance.TextureAtlasAssets?.Any(TextureAtlas => TextureAtlas != null && TextureAtlas.texture != null && TextureAtlas.texture.name == spriteId) ?? false)
 			{
-				DebugConsole.Log("replaced Texture Atlas Asset texture: " + spriteId);
+				ProductionLog.Log("replaced Texture Atlas Asset texture: " + spriteId);
 				var atlasInQuestion = instance.TextureAtlasAssets.First(TextureAtlas => TextureAtlas != null && TextureAtlas.texture != null && TextureAtlas.texture.name == spriteId);
 				if (atlasInQuestion != null)
 				{
@@ -102,14 +102,14 @@ namespace ONI_Together.UI.lib
 
 			if (instance.SpriteAssets?.Any(foundsprite => foundsprite != null && foundsprite.name == spriteId) ?? false)
 			{
-				DebugConsole.Log("removed existing SpriteAsset" + spriteId);
+				ProductionLog.Log("removed existing SpriteAsset" + spriteId);
 				instance.SpriteAssets.RemoveAll(foundsprite2 => foundsprite2 != null && foundsprite2.name == spriteId);
 			}
 			instance.SpriteAssets?.Add(sprite);
 
 			if (Assets.Sprites?.ContainsKey(spriteId) ?? false)
 			{
-				DebugConsole.Log("removed existing Sprite" + spriteId);
+				ProductionLog.Log("removed existing Sprite" + spriteId);
 				Assets.Sprites.Remove(spriteId);
 			}
 			if (Assets.TintedSprites?.Any(foundsprite => foundsprite != null && foundsprite.name == spriteId) ?? false)
@@ -147,7 +147,7 @@ namespace ONI_Together.UI.lib
 			}
 			else if (warnIfFailed)
 			{
-				DebugConsole.LogWarning($"Could not load texture at path {path}.");
+				ProductionLog.LogWarning($"Could not load texture at path {path}.");
 			}
 
 			return texture;
@@ -160,7 +160,7 @@ namespace ONI_Together.UI.lib
 			}
 			catch (Exception e)
 			{
-				DebugConsole.LogWarning("Could not read file: " + e);
+				ProductionLog.LogWarning("Could not read file: " + e);
 				return null;
 			}
 		}
@@ -202,7 +202,7 @@ namespace ONI_Together.UI.lib
 
 			if (assetBundle == null)
 			{
-				DebugConsole.LogWarning($"Failed to load AssetBundle from path {path}");
+				ProductionLog.LogWarning($"Failed to load AssetBundle from path {path}");
 				return null;
 			}
 

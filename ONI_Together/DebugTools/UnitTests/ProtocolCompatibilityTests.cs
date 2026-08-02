@@ -15,12 +15,14 @@ namespace ONI_Together.DebugTools.UnitTests
 		private sealed class RecordingSender : TransportPacketSender
 		{
 			internal readonly System.Collections.Generic.List<IPacket> Packets = new();
+			internal readonly System.Collections.Generic.List<PacketSendMode> SendModes = new();
 			public override bool SendPacket(
 				object connection,
 				SerializedPacket packet,
 				PacketSendMode sendMode = PacketSendMode.ReliableImmediate)
 			{
 				Packets.Add(packet.Packet);
+				SendModes.Add(sendMode);
 				return true;
 			}
 		}
@@ -41,13 +43,181 @@ namespace ONI_Together.DebugTools.UnitTests
 		{
 			const int expectedProtocolVersion = 12;
 			return ProtocolCompatibility.CurrentProtocolVersion == expectedProtocolVersion
-			       && ProtocolCompatibility.SupportsVersion(expectedProtocolVersion)
-			       && !ProtocolCompatibility.SupportsVersion(expectedProtocolVersion - 1)
-			       && !ProtocolCompatibility.SupportsVersion(expectedProtocolVersion + 1)
-				? UnitTestResult.Pass("Protocol v12 rejects every non-current wire version")
-				: UnitTestResult.Fail(
+		       && ProtocolCompatibility.SupportsVersion(expectedProtocolVersion)
+		       && !ProtocolCompatibility.SupportsVersion(expectedProtocolVersion - 1)
+		       && !ProtocolCompatibility.SupportsVersion(expectedProtocolVersion + 1)
+			? UnitTestResult.Pass("Protocol v12 rejects every non-current wire version")
+			: UnitTestResult.Fail(
 					$"Expected current v12-only protocol, got {ProtocolCompatibility.CurrentProtocolVersion}");
 		}
+
+		[UnitTest(
+			name: "Protocol metadata: every production field is an exact gate",
+			category: "Networking")]
+		public static UnitTestResult EveryProductionMetadataFieldIsExact()
+		{
+			ProtocolCompatibility.MetadataSnapshot local = TestMetadata();
+			if (!ProtocolCompatibility.TryValidateMetadata(
+				    local, local, localIsHost: true, out string exactReason))
+				return UnitTestResult.Fail(
+					"Byte-identical production metadata was rejected: " + exactReason);
+
+			foreach (var mismatch in MetadataMismatches())
+			{
+				if (ProtocolCompatibility.TryValidateMetadata(
+					    local, mismatch.Remote, localIsHost: true, out string reason))
+					return UnitTestResult.Fail(
+						$"{mismatch.Field} mismatch was accepted");
+				if (!string.Equals(
+					    reason, mismatch.ExpectedReason, StringComparison.Ordinal))
+					return UnitTestResult.Fail(
+						$"{mismatch.Field} did not produce its field-level reason: {reason}");
+			}
+
+			return UnitTestResult.Pass(
+				"Protocol, packet registry, mod version, game build, DLL, and DLC metadata are exact gates");
+		}
+
+		[UnitTest(
+			name: "Protocol metadata: host and client enforce one bidirectional contract",
+			category: "Networking")]
+		public static UnitTestResult HostAndClientShareMetadataContract()
+		{
+			ProtocolCompatibility.MetadataSnapshot host = TestMetadata();
+			if (!ProtocolCompatibility.TryValidateMetadata(
+				    host, host, localIsHost: true, out _)
+			    || !ProtocolCompatibility.TryValidateMetadata(
+				    host, host, localIsHost: false, out _))
+				return UnitTestResult.Fail(
+					"Exact metadata was not accepted in both handshake directions");
+
+			foreach (var mismatch in MetadataMismatches())
+			{
+				bool hostAccepted = ProtocolCompatibility.TryValidateMetadata(
+					host,
+					mismatch.Remote,
+					localIsHost: true,
+					out string hostReason);
+				bool clientAccepted = ProtocolCompatibility.TryValidateMetadata(
+					mismatch.Remote,
+					host,
+					localIsHost: false,
+					out string clientReason);
+				if (hostAccepted || clientAccepted
+				    || !string.Equals(
+					    hostReason, clientReason, StringComparison.Ordinal)
+				    || !string.Equals(
+					    hostReason,
+					    mismatch.ExpectedReason,
+					    StringComparison.Ordinal))
+					return UnitTestResult.Fail(
+						$"{mismatch.Field} differs by handshake direction: "
+						+ $"host='{hostReason}', client='{clientReason}'");
+			}
+
+			return UnitTestResult.Pass(
+				"Host admission and client host-validation reject every field with the same host/peer reason");
+		}
+
+		[UnitTest(
+			name: "Protocol rejection response: empty metadata preserves host reason",
+			category: "Networking")]
+		public static UnitTestResult RejectionMetadataCannotMaskProtocolRejection()
+		{
+			const string rejectionReason =
+				"Host rejected this client before compatibility admission.";
+			var rejection = new GameStateRequestPacket
+			{
+				ProtocolVersion = 0,
+				PacketRegistryFingerprint = 0,
+				ModVersion = string.Empty,
+				GameBuild = 0,
+				ModBuildFingerprint = string.Empty,
+				ProtocolAccepted = false,
+				ProtocolFailureReason = rejectionReason,
+			};
+			using var stream = new MemoryStream();
+			using (var writer = new BinaryWriter(
+				       stream, System.Text.Encoding.UTF8, true))
+				rejection.Serialize(writer);
+			stream.Position = 0;
+			var decoded = new GameStateRequestPacket();
+			using (var reader = new BinaryReader(
+				       stream, System.Text.Encoding.UTF8, true))
+				decoded.Deserialize(reader);
+
+			bool accepted = GameClient.TryValidateHostProtocol(
+				decoded, out _, out string message);
+			return decoded.HasProtocolMetadata
+			       && !accepted
+			       && string.Equals(
+				       message, rejectionReason, StringComparison.Ordinal)
+				? UnitTestResult.Pass(
+					"ProtocolAccepted=false wins before empty or zero compatibility fields")
+				: UnitTestResult.Fail(
+					"Empty rejection metadata replaced or bypassed the host rejection reason");
+		}
+
+		private static ProtocolCompatibility.MetadataSnapshot TestMetadata(
+			int protocolVersion = 12,
+			int packetRegistryFingerprint = 8675309,
+			string modVersion = "1.10.0",
+			int gameBuild = 744825,
+			string modBuildFingerprint = null,
+			string[] activeDlcIds = null)
+			=> new(
+				protocolVersion,
+				packetRegistryFingerprint,
+				modVersion,
+				gameBuild,
+				modBuildFingerprint ?? new string('a', 64),
+				activeDlcIds ?? new[] { "EXPANSION1_ID" });
+
+		private static (
+			string Field,
+			ProtocolCompatibility.MetadataSnapshot Remote,
+			string ExpectedReason)[] MetadataMismatches()
+			=>
+			[
+				(
+					"protocol version",
+					TestMetadata(protocolVersion: 13),
+					string.Format(
+						STRINGS.UI.PROTOCOL.PROTOCOL_MISMATCH, 12, 13)),
+				(
+					"packet registry fingerprint",
+					TestMetadata(packetRegistryFingerprint: 8675310),
+					string.Format(
+						STRINGS.UI.PROTOCOL.PACKET_REGISTRY_MISMATCH,
+						8675309,
+						8675310)),
+				(
+					"mod version",
+					TestMetadata(modVersion: "1.10.1"),
+					string.Format(
+						STRINGS.UI.PROTOCOL.MOD_VERSION_MISMATCH,
+						"1.10.0",
+						"1.10.1")),
+				(
+					"game build",
+					TestMetadata(gameBuild: 744826),
+					string.Format(
+						STRINGS.UI.PROTOCOL.GAME_BUILD_MISMATCH,
+						744825,
+						744826)),
+				(
+					"mod DLL fingerprint",
+					TestMetadata(
+						modBuildFingerprint: new string('b', 64)),
+					STRINGS.UI.PROTOCOL.MOD_BUILD_MISMATCH),
+				(
+					"active DLC IDs",
+					TestMetadata(activeDlcIds: new[] { "DLC2_ID" }),
+					string.Format(
+						STRINGS.UI.PROTOCOL.DLC_MISMATCH,
+						"EXPANSION1_ID",
+						"DLC2_ID")),
+			];
 
 		[UnitTest(name: "Protocol rejection ACK: sender and generation are bound", category: "Networking")]
 		public static UnitTestResult ProtocolRejectionAckBindsConnectionGeneration()
@@ -62,17 +232,33 @@ namespace ONI_Together.DebugTools.UnitTests
 				long generation = player.BeginConnection(connection);
 				MultiplayerSession.ConnectedPlayers.Add(42, player);
 				var expected = new ProtocolRejectionKey(42, connection, generation);
-				var valid = new DispatchContext(42, false, generation);
-				var stale = new DispatchContext(42, false, generation - 1);
+				DispatchContext valid = DispatchContext.FromRiptide(
+					senderId: 42,
+					senderIsHost: false,
+					connectionGeneration: generation,
+					sessionEpoch: 0);
 				bool acceptsCurrent = ProtocolRejectionBarrier.IsValidAck(
 					expected, ProtocolCompatibility.CurrentProtocolVersion, valid);
-				bool rejectsStale = !ProtocolRejectionBarrier.IsValidAck(
+				long replacementGeneration = player.BeginConnection(new object());
+				DispatchContext stale = DispatchContext.FromRiptide(
+					senderId: 42,
+					senderIsHost: false,
+					connectionGeneration: generation,
+					sessionEpoch: 0);
+				DispatchContext replacement = DispatchContext.FromRiptide(
+					senderId: 42,
+					senderIsHost: false,
+					connectionGeneration: replacementGeneration,
+					sessionEpoch: 0);
+				bool rejectsExactOldConnection = !ProtocolRejectionBarrier.IsValidAck(
 					expected, ProtocolCompatibility.CurrentProtocolVersion, stale);
-				player.BeginConnection(new object());
-				bool rejectsReconnect = !ProtocolRejectionBarrier.IsValidAck(
-					expected, ProtocolCompatibility.CurrentProtocolVersion, valid);
-				return acceptsCurrent && rejectsStale && rejectsReconnect
-					? UnitTestResult.Pass("Protocol rejection ACK is bound to connection identity and generation")
+				bool rejectsReplacementConnection = !ProtocolRejectionBarrier.IsValidAck(
+					expected, ProtocolCompatibility.CurrentProtocolVersion, replacement);
+				return acceptsCurrent
+				       && rejectsExactOldConnection
+				       && rejectsReplacementConnection
+					? UnitTestResult.Pass(
+						"Protocol rejection ACK is bound to the exact Riptide connection identity and generation")
 					: UnitTestResult.Fail("Protocol rejection ACK accepted stale connection state");
 			}
 			finally
@@ -139,18 +325,95 @@ namespace ONI_Together.DebugTools.UnitTests
 				var player = new MultiplayerPlayer(42);
 				player.BeginConnection(new object());
 				MultiplayerSession.ConnectedPlayers.Add(42, player);
+				DispatchContext currentRiptide = DispatchContext.FromRiptide(
+					senderId: 42,
+					senderIsHost: false,
+					connectionGeneration: player.ConnectionGeneration,
+					sessionEpoch: 0);
 				bool rejected = PacketHandler.TryHandleIncoming(
 					LegacyRequestBytes(42),
-					new DispatchContext(42, false, player.ConnectionGeneration));
+					currentRiptide);
 				bool acked = PacketHandler.TryHandleIncoming(
 					PacketSender.SerializePacketForSending(
 						ProtocolRejectedAckPacket.Create(ProtocolCompatibility.CurrentProtocolVersion)),
-					new DispatchContext(42, false, player.ConnectionGeneration));
+					currentRiptide);
 				return rejected && acked && sender.Packets.Count == 1
 				       && sender.Packets[0] is GameStateRequestPacket response
+				       && sender.SendModes.Count == 1
+				       && sender.SendModes[0] == PacketSendMode.ReliableImmediate
 				       && !response.ProtocolAccepted && server.KickCount == 1
 					? UnitTestResult.Pass("Legacy request received reliable reason before explicit ACK disconnect")
 					: UnitTestResult.Fail("Missing metadata bypassed the reliable rejection barrier");
+			}
+			finally
+			{
+				ProtocolRejectionBarrier.Reset();
+				NetworkConfig.TransportPacketSender = originalSender;
+				NetworkConfig.TransportServer = originalServer;
+				MultiplayerSession.SetTransportHost(originalHost);
+				MultiplayerSession.InSession = originalSession;
+				MultiplayerSession.HostUserID = originalHostId;
+				MultiplayerSession.ConnectedPlayers.Clear();
+				foreach (var pair in original)
+					MultiplayerSession.ConnectedPlayers.Add(pair.Key, pair.Value);
+			}
+		}
+
+		[UnitTest(
+			name: "Unknown transport reliable request fails before metadata admission",
+			category: "Networking")]
+		public static UnitTestResult UnknownTransportRequestFailsBeforeMetadataAdmission()
+		{
+			TransportPacketSender originalSender = NetworkConfig.TransportPacketSender;
+			TransportServer originalServer = NetworkConfig.TransportServer;
+			bool originalHost = MultiplayerSession.IsTransportHost;
+			bool originalSession = MultiplayerSession.InSession;
+			ulong originalHostId = MultiplayerSession.HostUserID;
+			var original = new System.Collections.Generic.Dictionary<ulong, MultiplayerPlayer>(
+				MultiplayerSession.ConnectedPlayers);
+			var sender = new RecordingSender();
+			var server = new RecordingServer();
+			try
+			{
+				ProtocolRejectionBarrier.Reset();
+				NetworkConfig.TransportPacketSender = sender;
+				NetworkConfig.TransportServer = server;
+				MultiplayerSession.SetTransportHost(true);
+				MultiplayerSession.InSession = true;
+				MultiplayerSession.HostUserID = 1;
+				MultiplayerSession.ConnectedPlayers.Clear();
+				var player = new MultiplayerPlayer(42)
+				{
+					ProtocolVerified = false,
+				};
+				player.BeginConnection(new object());
+				MultiplayerSession.ConnectedPlayers.Add(42, player);
+
+				bool rejectedBeforeAdmission = !PacketHandler.TryHandleIncoming(
+					LegacyRequestBytes(42),
+					new DispatchContext(
+						senderId: 42,
+						senderIsHost: false,
+						connectionGeneration: player.ConnectionGeneration));
+				bool staleAckRejected = !PacketHandler.TryHandleIncoming(
+					PacketSender.SerializePacketForSending(
+						ProtocolRejectedAckPacket.Create(ProtocolCompatibility.CurrentProtocolVersion)),
+					DispatchContext.FromRiptide(
+						senderId: 42,
+						senderIsHost: false,
+						connectionGeneration: player.ConnectionGeneration,
+						sessionEpoch: 0));
+				bool noAdmissionMutation = sender.Packets.Count == 0
+					&& sender.SendModes.Count == 0
+					&& server.KickCount == 0
+					&& !player.ProtocolVerified;
+				return rejectedBeforeAdmission
+				       && staleAckRejected
+				       && noAdmissionMutation
+					? UnitTestResult.Pass(
+						"Unknown transport request is rejected before metadata, rejection response, or ACK state")
+					: UnitTestResult.Fail(
+						"Unknown transport request reached metadata admission or created a reliable rejection barrier");
 			}
 			finally
 			{

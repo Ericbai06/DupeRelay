@@ -1,4 +1,5 @@
-using ONI_Together.Networking.Components;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Patches.Social;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -362,16 +363,18 @@ namespace ONI_Together.Networking.Packets.Social
 			telepad = null;
 			if (_current == null
 			    || !IsCurrentImmigration(_current.Generation)
-			    || !NetworkIdentityRegistry.TryGetComponent(
-				    _current.TelepadNetId, out Telepad resolved)
+			    || _current.Telepad == null
+			    || !SocialProposalSubmission.TryCapture(
+				    _current.Telepad.gameObject,
+				    CommandScope.Building,
+				    out SyncTargetId target)
+			    || target.NetId != _current.TelepadNetId
 			    || _current.Immigration != null
 			    && !ReferenceEquals(Immigration.Instance, _current.Immigration)
-			    || _current.Telepad != null
-			    && !ReferenceEquals(resolved, _current.Telepad))
+			    || _current.Telepad.IsNullOrDestroyed())
 				return false;
 			_current.Immigration = Immigration.Instance;
-			_current.Telepad = resolved;
-			telepad = resolved;
+			telepad = _current.Telepad;
 			return true;
 		}
 

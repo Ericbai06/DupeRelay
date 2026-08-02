@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETStandard,Version=v2.1": {
+      "ILRepack.Lib.MSBuild.Task": {
+        "type": "Direct",
+        "requested": "[2.0.46, )",
+        "resolved": "2.0.46",
+        "contentHash": "g5a/rQndAn0OczzunFutw3nCzQcfq96i7SYRKV11sc0LO+KN0MDbDHo2znLBK5ZC7duaD1RC62OwlhFlnkPQuQ=="
+      },
+      "PLib": {
+        "type": "Direct",
+        "requested": "[4.22.0, )",
+        "resolved": "4.22.0",
+        "contentHash": "dZw90+A4G+KfshAAssqMdZ1bMpsJMrXVovAbaFw96hxmCB3usrAwfS8yd0Wr5HHcZ7omhdPTchEN62E6d2PrzA==",
+        "dependencies": {
+          "Lib.Harmony.Ref": "2.4.2"
+        }
+      },
+      "RiptideNetworking.Riptide": {
+        "type": "Direct",
+        "requested": "[2.2.1, )",
+        "resolved": "2.2.1",
+        "contentHash": "hTswUBlFzxxmX5BjX3rlSr2pcCmsFfR7Q9iTZThdwnT1ZysVUjLJzpklHvXnGpkr3qypqv7JecYyFeXQ2U/LuQ=="
+      },
+      "Lib.Harmony.Ref": {
+        "type": "Transitive",
+        "resolved": "2.4.2",
+        "contentHash": "pK6Z6WlR6OyynJqj50SspAV3qSU4pAiFluoryxE6ad63r2BD8LHKmH40aZz+0Ve+gyyQxSXTkxBnaXs9JvTkIw==",
+        "dependencies": {
+          "System.Reflection.Emit": "4.7.0"
+        }
+      },
+      "System.Reflection.Emit": {
+        "type": "Transitive",
+        "resolved": "4.7.0",
+        "contentHash": "VR4kk8XLKebQ4MZuKuIni/7oh+QGFmZW3qORd1GvBq/8026OpW501SzT/oypwiQl4TvT8ErnReh/NzY9u+C6wQ=="
+      },
+      "shared": {
+        "type": "Project"
+      }
+    }
+  }
+}

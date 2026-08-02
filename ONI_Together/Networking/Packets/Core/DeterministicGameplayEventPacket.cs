@@ -35,7 +35,7 @@ namespace ONI_Together.Networking.Packets.Core
 	}
 
 	public sealed class DeterministicGameplayEventPacket :
-		IPacket, IDeterministicGameCommand
+		IPacket
 	{
 		internal DeterministicGameplayEventKind Kind { get; private set; }
 		internal int TargetNetId { get; private set; }
@@ -63,58 +63,16 @@ namespace ONI_Together.Networking.Packets.Core
 
 		public void OnDispatched()
 		{
-			if (!DeterministicSimulation.IsSimulating)
-				return;
-			switch (Kind)
-			{
-				case DeterministicGameplayEventKind.AutoRocket:
-					RunAutoRocket();
-					break;
-				case DeterministicGameplayEventKind.WarpDuplicant:
-					RunWarp();
-					break;
-				case DeterministicGameplayEventKind.LargeImpactorRevealCompleted:
-					RunSequenceCompleted();
-					break;
-				case DeterministicGameplayEventKind.Unlock:
-					Game.Instance.unlocks.Unlock(Text);
-					break;
-				case DeterministicGameplayEventKind.GravitasBathroomPopupCompleted:
-					RunGravitasBathroomPopup();
-					break;
-				case DeterministicGameplayEventKind.MinnowPopupCompleted:
-					RunMinnowPopup();
-					break;
-				case DeterministicGameplayEventKind.FocusTargetCompleted:
-					RunFocusTargetCompleted();
-					break;
-				case DeterministicGameplayEventKind.MinnowDiscover:
-				case DeterministicGameplayEventKind.MinnowToggleDelivery:
-					RunMinnowInteraction();
-					break;
-				case DeterministicGameplayEventKind.FocusTargetStarted:
-					RunFocusTargetStarted();
-					break;
-				default:
-					RunSequence();
-					break;
-			}
+			throw new InvalidOperationException(
+				"Legacy deterministic gameplay events cannot execute; use a registered typed proposal or host-native observation.");
 		}
 
 		internal static bool Submit(
 			DeterministicGameplayEventKind kind, GameObject target = null,
 			string text = null)
 		{
-			int netId = target == null ? 0 : RequireNetId(target);
-			var packet = new DeterministicGameplayEventPacket
-			{
-				Kind = kind,
-				TargetNetId = netId,
-				Text = text ?? string.Empty,
-			};
-			if (MultiplayerSession.IsTransportHost)
-				return DeterministicSimulation.ScheduleHostCommand(packet);
-			return PacketSender.SendToHost(packet, PacketSendMode.ReliableImmediate);
+			throw new InvalidOperationException(
+				$"Gameplay event '{kind}' has no registered typed proposal or host-native observation.");
 		}
 
 		private void RunAutoRocket()

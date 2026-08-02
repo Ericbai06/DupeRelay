@@ -1,60 +1,40 @@
-﻿using ONI_Together.DebugTools;
+using System.IO;
+using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
 using ONI_Together.Misc;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Patches.World.Buildings;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using Shared.Interfaces.Networking;
 using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.World.Buildings
 {
-	internal class UserNameableChangePacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	internal sealed class UserNameableChangePacket : IPacket
 	{
-		public int NetId;
-		public string NewName;
-
-		public UserNameableChangePacket() { }
-		public UserNameableChangePacket(int netId, string newName)
-		{
-			using var _ = Profiler.Scope();
-
-			NetId = netId;
-			NewName = newName;
-		}
+		public SyncTargetId TargetReference;
+		public SyncTargetId ProposalTarget => TargetReference;
+		public string NewName = string.Empty;
 
 		public void Deserialize(BinaryReader reader)
 		{
 			using var _ = Profiler.Scope();
-
-			NetId = reader.ReadInt32();
+			TargetReference = WorldLifecycleTargets.Deserialize(reader);
 			NewName = reader.ReadString();
+			if (NewName == null)
+				throw new InvalidDataException("Invalid user-nameable name");
 		}
+
 		public void Serialize(BinaryWriter writer)
 		{
 			using var _ = Profiler.Scope();
-
-			writer.Write(NetId);
+			if (NewName == null || TargetReference?.Scope != CommandScope.Entity)
+				throw new InvalidDataException("Invalid user-nameable command");
+			WorldLifecycleTargets.Serialize(writer, TargetReference);
 			writer.Write(NewName);
 		}
 
 		public void OnDispatched()
-		{
-			using var _ = Profiler.Scope();
-
-			if (!PacketHandler.CurrentContext.IsDeterministicCommand)
-				return;
-			if (!NetworkIdentityRegistry.TryGetComponent<UserNameable>(NetId, out var nameable))
-			{
-				DebugConsole.LogWarning("Could not find UserNameable with net id " + NetId);
-				return;
-			}
-			UserNameablePatch.ApplyPacketName(nameable, NewName);
-			Utils.RefreshIfSelected(nameable);
-		}
+			=> throw new InvalidDataException(
+				"User-name packet is named legacy proposal ingress only.");
 	}
 }

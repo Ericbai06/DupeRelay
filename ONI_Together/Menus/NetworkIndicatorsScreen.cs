@@ -1,15 +1,8 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
 using ONI_Together.Misc;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Transport.Steam;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using Shared.Profiling;
-using Steamworks;
-using SteamClient = ONI_Together.Networking.Transport.Steam.SteamworksClient;
 using UnityEngine;
 
 namespace ONI_Together.Menus
@@ -116,21 +109,32 @@ namespace ONI_Together.Menus
         {
             using var _ = Profiler.Scope();
 
-            if (!MultiplayerSession.InSession)
-                return;
-
             if (indicators == null)
                 return;
+            if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+                    out RuntimeSessionStatus status)
+                || !status.IsLive)
+            {
+                HideIndicators();
+                return;
+            }
+            NetworkState state = NetworkState.GOOD;
+            jitterState = state;
+            latencyState = state;
+            packetlossState = state;
+            serverPerformanceState = state;
+            UpdateIndicatorIconState(state, networkJitter_DEGRADED, networkJitter_BAD);
+            UpdateIndicatorIconState(state, latency_DEGRADED, latency_BAD);
+            UpdateIndicatorIconState(state, packetloss_DEGRADED, packetloss_BAD);
+            UpdateIndicatorIconState(state, serverPerformance_DEGRADED, serverPerformance_BAD);
+        }
 
-            jitterState = GetJitterState();
-            latencyState = GetLatencyState();
-            packetlossState = GetPacketlossState();
-            serverPerformanceState = GetServerPerformanceState();
-
-            UpdateIndicatorIconState(jitterState, networkJitter_DEGRADED, networkJitter_BAD);
-            UpdateIndicatorIconState(latencyState, latency_DEGRADED, latency_BAD);
-            UpdateIndicatorIconState(packetlossState, packetloss_DEGRADED, packetloss_BAD);
-            UpdateIndicatorIconState(serverPerformanceState, serverPerformance_DEGRADED, serverPerformance_BAD);
+        private static void HideIndicators()
+        {
+            UpdateIndicatorIconState(NetworkState.GOOD, networkJitter_DEGRADED, networkJitter_BAD);
+            UpdateIndicatorIconState(NetworkState.GOOD, latency_DEGRADED, latency_BAD);
+            UpdateIndicatorIconState(NetworkState.GOOD, packetloss_DEGRADED, packetloss_BAD);
+            UpdateIndicatorIconState(NetworkState.GOOD, serverPerformance_DEGRADED, serverPerformance_BAD);
         }
 
         private static void UpdateIndicatorIconState(NetworkState state, GameObject okObject, GameObject badObject)
@@ -162,52 +166,28 @@ namespace ONI_Together.Menus
         {
             using var _ = Profiler.Scope();
 
-            if (!MultiplayerSession.InSession)
-                return NetworkState.GOOD;
-
-            if (MultiplayerSession.IsTransportHost)
-                return NetworkState.GOOD;
-
-            return NetworkConfig.TransportClient.GetJitterState();
+            return NetworkState.GOOD;
         }
 
         public static NetworkState GetLatencyState()
         {
             using var _ = Profiler.Scope();
 
-            if (!MultiplayerSession.InSession)
-                return NetworkState.GOOD;
-
-            if (MultiplayerSession.IsTransportHost)
-                return NetworkState.GOOD;
-
-            return NetworkConfig.TransportClient.GetLatencyState();
+            return NetworkState.GOOD;
         }
 
         public static NetworkState GetPacketlossState()
         {
             using var _ = Profiler.Scope();
 
-            if (!MultiplayerSession.InSession)
-                return NetworkState.GOOD;
-
-            if (MultiplayerSession.IsTransportHost)
-                return NetworkState.GOOD;
-
-            return NetworkConfig.TransportClient.GetPacketlossState();
+            return NetworkState.GOOD;
         }
 
         public static NetworkState GetServerPerformanceState()
         {
             using var _ = Profiler.Scope();
 
-            if (!MultiplayerSession.InSession)
-                return NetworkState.GOOD;
-
-            if (MultiplayerSession.IsTransportHost)
-                return NetworkState.GOOD;
-
-            return NetworkConfig.TransportClient.GetServerPerformanceState();
+            return NetworkState.GOOD;
         }
 
     }

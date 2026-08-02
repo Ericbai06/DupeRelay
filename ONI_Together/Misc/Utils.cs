@@ -1,8 +1,7 @@
 ﻿using KSerialization;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using ONI_Together.Menus;
 using ONI_Together.Misc.World;
-using ONI_Together.Networking;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -25,27 +24,40 @@ namespace ONI_Together.Misc
 		public static int MaxSteamNetworkingSocketsMessageSizeSend = 512 * 1024;
 
 		/// <summary>
-		/// Force quites the game without the Klei metrics that can cause crashes
+		/// Returns a loaded world to the frontend through ONI's normal shutdown
+		/// lifecycle. Directly clearing Grid or loading the frontend scene can leave
+		/// world LateUpdate callbacks running against unloaded native simulation data.
 		/// </summary>
-		public static void ForceQuitGame()
+		public static void RequestReturnToFrontend()
 		{
 			using var _ = Profiler.Scope();
 
-            Game.Instance.SetIsLoading();
-            Grid.CellCount = 0;
-            Sim.Shutdown();
-        }
+			if (IsInMenu())
+				return;
+			if (!IsInGame())
+			{
+				ProductionLog.LogWarning(
+					"Frontend transition ignored while a scene transition is already in progress.");
+				return;
+			}
+
+			PauseScreen pauseScreen = PauseScreen.Instance;
+			if (pauseScreen != null)
+				pauseScreen.OnQuitConfirm(saveFirst: false);
+			else
+				LoadingOverlay.Load(PauseScreen.TriggerQuitGame);
+		}
 		public static void LogHierarchy(Transform root, string prefix = "")
 		{
 			using var _ = Profiler.Scope();
 
 			if (root == null)
 			{
-				DebugConsole.LogWarning("LogHierarchy called with null root.");
+				ProductionLog.LogWarning("LogHierarchy called with null root.");
 				return;
 			}
 
-			DebugConsole.Log($"{prefix}{root.name}");
+			ProductionLog.Log($"{prefix}{root.name}");
 
 			foreach (Transform child in root)
 			{
@@ -84,7 +96,7 @@ namespace ONI_Together.Misc
 
 			if (prefab.GetComponent<T>() == null)
 			{
-				DebugConsole.Log($"Added {typeof(T).Name} to {prefab.name}");
+				ProductionLog.Log($"Added {typeof(T).Name} to {prefab.name}");
 				prefab.AddOrGet<T>();
 			}
 		}
@@ -98,7 +110,7 @@ namespace ONI_Together.Misc
 				if (!typeof(KMonoBehaviour).IsAssignableFrom(type)) continue;
 				if (prefab.GetComponent(type) != null) continue;
 
-				DebugConsole.Log($"Added {type.Name} to {prefab.name}");
+				ProductionLog.Log($"Added {type.Name} to {prefab.name}");
 				prefab.AddComponent(type);
 			}
 		}
@@ -109,16 +121,16 @@ namespace ONI_Together.Misc
 			using var _ = Profiler.Scope();
 
 			var fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
-			DebugConsole.Log($"Found {fonts.Length} TMP_FontAsset(s):");
+			ProductionLog.Log($"Found {fonts.Length} TMP_FontAsset(s):");
 
 			foreach (var font in fonts)
 			{
-				DebugConsole.Log($" - {font.name} (path: {font.name}, instance ID: {font.GetInstanceID()})");
+				ProductionLog.Log($" - {font.name} (path: {font.name}, instance ID: {font.GetInstanceID()})");
 			}
 
 			if (fonts.Length == 0)
 			{
-				DebugConsole.Log("No TMP_FontAsset found in memory.");
+				ProductionLog.Log("No TMP_FontAsset found in memory.");
 			}
 		}
 
@@ -142,18 +154,68 @@ namespace ONI_Together.Misc
 			hex = hex.Replace("#", string.Empty);
 			return "<color=#" + hex + ">" + text + "</color>";
 		}
-		public static List<ChunkData> CollectChunks(int startX, int startY, int chunkSize, int numChunksX, int numChunksY)
+		internal readonly struct ChunkBounds
+		{
+			internal readonly int X;
+			internal readonly int Y;
+			internal readonly int Width;
+			internal readonly int Height;
+
+			internal ChunkBounds(int x, int y, int width, int height)
+			{
+				X = x;
+				Y = y;
+				Width = width;
+				Height = height;
+			}
+		}
+
+		internal static IReadOnlyList<ChunkBounds> BuildChunkLayout(
+			int startX, int startY, int chunkSize, int width, int height)
+		{
+			if (startX < 0 || startY < 0 || chunkSize <= 0
+			    || width <= 0 || height <= 0
+			    || (long)startX + width > int.MaxValue
+			    || (long)startY + height > int.MaxValue)
+				throw new ArgumentOutOfRangeException(
+					nameof(width),
+					$"Invalid chunk region origin=({startX},{startY}),"
+					+ $"size={width}x{height},chunkSize={chunkSize}.");
+
+			long chunksX = ((long)width + chunkSize - 1) / chunkSize;
+			long chunksY = ((long)height + chunkSize - 1) / chunkSize;
+			long chunkCount = chunksX * chunksY;
+			if (chunkCount > int.MaxValue)
+				throw new ArgumentOutOfRangeException(
+					nameof(width),
+					$"Chunk layout contains {chunkCount} chunks, above {int.MaxValue}.");
+			var bounds = new List<ChunkBounds>((int)chunkCount);
+			for (int xOffset = 0; xOffset < width; xOffset += chunkSize)
+				for (int yOffset = 0; yOffset < height; yOffset += chunkSize)
+					bounds.Add(new ChunkBounds(
+						startX + xOffset,
+						startY + yOffset,
+						Math.Min(chunkSize, width - xOffset),
+						Math.Min(chunkSize, height - yOffset)));
+			return bounds;
+		}
+
+		public static List<ChunkData> CollectChunks(
+			int startX, int startY, int chunkSize, int width, int height)
 		{
 			using var _ = Profiler.Scope();
 
-			var chunks = new List<ChunkData>();
-			for (int cx = 0; cx < numChunksX; cx++)
-				for (int cy = 0; cy < numChunksY; cy++)
-				{
-					int x0 = startX + cx * chunkSize;
-					int y0 = startY + cy * chunkSize;
-					chunks.Add(CreateChunk(x0, y0, chunkSize, chunkSize));
-				}
+			IReadOnlyList<ChunkBounds> layout =
+				BuildChunkLayout(startX, startY, chunkSize, width, height);
+			if ((long)startX + width > Grid.WidthInCells
+			    || (long)startY + height > Grid.HeightInCells)
+				throw new InvalidOperationException(
+					$"Chunk region origin=({startX},{startY}),size={width}x{height} "
+					+ $"exceeds live grid {Grid.WidthInCells}x{Grid.HeightInCells}.");
+			var chunks = new List<ChunkData>(layout.Count);
+			foreach (ChunkBounds bounds in layout)
+				chunks.Add(CreateChunk(
+					bounds.X, bounds.Y, bounds.Width, bounds.Height));
 			return chunks;
 		}
 			public static void RefreshIfSelected(MonoBehaviour behavior)
@@ -194,7 +256,12 @@ namespace ONI_Together.Misc
 					int idx = i + j * width;
 					int cell = Grid.XYToCell(x, y);
 
-					if (!Grid.IsValidCell(cell)) continue;
+					if (!Grid.IsValidCell(cell))
+						throw new InvalidOperationException(
+							$"Chunk capture encountered invalid live-grid cell: "
+							+ $"origin=({x0},{y0}),size={width}x{height},"
+							+ $"position=({x},{y}),cell={cell},grid="
+							+ $"{Grid.WidthInCells}x{Grid.HeightInCells}.");
 
 					chunk.Tiles[idx] = Grid.ElementIdx[cell];
 					chunk.Temperatures[idx] = Grid.Temperature[cell];
@@ -339,17 +406,6 @@ namespace ONI_Together.Misc
             }
         }
 
-        public static string GetLocalPlayerName()
-        {
-	        using var _ = Profiler.Scope();
-
-            if (SteamManager.Initialized)
-            {
-                return Steamworks.SteamFriends.GetPersonaName();
-            }
-            return $"Player {NetworkConfig.GetLocalID()}";
-        }
-
         public static ulong NilUlong()
         {
 	        using var _ = Profiler.Scope();
@@ -406,19 +462,6 @@ namespace ONI_Together.Misc
             }
         }
 
-        public static void PauseSimOnPlayerLeft()
-        {
-	        if (!MultiplayerSession.IsTransportHost) return;
-	        if (!Configuration.Instance.PauseSimOnPlayerDisconnect) return;
-
-	        var speedControl = SpeedControlScreen.Instance;
-	        if (speedControl != null && !speedControl.IsPaused
-	            && Networking.Determinism.DeterministicSimulation.ScheduleHostCommand(
-		            new Networking.Packets.World.SpeedChangePacket(
-			            Networking.Packets.World.SpeedChangePacket.SpeedState.Paused)))
-		        ReadyManager.MarkAutomaticPauseOwnership();
-        }
-
         #region SaveLoadRoot Extensions
         private static readonly FieldInfo optionalComponentListField =
 				typeof(SaveLoadRoot).GetField("m_optionalComponentTypeNames", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -438,7 +481,7 @@ namespace ONI_Together.Misc
 			}
 			else
 			{
-				DebugConsole.LogWarning("Could not access m_optionalComponentTypeNames via reflection.");
+				ProductionLog.LogWarning("Could not access m_optionalComponentTypeNames via reflection.");
 			}
 		}
 		#endregion

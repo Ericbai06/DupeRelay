@@ -1,37 +1,38 @@
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.DLC.Common;
 using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.DLC.SpacedOut
 {
-	public sealed class CryoTankActivationRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class CryoTankActivationRequestPacket : IPacket, IClientRelayable
 	{
-		public int TargetNetId;
+		public SyncTargetId TargetReference;
+		public SyncTargetId ProposalTarget => TargetReference;
 
 		public void Serialize(BinaryWriter writer)
 		{
-			if (TargetNetId == 0)
+			if (!IsWireValid())
 				throw new InvalidDataException("Invalid cryo tank request");
-			writer.Write(TargetNetId);
+			DlcLifecycleTargets.Serialize(writer, TargetReference);
 		}
 
 		public void Deserialize(BinaryReader reader)
 		{
-			TargetNetId = reader.ReadInt32();
-			if (TargetNetId == 0)
+			TargetReference = DlcLifecycleTargets.Deserialize(reader);
+			if (!IsWireValid())
 				throw new InvalidDataException("Invalid cryo tank request");
 		}
 
-		public void OnDispatched()
-		{
-			if (!ShouldAccept(PacketHandler.CurrentContext) ||
-			    !NetworkIdentityRegistry.TryGetComponent(TargetNetId, out CryoTank tank) ||
-			    !tank.HasDefrostedFriend())
-				return;
-			tank.ActivateChore();
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy DLC packets must enter through the named proposal decoder.");
 
 		internal static bool ShouldAccept(DispatchContext context)
 			=> context.IsDeterministicCommand;
+
+		internal bool IsWireValid()
+			=> DlcLifecycleTargets.IsWireValid(TargetReference)
+			   && TargetReference.Scope == CommandScope.Entity;
 	}
 }

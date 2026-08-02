@@ -1,9 +1,5 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
-using Shared;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -20,25 +16,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (__instance.targetLimitValve == null) return false;
-
-			var identity = __instance.targetLimitValve.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetLimitValve.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("LimitValve"),
-				Value = __instance.targetLimit,
-				ConfigType = BuildingConfigType.Float
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[LimitValveSideScreen_OnReleaseHandle] Scheduled Limit={__instance.targetLimit}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -49,25 +27,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (__instance.targetLimitValve == null) return false;
-
-			var identity = __instance.targetLimitValve.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetLimitValve.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("LimitValve"),
-				Value = input,
-				ConfigType = BuildingConfigType.Float
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[LimitValveSideScreen_ReceiveValueFromInput] Scheduled Limit={input}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 

@@ -1,134 +1,49 @@
-using ONI_Together.Misc;
-using ONI_Together.Misc.World;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.World;
-using ONI_Together.Networking.States;
-using ONI_Together.Networking.Transport.Steam;
-using ONI_Together.Networking.Transport.Steamworks;
-using System;
-using System.Collections.Generic;
+#if DEBUG
 using System.Globalization;
-using System.Linq;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.DebugTools
 {
-#if DEBUG
 	public partial class DebugMenu
 	{
 		private static DebugCommandOutcome GetIntegrationStatus()
 		{
-			bool host = MultiplayerSession.IsTransportHost;
-			string role = host ? "host" : "client";
-			string state = host ? GameServer.State.ToString() : GameClient.State.ToString();
-			int remotes = MultiplayerSession.GetConnectedRemotePlayerIds().Count;
-			bool mutationWindow = IsIntegrationMutationWindowOpen();
-			bool ready = MultiplayerSession.InSession && Utils.IsInGame() && remotes > 0
-			             && mutationWindow
-			             && (host
-				             ? GameServer.State == ServerState.Started
-				             : GameClient.State == ClientState.InGame);
-			IntegrationPreflightFacts facts = CreatePreflightFacts(
-				host, role, state, remotes, mutationWindow);
-			if (!IntegrationPreflightStatus.TryCreate(facts, out var status, out string error))
+			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+					out RuntimeSessionStatus status))
+			{
 				return DebugCommandOutcome.Fail(
-					"status", "preflightError=" + IntegrationPreflightStatus.Escape(error));
-			string reason = status.Format();
-			return ready
+					"status", "p13-runtime-status-unavailable");
+			}
+
+			string reason = "role=" + DescribeRole(status.Role)
+				+ ";live=" + status.IsLive.ToString().ToLowerInvariant()
+				+ ";worldLoad=" + status.WorldLoad.Phase
+				+ ";worldGeneration="
+				+ DescribeGeneration(status.WorldLoad.CanonicalGeneration)
+				+ ";clientBound=" + status.IsClientBound.ToString().ToLowerInvariant()
+				+ ";clientEpoch=" + DescribeEpoch(status.ClientEpoch)
+				+ ";clientGeneration="
+				+ DescribeGeneration(status.ClientCanonicalGeneration)
+				+ ";clientTerminal="
+				+ status.IsClientTerminal.ToString().ToLowerInvariant()
+				+ ";nativeMutationContext="
+				+ (status.NativeMutationContext?.ToString() ?? "unbound");
+			return status.IsLive
 				? DebugCommandOutcome.Ok("status", reason)
 				: DebugCommandOutcome.Fail("status", reason);
 		}
 
-		private static IntegrationPreflightFacts CreatePreflightFacts(
-			bool host, string role, string state, int remotes, bool mutationWindow)
-		{
-			bool steam = NetworkConfig.IsSteamConfig();
-			string lobbyId = steam
-				? SteamLobby.CurrentLobby.m_SteamID.ToString(CultureInfo.InvariantCulture)
-				: string.Empty;
-			var statusFields = new Dictionary<string, string>(StringComparer.Ordinal)
-			{
-				["host"] = MultiplayerSession.HostUserID.ToString(CultureInfo.InvariantCulture),
-				["local"] = MultiplayerSession.LocalUserID.ToString(CultureInfo.InvariantCulture),
-				["session"] = MultiplayerSession.InSession ? "1" : "0",
-				["world"] = Utils.IsInGame() ? "1" : "0",
-				["state"] = state,
-				["remotes"] = remotes.ToString(CultureInfo.InvariantCulture),
-				["dlc"] = ProtocolCompatibility.FormatDlcIds(ProtocolCompatibility.ActiveDlcIds),
-				["mutationWindow"] = mutationWindow ? "1" : "0",
-			};
-			if (steam) statusFields["lobby"] = lobbyId;
-			AddDelimitedFields(statusFields, NativeTransportStatus());
+		private static string DescribeRole(MultiplayerRuntimeRole? role)
+			=> role?.ToString() ?? "unbound";
 
-			return new IntegrationPreflightFacts
-			{
-				GameBuild = BuildWatermark.GetBuildText(),
-				Transport = steam ? IntegrationTransportKind.Steam : IntegrationTransportKind.NonSteam,
-				TransportReady = MultiplayerSession.IsTransportConnected,
-				InSteamLobby = steam && SteamLobby.InLobby,
-				SteamLobbyId = lobbyId,
-				NonSteamSessionIdentity = steam ? string.Empty : GetNonSteamSessionIdentity(host),
-				ActiveDlcIds = ProtocolCompatibility.ActiveDlcIds,
-				Protocol = ProtocolCompatibility.CurrentProtocolVersion,
-				Role = role,
-				StatusFields = statusFields,
-			};
-		}
+		private static string DescribeEpoch(
+			ONI_Together.Multiplayer.Client.Session.ClientEpochState? epoch)
+			=> epoch?.ToString() ?? "unbound";
 
-		private static string GetNonSteamSessionIdentity(bool host)
-		{
-			long generation = MultiplayerSession.ConnectedPlayers.Values
-				.Select(player => player.ConnectionGeneration)
-				.Where(value => value > 0)
-				.DefaultIfEmpty(0)
-				.Max();
-			if (generation <= 0)
-				return string.Empty;
-			string address = host
-				? Configuration.Instance.Host.LanSettings.Ip
-				: MultiplayerSession.ServerIp;
-			int port = host
-				? Configuration.Instance.Host.LanSettings.Port
-				: MultiplayerSession.ServerPort;
-			return $"lan:{address}:{port}/session-{generation}";
-		}
-
-		private static void AddDelimitedFields(
-			IDictionary<string, string> fields, string encodedFields)
-		{
-			foreach (string item in encodedFields.Split(';'))
-			{
-				int separator = item.IndexOf('=');
-				if (separator <= 0)
-					throw new InvalidOperationException("Integration status field is malformed.");
-				fields.Add(item.Substring(0, separator), item.Substring(separator + 1));
-			}
-		}
-
-		private static bool IsIntegrationMutationWindowOpen()
-			=> !ReadyManager.HasActiveSyncBarrier;
-
-		private static string NativeTransportStatus()
-		{
-			SyncStats.NativeTransportSnapshot stats = SyncStats.GetNativeTransportSnapshot();
-			GetSteamQueueHealth(out long queueUsec, out int unackedBytes);
-			return $"txCalls={stats.TxCalls};txBytes={stats.TxBytes};txFailures={stats.TxFailures};" +
-			       $"motionCalls={stats.MotionCalls};motionBytes={stats.MotionBytes};" +
-			       $"animationCalls={stats.AnimationCalls};animationBytes={stats.AnimationBytes};" +
-			       $"cursorCalls={stats.CursorCalls};cursorBytes={stats.CursorBytes};" +
-			       $"steamQueueUsec={queueUsec};steamUnackedReliableBytes={unackedBytes}";
-		}
-
-		private static void GetSteamQueueHealth(out long queueUsec, out int unackedBytes)
-		{
-			queueUsec = -1;
-			unackedBytes = -1;
-			if (!NetworkConfig.IsSteamConfig())
-				return;
-			if (MultiplayerSession.IsTransportHost)
-				SteamworksServer.TryGetMaxQueueHealth(out queueUsec, out unackedBytes);
-			else
-				SteamworksClient.TryGetCurrentQueueHealth(out queueUsec, out unackedBytes);
-		}
+		private static string DescribeGeneration(long? generation)
+			=> generation.HasValue
+				? generation.Value.ToString(CultureInfo.InvariantCulture)
+				: "unbound";
 	}
-#endif
 }
+#endif

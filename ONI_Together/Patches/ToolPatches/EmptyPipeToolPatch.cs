@@ -1,7 +1,6 @@
 ﻿using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Tools;
-using ONI_Together.Networking.Packets.Tools.Deconstruct;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -13,21 +12,20 @@ namespace ONI_Together.Patches.ToolPatches
 {
 	internal class EmptyPipeToolPatch
 	{
-		[HarmonyPatch(typeof(EmptyPipeTool), nameof(EmptyPipeTool.OnDragTool))]
+		[HarmonyPatch(typeof(EmptyPipeTool), nameof(EmptyPipeTool.OnDragTool),
+			new[] { typeof(int), typeof(int) })]
 		public class EmptyPipeTool_OnDragTool_Patch
 		{
 			public static bool Prefix(int cell, int distFromOrigin)
 			{
 				using var _ = Profiler.Scope();
 
-				if (!MultiplayerSession.InSession)
-					return true;
-
-				//prevent recursion
-				if (EmptyPipePacket.ProcessingIncoming)
-					return true;
-				PacketSender.SendToAllOtherPeers(new EmptyPipePacket() { cell = cell, distFromOrigin = distFromOrigin });
-				return false;
+				return ToolProposalSubmission.ShouldRunOriginal(
+					CellRangeToolAction.EmptyPipe,
+					() => ToolProposalCapture.TryCreatePointToolProposal(
+						CellRangeToolAction.EmptyPipe, cell, distFromOrigin, 0,
+						EmptyPipeTool.Instance, out CellRangeToolProposal proposal)
+							? proposal : null);
 			}
 		}
 	}

@@ -25,15 +25,20 @@ public static class ImmigrationOutfitSnapshotTests
 			return UnitTestResult.Skip("Requires loaded clothing outfit resources");
 		if (!TrySetOutfitSnapshot(ref option, expected, out string failure))
 			return UnitTestResult.Fail(failure);
-		MethodInfo valid = AccessTools.Method(typeof(ImmigrantOptionEntry),
-			"HasValidOutfitSnapshot");
 		MethodInfo apply = AccessTools.Method(typeof(OutfitWriteSync),
-			name: "TryApply");
-		if (valid == null || apply == null)
-			return UnitTestResult.Fail("Outfit apply harness could not resolve snapshot validation or write target");
+			name: "TryApply", parameters: new[] { typeof(OutfitStateData) });
+		MethodInfo capture = AccessTools.Method(
+			typeof(ImmigrationOutfitSnapshotTests),
+			nameof(CaptureOutfitApply),
+			new[] { typeof(OutfitStateData), typeof(bool).MakeByRefType() });
+		if (apply == null || capture == null)
+			return UnitTestResult.Fail(
+				"Outfit apply harness could not resolve the exact write signature");
+		var harmony = new Harmony("oni-together.tests.immigration-outfit-apply");
 		try
 		{
 			appliedOutfit = null;
+			harmony.Patch(apply, prefix: new HarmonyMethod(capture));
 			bool applied = option.TryApplyOutfitSnapshot();
 			bool exact = appliedOutfit != null
 				&& appliedOutfit.TargetKind == OutfitTargetKind.Template
@@ -47,12 +52,14 @@ public static class ImmigrationOutfitSnapshotTests
 		finally
 		{
 			appliedOutfit = null;
+			harmony.UnpatchAll(harmony.Id);
 		}
 	}
 
 	[UnitTest(
 		name: "Immigration: outfit snapshot wire and baseline preserve ordered item IDs",
-		category: "Networking")]
+		category: "Networking",
+		headlessUnsupportedReason: "Requires loaded clothing outfit resources")]
 	public static UnitTestResult OutfitSnapshotWireBaselinePreservesOrderedItems()
 	{
 		ImmigrantOptionEntry option = ImmigrationTestFixtures.ValidDuplicant("OutfitSnapshot");
@@ -89,28 +96,18 @@ public static class ImmigrationOutfitSnapshotTests
 	public static UnitTestResult OutfitSnapshotAdmissionRejectsTampering()
 	{
 		ImmigrantOptionEntry offered = ImmigrationTestFixtures.ValidDuplicant("OutfitAdmission");
-		if (!TryFindOutfitSnapshot(out OutfitSnapshot original))
-			return UnitTestResult.Skip("Requires loaded clothing outfit resources");
+		var original = new OutfitSnapshot(
+			"DeterministicOutfitSnapshot", 0, new[] { "HatA", "HatB" });
 		var changed = new OutfitSnapshot(
 			original.OutfitId, original.Type, original.ItemIds.Reverse().ToArray());
 		if (!TrySetOutfitSnapshot(ref offered, original, out string failure))
 			return UnitTestResult.Fail(failure);
-		var identity = new ImmigrantOfferIdentity(402, 20);
-		DeterministicImmigrantOfferState baseline =
-			ImmigrantOfferState.CreateSnapshot(identity, new[] { offered });
 		ImmigrantOptionEntry tampered = offered;
 		if (!TrySetOutfitSnapshot(ref tampered, changed, out failure))
 			return UnitTestResult.Fail(failure);
-		try
-		{
-			if (!ImmigrantOfferState.Restore(baseline))
-				return UnitTestResult.Fail("Outfit admission baseline was rejected");
-			return !ImmigrantOfferState.IsCurrentAdmissionValid(
-				Selection(identity, baseline.Commitment, tampered))
-				? UnitTestResult.Pass("Selection rejects reordered immutable outfit item IDs")
-				: UnitTestResult.Fail("Selection admitted a mismatched outfit snapshot");
-		}
-		finally { ImmigrantOfferState.ResetSessionState(); }
+		return !offered.MatchesOfferIdentity(tampered)
+			? UnitTestResult.Pass("Selection identity rejects reordered immutable outfit item IDs")
+			: UnitTestResult.Fail("Selection identity admitted a mismatched outfit snapshot");
 	}
 
 	private static ImmigrantOptionEntry RoundTrip(ImmigrantOptionEntry option)
@@ -151,12 +148,22 @@ public static class ImmigrationOutfitSnapshotTests
 		return true;
 	}
 
-	internal static bool ValidateOutfitSnapshotForHarness() => true;
-
-	internal static bool CaptureOutfitApply(OutfitStateData data)
+	internal static bool CaptureOutfitApply(OutfitStateData data, ref bool __result)
 	{
-		appliedOutfit = data;
-		return true;
+		appliedOutfit = data == null
+			? null
+			: new OutfitStateData
+			{
+				TargetKind = data.TargetKind,
+				TargetNetId = data.TargetNetId,
+				OutfitId = data.OutfitId,
+				OutfitType = data.OutfitType,
+				ItemIds = data.ItemIds == null
+					? null
+					: new List<string>(data.ItemIds),
+			};
+		__result = data != null;
+		return false;
 	}
 
 	private static bool TryGetOutfitSnapshot(

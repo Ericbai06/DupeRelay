@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using System;
 using System.Linq;
 using System.Reflection;
@@ -37,7 +37,7 @@ namespace UI.lib.UIcmp //Source: Aki
 
 			foreach (Transform child in parent)
 			{
-				DebugConsole.Log(string.Concat(Enumerable.Repeat('-', level)) + child.name);
+				ProductionLog.Log(string.Concat(Enumerable.Repeat('-', level)) + child.name);
 				ListChildren(child, level + 1);
 			}
 		}
@@ -46,7 +46,7 @@ namespace UI.lib.UIcmp //Source: Aki
 		{
 			if (gameObject.GetComponent<ToolTip>() != null)
 			{
-				DebugConsole.LogWarning("GO already had a tooltip! skipping");
+				ProductionLog.LogWarning("GO already had a tooltip! skipping");
 				return null;
 			}
 
@@ -80,7 +80,7 @@ namespace UI.lib.UIcmp //Source: Aki
 		{
 			if (prefab == null)
 			{
-				DebugConsole.LogWarning($"Could not display UI ({name}): screen prefab is null.");
+				ProductionLog.LogWarning($"Could not display UI ({name}): screen prefab is null.");
 				return null;
 			}
 
@@ -148,4 +148,3 @@ namespace UI.lib.UIcmp //Source: Aki
 		}
 	}
 }
-

@@ -1,9 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using HarmonyLib;
-using ONI_Together.Networking.Packets.World;
-using ONI_Together.Networking;
+﻿using HarmonyLib;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Patches.World
 {
@@ -14,16 +10,20 @@ namespace ONI_Together.Patches.World
         {
             public static bool IsSyncing = false;
 
-            [HarmonyPostfix]
-            public static void Postfix()
+            [HarmonyPrefix]
+            public static bool Prefix()
             {
-                if (IsSyncing) return;
-                if (!MultiplayerSession.InSession) return;
+                if (IsSyncing || !HasP13SessionRole()) return true;
 
-                bool state = ClusterManager.Instance.activeWorld.AlertManager.IsRedAlertToggledOn();
-				RedAlertStatePacket.SubmitLocalChange(
+				bool state = !ClusterManager.Instance.activeWorld.AlertManager
+					.IsRedAlertToggledOn();
+				return WorldProposalSubmission.SubmitRedAlert(
 					ClusterManager.Instance.activeWorldId, state);
             }
+
+            private static bool HasP13SessionRole()
+                => MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+                    out RuntimeSessionStatus status) && status.IsRoleBound;
         }
     }
 }

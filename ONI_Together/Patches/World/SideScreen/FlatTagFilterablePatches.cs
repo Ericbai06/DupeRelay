@@ -1,11 +1,6 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
-using Shared;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
-using UnityEngine;
 
 namespace ONI_Together.Patches.World.SideScreen
 {
@@ -21,27 +16,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-
-			var identity = __instance.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			bool shouldBeSelected = !__instance.selectedTags.Contains(tag);
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("FlatTagFilter"),
-				Value = shouldBeSelected ? 1f : 0f,
-				ConfigType = BuildingConfigType.String,
-				StringValue = tag.Name
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-
-			DebugConsole.Log($"[FlatTagFilterable_ToggleTag_Patch] Scheduled tag={tag.Name}, selected={shouldBeSelected} on {__instance.name}");
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 }

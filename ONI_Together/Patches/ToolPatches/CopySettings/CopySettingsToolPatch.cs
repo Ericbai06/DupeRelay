@@ -1,31 +1,42 @@
 ﻿using HarmonyLib;
-using ONI_Together.Networking;
 using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.Tools.CopySettingsTool;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 using UnityEngine;
 
 namespace ONI_Together.Patches.ToolPatches.CopySettings;
 
-[HarmonyPatch(typeof(CopySettingsTool), nameof(CopySettingsTool.OnDragTool))]
+[HarmonyPatch(typeof(CopySettingsTool), nameof(CopySettingsTool.OnDragTool),
+    new[] { typeof(int), typeof(int) })]
 public class CopySettingsToolPatch
 {
-    private static bool Prefix(int cell, CopySettingsTool __instance)
+    private static bool Prefix(int cell, int __1, CopySettingsTool __instance)
     {
         using var _ = Profiler.Scope();
 
-        if (!MultiplayerSession.InSession)
-            return true;
+        return ToolProposalSubmission.ShouldRunOriginal(
+            () =>
+            {
+                GameObject src = __instance.sourceGameObject;
+                if (src == null)
+                    return null;
 
-        GameObject src = __instance.sourceGameObject;
-        if (src == null)
-            return false;
+                NetworkIdentity source = src.GetComponent<NetworkIdentity>();
+                if (source == null)
+                    return null;
 
-        NetworkIdentity identity = src.GetComponent<NetworkIdentity>();
-        if (identity == null)
-            return false;
+                KPrefabID destinationPrefab = CopyBuildingSettings.ResolveTarget(
+                    CopyBuildingSettings.ResolveLayer(src), cell);
+                NetworkIdentity destination =
+                    destinationPrefab?.GetComponent<NetworkIdentity>();
+                if (destination == null)
+                    return null;
 
-        PacketSender.SendToAllOtherPeers(new CopySettingsToolPacket(identity.NetId, cell));
-        return false;
+                return ToolProposalCapture.TryCreateCopySettingsProposal(
+                    source, destination, out CopySettingsProposal proposal)
+                    ? proposal
+                    : null;
+            });
     }
 }

@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.Packets.Social;
+using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using Shared.Profiling;
 using TMPro;
 using UnityEngine;
@@ -25,10 +22,6 @@ namespace ONI_Together.UI
 		public static ChatScreen Instance;
 		private static readonly List<PendingMessage> PendingMessages = [];
 		private static readonly List<PendingMessage> ChatHistory = [];
-		private static readonly HashSet<ulong> PendingHistoryRecipients = [];
-		private static ulong nextChatSequence;
-		private static ulong lastHistoryCut;
-		private static bool historyCutApplied;
 
 		private readonly List<TextMeshProUGUI> messages = [];
 		private readonly HashSet<ulong> renderedSequences = [];
@@ -52,37 +45,6 @@ namespace ONI_Together.UI
 			Instance.SetupUI();
 		}
 
-		internal static void BufferHistoryForPlayer(ulong playerId)
-		{
-			if (!MultiplayerSession.IsTransportHost || playerId == 0
-			    || playerId == MultiplayerSession.HostUserID)
-				return;
-			PendingHistoryRecipients.Add(playerId);
-			FlushBufferedHistory(playerId);
-		}
-
-		internal static void FlushBufferedHistory(ulong playerId)
-		{
-			if (!PendingHistoryRecipients.Contains(playerId)
-			    || !ReliableSyncBacklog.IsBuffering(playerId))
-				return;
-			PendingHistoryRecipients.Remove(playerId);
-			var packet = new ChatHistorySyncPacket(ChatHistory, nextChatSequence);
-			if (!PacketSender.SendToPlayer(
-				    playerId, packet, PacketSendMode.ReliableImmediate))
-				DebugConsole.LogWarning($"[Chatbox] Failed to buffer history for {playerId}");
-		}
-
-		internal static void CancelBufferedHistory(ulong playerId)
-			=> PendingHistoryRecipients.Remove(playerId);
-
-		internal static ulong NextHostSequence()
-		{
-			if (!MultiplayerSession.IsTransportHost || nextChatSequence == long.MaxValue)
-				throw new InvalidOperationException("Chat sequence authority is unavailable");
-			return ++nextChatSequence;
-		}
-
 		public static void QueueMessage(PendingMessage message)
 		{
 			using var _ = Profiler.Scope();
@@ -102,46 +64,24 @@ namespace ONI_Together.UI
 		internal static bool ApplyAuthoritativeLive(PendingMessage message)
 		{
 			if (message.sequence == 0
-			    || historyCutApplied && message.sequence <= lastHistoryCut
 			    || ChatHistory.Count > 0 && message.sequence <= ChatHistory[^1].sequence)
 				return false;
-			ChatHistorySyncPacket.AppendBounded(ChatHistory, message);
-			ChatHistory.Sort((left, right) => left.sequence.CompareTo(right.sequence));
+			ChatHistory.Add(message);
 			Instance?.AddMessage(message);
 			return true;
 		}
-
-		internal static bool ApplyHistory(
-			ulong cutSequence, IReadOnlyList<PendingMessage> snapshot)
-		{
-			if (!ShouldApplyHistoryCut(historyCutApplied, lastHistoryCut, cutSequence))
-				return false;
-			List<PendingMessage> merged = snapshot.ToList();
-			merged.AddRange(ChatHistory.Where(message => message.sequence > cutSequence));
-			merged.Sort((left, right) => left.sequence.CompareTo(right.sequence));
-			ChatHistory.Clear();
-			foreach (PendingMessage message in merged)
-				if (!ChatHistory.Any(existing => existing.sequence == message.sequence))
-					ChatHistorySyncPacket.AppendBounded(ChatHistory, message);
-			lastHistoryCut = cutSequence;
-			historyCutApplied = true;
-			Instance?.RenderAuthoritativeHistory();
-			return true;
-		}
-
-		internal static bool ShouldApplyHistoryCut(
-			bool hasCurrentCut, ulong currentCut, ulong incomingCut)
-			=> !hasCurrentCut || incomingCut > currentCut;
 
 		public static bool IsFocused()
 			=> Instance != null && Instance.inputField != null && Instance.inputField.isFocused;
 
 		private void Update()
 		{
-			header.SetActive(MultiplayerSession.InSession);
-			chatbox.SetActive(MultiplayerSession.InSession && expanded);
-			resizeHandles.SetActive(MultiplayerSession.InSession && expanded);
-			if (!MultiplayerSession.InSession)
+			bool sessionLive = MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				out RuntimeSessionStatus status) && status.IsLive;
+			header.SetActive(sessionLive);
+			chatbox.SetActive(sessionLive && expanded);
+			resizeHandles.SetActive(sessionLive && expanded);
+			if (!sessionLive)
 				return;
 			if (!inputField.isFocused && Input.GetKeyDown(KeyCode.Return))
 				inputField.ActivateInputField();
@@ -178,7 +118,7 @@ namespace ONI_Together.UI
 				return;
 			if (messageContainer == null)
 			{
-				DebugConsole.LogWarning("[Chatbox] messageContainer was null");
+				ProductionLog.LogWarning("[Chatbox] messageContainer was null");
 				return;
 			}
 			GameObject gameObject = new("Message", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -234,10 +174,6 @@ namespace ONI_Together.UI
 			}
 			PendingMessages.Clear();
 			ChatHistory.Clear();
-			PendingHistoryRecipients.Clear();
-			nextChatSequence = 0;
-			lastHistoryCut = 0;
-			historyCutApplied = false;
 		}
 
 		private new void OnDestroy()
@@ -251,10 +187,5 @@ namespace ONI_Together.UI
 		internal static IReadOnlyList<PendingMessage> HistorySnapshotForTests
 			=> ChatHistory.ToArray();
 		internal static int PendingMessageCountForTests => PendingMessages.Count;
-		internal static int PendingHistoryRecipientCountForTests
-			=> PendingHistoryRecipients.Count;
-		internal static ulong NextChatSequenceForTests => nextChatSequence;
-		internal static ulong LastHistoryCutForTests => lastHistoryCut;
-		internal static bool HistoryCutAppliedForTests => historyCutApplied;
 	}
 }

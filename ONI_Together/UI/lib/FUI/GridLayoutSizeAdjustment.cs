@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -67,7 +67,7 @@ namespace UI.lib.UI.FUI
 				? rectTransform.rect.width - paddingLeft - paddingRight + spacingX - 1
 				: rectTransform.rect.height - paddingTop - paddingBottom + spacingY - 1;
 
-			DebugConsole.Log(referencedLayoutGroup.padding.left + "," + referencedLayoutGroup.padding.right + "," + rectTransform.rect.width);
+			ProductionLog.Log(referencedLayoutGroup.padding.left + "," + referencedLayoutGroup.padding.right + "," + rectTransform.rect.width);
 			List<Tuple<int, float>> outputValues = new List<Tuple<int, float>>();
 
 			for (int newSize = minSize; newSize <= maxSize; newSize++)
@@ -79,15 +79,15 @@ namespace UI.lib.UI.FUI
 
 				float percentageLeft = amountItFitsIn - trunctuated;
 				outputValues.Add(new Tuple<int, float>(newSize, percentageLeft));
-				DebugConsole.Log(relevantCellSizeParam + " : " + amountItFitsIn + " : " + trunctuated + " : " + percentageLeft);
+				ProductionLog.Log(relevantCellSizeParam + " : " + amountItFitsIn + " : " + trunctuated + " : " + percentageLeft);
 			}
 			outputValues = outputValues.OrderBy(tu => tu.second).ToList();
 			foreach (var va in outputValues)
 			{
-				DebugConsole.Log(va.second.ToString());
+				ProductionLog.Log(va.second.ToString());
 			}
 			var newSizeValue = outputValues.First().first;
-			DebugConsole.Log(newSizeValue.ToString() + ", sizeRatio " + WidthToHeightRatio);
+			ProductionLog.Log(newSizeValue.ToString() + ", sizeRatio " + WidthToHeightRatio);
 
 
 			var NewCellSize = new Vector2(
@@ -95,7 +95,7 @@ namespace UI.lib.UI.FUI
 				(!allignWithWidth ? newSizeValue : newSizeValue / WidthToHeightRatio)
 				);
 
-			DebugConsole.Log(NewCellSize.ToString());
+			ProductionLog.Log(NewCellSize.ToString());
 
 			referencedLayoutGroup.cellSize = NewCellSize;
 

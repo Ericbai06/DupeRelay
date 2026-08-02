@@ -36,6 +36,34 @@ namespace ONI_Together.DebugTools.UnitTests
 			return false;
 		}
 
+		internal static bool ReachesWithinType(
+			MethodBase start, MethodBase target)
+		{
+			if (start == null || target == null)
+				return false;
+			if (Same(start, target))
+				return true;
+			Type owner = start.DeclaringType;
+			var pending = new Queue<MethodBase>();
+			var visited = new HashSet<(Module Module, int Token)>();
+			pending.Enqueue(start);
+			while (pending.Count > 0)
+			{
+				MethodBase current = pending.Dequeue();
+				if (!visited.Add((current.Module, current.MetadataToken)))
+					continue;
+				foreach (MethodBase referenced
+				         in ReadReferencedMethods(current))
+				{
+					if (Same(referenced, target))
+						return true;
+					if (referenced.DeclaringType == owner)
+						pending.Enqueue(referenced);
+				}
+			}
+			return false;
+		}
+
 		internal static bool ReachesType(MethodBase start, Type target)
 		{
 			foreach (MethodBase method in Traverse(start))

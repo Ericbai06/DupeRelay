@@ -1,4 +1,5 @@
 using System.IO;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Patches.DLC.Common;
 using Shared.Interfaces.Networking;
@@ -11,9 +12,9 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 		AcknowledgeNotification
 	}
 
-	public sealed class PoiTechRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class PoiTechRequestPacket : IPacket, IClientRelayable
 	{
-		public int TargetNetId;
+		public SyncTargetId TargetReference;
 		public PoiTechRequestKind Kind;
 		public bool ExpectedValue;
 		public bool DesiredValue;
@@ -22,7 +23,7 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 		{
 			if (!IsWireValid())
 				throw new InvalidDataException("Invalid POI tech request");
-			writer.Write(TargetNetId);
+			DlcLifecycleTargets.Serialize(writer, TargetReference);
 			writer.Write((byte)Kind);
 			writer.Write(ExpectedValue);
 			writer.Write(DesiredValue);
@@ -30,7 +31,7 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 
 		public void Deserialize(BinaryReader reader)
 		{
-			TargetNetId = reader.ReadInt32();
+			TargetReference = DlcLifecycleTargets.Deserialize(reader);
 			Kind = (PoiTechRequestKind)reader.ReadByte();
 			ExpectedValue = reader.ReadBoolean();
 			DesiredValue = reader.ReadBoolean();
@@ -38,14 +39,13 @@ namespace ONI_Together.Networking.Packets.DLC.Common
 				throw new InvalidDataException("Invalid POI tech request");
 		}
 
-		public void OnDispatched()
-		{
-			if (ShouldAccept(PacketHandler.CurrentContext))
-				PoiTechSync.TryApplyRequest(this);
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy DLC packets must enter through the named proposal decoder.");
 
 		internal bool IsWireValid()
-			=> TargetNetId != 0 && Kind <= PoiTechRequestKind.AcknowledgeNotification &&
+			=> DlcLifecycleTargets.IsWireValid(TargetReference)
+			   && TargetReference.Scope == CommandScope.Entity
+			   && Kind <= PoiTechRequestKind.AcknowledgeNotification &&
 			   ExpectedValue != DesiredValue &&
 			   (Kind != PoiTechRequestKind.AcknowledgeNotification ||
 			    (!ExpectedValue && DesiredValue));

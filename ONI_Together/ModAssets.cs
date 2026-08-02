@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using ONI_Together.UI.lib;
 using System;
 using System.Collections.Generic;
@@ -27,11 +27,11 @@ namespace ONI_Together
 			MP_LobbyState_Dialogue = bundle.LoadAsset<GameObject>("Assets/UIs/mp_lobby_state_dialogue.prefab");
 
 			var TMPConverter = new TMPConverter();
-			DebugConsole.Log("Loading main screen prefab...");
+			ProductionLog.Log("Loading main screen prefab...");
 			TMPConverter.ReplaceAllText(MP_ScreenPrefab);
-			DebugConsole.Log("Loading password dialogue prefab...");
+			ProductionLog.Log("Loading password dialogue prefab...");
 			TMPConverter.ReplaceAllText(MP_PW_Dialogue);
-			DebugConsole.Log("Loading lobby state dialogue prefab...");
+			ProductionLog.Log("Loading lobby state dialogue prefab...");
 			TMPConverter.ReplaceAllText(MP_LobbyState_Dialogue);
 		}
 	}

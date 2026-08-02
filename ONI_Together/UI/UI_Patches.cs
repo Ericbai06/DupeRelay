@@ -1,6 +1,5 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
+using ONI_Together.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,8 +22,7 @@ namespace ONI_Together.UI
 
 				if (__instance is LoadScreen && (e.IsAction(Action.Escape) || e.IsAction(Action.MouseRight)))
 				{
-					DebugConsole.Log("On LoadScreen deactivate");
-					MultiplayerSession.ShouldHostAfterLoad = false;
+					ProductionLog.Log("On LoadScreen deactivate");
 					if (OnLoadScreenExited != null)
 					{
 						OnLoadScreenExited();
@@ -43,8 +41,7 @@ namespace ONI_Together.UI
 
 				if (__instance.currentScreenIndex < 0)
 				{
-					MultiplayerSession.ShouldHostAfterLoad = false;
-					DebugConsole.Log("On NewGameFlow deactivate");
+					ProductionLog.Log("On NewGameFlow deactivate");
 				}
 			}
 		}

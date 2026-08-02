@@ -1,6 +1,5 @@
 ﻿using HarmonyLib;
 using ONI_Together;
-using ONI_Together.DebugTools;
 using ONI_Together.Misc;
 using ONI_Together.Networking;
 using ONI_Together.UI;
@@ -98,7 +97,7 @@ internal static class MainMenuPatch
 			var image = logoObj.GetComponent<UnityEngine.UI.Image>();
 			if (image != null)
 			{
-				Texture2D tex = ResourceLoader.LoadEmbeddedTexture("ONI_Together.Assets.oni_together_logo.png");
+				Texture2D tex = ResourceLoader.LoadEmbeddedTexture("ONI_Together.oni_together_logo.png");
 				if (tex != null)
 				{
 					Sprite newSprite = Sprite.Create(
@@ -135,7 +134,7 @@ internal static class MainMenuPatch
         layout.childControlHeight = false;
         layout.childControlWidth = false;
 
-        var discordSprite = ResourceLoader.LoadEmbeddedTexture("ONI_Together.Assets.discord.png");
+        var discordSprite = ResourceLoader.LoadEmbeddedTexture("ONI_Together.discord.png");
         AddSocialButton(socialsContainer.transform, ONI_Together.STRINGS.UI.MAINMENU.DISCORD_INFO, "https://discord.gg/jpxveK6mmY", discordSprite);
 
         int buttonCount = socialsContainer.transform.childCount;

@@ -47,26 +47,24 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
-			name: "Protocol 12 removes event-owned warp and launch types from coroutine ownership",
+			name: "Protocol 12 uses scene ownership instead of named coroutine owners",
 			category: "Determinism")]
 		public static UnitTestResult LaunchPadIsNotSchedulerOwned()
 		{
-			// Given
-			var owners = (HashSet<string>)AccessTools.Field(
-				typeof(DeterministicGameplayCoroutineRunner), "GameplayOwners")
-				.GetValue(null);
-
-			// When
-			bool excluded = !owners.Contains("LaunchPad");
-			bool warpExcluded = !owners.Contains("WarpPortal");
-			bool autoRocketOwned = owners.Contains("AutoRocketUtility");
-
-			// Then
-			return excluded && warpExcluded && autoRocketOwned
-				? UnitTestResult.Pass("LaunchPad and WarpPortal are event-owned")
+			MethodInfo schedule = AccessTools.Method(
+				typeof(DeterministicGameplayCoroutineRunner), "TrySchedule",
+				new[] { typeof(UnityEngine.MonoBehaviour), typeof(System.Collections.IEnumerator) });
+			MethodInfo ownerRule = AccessTools.Method(
+				typeof(DeterministicGameplayObjectFilter), "IsGameplayCoroutineOwner");
+			bool noNamedOwnerList = AccessTools.Field(
+				typeof(DeterministicGameplayCoroutineRunner), "GameplayOwners") == null;
+			bool delegatesToSceneRule = ReflectionExecutionGraph.Reaches(
+				schedule, ownerRule);
+			return noNamedOwnerList && delegatesToSceneRule
+				? UnitTestResult.Pass(
+					"Coroutine ownership is derived from the saved scene hierarchy")
 				: UnitTestResult.Fail(
-					$"Coroutine ownership drifted: launchPadExcluded={excluded}, " +
-					$"warpExcluded={warpExcluded}, autoRocketOwned={autoRocketOwned}");
+					"Coroutine ownership retained a named allowlist or bypassed the scene rule");
 		}
 
 		[UnitTest(

@@ -1,6 +1,6 @@
 using FMODUnity;
 using HarmonyLib;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using System;
 using Shared.Profiling;
 
@@ -37,7 +37,7 @@ namespace ONI_Together.Patches.KleiPatches
             }
             catch (FMODUnity.EventNotFoundException)
             {
-                DebugConsole.LogWarning(
+                ProductionLog.LogWarning(
                     $"[Multiplayer] FMOD event not found (cross-platform audio GUID mismatch): {event_ref.Guid}"
                 );
                 __result = string.Empty;
@@ -45,7 +45,7 @@ namespace ONI_Together.Patches.KleiPatches
             }
             catch (Exception ex)
             {
-                DebugConsole.LogWarning(
+                ProductionLog.LogWarning(
                     $"[Multiplayer] FMOD event lookup failed: {ex.Message}"
                 );
                 __result = string.Empty;
@@ -114,7 +114,7 @@ namespace ONI_Together.Patches.KleiPatches
 			if (__exception is FMODUnity.EventNotFoundException)
 			{
 				// Suppress the exception - music will be disabled but game will continue
-				DebugConsole.LogWarning($"[Multiplayer] Music configuration failed due to cross-platform audio incompatibility. Music may be disabled.");
+				ProductionLog.LogWarning($"[Multiplayer] Music configuration failed due to cross-platform audio incompatibility. Music may be disabled.");
 				return null; // Suppress the exception
 			}
 			return __exception; // Re-throw other exceptions

@@ -1,7 +1,8 @@
 using HarmonyLib;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.U59.World;
 using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
 using Shared;
 using Shared.Profiling;
 using UnityEngine;
@@ -22,23 +23,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (__instance.targetSensor == null) return false;
-
-			var identity = __instance.targetSensor.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetSensor.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("CritterCountCritters"),
-				Value = __instance.targetSensor.countCritters ? 0f : 1f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -49,23 +34,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (__instance.targetSensor == null) return false;
-
-			var identity = __instance.targetSensor.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
-
-			var packet = new BuildingConfigPacket
-			{
-				NetId = identity.NetId,
-				Cell = Grid.PosToCell(__instance.targetSensor.gameObject),
-				ConfigHash = NetworkingHash.ForConfigKey("CritterCountEggs"),
-				Value = __instance.targetSensor.countEggs ? 0f : 1f,
-				ConfigType = BuildingConfigType.Boolean
-			};
-
-			BuildingConfigPacket.SubmitCommand(packet);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -82,37 +51,43 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
 			if (__instance.targetTimedSwitch == null) return false;
 
-			var identity = __instance.targetTimedSwitch.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.targetTimedSwitch.gameObject,
+					CommandScope.Building,
+					out SyncTargetId target))
+				return false;
 
 			// Sync both on and off durations
-			var packetOn = new BuildingConfigPacket
+			var packetOn = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.targetTimedSwitch.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("TimerOnDuration"),
 				Value = Traverse.Create(__instance).Field<bool>("cyclesMode").Value
 					? __instance.onDurationSlider.value * 600f
 					: __instance.onDurationSlider.value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
-			var packetOff = new BuildingConfigPacket
+			var packetOff = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.targetTimedSwitch.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("TimerOffDuration"),
 				Value = Traverse.Create(__instance).Field<bool>("cyclesMode").Value
 					? __instance.offDurationSlider.value * 600f
 					: __instance.offDurationSlider.value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			BuildingConfigPacket.SubmitCommand(packetOn);
-			BuildingConfigPacket.SubmitCommand(packetOff);
-			return false;
+			bool submitOn = WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.timer", target, packetOn);
+			bool submitOff = WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.timer", target, packetOff);
+			return submitOn && submitOff;
 		}
 	}
 
@@ -131,33 +106,40 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (IsSettingTarget || BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession)
+			if (IsSettingTarget)
+				return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (__instance.targetTimedSwitch == null) return false;
 
-			var identity = __instance.targetTimedSwitch.gameObject.AddOrGet<NetworkIdentity>();
-			identity.RegisterIdentity();
+			if (!U59WorldProposalTargetCapture.TryCapture(
+					__instance.targetTimedSwitch.gameObject,
+					CommandScope.Building,
+					out SyncTargetId target))
+				return false;
 
-			var packetStart = new BuildingConfigPacket
+			var packetStart = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.targetTimedSwitch.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("StartTime"),
 				Value = __instance.startTime.value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
-			var packetDuration = new BuildingConfigPacket
+			var packetDuration = new ONI_Together.Multiplayer.Integration.Modules.World.NativeBuildingConfigurationIntent
 			{
-				NetId = identity.NetId,
+				Target = target,
 				Cell = Grid.PosToCell(__instance.targetTimedSwitch.gameObject),
 				ConfigHash = NetworkingHash.ForConfigKey("Duration"),
 				Value = __instance.duration.value,
-				ConfigType = BuildingConfigType.Float
+				ConfigType = ONI_Together.Multiplayer.GameBridge.World.BuildingConfigurationKind.Float
 			};
 
-			BuildingConfigPacket.SubmitCommand(packetStart);
-			BuildingConfigPacket.SubmitCommand(packetDuration);
-			return false;
+			bool submitStart = WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.time-range", target, packetStart);
+			bool submitDuration = WorldProposalSubmission.SubmitBuildingConfiguration(
+				"world.config.time-range", target, packetDuration);
+			return submitStart && submitDuration;
 		}
 	}
 
@@ -176,7 +158,11 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (__instance.targetTimedSwitch == null) return;
+			if (__instance.targetTimedSwitch == null)
+			{
+				TimeRangeSideScreen_ChangeSetting_Patch.IsSettingTarget = false;
+				return;
+			}
 
 			// Force update sliders from current component values
 			__instance.startTime.value = __instance.targetTimedSwitch.startTime;

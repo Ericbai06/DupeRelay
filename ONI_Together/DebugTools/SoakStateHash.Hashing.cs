@@ -140,12 +140,6 @@ namespace ONI_Together.DebugTools
 			writer.Write(state.HasClusterLocation);
 			writer.Write(state.ClusterQ);
 			writer.Write(state.ClusterR);
-			writer.Write(state.HasDestinationSelector);
-			writer.Write(state.HasDestination);
-			writer.Write(state.DestinationQ);
-			writer.Write(state.DestinationR);
-			writer.Write(state.PadNetId);
-			writer.Write(state.Repeat);
 			writer.Write(state.HasControlStation);
 			writer.Write(state.RestrictWhenGrounded);
 		}

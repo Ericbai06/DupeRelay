@@ -1,11 +1,9 @@
 using HarmonyLib;
-using ONI_Together.Networking.Components;
 using System.Runtime.CompilerServices;
 using Shared.Profiling;
 using UnityEngine;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.World;
+using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 
 namespace ONI_Together.Patches.World.SideScreen
 {
@@ -31,19 +29,21 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (!Targets.TryGetValue(__instance, out SideScreenTarget target)) return true;
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				return true;
+			if (!Targets.TryGetValue(__instance, out SideScreenTarget target))
+				return false;
 
 			if (ShouldRoundValue(target.GameObject)) value = Mathf.Round(value);
-			SideScreenSyncHelper.SyncSliderChange(target.GameObject, value, __instance.index);
-			return false;
+			return SideScreenSyncHelper.SyncSliderChange(
+				target.GameObject, value, __instance.index);
 		}
 
 		private static bool ShouldRoundValue(GameObject target)
 		{
 			if (target == null)
 			{
-				DebugConsole.LogError("Target is null on SliderPatch->ShouldRoundValue defaulting to false");
+				ProductionLog.LogError("Target is null on SliderPatch->ShouldRoundValue defaulting to false");
 				return false;
 			}
 
@@ -68,7 +68,6 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (new_target == null) return;
 
-			new_target.AddOrGet<NetworkIdentity>().RegisterIdentity();
 			foreach (SliderSet sliderSet in __instance.sliderSets)
 				SliderSet_SetValue_Patch.Bind(sliderSet, new_target);
 		}
@@ -89,7 +88,6 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (new_target == null) return;
 
-			new_target.AddOrGet<NetworkIdentity>().RegisterIdentity();
 			foreach (SliderSet sliderSet in __instance.sliderSets)
 				SliderSet_SetValue_Patch.Bind(sliderSet, new_target);
 		}
@@ -108,7 +106,6 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (target == null) return;
 
-			target.AddOrGet<NetworkIdentity>().RegisterIdentity();
 			Targets.Remove(__instance);
 			Targets.Add(__instance, new SideScreenTarget { GameObject = target });
 		}
@@ -122,11 +119,11 @@ namespace ONI_Together.Patches.World.SideScreen
 	{
 		public static bool Prefix(SingleCheckboxSideScreen __instance, bool value)
 		{
-			if (BuildingConfigPacket.IsApplyingPacket || !MultiplayerSession.InSession) return true;
-			if (!SingleCheckboxSideScreen_SetTarget_Patch.TryGetTarget(
-				    __instance, out SideScreenTarget target))
+			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
-			SideScreenSyncHelper.SyncCheckboxChange(target.GameObject, value);
+			if (!SingleCheckboxSideScreen_SetTarget_Patch.TryGetTarget(
+				    __instance, out _))
+				return false;
 			return false;
 		}
 	}

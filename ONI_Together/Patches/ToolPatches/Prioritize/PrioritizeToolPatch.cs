@@ -1,24 +1,21 @@
 ﻿using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Tools.Prioritize;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 
-[HarmonyPatch(typeof(PrioritizeTool), nameof(PrioritizeTool.OnDragTool))]
+[HarmonyPatch(typeof(PrioritizeTool), nameof(PrioritizeTool.OnDragTool),
+	new[] { typeof(int), typeof(int) })]
 public static class PrioritizeToolPatch
 {
 	public static bool Prefix(int cell, int distFromOrigin)
 	{
 		using var _ = Profiler.Scope();
 
-		if (ShouldRunLocally(
-			    MultiplayerSession.InSession,
-			    PrioritizePacket.ProcessingIncoming))
-			return true;
-
-		PacketSender.SendToAllOtherPeers(new PrioritizePacket { cell = cell, distFromOrigin = distFromOrigin });
-		return false;
+		return ToolProposalSubmission.ShouldRunOriginal(
+			CellRangeToolAction.CellPriority,
+			() => ToolProposalCapture.TryCreatePointToolProposal(
+				CellRangeToolAction.CellPriority, cell, distFromOrigin, 0,
+				PrioritizeTool.Instance, out CellRangeToolProposal proposal)
+					? proposal : null);
 	}
-
-	internal static bool ShouldRunLocally(bool inSession, bool processingIncoming)
-		=> !inSession || processingIncoming;
 }

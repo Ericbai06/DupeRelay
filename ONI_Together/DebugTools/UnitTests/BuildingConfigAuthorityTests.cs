@@ -1,4 +1,5 @@
 using ONI_Together.Networking;
+using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.Packets.World.Handlers;
@@ -98,13 +99,19 @@ namespace ONI_Together.DebugTools.UnitTests
 					return UnitTestResult.Fail("Must-execute action entered periodic state snapshots");
 				MethodInfo handle = Method(typeof(BuildingConfigPacket), "HandleClientRequest");
 				int correction = FindCall(handle, typeof(BuildingConfigPacket), "TrySendHostCorrection");
-				int apply = FindCall(handle, typeof(BuildingConfigPacket), "ApplyPacket");
+				int revision = FindCall(handle, typeof(BuildingConfigPacket), "NextHostRevision");
 				MethodInfo send = Method(typeof(BuildingConfigPacket), "TrySendHostCorrection");
 				bool isolated = Calls(send, typeof(PacketSender), nameof(PacketSender.SendToPlayer))
 				                && !Calls(send, typeof(BuildingConfigPacket), "ApplyPacket");
-				return correction >= 0 && apply > correction && isolated
-					? UnitTestResult.Pass("Stale base can send cached assignment before the only apply site")
-					: UnitTestResult.Fail("Stale-base correction is missing or occurs after host mutation");
+				MethodInfo admission = Method(
+					typeof(DeterministicSimulation), "ScheduleClientCommand");
+				bool beforeTimeline = Calls(
+					admission, typeof(BuildingConfigPacket), "HandleClientRequest");
+				return correction >= 0 && revision > correction && isolated && beforeTimeline
+					? UnitTestResult.Pass(
+						"Stale base sends cached assignment before authoritative timeline admission")
+					: UnitTestResult.Fail(
+						"Stale-base correction is missing or occurs after authoritative admission");
 			}
 			finally { BuildingConfigPacket.ResetSessionState(); }
 		}

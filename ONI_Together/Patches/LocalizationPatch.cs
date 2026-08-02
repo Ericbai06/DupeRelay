@@ -1,5 +1,5 @@
 ﻿using HarmonyLib;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -56,7 +56,7 @@ namespace ONI_Together.Patches
 				if (File.Exists(path))
 				{
 					Localization.OverloadStrings(Localization.LoadStringsFile(path, false));
-					DebugConsole.Log($"Found translation file for {code}.");
+					ProductionLog.Log($"Found translation file for {code}.");
 				}
 			}
 		}

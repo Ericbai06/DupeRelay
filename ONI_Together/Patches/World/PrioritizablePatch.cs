@@ -1,9 +1,8 @@
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.Tools.Prioritize;
-using ONI_Together.Networking.Determinism;
-using Shared.Profiling;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Patches.ToolPatches;
 using UnityEngine;
 
 namespace ONI_Together.Patches.World
@@ -13,21 +12,23 @@ namespace ONI_Together.Patches.World
 	{
 		public static bool Prefix(UserMenuScreen __instance, PrioritySetting priority)
 		{
-			if (!MultiplayerSession.InSession || DeterministicCommandContext.IsApplying)
-				return true;
-			if (!PriorityAuthority.IsValidClientPriority(priority))
-				return false;
+			return ToolProposalSubmission.ShouldRunOriginal(() =>
+			{
+				if (!ToolProposalCapture.IsValidClientPriority(priority))
+					return null;
 
-			GameObject selected = Traverse.Create(__instance).Field("selected").GetValue<GameObject>();
-			NetworkIdentity identity = selected?.GetComponent<NetworkIdentity>();
-			Prioritizable prioritizable = selected?.GetComponent<Prioritizable>();
-			if (identity == null || identity.NetId == 0 || prioritizable == null || !prioritizable.IsPrioritizable())
-				return false;
+				GameObject selected = Traverse.Create(__instance)
+					.Field("selected").GetValue<GameObject>();
+				Prioritizable prioritizable = selected?.GetComponent<Prioritizable>();
+				if (prioritizable == null || !prioritizable.IsPrioritizable()
+					|| !U59WorldProposalTargetCapture.TryCapture(
+						selected, CommandScope.Entity, out SyncTargetId target))
+					return null;
 
-			if (PrioritizeTargetRequestPacket.TryCreateClientRequest(
-				    identity, priority, out PrioritizeTargetRequestPacket request))
-				PacketSender.SendToAllOtherPeers(request);
-			return false;
+				return new EntityPriorityProposal(
+					target,
+					new ToolPriority((int)priority.priority_class, priority.priority_value));
+			});
 		}
 	}
 }

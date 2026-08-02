@@ -1,6 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.World;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 
 namespace ONI_Together.Patches.World.SideScreen
 {
@@ -12,14 +11,7 @@ namespace ONI_Together.Patches.World.SideScreen
 			MinionAssignablesProxy minion,
 			bool isAllowed)
 		{
-			if (ShouldRunLocally(
-				    MultiplayerSession.InSession, AssignmentGroupMemberSync.IsApplying))
-				return true;
-			AssignmentGroupMemberSync.SendRequest(__instance, minion, isAllowed);
-			return false;
+			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
-
-		internal static bool ShouldRunLocally(bool inSession, bool isApplying)
-			=> !inSession || isApplying;
 	}
 }

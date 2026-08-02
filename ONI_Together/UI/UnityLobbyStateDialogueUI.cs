@@ -1,155 +1,94 @@
-﻿using ONI_Together.DebugTools;
-using ONI_Together.Misc;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Transport.Steamworks;
-using ONI_Together.UI.Components;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.UI.lib.FUI;
-using Shared.Helpers;
-using Steamworks;
-using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using Shared.Profiling;
 using UI.lib.UIcmp;
 using UnityEngine;
-using UnityEngine.UI;
-using static Klei.FileUtil;
-using static ONI_Together.STRINGS.UI;
-using static ONI_Together.STRINGS.UI.MP_LOBBY_STATE_DIALOGUE;
-using static ONI_Together.STRINGS.UI.MP_PASSWORD_DIALOGUE.HOSTMENU.BUTTONS;
-using static ONI_Together.STRINGS.UI.MP_SCREEN.HOSTMENU;
-using static ONI_Together.STRINGS.UI.MP_SCREEN.MAINMENU;
-using static ONI_Together.STRINGS.UI.PAUSESCREEN;
-using static PathFinder;
 
 namespace ONI_Together.UI
 {
-	internal class UnityLobbyStateDialogueUI : FScreen
-	{
-		public static void OnSceneChanged()
-		{
-			using var _ = Profiler.Scope();
+    internal sealed class UnityLobbyStateDialogueUI : FScreen
+    {
+        public static UnityLobbyStateDialogueUI Instance;
+        private static string _lastScene = string.Empty;
 
-			if (Instance != null)
-			{
-				UnityEngine.Object.Destroy(Instance.gameObject);
-				Instance = null;
-			}
-		}
+        private FButton _close;
+        private FInputField2 _role;
+        private LocText _worldLoad;
+        private FButton _copy;
+        private FButton _invite;
+        private FButton _endSession;
+        private bool _initialized;
 
-		public static UnityLobbyStateDialogueUI Instance;
+        public static void OnSceneChanged()
+        {
+            if (Instance == null)
+                return;
+            Object.Destroy(Instance.gameObject);
+            Instance = null;
+        }
 
-		FButton Close;
-		FInputField2 LobbyCode;
-		FButton CopyLobbyCode;
-		LocText PlayerCountInfo;
-		FButton InviteFriends;
-		FButton EndSession;
-		GameObject CopyIconReg, CopyIconConfirmed;
+        public void Init()
+        {
+            if (_initialized)
+                return;
+            _close = transform.Find("TopBar/CloseButton").gameObject.AddOrGet<FButton>();
+            _close.OnClick += CloseLobbyStateWindow;
+            _role = transform.Find("LobbyCode").FindOrAddComponent<FInputField2>();
+            _worldLoad = transform.Find("ConnectedPlayersState").gameObject
+                .GetComponent<LocText>();
+            _copy = transform.Find("LobbyCode/CopyLobbyCodeButton").gameObject
+                .AddOrGet<FButton>();
+            _invite = transform.Find("InviteFriends").gameObject.AddOrGet<FButton>();
+            _endSession = transform.Find("EndSession").gameObject.AddOrGet<FButton>();
+            _copy.SetInteractable(false);
+            _invite.SetInteractable(false);
+            _endSession.SetInteractable(false);
+            transform.Find("PerformSync").gameObject.SetActive(false);
+            _initialized = true;
+        }
 
-		bool init = false;
-		static string lastScene = string.Empty;
+        public static void ShowLobbyStateWindow()
+        {
+            using var _ = Profiler.Scope();
+            if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+                    out RuntimeSessionStatus status)
+                || !status.IsLive)
+                return;
+            ShowWindow();
+            Instance.ShowStatus(status);
+        }
 
-		public void Init()
-		{
-			using var _ = Profiler.Scope();
+        public static void CloseLobbyStateWindow()
+        {
+            Instance?.Show(false);
+        }
 
-			if (init) { return; }
+        private void ShowStatus(RuntimeSessionStatus status)
+        {
+            string role = status.Role.HasValue
+                ? status.Role.Value.ToString()
+                : "Unavailable";
+            _role.SetTextFromData(role);
+            _worldLoad.SetText(status.WorldLoad.Phase.ToString());
+        }
 
-			Debug.Log("Initializing UnityLobbyStateDialogueUI");
-			Close = transform.Find("TopBar/CloseButton").gameObject.AddOrGet<FButton>();
-			Close.OnClick += () => Show(false);
-			LobbyCode = transform.Find("LobbyCode").FindOrAddComponent<FInputField2>();
-			CopyLobbyCode = transform.Find("LobbyCode/CopyLobbyCodeButton").gameObject.AddOrGet<FButton>();
-			CopyLobbyCode.OnClick += CopyLobbyCodeToClipboard;
-			PlayerCountInfo = transform.Find("ConnectedPlayersState").gameObject.GetComponent<LocText>();
-			InviteFriends = transform.Find("InviteFriends").gameObject.AddOrGet<FButton>();
-			InviteFriends.OnClick += () => Steamworks.SteamFriends.ActivateGameOverlayInviteDialog(SteamLobby.CurrentLobby);
-			transform.Find("PerformSync").gameObject.SetActive(false);
-			EndSession = transform.Find("EndSession").gameObject.AddOrGet<FButton>();
-			EndSession.OnClick += DoEndSession;
-			CopyIconReg = transform.Find("LobbyCode/CopyLobbyCodeButton/Image").gameObject;
-			CopyIconConfirmed = transform.Find("LobbyCode/CopyLobbyCodeButton/CopyConfirmed").gameObject;
-			init = true;
-		}
-		void DoEndSession()
-		{
-			using var _ = Profiler.Scope();
-
-			NetworkConfig.Stop();
-			Show(false);
-			//SpeedControlScreen.Instance?.Unpause(false);
-		}
-		void CopyLobbyCodeToClipboard()
-		{
-			using var _ = Profiler.Scope();
-
-			GUIUtility.systemCopyBuffer = SteamLobby.CurrentLobbyCode;
-			SetLobbyCodeConfirmationIcon(true);
-		}
-		void SetLobbyCodeConfirmationIcon(bool confirmed)
-		{
-			using var _ = Profiler.Scope();
-
-			if (ResettingCopyButton != null)
-				StopCoroutine(ResettingCopyButton);
-
-			CopyIconReg.SetActive(!confirmed);
-			CopyIconConfirmed.SetActive(confirmed);
-			if (confirmed)
-				ResettingCopyButton = StartCoroutine(RestoreCopyButtonIconAfterDelay());
-		}
-		IEnumerator RestoreCopyButtonIconAfterDelay()
-		{
-			using var _ = Profiler.Scope();
-
-			yield return new WaitForSecondsRealtime(1);
-			SetLobbyCodeConfirmationIcon(false);
-		}
-		Coroutine ResettingCopyButton = null;
-
-		public static void ShowLobbyStateWindow()
-		{
-			using var _ = Profiler.Scope();
-
-			ShowWindow();
-			Instance.SetLobbyStateInfo();
-		}
-
-		void SetLobbyStateInfo()
-		{
-			using var _ = Profiler.Scope();
-
-			LobbyCode.SetTextFromData((SteamLobby.CurrentLobbyCode));
-			SetLobbyCodeConfirmationIcon(false);
-			PlayerCountInfo.SetText(string.Format(SERVERBROWSER.CONNECTED_PLAYERS, MultiplayerSession.ConnectedPlayers.Count + 1));
-		}
-
-		static void ShowWindow()
-		{
-			using var _ = Profiler.Scope();
-
-			string currentScene = App.GetCurrentSceneName();
-			if (currentScene != lastScene)
-				OnSceneChanged();
-			lastScene = currentScene;
-			if (Instance == null)
-			{
-				var screen = Util.KInstantiateUI(ModAssets.MP_LobbyState_Dialogue, ModAssets.ParentScreen, true);
-				Instance = screen.AddOrGet<UnityLobbyStateDialogueUI>();
-				Instance.Init();
-			}
-			Instance.Show(true);
-			Instance.ConsumeMouseScroll = true;
-			Instance.transform.SetAsLastSibling();
-		}
-
-		public override void OnShow(bool show)
-		{
-			base.OnShow(show);
-		}
-	}
+        private static void ShowWindow()
+        {
+            string currentScene = App.GetCurrentSceneName();
+            if (currentScene != _lastScene)
+                OnSceneChanged();
+            _lastScene = currentScene;
+            if (Instance == null)
+            {
+                GameObject screen = Util.KInstantiateUI(
+                    ModAssets.MP_LobbyState_Dialogue,
+                    ModAssets.ParentScreen,
+                    true);
+                Instance = screen.AddOrGet<UnityLobbyStateDialogueUI>();
+                Instance.Init();
+            }
+            Instance.Show(true);
+            Instance.transform.SetAsLastSibling();
+        }
+    }
 }

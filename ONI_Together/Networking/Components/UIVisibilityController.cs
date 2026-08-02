@@ -1,5 +1,6 @@
 ﻿using ONI_Together.Menus;
 using ONI_Together.Networking;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using System.Reflection;
 using Shared.Profiling;
 using UnityEngine;
@@ -43,13 +44,15 @@ namespace ONI_Together.Components
 				tooltipTextStyle = styleField?.GetValue(SpeedControlScreen.Instance) as TextStyleSetting;
 			}
 
-			bool allowPause = !MultiplayerSession.InSession;
+			bool sessionIsLive = MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+				out RuntimeSessionStatus status) && status.IsLive;
+			bool allowPause = !sessionIsLive;
 
 			pauseButton.interactable = allowPause;
 
 			pauseTooltip.ClearMultiStringTooltip();
 
-			if (MultiplayerSession.InSession)
+			if (sessionIsLive)
 			{
 				// Show custom multiplayer-disabled tooltip
 				pauseTooltip.AddMultiStringTooltip("<color=#F44A4A>Can't pause in Multiplayer</color>", tooltipTextStyle);

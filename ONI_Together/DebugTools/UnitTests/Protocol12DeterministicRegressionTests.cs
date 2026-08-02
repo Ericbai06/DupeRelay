@@ -5,6 +5,7 @@ using ONI_Together.Networking;
 using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
+using ONI_Together.Networking.Packets.Tools.Build;
 using ONI_Together.Patches.GamePatches;
 
 namespace ONI_Together.DebugTools.UnitTests
@@ -73,8 +74,10 @@ namespace ONI_Together.DebugTools.UnitTests
 					1, Protocol12DeterministicFixture.CreateBaseline());
 
 				// When
+				int packetId = PacketRegistry.GetPacketId(new BuildRequestPacket());
 				CommandAdmissionResult admission = DeterministicSimulation.AcceptCommand(
-					new DeterministicCommand(1, 2, 17, 23, System.Array.Empty<byte>()));
+					new DeterministicCommand(
+						1, 2, 17, packetId, System.Array.Empty<byte>()));
 				bool frameManagerRuns = DeterministicFrameManagerGate.ShouldRun();
 
 				// Then
@@ -88,6 +91,61 @@ namespace ONI_Together.DebugTools.UnitTests
 			finally
 			{
 				DeterministicSimulation.Reset();
+				MultiplayerSession.SetTransportHost(originalHost);
+				MultiplayerSession.InSession = originalSession;
+			}
+		}
+
+		[UnitTest(
+			name: "Protocol 12 desynced client rejects baselines until deterministic reset",
+			category: "Determinism")]
+		public static UnitTestResult DesyncedClientCannotApplyRecoveryBaseline()
+		{
+			bool originalSession = MultiplayerSession.InSession;
+			bool originalHost = MultiplayerSession.IsTransportHost;
+			try
+			{
+				DeterministicSimulation.Reset();
+				GameClient.ResetTerminalWorldFault();
+				MultiplayerSession.InSession = true;
+				MultiplayerSession.SetTransportHost(false);
+				DeterministicBaseline baseline =
+					Protocol12DeterministicFixture.CreateBaseline(tick: 9);
+
+				DeterministicSimulation.AcceptSessionDesync(
+					reporterId: 41,
+					tick: 9,
+					reason: "synthetic first deterministic cause");
+				bool rejected = !DeterministicSimulation.ApplyBaseline(7, baseline)
+				                && !DeterministicSimulation.HasBaseline(7);
+				bool causePreserved = DeterministicSimulation.IsDesynced
+				                      && DeterministicSimulation.DesyncReason.Contains(
+					                      "synthetic first deterministic cause",
+					                      StringComparison.Ordinal)
+				                      && GameClient.TerminalWorldFault.Contains(
+					                      "synthetic first deterministic cause",
+					                      StringComparison.Ordinal);
+
+				DeterministicSimulation.Reset();
+				GameClient.ResetTerminalWorldFault();
+				Protocol12DeterministicFixture.UseSyntheticRuntime();
+				bool acceptedAfterReset =
+					DeterministicSimulation.ApplyBaseline(7, baseline)
+					&& DeterministicSimulation.HasBaseline(7)
+					&& !DeterministicSimulation.IsDesynced;
+
+				return rejected && causePreserved && acceptedAfterReset
+					? UnitTestResult.Pass(
+						"A desynced world cannot be healed by a later generation; only reset admits a new baseline")
+					: UnitTestResult.Fail(
+						$"Desync baseline gate drifted: rejected={rejected},"
+						+ $"cause={causePreserved},reset={acceptedAfterReset}");
+			}
+			finally
+			{
+				DeterministicSimulation.Reset();
+				GameClient.ResetTerminalWorldFault();
+				ReadyManager.ResetSessionState();
 				MultiplayerSession.SetTransportHost(originalHost);
 				MultiplayerSession.InSession = originalSession;
 			}
@@ -230,6 +288,30 @@ namespace ONI_Together.DebugTools.UnitTests
 				MultiplayerSession.HostUserID = originalHostId;
 				MultiplayerSession.SetTransportHost(originalHost);
 			}
+		}
+
+		[UnitTest(
+			name: "Protocol 12 paused control dispatch retains deterministic provenance",
+			category: "Determinism")]
+		public static UnitTestResult PausedControlDispatchRetainsDeterministicProvenance()
+		{
+			DispatchContext context =
+				PacketHandler.CreateDeterministicCommandContext(
+					requesterId: 71,
+					requesterIsHost: true,
+					connectionGeneration: 1);
+			if (context.IsDeterministicCommand)
+				return UnitTestResult.Fail(
+					"Verified host provenance alone forged a deterministic command");
+
+			bool inside;
+			using (DeterministicCommandContext.Enter(71))
+				inside = context.IsDeterministicCommand;
+			return inside && !context.IsDeterministicCommand
+				? UnitTestResult.Pass(
+					"Paused control-lane commands retain deterministic provenance only inside their authenticated command scope")
+				: UnitTestResult.Fail(
+					"Paused control-lane dispatch lost provenance or leaked it outside the command scope");
 		}
 
 	}

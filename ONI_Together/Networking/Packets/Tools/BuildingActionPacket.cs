@@ -1,8 +1,7 @@
+using System;
 using System.IO;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking.Components;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Networking.Packets.Architecture;
-using Shared.Interfaces.Networking;
 using Shared.Profiling;
 
 namespace ONI_Together.Networking.Packets.Tools
@@ -14,43 +13,32 @@ namespace ONI_Together.Networking.Packets.Tools
 		CancelConstruct = 3,
 	}
 
-	public sealed class BuildingActionPacket : IPacket, IClientRelayable, IDeterministicGameCommand,
-		ISenderBoundRelay
+	public sealed class BuildingActionPacket : IPacket
 	{
-		public static bool ProcessingIncoming;
 		public ulong SenderId;
-		public int NetId;
-		public ulong LifecycleRevision;
+		public int WorldId;
+		public long NetId;
+		public long LifecycleRevision;
+		public int StablePrefabHash;
 		public BuildingActionKind Action;
-#if DEBUG
-		private int _evidenceTargetCell = -1;
-#endif
 
-		ulong ISenderBoundRelay.RelaySenderId => SenderId;
+		public SyncTargetId ProposalTarget => SyncTargetId.Building(
+			WorldId, NetId, LifecycleRevision, StablePrefabHash);
 
-		public static BuildingActionPacket CreateLocal(int netId, BuildingActionKind action)
-		{
-			ulong lifecycle = NetworkIdentityRegistry.GetLastLifecycleRevision(netId);
-			var packet = new BuildingActionPacket
-			{
-				SenderId = NetworkConfig.GetLocalID(),
-				NetId = netId,
-				LifecycleRevision = lifecycle,
-				Action = action,
-			};
-#if DEBUG
-			packet._evidenceTargetCell = ResolveEvidenceCell(netId);
-#endif
-			return packet;
-		}
+		public static BuildingActionPacket CreateLocal(
+			long netId, BuildingActionKind action)
+			=> throw new InvalidOperationException(
+				"BuildingActionPacket is decoder-only; capture a typed proposal instead.");
 
 		public void Serialize(BinaryWriter writer)
 		{
 			using var _ = Profiler.Scope();
 			ValidateWire();
 			writer.Write(SenderId);
+			writer.Write(WorldId);
 			writer.Write(NetId);
 			writer.Write(LifecycleRevision);
+			writer.Write(StablePrefabHash);
 			writer.Write((byte)Action);
 		}
 
@@ -58,120 +46,28 @@ namespace ONI_Together.Networking.Packets.Tools
 		{
 			using var _ = Profiler.Scope();
 			SenderId = reader.ReadUInt64();
-			NetId = reader.ReadInt32();
-			LifecycleRevision = reader.ReadUInt64();
+			WorldId = reader.ReadInt32();
+			NetId = reader.ReadInt64();
+			LifecycleRevision = reader.ReadInt64();
+			StablePrefabHash = reader.ReadInt32();
 			Action = (BuildingActionKind)reader.ReadByte();
 			ValidateWire();
 		}
 
 		public void OnDispatched()
-		{
-			using var _ = Profiler.Scope();
-			DispatchContext context = PacketHandler.CurrentContext;
-			if (!IsValidCommand(context) || !TryApply())
-				return;
-#if DEBUG
-			LogEvidence("command-applied", 0, "sync:f60e38b805c1052cff0fec0d");
-#endif
-		}
-
-		private bool IsValidCommand(DispatchContext context)
-			=> context.IsDeterministicCommand
-			   && context.SenderId == SenderId
-			   && PacketHandler.IsCurrentDispatchContext(context)
-			   && IsCurrentLifecycle();
-
-#if DEBUG
-		internal void LogOriginalBlocked(string entryId)
-			=> LogEvidence("client-original-blocked", LifecycleRevision, entryId);
-
-		private void LogEvidence(string phase, ulong revision, string entryId)
-		{
-			IntegrationScenarioEvidenceCore.Log(
-				TypedEvidenceRuntimeContext.Create(
-					scenario: "deconstruct", phase: phase, revision: (long)revision,
-					target: new DeconstructTarget
-					{
-						BuildingNetId = NetId,
-						TargetCell = ResolveTargetCell(),
-					},
-					state: new DeconstructState
-					{
-						Action = Action.ToString(),
-						Tombstone = NetworkIdentityRegistry.IsLifecycleTombstoned(NetId),
-					},
-					entryId: entryId));
-		}
-
-		private int ResolveTargetCell()
-			=> _evidenceTargetCell >= 0
-				? _evidenceTargetCell : ResolveEvidenceCell(NetId);
-
-		private static int ResolveEvidenceCell(int netId)
-			=> NetworkIdentityRegistry.TryGet(netId, out NetworkIdentity identity)
-				? Grid.PosToCell(identity.gameObject) : -1;
-#endif
-
-		private bool IsCurrentLifecycle()
-			=> LifecycleRevision != 0
-			   && LifecycleRevision == NetworkIdentityRegistry.GetLastLifecycleRevision(NetId)
-			   && !NetworkIdentityRegistry.IsLifecycleTombstoned(NetId);
-
-		private bool TryApply()
-		{
-			if (!NetworkIdentityRegistry.TryGet(NetId, out NetworkIdentity identity)
-			    || identity?.gameObject == null)
-				return false;
-#if DEBUG
-			_evidenceTargetCell = Grid.PosToCell(identity.gameObject);
-#endif
-
-			ProcessingIncoming = true;
-			try
-			{
-				switch (Action)
-				{
-					case BuildingActionKind.QueueDeconstruct:
-						return identity.gameObject.TryGetComponent(out Deconstructable queued)
-						       && ApplyQueue(queued);
-					case BuildingActionKind.CancelDeconstruct:
-						return identity.gameObject.TryGetComponent(out Deconstructable cancelled)
-						       && ApplyCancel(cancelled);
-					case BuildingActionKind.CancelConstruct:
-						identity.gameObject.Trigger(2127324410);
-						return true;
-					default:
-						return false;
-				}
-			}
-			finally
-			{
-				ProcessingIncoming = false;
-			}
-		}
-
-		private static bool ApplyQueue(Deconstructable target)
-		{
-			target.QueueDeconstruction(userTriggered: true);
-			return true;
-		}
-
-		private static bool ApplyCancel(Deconstructable target)
-		{
-			target.CancelDeconstruction();
-			return true;
-		}
+			=> throw new InvalidOperationException(
+				"BuildingActionPacket is a decoder-only legacy proposal packet.");
 
 		private void ValidateWire()
 		{
-			if (SenderId == 0 || NetId == 0 || LifecycleRevision == 0
-			    || LifecycleRevision > long.MaxValue
-			    || Action < BuildingActionKind.QueueDeconstruct
-			    || Action > BuildingActionKind.CancelConstruct)
+			if (SenderId == 0 || WorldId < 0 || NetId <= 0 || LifecycleRevision <= 0
+				|| StablePrefabHash == 0
+				|| Action < BuildingActionKind.QueueDeconstruct
+				|| Action > BuildingActionKind.CancelConstruct)
 				throw new InvalidDataException("Invalid building action metadata");
 		}
 
-		internal static string CanonicalState(int netId, BuildingActionKind action)
+		internal static string CanonicalState(long netId, BuildingActionKind action)
 			=> netId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + action;
 	}
 }

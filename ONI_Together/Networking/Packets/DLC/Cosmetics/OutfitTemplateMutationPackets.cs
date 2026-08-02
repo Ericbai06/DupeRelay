@@ -2,6 +2,7 @@ using System.IO;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Patches.DLC.Cosmetics;
 using Shared.Interfaces.Networking;
+using ONI_Together.Multiplayer.Common.Protocol;
 
 namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 {
@@ -56,9 +57,10 @@ namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 		}
 	}
 
-	public sealed class OutfitTemplateMutationRequestPacket : IPacket, IClientRelayable, IDeterministicGameCommand
+	public sealed class OutfitTemplateMutationRequestPacket : IPacket, IClientRelayable
 	{
 		public OutfitTemplateMutationData Data = new();
+		public SyncTargetId ProposalTarget => SyncTargetId.Global();
 
 		public OutfitTemplateMutationRequestPacket()
 		{
@@ -69,13 +71,8 @@ namespace ONI_Together.Networking.Packets.DLC.Cosmetics
 		public void Serialize(BinaryWriter writer) => Data.Serialize(writer);
 		public void Deserialize(BinaryReader reader) => Data = OutfitTemplateMutationData.Deserialize(reader);
 
-		public void OnDispatched()
-		{
-			DispatchContext context = PacketHandler.CurrentContext;
-			bool verified = PacketHandler.IsVerifiedCommandSender(context);
-			if (ShouldAccept(context, verified))
-				OutfitTemplateMutationSync.TryApply(Data);
-		}
+		public void OnDispatched() => throw new System.InvalidOperationException(
+			"Legacy outfit packets must enter through the named proposal decoder.");
 
 		internal static bool ShouldAccept(DispatchContext context, bool verified)
 			=> context.IsDeterministicCommand && verified;

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using ONI_Together.Networking.Determinism;
 
 namespace ONI_Together.DebugTools.UnitTests
@@ -138,6 +140,93 @@ namespace ONI_Together.DebugTools.UnitTests
 					"Equal simulation inputs diverged or interface RNG polluted the simulation stream");
 			return UnitTestResult.Pass(
 				"Equal seeds and tick calls reproduce RNG/opinion state independently of interface RNG");
+		}
+
+		[UnitTest(
+			name: "Deterministic opinion hashes only baseline-owned RNG state",
+			category: "Determinism")]
+		public static UnitTestResult OpinionHashOwnsOnlyPersistedRandomStreams()
+		{
+			const ulong randomCore = 11;
+			const ulong kRandom = 12;
+			const ulong worldDamage = 13;
+			const ulong coroutine = 14;
+			const ulong gamePhase = 15;
+			const ulong simBucketLayout = 16;
+			const int nextNetId = 17;
+			const ulong nextLifecycleRevision = 18;
+			ulong baseline = DeterministicSimulation.CombineOwnedSyncHash(
+				randomCore,
+				kRandom,
+				worldDamage,
+				coroutine,
+				gamePhase,
+				simBucketLayout,
+				nextNetId,
+				nextLifecycleRevision);
+			ulong[] changed =
+			{
+				DeterministicSimulation.CombineOwnedSyncHash(
+					randomCore + 1, kRandom, worldDamage, coroutine,
+					gamePhase, simBucketLayout,
+					nextNetId, nextLifecycleRevision),
+				DeterministicSimulation.CombineOwnedSyncHash(
+					randomCore, kRandom + 1, worldDamage, coroutine,
+					gamePhase, simBucketLayout,
+					nextNetId, nextLifecycleRevision),
+				DeterministicSimulation.CombineOwnedSyncHash(
+					randomCore, kRandom, worldDamage + 1, coroutine,
+					gamePhase, simBucketLayout,
+					nextNetId, nextLifecycleRevision),
+				DeterministicSimulation.CombineOwnedSyncHash(
+					randomCore, kRandom, worldDamage, coroutine + 1,
+					gamePhase, simBucketLayout,
+					nextNetId, nextLifecycleRevision),
+				DeterministicSimulation.CombineOwnedSyncHash(
+					randomCore, kRandom, worldDamage, coroutine,
+					gamePhase + 1, simBucketLayout,
+					nextNetId, nextLifecycleRevision),
+				DeterministicSimulation.CombineOwnedSyncHash(
+					randomCore, kRandom, worldDamage, coroutine,
+					gamePhase, simBucketLayout + 1,
+					nextNetId, nextLifecycleRevision),
+				DeterministicSimulation.CombineOwnedSyncHash(
+					randomCore, kRandom, worldDamage, coroutine,
+					gamePhase, simBucketLayout,
+					nextNetId + 1, nextLifecycleRevision),
+				DeterministicSimulation.CombineOwnedSyncHash(
+					randomCore, kRandom, worldDamage, coroutine,
+					gamePhase, simBucketLayout,
+					nextNetId, nextLifecycleRevision + 1),
+			};
+			MethodInfo combiner = typeof(DeterministicSimulation).GetMethod(
+				nameof(DeterministicSimulation.CombineOwnedSyncHash),
+				BindingFlags.Static | BindingFlags.Public |
+				BindingFlags.NonPublic);
+			bool noProcessLocalUnityState =
+				combiner != null
+				&& combiner.GetParameters().All(parameter =>
+					parameter.ParameterType != typeof(UnityEngine.Random.State))
+				&& typeof(DeterministicBaseline.RandomStates)
+					.GetProperties(
+						BindingFlags.Instance | BindingFlags.Public |
+						BindingFlags.NonPublic)
+					.All(property =>
+						property.PropertyType != typeof(UnityEngine.Random.State));
+			bool stable = baseline != 0
+			              && baseline == DeterministicSimulation.CombineOwnedSyncHash(
+				              randomCore, kRandom, worldDamage, coroutine,
+				              gamePhase, simBucketLayout,
+				              nextNetId, nextLifecycleRevision);
+			bool everyOwnedStateMatters =
+				changed.All(candidate => candidate != baseline);
+			return stable && everyOwnedStateMatters && noProcessLocalUnityState
+				? UnitTestResult.Pass(
+					"Opinion RNG ownership matches baseline persistence; tick-local Unity RNG remains diagnostic only")
+				: UnitTestResult.Fail(
+					$"Opinion RNG ownership drifted: stable={stable}, "
+					+ $"owned={everyOwnedStateMatters}, "
+					+ $"processLocalExcluded={noProcessLocalUnityState}");
 		}
 
 		[UnitTest(name: "Deterministic opinion detects RNG state mismatch", category: "Determinism")]

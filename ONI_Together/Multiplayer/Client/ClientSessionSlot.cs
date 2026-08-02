@@ -1,0 +1,485 @@
+using System;
+using ONI_Together.Multiplayer.Client.Syncing;
+using ONI_Together.Multiplayer.Client.Session;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Client.Joining;
+using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.Common.Persistence;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
+
+namespace ONI_Together.Multiplayer.Client
+{
+	public sealed class ClientSessionRuntime : IClientWorldLoadContinuation
+    {
+        private readonly object _loadGate = new object();
+        public ClientEpochTransaction Epoch { get; }
+        public ClientCommandPlane CommandPlane { get; }
+        public ClientSimulationLoop SimulationLoop { get; }
+        public ClientSessionStateGate StateGate { get; }
+        public ClientAppliedCheckpointCoordinator CheckpointCoordinator { get; }
+        public ClientAppliedCheckpointIdentity CheckpointIdentity
+            => CheckpointCoordinator.Checkpoint.Identity;
+        private readonly ClientTailReplayer _tail;
+        private readonly P13ClientTailBuffer _tailBuffer;
+        private readonly ClientReadyCommittedReceiver _ready;
+        private readonly ClientReadyHandoffService _handoff;
+        private readonly ReadyCommitToken _expectedReadyToken;
+        private readonly CanonicalSnapshot _snapshot;
+        private readonly SnapshotGeneration _snapshotGeneration;
+        private readonly SnapshotLoadCoordinator _loader;
+        private readonly ClientWorldLoadFence _worldLoadFence;
+        private readonly AuthorityFrameDecoder _decoder;
+        private bool _nativeLoadStarted;
+        private bool _continuationCompleted;
+        public CanonicalEpochGeneration CanonicalGeneration
+            => CommandPlane.Simulator.AppliedReceipt.CanonicalGeneration;
+
+        public ClientSessionRuntime(
+            ClientEpochTransaction epoch,
+            ClientCommandPlane commandPlane,
+            ClientSimulationLoop simulationLoop,
+            ClientTailReplayer tail,
+            P13ClientTailBuffer tailBuffer,
+            ClientReadyCommittedReceiver ready,
+            ClientReadyHandoffService handoff,
+            ReadyCommitToken expectedReadyToken,
+            CanonicalSnapshot snapshot,
+            SnapshotGeneration snapshotGeneration,
+            SnapshotLoadCoordinator loader,
+            ClientWorldLoadFence worldLoadFence,
+            AuthorityFrameDecoder decoder,
+            ClientSessionStateGate stateGate,
+            ClientAppliedCheckpointCoordinator checkpointCoordinator)
+        {
+            Epoch = epoch ?? throw new ArgumentNullException(nameof(epoch));
+            CommandPlane = commandPlane
+                ?? throw new ArgumentNullException(nameof(commandPlane));
+            SimulationLoop = simulationLoop
+                ?? throw new ArgumentNullException(nameof(simulationLoop));
+            _tail = tail ?? throw new ArgumentNullException(nameof(tail));
+            _tailBuffer = tailBuffer
+                ?? throw new ArgumentNullException(nameof(tailBuffer));
+            _ready = ready ?? throw new ArgumentNullException(nameof(ready));
+            _handoff = handoff ?? throw new ArgumentNullException(nameof(handoff));
+            _expectedReadyToken = expectedReadyToken
+                ?? throw new ArgumentNullException(nameof(expectedReadyToken));
+            _snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
+            if (snapshotGeneration.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(snapshotGeneration));
+            _snapshotGeneration = snapshotGeneration;
+            _loader = loader ?? throw new ArgumentNullException(nameof(loader));
+            _worldLoadFence = worldLoadFence
+                ?? throw new ArgumentNullException(nameof(worldLoadFence));
+            _decoder = decoder ?? throw new ArgumentNullException(nameof(decoder));
+            StateGate = stateGate
+                ?? throw new ArgumentNullException(nameof(stateGate));
+            CheckpointCoordinator = checkpointCoordinator
+                ?? throw new ArgumentNullException(nameof(checkpointCoordinator));
+        }
+
+        internal void StartNativeLoad()
+        {
+            lock (_loadGate)
+            {
+                if (_nativeLoadStarted || _continuationCompleted)
+                    throw new InvalidOperationException(
+                        "Client native snapshot load was already started.");
+                WorldLoadTransitionResult begin = _worldLoadFence.BeginSnapshot(
+                    _snapshotGeneration, this);
+                if (!begin.Succeeded)
+                    throw new InvalidOperationException(begin.Failure);
+                _nativeLoadStarted = true;
+                ClientStepResult load = _loader.BeginNativeLoad(
+                    _snapshot,
+                    Epoch.Binding,
+                    _snapshotGeneration,
+                    begin.Capability);
+                if (load.Status != ClientStepStatus.Accepted)
+                {
+                    _worldLoadFence.Fail(load.Detail);
+                    Terminate(load.Detail);
+                    throw new InvalidOperationException(load.Detail);
+                }
+            }
+        }
+
+        internal void StartExistingWorldRebind()
+        {
+            try
+            {
+                lock (_loadGate)
+                {
+                    if (_nativeLoadStarted || _continuationCompleted)
+                        throw new InvalidOperationException(
+                            "Client existing-world rebind was already started.");
+                    RequireTransition(_worldLoadFence.BeginExistingWorld(
+                        _snapshotGeneration));
+                    ClientStepResult rebound = Epoch.CompleteExistingWorldRebind(
+                        Epoch.Binding);
+                    if (rebound.Status != ClientStepStatus.Applied)
+                        throw new InvalidOperationException(rebound.Detail);
+                    BeginTailReplay();
+                    _continuationCompleted = true;
+                }
+            }
+            catch (Exception exception)
+            {
+                if (_worldLoadFence.Capability != null)
+                    _worldLoadFence.Fail(
+                        "Client existing-world rebind failed.");
+                Terminate(
+                    "Client existing-world rebind failed: "
+                    + exception.GetType().FullName + ".");
+                throw;
+            }
+        }
+
+        public void ContinueAfterWorldSpawned(
+            NativeWorldLoadCompletion completion)
+        {
+            try
+            {
+                lock (_loadGate)
+                {
+                    if (!_nativeLoadStarted || _continuationCompleted)
+                        throw new InvalidOperationException(
+                            "Client native snapshot continuation is stale or duplicated.");
+                    ClientStepResult restored = Epoch.CompleteAfterNativeSpawn(
+                        _snapshot,
+                        _snapshotGeneration,
+                        _loader,
+                        completion);
+                    if (restored.Status != ClientStepStatus.Applied)
+                        throw new InvalidOperationException(restored.Detail);
+                    BeginTailReplay();
+                    _continuationCompleted = true;
+                }
+            }
+            catch (Exception exception)
+            {
+                Terminate(
+                    "Client native snapshot continuation failed: "
+                    + exception.GetType().FullName + ".");
+                throw;
+            }
+        }
+
+        public bool TryReceiveReadyCommitted(
+            AuthorityReceiveBinding binding,
+            ImmutablePayload canonicalMessageBytes)
+        {
+            if (binding == null) throw new ArgumentNullException(nameof(binding));
+            if (canonicalMessageBytes == null)
+                throw new ArgumentNullException(nameof(canonicalMessageBytes));
+            AppliedSimulationReceipt receipt = CommandPlane.Simulator.AppliedReceipt;
+            JournalPrefixCommitment commitment = CommandPlane.ReceivedCommitment;
+            ClientStepResult result = _ready.Receive(
+                new ReadyCommittedReceiveEnvelope(
+                    binding,
+                    canonicalMessageBytes),
+                receipt,
+                commitment);
+            if (result.IsFailure
+                || (result.Status != ClientStepStatus.Accepted
+                    && result.Status != ClientStepStatus.Duplicate))
+                return false;
+            if (result.Status == ClientStepStatus.Duplicate
+                && _worldLoadFence.State.Phase
+                    == WorldLoadLifecyclePhase.Completed)
+                return true;
+            if (!_tailBuffer.TryReleasePostTail())
+                return false;
+            WorldLoadTransitionResult completed =
+                _worldLoadFence.CompleteTailReplay();
+            return completed.Succeeded;
+        }
+
+        public bool TryReceiveAuthorityEnvelope(
+            CanonicalAuthorityEnvelope envelope,
+            ImmutablePayload exactEnvelopeBytes,
+            AuthorityReceiveBinding binding)
+            => _tailBuffer.TryReceive(envelope, exactEnvelopeBytes, binding);
+
+        public ClientStepResult PrepareReady()
+        {
+            ClientStepResult captured = _tail.TryCaptureFinalCheckpoint(
+                out P13TailReplayCheckpoint checkpoint);
+            if (captured.IsFailure)
+                return captured;
+            var body = new ClientPreparedProofBody(
+                checkpoint.Binding,
+                checkpoint.AppliedReceipt,
+                checkpoint.ReceivedCommitment,
+                checkpoint.TailReplayTarget);
+            var proof = new ClientPreparedProof(
+                body,
+                ClientPreparedProof.ComputeProofDigest(
+                    body.Binding,
+                    body.AppliedReceipt,
+                    body.JournalCommitment,
+                    body.TailReplayTarget));
+            return _handoff.Prepare(
+                proof,
+                checkpoint.AppliedReceipt,
+                checkpoint.ReceivedCommitment,
+                checkpoint.TailReplayTarget,
+                _expectedReadyToken);
+        }
+
+		public void Terminate(string detail)
+		{
+            _tailBuffer.Terminate(detail);
+            CommandPlane.TerminateSession(detail);
+		}
+
+        public void ReleaseCheckpoint()
+        {
+            try
+            {
+                CheckpointCoordinator.ReleaseCheckpoint();
+            }
+            finally
+            {
+                if (!CommandPlane.IsTerminal)
+                    Terminate("Client session checkpoint was released.");
+            }
+        }
+
+        private static void RequireTransition(WorldLoadTransitionResult result)
+        {
+            if (result == null || !result.Succeeded)
+                throw new InvalidOperationException(
+                    result?.Failure ?? "Client world-load transition returned no result.");
+        }
+
+        private void BeginTailReplay()
+        {
+            RequireTransition(_worldLoadFence.AdvanceToTailReplay());
+            ClientStepResult replaying = _tail.BeginReplay();
+            if (replaying.Status != ClientStepStatus.Accepted)
+                throw new InvalidOperationException(replaying.Detail);
+            if (!_tailBuffer.TryBind(_tail, _decoder, CommandPlane))
+                throw new InvalidOperationException(
+                    "P13 tail buffer could not bind after client world validation.");
+        }
+
+		public ClientRuntimeStatus ReadStatus()
+		{
+			ClientEpochState state = Epoch.State;
+			return new ClientRuntimeStatus(
+				state,
+				CanonicalGeneration,
+				state == ClientEpochState.Terminal || CommandPlane.IsTerminal);
+		}
+    }
+
+    public interface IClientSessionBoundary
+    {
+        void Bind(ClientSessionRuntime runtime);
+        void Reset();
+        void ReleaseCheckpoint();
+    }
+
+    public sealed class ClientSessionSlot
+        : IClientCommandPlane,
+          ISimulationLoopSink,
+          IClientSessionBoundary,
+          IClientRuntimeStatusSource
+    {
+        private readonly object _gate = new object();
+        private ClientSessionRuntime _runtime;
+        private ClientSessionRuntime _checkpointOwner;
+        private ClientSessionRuntime _leaseRuntime;
+        private SimulationTickLease _activeLease;
+        private SimulationTickLease _staleLease;
+
+        public void Bind(ClientSessionRuntime runtime)
+        {
+            if (runtime == null)
+                throw new ArgumentNullException(nameof(runtime));
+            lock (_gate)
+            {
+                if (_runtime != null || _staleLease != null)
+                    throw new InvalidOperationException(
+                        "A client runtime or stale native lease is still active.");
+                if (_checkpointOwner != null)
+                {
+                    if (!_checkpointOwner.CheckpointIdentity.ExactlyEquals(
+                            runtime.CheckpointIdentity))
+                        _checkpointOwner.ReleaseCheckpoint();
+                }
+                _checkpointOwner = runtime;
+                _runtime = runtime;
+            }
+        }
+
+		public void Reset()
+        {
+            ClientSessionRuntime retired;
+            lock (_gate)
+            {
+                retired = _runtime;
+                _runtime = null;
+                if (_activeLease != null)
+                    _staleLease = _activeLease;
+                _activeLease = null;
+                _leaseRuntime = null;
+                if (retired != null)
+                {
+                    _checkpointOwner = retired;
+					retired.Terminate("Client session boundary was reset.");
+                }
+            }
+		}
+
+        public void ReleaseCheckpoint()
+        {
+            lock (_gate)
+            {
+                ClientSessionRuntime owner = _runtime ?? _checkpointOwner;
+                _runtime = null;
+                if (_activeLease != null)
+                    _staleLease = _activeLease;
+                _activeLease = null;
+                _leaseRuntime = null;
+                _checkpointOwner = null;
+                try
+                {
+                    owner?.ReleaseCheckpoint();
+                }
+                catch
+                {
+                    _checkpointOwner = owner;
+                    throw;
+                }
+            }
+        }
+
+		public ClientRuntimeStatus ReadStatus()
+		{
+			lock (_gate)
+				return _runtime == null
+					? ClientRuntimeStatus.Unbound
+					: _runtime.ReadStatus();
+		}
+
+        public bool TryReceiveAuthorityEnvelope(
+            CanonicalAuthorityEnvelope envelope,
+            ImmutablePayload exactEnvelopeBytes,
+            AuthorityReceiveBinding binding)
+        {
+            lock (_gate)
+                return _runtime != null
+                    && _runtime.TryReceiveAuthorityEnvelope(
+                        envelope, exactEnvelopeBytes, binding);
+        }
+
+        public bool TryReceiveReadyCommitted(
+            AuthorityReceiveBinding binding,
+            ImmutablePayload canonicalMessageBytes)
+        {
+            lock (_gate)
+                return _runtime != null
+                    && _runtime.TryReceiveReadyCommitted(
+                        binding,
+                        canonicalMessageBytes);
+        }
+
+        public ClientStepResult PrepareReady()
+        {
+            lock (_gate)
+                return RequireRuntime().PrepareReady();
+        }
+
+        public void EnterTerminal(string detail)
+        {
+            ClientSessionRuntime runtime;
+            lock (_gate)
+                runtime = _runtime;
+            runtime?.Terminate(detail);
+        }
+
+        private ClientSessionRuntime RequireRuntime()
+            => _runtime ?? throw new InvalidOperationException(
+                "No P13 client session is bound.");
+
+        public SimulationTickStart Begin(NativeSimulationInvocation invocation)
+        {
+            if (invocation == null)
+                throw new ArgumentNullException(nameof(invocation));
+            lock (_gate)
+            {
+                if (_runtime == null)
+                    return new SimulationTickStart.Skip();
+                if (_runtime.Epoch.State != ClientEpochState.Gameplay)
+                    return new SimulationTickStart.Skip();
+                SimulationTickStart start = _runtime.SimulationLoop.Begin(invocation);
+                if (start is SimulationTickStart.Execute execute)
+                {
+                    if (_activeLease != null)
+                        throw new InvalidOperationException(
+                            "A client simulation lease is already active.");
+                    _activeLease = execute.Lease;
+                    _leaseRuntime = _runtime;
+                }
+                return start;
+            }
+        }
+
+        public void Complete(SimulationTickLease lease)
+        {
+            lock (_gate)
+            {
+                if (ConsumeStale(lease))
+                    return;
+                ClientSessionRuntime runtime = RequireActive(lease);
+                try { runtime.SimulationLoop.Complete(lease); }
+                finally { ClearActive(); }
+            }
+        }
+
+        public void Abort(SimulationTickLease lease, Exception error)
+        {
+            if (error == null)
+                throw new ArgumentNullException(nameof(error));
+            lock (_gate)
+            {
+                if (ConsumeStale(lease))
+                    return;
+                ClientSessionRuntime runtime = RequireActive(lease);
+                try { runtime.SimulationLoop.Abort(lease, error); }
+                finally { ClearActive(); }
+            }
+        }
+
+        private bool ConsumeStale(SimulationTickLease lease)
+        {
+            if (lease == null)
+                throw new ArgumentNullException(nameof(lease));
+            if (!ReferenceEquals(lease, _staleLease))
+                return false;
+            _staleLease = null;
+            return true;
+        }
+
+        private ClientSessionRuntime RequireActive(SimulationTickLease lease)
+        {
+            if (_leaseRuntime == null || !ReferenceEquals(lease, _activeLease)
+                || !ReferenceEquals(
+                    lease.NativeStepPlan,
+                    _activeLease.NativeStepPlan))
+                throw new InvalidOperationException(
+                    "Simulation lease does not belong to the active client session.");
+            return _leaseRuntime;
+        }
+
+        private void ClearActive()
+        {
+            _activeLease = null;
+            _leaseRuntime = null;
+        }
+    }
+}

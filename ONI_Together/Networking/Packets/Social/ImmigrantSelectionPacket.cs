@@ -1,4 +1,3 @@
-using ONI_Together.DebugTools;
 using ONI_Together.Networking.Components;
 using ONI_Together.Networking.Packets.Architecture;
 using Shared.Interfaces.Networking;
@@ -52,7 +51,7 @@ namespace ONI_Together.Networking.Packets.Social
 		}
 	}
 
-	public class ImmigrantSelectionPacket : IPacket, IDeterministicGameCommand
+	public class ImmigrantSelectionPacket : IPacket
 	{
 		public int PrintingPodNetId;
 		public int OfferGeneration;
@@ -128,49 +127,8 @@ namespace ONI_Together.Networking.Packets.Social
 
 		public void OnDispatched()
 		{
-			using var _ = Profiler.Scope();
-			DispatchContext context = PacketHandler.CurrentContext;
-			var identity = new ImmigrantOfferIdentity(
-				PrintingPodNetId,
-				OfferGeneration);
-			var requested = new ImmigrantSelectionAdmission(
-				identity,
-				RejectAll,
-				SelectedOption);
-			if (!MultiplayerSession.InSession
-			    || !IsSelectionRequestValid(
-				    context, PacketHandler.IsVerifiedCommandSender(context),
-				    requested)
-			    || !ImmigrantOfferState.IsCurrentAdmissionValid(this))
-			{
-				DebugConsole.LogWarning(
-					$"[ImmigrantSelectionPacket] Rejected selection from {context.SenderId}");
-				return;
-			}
-
-			if (RejectAll)
-				ApplyRejectAll();
-			else
-				DeliverSelectedOption();
-		}
-
-		private void ApplyRejectAll()
-		{
-			if (ImmigrantOfferState.TryConsume(this, out Telepad telepad))
-				telepad.RejectAll();
-		}
-
-		private void DeliverSelectedOption()
-		{
-			ITelepadDeliverable deliverable = SelectedOption.ToGameDeliverable();
-			if (deliverable == null)
-			{
-				DebugConsole.LogWarning(
-					"[ImmigrantSelectionPacket] Selected option could not be materialized");
-				return;
-			}
-			if (ImmigrantOfferState.TryConsume(this, out Telepad telepad))
-				telepad.OnAcceptDelivery(deliverable);
+			throw new System.InvalidOperationException(
+				"Legacy immigration packets must enter through the named proposal decoder.");
 		}
 
 		private void ValidateWire()

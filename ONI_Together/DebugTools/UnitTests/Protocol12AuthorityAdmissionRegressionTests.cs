@@ -283,6 +283,11 @@ namespace ONI_Together.DebugTools.UnitTests
 				typeof(DeterministicSimulation), "StartHost", new[] { typeof(ulong), typeof(long) });
 			MethodInfo reconcile = AccessTools.Method(
 				typeof(DeterministicSimulation), "ReconcileEntitySimulation");
+			MethodInfo rebuild = AccessTools.Method(
+				typeof(ONI_Together.Patches.GamePatches
+					.DeterministicSimBucketPhase),
+				nameof(ONI_Together.Patches.GamePatches
+					.DeterministicSimBucketPhase.RebuildRegistrationCursors));
 			MethodInfo reconcileCritters = AccessTools.Method(
 				assembly.GetType("ONI_Together.Scripts.Creatures.CreatureMultiplayerInitializer"),
 				"ReconcileAll");
@@ -292,9 +297,32 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool reconcilesBeforeSimulation = ReflectionExecutionGraph.Reaches(startHost, reconcile)
 				&& ReflectionExecutionGraph.Reaches(reconcile, reconcileCritters)
 				&& ReflectionExecutionGraph.Reaches(reconcile, reconcileMinions);
-			return reconcilesBeforeSimulation
-				? UnitTestResult.Pass("Host startup reconciles registered critter and minion simulation identities")
-				: UnitTestResult.Fail("Host startup can begin deterministic simulation with unreconciled entity identities");
+			IReadOnlyList<ReflectedIlInstruction> instructions =
+				ReflectionExecutionGraph.ReadInstructions(startHost);
+			int reconciliationOffset = instructions
+				.Where(instruction =>
+					instruction.Operand is MethodBase called
+					&& ReflectionExecutionGraph.Same(called, reconcile))
+				.Select(instruction => instruction.Offset)
+				.DefaultIfEmpty(-1)
+				.First();
+			int rebuildOffset = instructions
+				.Where(instruction =>
+					instruction.Operand is MethodBase called
+					&& ReflectionExecutionGraph.Same(called, rebuild))
+				.Select(instruction => instruction.Offset)
+				.DefaultIfEmpty(-1)
+				.First();
+			bool finalRebuild =
+				reconciliationOffset >= 0
+				&& rebuildOffset > reconciliationOffset;
+			return reconcilesBeforeSimulation && finalRebuild
+				? UnitTestResult.Pass(
+					"Fresh host reconciles critter and minion lifecycles before the final simulation registration rebuild")
+				: UnitTestResult.Fail(
+					"Fresh host can canonicalize registrations before entity "
+					+ $"lifecycle repair: reconcile={reconciliationOffset},"
+					+ $"rebuild={rebuildOffset}");
 		}
 
 		private static bool ThrowsInvalidOperation(System.Action action)

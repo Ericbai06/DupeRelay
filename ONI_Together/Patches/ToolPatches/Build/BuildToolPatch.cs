@@ -1,82 +1,65 @@
-using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.Packets.Tools.Build;
+using ONI_Together.Multiplayer.GameBridge.Build;
+using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Patches.ToolPatches;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.ToolPatches.Build
 {
-	[HarmonyPatch(typeof(BuildTool), nameof(BuildTool.TryBuild))]
+	[HarmonyPatch(typeof(BuildTool), nameof(BuildTool.TryBuild), new[] { typeof(int) })]
 	public static class BuildToolPatch
 	{
-		private static long nextSequence;
-
 		static bool Prefix(BuildTool __instance, int cell)
 		{
 			using var _ = Profiler.Scope();
-			if (!MultiplayerSession.InSession || BuildMutationContext.IsManaged)
-				return true;
-			try
-			{
-				if (!CanIssueClientRequest(__instance, cell) ||
-					!TryCapture(__instance, cell, out BuildRequest request))
-					return false;
-				PacketSender.SendToAllOtherPeers(new BuildRequestPacket(request));
+				bool runOriginal = ToolProposalSubmission.ShouldRunOriginal(
+					() => CanIssueClientProposal(__instance, cell)
+						&& TryCapture(__instance, cell, out BuildProposal proposal)
+						? proposal
+						: null);
+			if (!runOriginal)
 				AdvanceClientToolState(__instance, cell);
-			}
-			catch (Exception exception)
-			{
-				DebugConsole.LogError($"[BuildToolPatch.Prefix] {exception}");
-			}
-			return false;
+			return runOriginal;
 		}
 
 		internal static bool TryCapture(
 			BuildTool tool,
 			int cell,
-			out BuildRequest request)
+			out BuildProposal proposal)
 		{
-			request = null;
-			if (tool?.def == null || tool.selectedElements == null)
+			proposal = null;
+			int worldId = ClusterManager.Instance?.activeWorldId ?? -1;
+			if (tool?.def == null || tool.selectedElements == null
+				|| tool.selectedElements.Count == 0 || worldId < 0
+				|| !Grid.IsValidCell(cell) || !Grid.IsVisible(cell)
+				|| Grid.WorldIdx[cell] != worldId)
 				return false;
+
 			PrioritySetting priority = PlanScreen.Instance != null
 				? PlanScreen.Instance.GetBuildingPriority()
 				: new PrioritySetting(PriorityScreen.PriorityClass.basic, 5);
-			request = new BuildRequest(
-				NextOperationId(),
+			proposal = new BuildProposal(
+				worldId,
+				new[] { cell },
+				new BuildOrientation((int)tool.GetBuildingOrientation),
 				tool.def.PrefabID,
-				new SinglePlacementGeometry(cell, tool.GetBuildingOrientation),
 				tool.selectedElements.Select(tag => tag.ToString()),
 				tool.facadeID,
 				(int)priority.priority_class,
-				priority.priority_value,
-				(int)tool.def.ObjectLayer);
+				priority.priority_value);
 			return true;
 		}
 
-		internal static bool ShouldRunLocally(bool inSession, bool isHost, bool processingIncoming)
-			=> !inSession || isHost || processingIncoming;
-
-		internal static BuildOperationId NextOperationId()
-			=> new(
-				Math.Max(1L, PacketHandler.ClientSessionEpoch),
-				Math.Max(1UL, MultiplayerSession.LocalUserID),
-				unchecked((ulong)Interlocked.Increment(ref nextSequence)));
-
-		private static bool CanIssueClientRequest(BuildTool tool, int cell)
+		private static bool CanIssueClientProposal(BuildTool tool, int cell)
 		{
-			if (tool?.def == null || tool.visualizer == null || tool.selectedElements == null ||
-				!Grid.IsValidCell(cell) || !Grid.IsVisible(cell))
+			if (tool?.def == null || tool.visualizer == null || tool.selectedElements == null
+				|| !Grid.IsValidCell(cell) || !Grid.IsVisible(cell))
 				return false;
 			if (cell == tool.lastDragCell && tool.buildingOrientation == tool.lastDragOrientation)
 				return false;
-			bool positionBound = tool.def.BuildingComplete.GetComponent<LogicPorts>() != null ||
-				tool.def.BuildingComplete.GetComponent<LogicGateBase>() != null;
+			bool positionBound = tool.def.BuildingComplete.GetComponent<LogicPorts>() != null
+				|| tool.def.BuildingComplete.GetComponent<LogicGateBase>() != null;
 			return !positionBound || Grid.PosToCell(tool.visualizer) == cell;
 		}
 

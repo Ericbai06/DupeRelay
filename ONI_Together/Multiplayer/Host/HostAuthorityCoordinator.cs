@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using ONI_Together.Multiplayer.Common.Persistence;
+using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Common.Syncing;
+using ONI_Together.Multiplayer.Host.Admission;
+using ONI_Together.Multiplayer.Host.Joining;
+using ONI_Together.Multiplayer.Host.Journal;
+using ONI_Together.Multiplayer.Host.Simulation;
+using ONI_Together.Multiplayer.Host.Transport;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.GameBridge.World;
+
+namespace ONI_Together.Multiplayer.Host
+{
+
+    public sealed partial class HostAuthorityCoordinator
+        : IHostSimulationTickAuthority, IHostTickHoldGate
+    {
+        private readonly AuthorityTransactionGate _gate = new AuthorityTransactionGate();
+        private readonly HostAuthorityConfiguration _configuration;
+        private readonly HostAuthorityPorts _ports;
+        private readonly HostAuthoritySeed _seed;
+        private readonly HostAuthorityLifecycleBinding _lifecycleBinding;
+        private readonly CommandAdmissionService _admission;
+        private readonly CommandSequencer _sequencer;
+        private readonly HostTickScheduler _scheduler;
+        private readonly AuthoritativeCommandJournal _journal;
+        private readonly AuthorityFrameFactory _frames;
+        private readonly HostAuthorityCausalOutcomeCodec _causalOutcomeCodec;
+        private readonly HostPeerAuthorityLeaseLedger _leases;
+        private readonly AuthorityEgressTransaction _egress;
+        private readonly HostReadyHandoffService _ready;
+        private readonly CanonicalCutCoordinator _cut;
+        private readonly AuthorityTerminalFence _terminalFence = new AuthorityTerminalFence();
+        private readonly Dictionary<CausalCommitmentId, CausalCommitRecord> _causal
+            = new Dictionary<CausalCommitmentId, CausalCommitRecord>();
+        private bool _terminal;
+        private bool _terminalTeardownIssued;
+        private FrozenTickBucket _activeTick;
+        private HostTickHandle _activeTickHandle;
+        private AppliedSimulationReceipt _hostAppliedReceipt;
+        private HostWorldActivationRecord _hostActivation;
+
+        public bool ShouldHoldTicks
+        {
+            get
+            {
+                lock (_gate.SyncRoot)
+                    return _terminal || _cut.ShouldHoldTicks;
+            }
+        }
+
+        public IHostCanonicalControlExecutionSink CanonicalControlExecution
+            => _cut;
+
+        public HostAuthorityCoordinator(
+            HostAuthorityConfiguration configuration,
+            HostAuthorityPorts ports,
+            HostAuthoritySeed seed)
+        {
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+            _ports = ports ?? throw new ArgumentNullException(nameof(ports));
+            _seed = seed ?? throw new ArgumentNullException(nameof(seed));
+            _lifecycleBinding = ports.LifecycleBindings.Require(
+                seed.Position.CanonicalGeneration);
+            try
+            {
+                lock (_gate.SyncRoot)
+                {
+                    ValidateSeedConfiguration(_configuration, _seed);
+                    RestoredAuthorityState restored = RestoreRuntimeLocked();
+                    _hostAppliedReceipt = restored.HostAppliedReceipt;
+                    _admission = restored.Admission;
+                    _sequencer = restored.Sequencer;
+                    _scheduler = restored.Scheduler;
+                    _journal = restored.Journal;
+                    _frames = restored.Frames;
+                    _causalOutcomeCodec = restored.CausalOutcomeCodec;
+                    _leases = restored.Leases;
+                    _egress = restored.Egress;
+                    _ready = restored.Ready;
+                    _cut = restored.Cut;
+                    _sessionAdmission = restored.SessionAdmission;
+                    _nextNativeOrdinal = restored.NativeAuthorityOrdinal;
+                    RestoreCausalCommitments(seed.CausalCommitments);
+                }
+            }
+            catch (HostAuthorityTerminalException exception)
+            {
+                TerminalizeOutsideGate(exception);
+                throw;
+            }
+            catch (Exception exception)
+            {
+                var terminal = new HostAuthorityTerminalException(
+                    HostAuthorityFailureCode.InvalidStateTransition,
+                    "Persisted host authority state could not restore: "
+                    + exception.Message);
+                TerminalizeOutsideGate(terminal);
+                throw terminal;
+            }
+        }
+
+        public AuthorityProposalOutcome CommitProposal(TrustedProposalIngress proposal)
+        {
+            if (proposal == null) throw new ArgumentNullException(nameof(proposal));
+            try
+            {
+                var handoffs = new List<AuthorityDispatchHandoff>();
+                AuthorityProposalOutcome outcome;
+                lock (_gate.SyncRoot)
+                    outcome = CommitProposalLocked(proposal, handoffs);
+                DispatchOutsideGate(handoffs);
+                return outcome;
+            }
+            catch (HostAuthorityTerminalException exception) { TerminalizeOutsideGate(exception); throw; }
+        }
+
+        public void TerminateSession()
+        {
+            bool notify;
+            lock (_gate.SyncRoot)
+            {
+                MarkTerminal();
+                _activeTick = null;
+                _activeTickHandle = null;
+                notify = !_terminalTeardownIssued;
+                _terminalTeardownIssued = true;
+            }
+            if (notify)
+                _ports.Publication.Terminal.TeardownClosedGeneration(
+                    _lifecycleBinding);
+        }
+
+        public ReadyPreparedMessage PrepareReady(ReadyPreparationRequest request)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            try
+            {
+                HostReadyPreparedAction action;
+                AuthorityDispatchHandoff handoff;
+                lock (_gate.SyncRoot)
+                {
+                    EnsureActive();
+                    CanonicalSnapshot snapshot = _cut.Published
+                        ?? throw new HostAuthorityTerminalException(
+                            HostAuthorityFailureCode.InvalidStateTransition,
+                            "Ready cannot prepare before the canonical cut is published.");
+                    action = _ready.Prepare(
+                        request,
+                        snapshot,
+                        _hostAppliedReceipt,
+                        _journal.Head.Commitment);
+                    handoff = CommitEgressUnderGate(action.Egress);
+                }
+                DispatchOutsideGate(new[] { handoff });
+                return action.Message;
+            }
+            catch (HostAuthorityTerminalException exception) { TerminalizeOutsideGate(exception); throw; }
+        }
+
+        public ReadyHandoffRecord AcknowledgeReady(ReadyPreparedAck acknowledgement)
+        {
+            if (acknowledgement == null)
+                throw new ArgumentNullException(nameof(acknowledgement));
+            try
+            {
+                lock (_gate.SyncRoot)
+                {
+                    EnsureActive();
+                    return _ready.Acknowledge(acknowledgement).Ready;
+                }
+            }
+            catch (HostAuthorityTerminalException exception) { TerminalizeOutsideGate(exception); throw; }
+        }
+
+        public ReadyCommittedMessage CommitReady(ReadyPreparedAck acknowledgement)
+        {
+            if (acknowledgement == null)
+                throw new ArgumentNullException(nameof(acknowledgement));
+            try
+            {
+                HostReadyCommitAction action;
+                AuthorityDispatchHandoff handoff;
+                lock (_gate.SyncRoot)
+                {
+                    EnsureActive();
+                    action = _ready.Commit(acknowledgement);
+                    using (PreparedAuthorityEgress prepared = _egress.Reserve(
+                        action.Egress))
+                    {
+                        action.CommitLeaseAfterReservationUnderGate(
+                            _gate,
+                            prepared);
+                        handoff = _egress.CommitResponsibilityUnderGate(prepared);
+                    }
+                }
+                DispatchOutsideGate(new[] { handoff });
+                return action.Message;
+            }
+            catch (HostAuthorityTerminalException exception) { TerminalizeOutsideGate(exception); throw; }
+        }
+
+        private AuthorityDispatchHandoff PublishTickStart(
+            FrozenTickBucket frozen,
+            out AuthorityFrame startFrame)
+        {
+            EnsureActive();
+            if (frozen == null) throw new ArgumentNullException(nameof(frozen));
+            AuthorityFrameSubmission start = _frames.CreateTickStart(frozen.Start,
+                _configuration.Codecs.TickStart.Encode(frozen.Start));
+            AuthorityDispatchHandoff handoff = Publish(
+                start,
+                () => _scheduler.CommitStart(frozen));
+            startFrame = start.Frame;
+            return handoff;
+        }
+
+        private HostTickCompletionOutcome PublishTickCompletion(
+            FrozenTickBucket frozen,
+            ImmutableDigest stateHash,
+            out AuthorityDispatchHandoff handoff)
+        {
+            EnsureActive();
+            TickCompletionFrame completion = _scheduler.CreateCompletion(
+                frozen, stateHash, _journal.Head.Commitment);
+            AuthorityFrameSubmission submission = _frames.CreateTickCompletion(completion,
+                _configuration.Codecs.TickCompletion.Encode(completion));
+            AppliedSimulationReceipt receipt = new AppliedSimulationReceipt(LogicalPeerId.HostSystem,
+                completion.CanonicalGeneration, completion.Tick, completion.LastExecutedSequence,
+                completion.StateHash, completion.RequiredJournalCommitment);
+            handoff = Publish(
+                submission,
+                () => _scheduler.CommitCompletion(frozen));
+            _hostAppliedReceipt = receipt;
+            return new HostTickCompletionOutcome(completion, submission.Frame, receipt);
+        }
+
+        private AuthorityDispatchHandoff Publish(
+            AuthorityFrameSubmission submission,
+            System.Action afterAppend)
+        {
+            if (submission == null) throw new ArgumentNullException(nameof(submission));
+            if (afterAppend == null) throw new ArgumentNullException(nameof(afterAppend));
+            IReadOnlyList<AuthorityEgressLeaseClaim> claims = _leases.FreezeLiveEgress();
+            using (PreparedAuthorityEgress prepared = _egress.Reserve(
+                new AuthorityEgressRequest(submission.Frame.CanonicalBytes, claims)))
+            {
+                _journal.Append(submission);
+                try
+                {
+                    afterAppend();
+                    return _egress.CommitResponsibilityUnderGate(prepared);
+                }
+                catch
+                {
+                    MarkTerminal();
+                    throw;
+                }
+            }
+        }
+
+        private AuthorityDispatchHandoff CommitEgressUnderGate(
+            AuthorityEgressRequest request)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            using (PreparedAuthorityEgress prepared = _egress.Reserve(request))
+                return _egress.CommitResponsibilityUnderGate(prepared);
+        }
+
+        private void DispatchOutsideGate(
+            IEnumerable<AuthorityDispatchHandoff> handoffs)
+        {
+            if (handoffs == null) throw new ArgumentNullException(nameof(handoffs));
+            try
+            {
+                foreach (AuthorityDispatchHandoff handoff in handoffs)
+                {
+                    if (handoff == null)
+                        throw new InvalidOperationException(
+                            "Authority dispatch handoff is missing.");
+                    if (handoff.Request.FrozenRemoteLiveLeases.Count == 0)
+                        continue;
+                    _ports.Publication.Dispatcher.Dispatch(handoff);
+                }
+            }
+            catch (HostAuthorityTerminalException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                throw new HostAuthorityTerminalException(
+                    HostAuthorityFailureCode.QueueRejected,
+                    "Post-gate authority dispatch failed: " + exception.Message);
+            }
+        }
+
+        private void EnsureActive()
+        {
+            if (_terminal || _terminalFence.IsTripped)
+                throw new InvalidOperationException("Host authority generation is terminal.");
+        }
+
+        private void MarkTerminal()
+        {
+            _terminal = true;
+            _terminalFence.Trip();
+        }
+
+        private void TerminalizeOutsideGate(HostAuthorityTerminalException exception)
+        {
+            bool notify;
+            lock (_gate.SyncRoot)
+            {
+                MarkTerminal();
+                _activeTick = null;
+                _activeTickHandle = null;
+                notify = !_terminalTeardownIssued;
+                _terminalTeardownIssued = true;
+            }
+            if (notify)
+                _ports.Publication.Terminal.TeardownTerminalGeneration(
+                    _lifecycleBinding, exception.Code);
+        }
+
+        private CausalCommitmentId CreateCausalCommitmentId(
+            TrustedProposalIngress proposal)
+        {
+            if (proposal == null) throw new ArgumentNullException(nameof(proposal));
+            return new CausalCommitmentId(
+                _seed.Position.CanonicalGeneration,
+                proposal.Identity.SourcePeer,
+                proposal.Intent.CausalKey);
+        }
+
+        private FrozenTickBucket RequireActiveTick(HostTickHandle handle)
+        {
+            if (handle == null) throw new ArgumentNullException(nameof(handle));
+            lock (_gate.SyncRoot)
+            {
+                EnsureActive();
+                if (!ReferenceEquals(handle, _activeTickHandle) || _activeTick == null)
+                    throw new HostAuthorityTerminalException(HostAuthorityFailureCode.TickConflict,
+                        "Tick handle does not identify the active native phase.");
+                return _activeTick;
+            }
+        }
+
+    }
+}

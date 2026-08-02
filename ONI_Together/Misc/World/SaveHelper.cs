@@ -1,20 +1,16 @@
 ﻿using HarmonyLib;
 using Klei;
 using ONI_Together;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using ONI_Together.Menus;
 using ONI_Together.Misc;
-using ONI_Together.Misc.World;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.Architecture;
-using ONI_Together.Networking.States;
-using ONI_Together.Networking.Transport.Steamworks;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Networking.Determinism;
 using Steamworks;
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -25,77 +21,22 @@ using UnityEngine;
 public static partial class SaveHelper
 {
 	private const string MultiplayerStaticId = "ONI_Together";
+	private static INativeWorldLoadPort _nativeWorldLoads;
+	private static ISnapshotArtifactPort _snapshotArtifacts;
 
-	public static int SAVEFILE_CHUNKSIZE_KB
+	internal static void ConfigureGameBridge(
+		INativeWorldLoadPort nativeWorldLoads,
+		ISnapshotArtifactPort snapshotArtifacts)
 	{
-		get => ResolveSaveFileChunkSizeKb(
-			Configuration.GetHostProperty<int>("SaveFileTransferChunkKB"),
-			NetworkConfig.transport);
+		if (_nativeWorldLoads != null || _snapshotArtifacts != null)
+			throw new InvalidOperationException(
+				"SaveHelper GameBridge ports are already configured.");
+		_nativeWorldLoads = nativeWorldLoads
+			?? throw new ArgumentNullException(nameof(nativeWorldLoads));
+		_snapshotArtifacts = snapshotArtifacts
+			?? throw new ArgumentNullException(nameof(snapshotArtifacts));
 	}
 
-	internal static int ResolveSaveFileChunkSizeKb(
-		int configuredChunkKb,
-		NetworkConfig.NetworkTransport transport)
-	{
-		int boundedChunkKb = Math.Max(1, configuredChunkKb);
-		return transport == NetworkConfig.NetworkTransport.STEAMWORKS
-			? Math.Min(64, boundedChunkKb)
-			: boundedChunkKb;
-	}
-	public static void RequestWorldLoad(WorldSave world)
-	{
-		using var _ = Profiler.Scope();
-
-		NetworkingComponent.scheduler.Run(() => LoadWorldSave(
-			Path.GetFileNameWithoutExtension(world.Name), world.Data, world.SnapshotGeneration));
-	}
-
-	private static void LoadWorldSave(string name, byte[] data, long snapshotGeneration)
-	{
-		using var _ = Profiler.Scope();
-		if (!ReadyManager.IsCurrentClientSnapshot(snapshotGeneration))
-		{
-			DebugConsole.LogWarning($"[SaveHelper] Ignored stale snapshot generation {snapshotGeneration}");
-			return;
-		}
-
-		if (!SavegameDlcListValid(data, out string errorMsg))
-		{
-			ShowMessageAndReturnToMainMenu(errorMsg);
-			return;
-		}
-
-		string path = GetMultiplayerSnapshotPath(
-			Path.GetTempPath(), MultiplayerSession.HostUserID, snapshotGeneration, name);
-		Directory.CreateDirectory(Path.GetDirectoryName(path));
-		File.WriteAllBytes(path, data);
-
-		if (!ReadyManager.RequestLoadingApproval(
-			    snapshotGeneration, () => CompleteWorldLoad(path)))
-		{
-			DebugConsole.LogError("[SaveHelper] Failed to request host loading approval", false);
-			GameClient.FailWorldLoadHandshake(
-				"Could not request host approval to load the synchronized world.");
-		}
-	}
-
-	private static void CompleteWorldLoad(string path)
-	{
-		if (!GameClient.BeginWorldLoadReconnect())
-		{
-			ShowMessageAndReturnToMainMenu(
-				"Could not enter deterministic client world-load mode.");
-			return;
-		}
-		GameClient.CacheCurrentServer();
-		GameClient.Disconnect();
-		PacketHandler.readyToProcess = false;
-		NetworkIdentityRegistry.Clear();
-		MultiplayerSession.RemoveAllPlayerCursors();
-		MultiplayerOverlay.Show(global::STRINGS.UI.FRONTEND.LOADING);
-
-		LoadScreen.DoLoad(path);
-	}
 	public static void ShowMessageAndReturnToMainMenu(string msg)
 	{
 		using var _ = Profiler.Scope();
@@ -105,8 +46,7 @@ public static partial class SaveHelper
 
 	private static IEnumerator ShowMessageAndReturnToTitle(string msg = null)
 	{
-		using var _ = Profiler.Scope();
-
+		using var profilerScope = Profiler.Scope();
 		// This is stupid
 		try
 		{
@@ -119,9 +59,10 @@ public static partial class SaveHelper
 		}
 		catch (Exception e)
 		{
-			// Something went wrong
+			ProductionLog.LogWarning(
+				$"Could not show the return-to-menu message: "
+				+ $"{e.GetType().Name}: {e.Message}");
 			MultiplayerOverlay.Close();
-			App.LoadScene("frontend");
 		}
 
 		yield return new WaitForSeconds(5);
@@ -129,17 +70,15 @@ public static partial class SaveHelper
 		try
 		{
 			MultiplayerOverlay.Close();
-			NetworkIdentityRegistry.Clear();
-			NetworkConfig.Stop();
-
-			App.LoadScene("frontend");
 		}
 		catch (Exception e)
 		{
+			ProductionLog.LogWarning(
+				$"Return-to-menu cleanup failed: "
+				+ $"{e.GetType().Name}: {e.Message}");
 			MultiplayerOverlay.Close();
-			// Something else went wrong
-			App.LoadScene("frontend");
 		}
+		Utils.RequestReturnToFrontend();
 	}
 
 
@@ -171,7 +110,7 @@ public static partial class SaveHelper
 			if (MissingModIds.Contains(localId) && mod.status == KMod.Mod.Status.Installed)
 			{
 				MissingModIds.Remove(localId);
-				DebugConsole.Log("enabling freshly installed mod " + mod.title + ", remaining missing mods: " + MissingModIds.Count);
+				ProductionLog.Log("enabling freshly installed mod " + mod.title + ", remaining missing mods: " + MissingModIds.Count);
 				mod.SetEnabledForActiveDlc(true);
 			}
 		}
@@ -258,7 +197,7 @@ public static partial class SaveHelper
 			if (modsToBeActive.Contains(localId) != isCurrentlyActive)
 			{
 				diffCount++;
-				DebugConsole.Log("mod " + mod.title + " is different from host, it should be: " + (isCurrentlyActive ? "disabled" : "enabled"));
+				ProductionLog.Log("mod " + mod.title + " is different from host, it should be: " + (isCurrentlyActive ? "disabled" : "enabled"));
 
 				if (isCurrentlyActive)
 					toDisable.Add(localId);
@@ -329,7 +268,7 @@ public static partial class SaveHelper
 			return true;
 		}
 
-		DebugConsole.LogWarning(
+		ProductionLog.LogWarning(
 			$"[SaveHelper] Simulation DLC mismatch: save={string.Join(",", saveDlcIds)}, active={string.Join(",", activeDlcIds)}");
 		errorMsg = "Active simulation DLCs must exactly match the server save.\n"
 		           + "Server save: " + string.Join(", ", saveDlcIds.Select(DlcManager.GetDlcTitleNoFormatting)) + "\n"
@@ -349,137 +288,60 @@ public static partial class SaveHelper
 
 
 		return SavegameDlcListValid(gameInfo.dlcIds, out errorMsg);
-
-		///this is for later use if we want game mod syncing
-		KSerialization.Manager.DeserializeDirectory(reader);
-		if (header.IsCompressed)
-		{
-			int length = saveBytes.Length - reader.Position;
-			byte[] compressedBytes = new byte[length];
-			Array.Copy((Array)saveBytes, reader.Position, compressedBytes, 0, length);
-			byte[] uncompressedBytes = SaveLoader.DecompressContents(compressedBytes);
-			reader = new FastReader(uncompressedBytes);
-		}
-
-		Debug.Assert(reader.ReadKleiString() == "world");
-		KSerialization.Deserializer deserializer = new KSerialization.Deserializer(reader);
-		SaveFileRoot saveFileRoot = new();
-		deserializer.Deserialize(saveFileRoot);
-		if ((gameInfo.saveMajorVersion == 7 || gameInfo.saveMinorVersion < 8) && saveFileRoot.requiredMods != null)
-		{
-			saveFileRoot.active_mods = new List<KMod.Label>();
-			foreach (ModInfo requiredMod in saveFileRoot.requiredMods)
-				saveFileRoot.active_mods.Add(new KMod.Label()
-				{
-					id = requiredMod.assetID,
-					version = (long)requiredMod.lastModifiedTime,
-					distribution_platform = KMod.Label.DistributionPlatform.Steam,
-					title = requiredMod.description
-				});
-			saveFileRoot.requiredMods.Clear();
-		}
-
-		var activeSaveMods = saveFileRoot.active_mods;
-
-		KMod.Manager modManager = Global.Instance.modManager;
-		_differenceCount = 0;
-		HashSet<string> activeModsInSave = activeSaveMods.Select(mod => mod.defaultStaticID).ToHashSet(); //change to "id" if the check should be platform agnostic
-		_activeModListIdOrder = new(activeModsInSave);
-		ActiveModlistModIds = new(activeModsInSave);
-
-		foreach (var mod in modManager.mods)
-		{
-			bool isCurrentlyActive = mod.IsEnabledForActiveDlc();
-			if (activeModsInSave.Contains(mod.label.defaultStaticID))
-			{
-				if (!isCurrentlyActive)
-					++_differenceCount;
-				activeModsInSave.Remove(mod.label.defaultStaticID);
-			}
-			else
-			{
-				if (isCurrentlyActive)
-					++_differenceCount;
-			}
-		}
-		_missingMods = [.. activeModsInSave];
 	}
-	static int _differenceCount = 0;
-	static HashSet<string> _missingMods = [];
-	static List<string> _activeModListIdOrder = [];
-	static HashSet<string> ActiveModlistModIds = [];
 
 	public static string WorldName
 	{
-		get
-		{
-			var activePath = SaveLoader.GetActiveSaveFilePath();
-			return Path.GetFileNameWithoutExtension(activePath);
-		}
-	}
-
-	public static byte[] GetWorldSave()
-	{
-		using var _ = Profiler.Scope();
-
-		var path = SaveLoader.GetActiveSaveFilePath();
-		SaveLoader.Instance.Save(path); // Saves current state to that file
-		return File.ReadAllBytes(path);
+		get => RequireSnapshotArtifacts().ActiveArtifactId;
 	}
 
 	/// <summary>
-	/// Saves the current world snapshot
+	/// Writes a save whose serialized deterministic payload is the immutable
+	/// baseline already captured at the canonical cut. The save callback must
+	/// consume that exact generation or the operation fails closed.
 	/// </summary>
-	public static void CaptureWorldSnapshot()
+	internal static byte[] GetWorldSave(
+		CanonicalEpochGeneration canonicalCaptureGeneration,
+		DeterministicBaseline canonicalBaseline)
 	{
 		using var _ = Profiler.Scope();
+		if (!DeterministicSaveState.TryBeginCanonicalCapture(
+			    canonicalCaptureGeneration.Value,
+			    canonicalBaseline,
+			    out string beginFailure))
+			throw new InvalidOperationException(beginFailure);
 
-		if (Utils.IsInMenu())
+		bool captureOpen = true;
+		try
 		{
-			// We are not in game, ignore
-			return;
+			SnapshotArtifact artifact = RequireSnapshotArtifacts().Capture(
+				new SnapshotCaptureRequest(WorldName, canonicalCaptureGeneration));
+			bool closed = DeterministicSaveState.TryEndCanonicalCapture(
+				canonicalCaptureGeneration.Value,
+				requireConsumed: true,
+				out string closeFailure);
+			captureOpen = false;
+			if (!closed)
+				throw new InvalidOperationException(closeFailure);
+			return artifact.ToArray();
 		}
-
-		var path = SaveLoader.GetActiveSaveFilePath();
-		SaveLoader.Instance.Save(path); // Saves current state to that file
+		finally
+		{
+			if (captureOpen)
+			{
+				if (!DeterministicSaveState.TryEndCanonicalCapture(
+					    canonicalCaptureGeneration.Value,
+					    requireConsumed: false,
+					    out string cleanupFailure))
+					ProductionLog.LogWarning(
+						$"[SaveHelper] Could not close canonical capture "
+						+ $"{canonicalCaptureGeneration}: {cleanupFailure}");
+			}
+		}
 	}
 
-	public static void LoadDownloadedSave(string fileName)
-	{
-		using var _ = Profiler.Scope();
-
-		var savePath = SaveLoader.GetCloudSavesDefault()
-				? SaveLoader.GetCloudSavePrefix()
-				: SaveLoader.GetSavePrefixAndCreateFolder();
-
-		var targetFile = SecurePath.Combine(
-				savePath,
-				Path.GetFileNameWithoutExtension(fileName),
-				$"{Path.GetFileNameWithoutExtension(fileName)}.sav"
-		);
-
-		if (!File.Exists(targetFile))
-		{
-			MultiplayerOverlay.Show(ONI_Together.STRINGS.UI.MP_OVERLAY.CLIENT.MISSING_SAVE_FILE);
-			DebugConsole.LogError($"[SaveHelper] Could not find file to load: {targetFile}");
-			return;
-		}
-
-		// Notify host before disconnecting so it can suppress leave/join messages
-		ReadyManager.SendReadyStatusPacket(ClientReadyState.Loading);
-
-		if (!GameClient.BeginWorldLoadReconnect())
-		{
-			ShowMessageAndReturnToMainMenu(
-				"Could not enter deterministic client world-load mode.");
-			return;
-		}
-		GameClient.CacheCurrentServer();
-		GameClient.Disconnect();
-		PacketHandler.readyToProcess = false;
-		MultiplayerOverlay.Show(global::STRINGS.UI.FRONTEND.LOADING);
-
-		LoadScreen.DoLoad(targetFile); // use the correct variable
-	}
+	private static ISnapshotArtifactPort RequireSnapshotArtifacts()
+		=> _snapshotArtifacts ?? throw new InvalidOperationException(
+			"Snapshot artifact GameBridge port is not configured.");
 
 }

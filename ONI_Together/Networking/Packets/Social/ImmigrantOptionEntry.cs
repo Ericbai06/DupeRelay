@@ -1,4 +1,3 @@
-﻿using ONI_Together.DebugTools;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -141,15 +140,18 @@ namespace ONI_Together.Networking.Packets.Social
 				return false;
 			if (EntryType == 1)
 				return ContentEquals(other);
-			return EntryType == 0
-			       && PersonalityId == other.PersonalityId
-			       && StressTraitId == other.StressTraitId
-			       && JoyTraitId == other.JoyTraitId
-			       && VoiceIdx == other.VoiceIdx
-			       && StickerType == other.StickerType
-			       && ListsEqual(TraitIds, other.TraitIds)
-			       && DictionariesEqual(SkillAptitudes, other.SkillAptitudes)
-			       && DictionariesEqual(StartingLevels, other.StartingLevels);
+				return EntryType == 0
+				       && PersonalityId == other.PersonalityId
+				       && StressTraitId == other.StressTraitId
+				       && JoyTraitId == other.JoyTraitId
+				       && VoiceIdx == other.VoiceIdx
+				       && StickerType == other.StickerType
+				       && OutfitOverrideId == other.OutfitOverrideId
+				       && OutfitTypeValue == other.OutfitTypeValue
+				       && ListsEqual(OutfitItemIds, other.OutfitItemIds)
+				       && ListsEqual(TraitIds, other.TraitIds)
+				       && DictionariesEqual(SkillAptitudes, other.SkillAptitudes)
+				       && DictionariesEqual(StartingLevels, other.StartingLevels);
 		}
 
 		private static bool ListsEqual<T>(IReadOnlyList<T> left, IReadOnlyList<T> right)
@@ -176,8 +178,6 @@ namespace ONI_Together.Networking.Packets.Social
 		public static ImmigrantOptionEntry FromGameDeliverable(ITelepadDeliverable deliverable)
 		{
 			using var _ = Profiler.Scope();
-
-			DebugConsole.Log("FromGameDeliverable type: " + (deliverable.GetType()));
 
 			if (deliverable is CarePackageInfo ci)
 			{

@@ -1,4 +1,3 @@
-using ONI_Together.DebugTools;
 using ONI_Together.Networking.Packets.Architecture;
 using Shared.Interfaces.Networking;
 using Shared.Profiling;
@@ -81,7 +80,7 @@ namespace ONI_Together.Networking.Packets.Social
 	}
 
 	internal sealed class ImmigrantReshufflePacket
-		: IPacket, IDeterministicGameCommand
+		: IPacket
 	{
 		internal const int MaxTargetCount = 64;
 
@@ -136,14 +135,8 @@ namespace ONI_Together.Networking.Packets.Social
 
 		public void OnDispatched()
 		{
-			using var _ = Profiler.Scope();
-			DispatchContext context = PacketHandler.CurrentContext;
-			if (!MultiplayerSession.InSession
-			    || !context.IsDeterministicCommand
-			    || !PacketHandler.IsVerifiedCommandSender(context)
-			    || !ImmigrantOfferState.TryReshuffle(this))
-				DebugConsole.LogWarning(
-					$"[ImmigrantReshufflePacket] Rejected reshuffle from {context.SenderId}");
+			throw new System.InvalidOperationException(
+				"Legacy immigration packets must enter through the named proposal decoder.");
 		}
 
 		private void ValidateWire()

@@ -4,7 +4,7 @@ using Shared.Interfaces.Networking;
 
 namespace ONI_Together.Networking.Packets.World
 {
-	public sealed class ResearchRequestPacket : IPacket, IDeterministicGameCommand
+	public sealed class ResearchRequestPacket : IPacket
 	{
 		public string TechId = string.Empty;
 
@@ -23,9 +23,8 @@ namespace ONI_Together.Networking.Packets.World
 		}
 
 		public void OnDispatched()
-		{
-			ResearchSyncCoordinator.HandleRequest(this);
-		}
+			=> throw new InvalidDataException(
+				"Research packet is named legacy proposal ingress only.");
 
 		internal bool IsWireValid()
 			=> !string.IsNullOrEmpty(TechId)

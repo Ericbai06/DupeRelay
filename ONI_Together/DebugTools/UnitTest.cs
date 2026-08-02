@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Reflection;
-using static UnityEngine.LowLevelPhysics2D.PhysicsQuery;
 
 namespace ONI_Together.DebugTools
 {
@@ -84,9 +83,11 @@ namespace ONI_Together.DebugTools
 
                 State = TestState.Failed;
             }
-
-            sw.Stop();
-            DurationMs = sw.Elapsed.TotalMilliseconds;
+            finally
+            {
+                sw.Stop();
+                DurationMs = sw.Elapsed.TotalMilliseconds;
+            }
         }
     }
 }

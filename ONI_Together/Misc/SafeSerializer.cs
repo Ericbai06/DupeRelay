@@ -1,5 +1,5 @@
 ﻿using Newtonsoft.Json;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using System;
 using Shared.Profiling;
 
@@ -29,7 +29,7 @@ namespace ONI_Together.Misc
 			}
 			catch (Exception e)
 			{
-				DebugConsole.LogWarning($"[SafeSerializer] Failed to serialize object: {e.Message}");
+				ProductionLog.LogWarning($"[SafeSerializer] Failed to serialize object: {e.Message}");
 				return null;
 			}
 		}
@@ -47,7 +47,7 @@ namespace ONI_Together.Misc
 			}
 			catch (Exception e)
 			{
-				DebugConsole.LogWarning($"[SafeSerializer] Failed to deserialize to {type}: {e.Message}");
+				ProductionLog.LogWarning($"[SafeSerializer] Failed to deserialize to {type}: {e.Message}");
 				return null;
 			}
 		}
@@ -65,7 +65,7 @@ namespace ONI_Together.Misc
 			}
 			catch (Exception e)
 			{
-				DebugConsole.LogWarning($"[SafeSerializer] Failed to deserialize to {typeof(T)}: {e.Message}");
+				ProductionLog.LogWarning($"[SafeSerializer] Failed to deserialize to {typeof(T)}: {e.Message}");
 				return default;
 			}
 		}

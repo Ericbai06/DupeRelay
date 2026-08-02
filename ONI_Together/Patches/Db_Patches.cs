@@ -1,5 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Patches.World.SideScreen;
+using ONI_Together.Networking.Determinism;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,7 +19,7 @@ namespace ONI_Together.Patches
             {
 	            using var _ = Profiler.Scope();
 
-                Door_QueueStateChange_Patch.ExecutePatch();
+				DeterministicEntityRegistry.RefreshReconstructedPrefabHashes();
 			}
         }
 	}

@@ -1,9 +1,7 @@
 using HarmonyLib;
-using ONI_Together.DebugTools;
-using ONI_Together.Networking;
-using ONI_Together.Networking.Components;
-using ONI_Together.Networking.Packets.World;
-using Shared;
+using System;
+using ONI_Together.Multiplayer.GameBridge.Composition;
+using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -22,34 +20,34 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (target == null) return;
 
-			var incubator = target.GetComponent<EggIncubator>();
-			if (incubator == null) return;
+			if (target.GetComponent<EggIncubator>() == null) return;
 
 			var originalOnClick = __instance.continuousToggle.onClick;
 
 			__instance.continuousToggle.onClick = delegate
 			{
-				if (!MultiplayerSession.InSession)
-				{
+				if (ShouldInvokeOriginalClick())
 					originalOnClick?.Invoke();
-					return;
-				}
+			};
+		}
 
-				var identity = incubator.gameObject.AddOrGet<NetworkIdentity>();
-				identity.RegisterIdentity();
-
-				var packet = new BuildingConfigPacket
-				{
-					NetId = identity.NetId,
-					Cell = Grid.PosToCell(incubator.gameObject),
-					ConfigHash = NetworkingHash.ForConfigKey("IncubatorAutoReplace"),
-					Value = incubator.autoReplaceEntity ? 0f : 1f,
-					ConfigType = BuildingConfigType.Boolean
-				};
-
-				BuildingConfigPacket.SubmitCommand(packet);
-
-				DebugConsole.Log($"[IncubatorSideScreen] Scheduled autoReplaceEntity={packet.Value > 0.5f}");
+		private static bool ShouldInvokeOriginalClick()
+		{
+			if (!U59NativeObservationIngress.TryResolveIncubationDisposition(
+					out ProductionNativeIncubationIngressDisposition disposition))
+				return true;
+			return disposition switch
+			{
+				ProductionNativeIncubationIngressDisposition
+					.NoInstalledSessionRunOriginal => true,
+				ProductionNativeIncubationIngressDisposition
+					.CommandExecutionRunOriginal => true,
+				ProductionNativeIncubationIngressDisposition
+					.HostLiveCaptureAndSkipOriginal => false,
+				ProductionNativeIncubationIngressDisposition
+					.SkipOriginal => false,
+				_ => throw new InvalidOperationException(
+					"U59 incubation ingress policy returned an unknown disposition.")
 			};
 		}
 	}

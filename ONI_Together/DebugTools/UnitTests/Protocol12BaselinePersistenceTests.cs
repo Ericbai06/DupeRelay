@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using HarmonyLib;
+using ONI_Together.Networking;
 using ONI_Together.Networking.Determinism;
 using ONI_Together.Networking.Packets.Architecture;
 using ONI_Together.Networking.Packets.Core;
@@ -11,6 +13,157 @@ namespace ONI_Together.DebugTools.UnitTests
 {
 	public static class Protocol12BaselinePersistenceTests
 	{
+		[UnitTest(
+			name: "Persisted baseline is consumed only at an untouched host load boundary",
+			category: "Determinism")]
+		public static UnitTestResult PersistedBaselineRequiresExactLoadBoundary()
+		{
+			var gate = new DeterministicSaveRestoreGate();
+
+			gate.Arm(hasValidBaseline: true, isClientWorld: false);
+			bool exactBoundaryAccepted = gate.TryConsume();
+			bool replayRejected = !gate.TryConsume();
+
+			gate.Arm(hasValidBaseline: true, isClientWorld: false);
+			gate.ObserveSimulationSubTick(deterministicActive: false);
+			bool advancedRejected =
+				gate.State == DeterministicSaveRestoreGate.RestoreState.Advanced
+				&& !gate.TryConsume();
+
+			gate.Arm(hasValidBaseline: true, isClientWorld: false);
+			gate.ObserveSimulationSubTick(deterministicActive: true);
+			bool deterministicTickPreservesBoundary =
+				gate.State
+				== DeterministicSaveRestoreGate.RestoreState.LoadedBoundary
+				&& gate.TryConsume();
+
+			gate.Arm(hasValidBaseline: true, isClientWorld: true);
+			bool clientRejected = !gate.TryConsume();
+			gate.Arm(hasValidBaseline: false, isClientWorld: false);
+			bool missingRejected = !gate.TryConsume();
+
+			return exactBoundaryAccepted && replayRejected && advancedRejected
+			       && deterministicTickPreservesBoundary && clientRejected
+			       && missingRejected
+				? UnitTestResult.Pass(
+					"Only the untouched host load boundary may restore persisted RNG and entity identity; advanced, replayed, client, and missing baselines start fresh")
+				: UnitTestResult.Fail(
+					$"Persisted restore gate drifted: exact={exactBoundaryAccepted}, "
+					+ $"replay={replayRejected}, advanced={advancedRejected}, "
+					+ $"deterministic={deterministicTickPreservesBoundary}, "
+					+ $"client={clientRejected}, missing={missingRejected}");
+		}
+
+		[UnitTest(
+			name: "Persisted baseline preserves state without entity descriptor rebound",
+			category: "Determinism")]
+		public static UnitTestResult PersistedEntityReboundPreservesDeterministicState()
+		{
+			DeterministicBaseline baseline =
+				Protocol12DeterministicFixture.CreateBaseline(
+					tick: 42,
+					elapsedSimulationTime: 8.4d,
+					commandSequence: 17);
+			DeterministicBaseline rebound = baseline.WithAllocatorState(
+				nextNetId: 89,
+				nextLifecycleRevision: 123,
+				entityManifest:
+				System.Array.Empty<DeterministicEntityManifestEntry>(),
+				registrationCommitment:
+				Protocol12DeterministicFixture.CreateRegistrationCommitment());
+			bool statePreserved =
+				rebound.Tick == baseline.Tick
+				&& rebound.ElapsedSimulationTime
+				== baseline.ElapsedSimulationTime
+				&& rebound.CommandSequence == baseline.CommandSequence
+				&& rebound.RandomState.S0 == baseline.RandomState.S0
+				&& rebound.RandomState.S3 == baseline.RandomState.S3
+				&& rebound.KRandomState.Inext
+				== baseline.KRandomState.Inext
+				&& rebound.KRandomState.Inextp
+				== baseline.KRandomState.Inextp
+				&& rebound.KRandomState.SeedArray.SequenceEqual(
+					baseline.KRandomState.SeedArray)
+				&& SameDecks(rebound.ImmigrantDecks, baseline.ImmigrantDecks)
+				&& rebound.GamePhase.Accumulator
+				== baseline.GamePhase.Accumulator
+				&& rebound.ImmigrantOffer.IsValid
+				&& rebound.WorldDamageTasks.SequenceEqual(
+					baseline.WorldDamageTasks)
+				&& rebound.WorldDamageSuppression.SequenceEqual(
+					baseline.WorldDamageSuppression);
+			bool allocatorRebound =
+				rebound.NextNetId == 89
+				&& rebound.NextLifecycleRevision == 123
+				&& rebound.EntityManifest.Count == 0;
+			return statePreserved && allocatorRebound
+				? UnitTestResult.Pass(
+					"Persisted deterministic state keeps clocks/RNG/schedulers while the baseline remains descriptor-free")
+				: UnitTestResult.Fail(
+					$"Persisted rebound drifted: state={statePreserved}, "
+					+ $"allocator={allocatorRebound}");
+		}
+
+		[UnitTest(
+			name: "Deterministic baseline fragments fit unreliable wire and reassemble out of order",
+			category: "Determinism")]
+		public static UnitTestResult DeterministicBaselineFragmentsAreBoundedAndReassemble()
+		{
+			const long generation = 81;
+			DeterministicBaselinePacket source = DeterministicBaselinePacket.Create(
+				generation, Protocol12DeterministicFixture.CreateBaseline());
+			int commandPacketId =
+				PacketRegistry.GetPacketId(new ChatMessagePacket());
+			for (int index = 0; index < 100; index++)
+			{
+				var payload = new byte[4096];
+				for (int offset = 0; offset < payload.Length; offset++)
+					payload[offset] =
+						unchecked((byte)(index * 31 + offset * 17));
+				source.PendingCommands.Add(
+					new DeterministicCommandPacket(
+						new DeterministicCommand(
+							index + 1,
+							(ulong)(index + 1),
+							77,
+							commandPacketId,
+							payload)));
+			}
+
+			List<DeterministicBaselinePacket> fragments =
+				DeterministicBaselinePacket.CreateTransferFragments(source);
+			if (fragments.Count <= 1)
+				return UnitTestResult.Fail(
+					"The large deterministic baseline did not exercise fragmentation");
+			int largestWire = fragments.Max(fragment =>
+				PacketSender.SerializePacketForSending(fragment).Length);
+			var reordered = new List<DeterministicBaselinePacket>(fragments);
+			reordered.Reverse();
+			reordered.Insert(1, reordered[1]);
+			if (largestWire > PacketSender.MAX_PACKET_SIZE_UNRELIABLE
+			    || !DeterministicBaselinePacket.TryReassembleTransferForTests(
+				    reordered, out DeterministicBaselinePacket restored))
+			{
+				return UnitTestResult.Fail(
+					$"Fragment wire/reassembly failed: fragments={fragments.Count}, "
+					+ $"largestWire={largestWire}");
+			}
+			DeterministicBaseline output = restored.ToBaseline();
+			return restored.SnapshotGeneration == generation
+			       && output.EntityManifest.Count == 0
+			       && output.PendingCommands.Count
+			       == source.PendingCommands.Count
+			       && output.PendingCommands.First().Payload.SequenceEqual(
+				       source.PendingCommands.First().Payload)
+			       && output.PendingCommands.Last().Payload.SequenceEqual(
+				       source.PendingCommands.Last().Payload)
+				? UnitTestResult.Pass(
+					$"{fragments.Count} out-of-order fragments reassemble exactly; "
+					+ $"largest wire packet is {largestWire} bytes")
+				: UnitTestResult.Fail(
+					"Reassembled deterministic baseline lost generation or command payload");
+		}
+
 		[UnitTest(name: "Protocol 12 persisted baseline round-trips complete deterministic state", category: "Determinism")]
 		public static UnitTestResult PersistedBaselineRoundTrips()
 		{
@@ -54,7 +207,8 @@ namespace ONI_Together.DebugTools.UnitTests
 						new DeterministicGamePhase(0.125f, 7, true),
 						DeterministicImmigrantOfferState.Inactive),
 					new DeterministicBaseline.WorldDamageState(
-						damageTasks, suppression)));
+						damageTasks, suppression)),
+				Protocol12DeterministicFixture.CreateRegistrationCommitment());
 			byte[] payload = Serialize(DeterministicBaselinePacket.Create(8, baseline));
 			var state = (DeterministicSaveState)FormatterServices.GetUninitializedObject(
 				typeof(DeterministicSaveState));
@@ -77,6 +231,8 @@ namespace ONI_Together.DebugTools.UnitTests
 			    || !output.KRandomState.SeedArray.SequenceEqual(seedArray)
 			    || !SameDecks(output.ImmigrantDecks, immigrantDecks)
 			    || output.NextNetId != 123 || output.NextLifecycleRevision != 456
+			    || !output.RegistrationCommitment.Matches(
+				    baseline.RegistrationCommitment)
 			    || output.GamePhase.Accumulator != 0.125f
 			    || output.GamePhase.SubTick != 7 || !output.GamePhase.HasFirstTickRun
 			    || pending.Tick != 13 || pending.Sequence != 6
@@ -105,7 +261,58 @@ namespace ONI_Together.DebugTools.UnitTests
 			    || restoredSuppression[1].SpawnTime != 2.5f)
 				return UnitTestResult.Fail("Persisted baseline lost deterministic decks or pending command state");
 			return UnitTestResult.Pass(
-				"Persisted baseline retains RNG, immigrant decks, phase, damage tasks, allocator, cursor, and commands");
+				"Persisted baseline retains RNG, immigrant decks, phase, damage tasks, allocator, registration commitment, cursor, and commands");
+		}
+
+		[UnitTest(
+			name: "Protocol 12 baseline registration commitment has an exact fixed wire shape",
+			category: "Determinism")]
+		public static UnitTestResult
+			BaselineRegistrationCommitmentHasExactWireShape()
+		{
+			DeterministicBaseline baseline =
+				Protocol12DeterministicFixture.CreateBaseline();
+			DeterministicBaseline restored =
+				Deserialize(Serialize(
+					DeterministicBaselinePacket.Create(3, baseline)))
+					.ToBaseline();
+			bool roundTrip =
+				restored.RegistrationCommitment.Matches(
+					baseline.RegistrationCommitment);
+			DeterministicBaselinePacket invalidSchema =
+				DeterministicBaselinePacket.Create(3, baseline);
+			invalidSchema.RegistrationSchemaVersion++;
+			DeterministicBaselinePacket invalidCounts =
+				DeterministicBaselinePacket.Create(3, baseline);
+			invalidCounts.RegistrationSchedulerCount++;
+			DeterministicBaselinePacket invalidDigest =
+				DeterministicBaselinePacket.Create(3, baseline);
+			invalidDigest.RegistrationDigest = new byte[
+				DeterministicRegistrationCommitment.DigestLength - 1];
+			bool rejectsMutations =
+				RejectsSerialization(invalidSchema)
+				&& RejectsSerialization(invalidCounts)
+				&& RejectsSerialization(invalidDigest);
+			bool rejectsTruncation = RejectsMalformedPayload(writer =>
+			{
+				WriteBaselinePrefix(writer);
+				writer.Write(0);
+				DeterministicRegistrationCommitment commitment =
+					baseline.RegistrationCommitment;
+				writer.Write(commitment.SchemaVersion);
+				writer.Write(commitment.Count);
+				writer.Write(commitment.StateCount);
+				writer.Write(commitment.SchedulerCount);
+				writer.Write(commitment.CopyDigest(), 0,
+					DeterministicRegistrationCommitment.DigestLength - 1);
+			});
+			return roundTrip && rejectsMutations && rejectsTruncation
+				? UnitTestResult.Pass(
+					"Baseline commits schema/counts plus exactly 32 SHA-256 bytes and rejects malformed or truncated variants")
+				: UnitTestResult.Fail(
+					$"Registration commitment wire drifted: roundTrip="
+					+ $"{roundTrip},mutations={rejectsMutations},"
+					+ $"truncation={rejectsTruncation}");
 		}
 
 		private static bool SameDecks(
@@ -332,6 +539,10 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				return true;
 			}
+			catch (EndOfStreamException)
+			{
+				return true;
+			}
 		}
 
 		private static void WriteStableRootKeyPayload(BinaryWriter writer)
@@ -380,12 +591,21 @@ namespace ONI_Together.DebugTools.UnitTests
 			writer.Write(56);
 			for (int index = 0; index < 56; index++)
 				writer.Write(index);
+			writer.Write(0);
+			writer.Write(0);
 			writer.Write(1);
 			writer.Write(1UL);
 		}
 
 		private static void WriteBaselineSuffixBeforeOffer(BinaryWriter writer)
 		{
+			DeterministicRegistrationCommitment commitment =
+				Protocol12DeterministicFixture.CreateRegistrationCommitment();
+			writer.Write(commitment.SchemaVersion);
+			writer.Write(commitment.Count);
+			writer.Write(commitment.StateCount);
+			writer.Write(commitment.SchedulerCount);
+			writer.Write(commitment.CopyDigest());
 			writer.Write(0f);
 			writer.Write(0);
 			writer.Write(false);

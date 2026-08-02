@@ -1,4 +1,4 @@
-﻿using ONI_Together.DebugTools;
+﻿using ONI_Together.Diagnostics;
 using ONI_Together.Misc;
 using Rendering;
 using Rendering.World;

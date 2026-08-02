@@ -1,6 +1,6 @@
 ﻿using HarmonyLib;
 using KSerialization;
-using ONI_Together.DebugTools;
+using ONI_Together.Diagnostics;
 using ONI_Together.Networking.Packets.Core;
 using ONI_Together.Networking.Packets.DuplicantActions;
 using ONI_Together.Networking.Packets.Events;
@@ -65,12 +65,12 @@ namespace ONI_Together.Networking.Packets.Architecture
 			{
                 if (_PacketTypes.ContainsKey(id))
 				{
-					DebugConsole.LogWarning($"[PacketRegistry] Packet {packageType.Name} was already registered with {id}");
+					ProductionLog.LogWarning($"[PacketRegistry] Packet {packageType.Name} was already registered with {id}");
                     return;
                 }
 
 				_PacketTypes[id] = packageType;
-				DebugConsole.LogSuccess($"[PacketRegistry] Registered {packageType.Name} => {id}");
+				ProductionLog.LogSuccess($"[PacketRegistry] Registered {packageType.Name} => {id}");
 			}
 			///Inheritance checks will fail for mod api packets, so these get wrapped in a generated type derived from ModApiPacket<T> at runtime
 			else if (API_Helper.ValidAsModApiPacket(packageType))
@@ -79,14 +79,14 @@ namespace ONI_Together.Networking.Packets.Architecture
 				var wrappedType = API_Helper.CreateModApiPacketType(packageType);
 				if (_PacketTypes.ContainsKey(id))
 				{
-					DebugConsole.LogWarning($"[PacketRegistry] ModAPI Packet {packageType.Name} was already registered with {id}");
+					ProductionLog.LogWarning($"[PacketRegistry] ModAPI Packet {packageType.Name} was already registered with {id}");
 					return;
 				}
 				_PacketTypes[id] = wrappedType;
 				var wrappedId = API_Helper.GetHashCode(wrappedType);
 				_PacketTypes[wrappedId] = wrappedType;
 				_ModApiAuthorities[wrappedType] = modApiAuthority;
-				DebugConsole.LogSuccess($"[PacketRegistry] Registered from ModAPI: {packageType.Name} => {id} (unwrapped), {wrappedId} (wrapped)");
+				ProductionLog.LogSuccess($"[PacketRegistry] Registered from ModAPI: {packageType.Name} => {id} (unwrapped), {wrappedId} (wrapped)");
 			}
             else
                 throw new InvalidOperationException($"Type {packageType.Name} does not implement IPacket interface");
@@ -123,7 +123,7 @@ namespace ONI_Together.Networking.Packets.Architecture
 			using var _ = Profiler.Scope();
 
            Shared.Helpers.PacketRegistrationHelper.AutoRegisterPackets(Assembly.GetExecutingAssembly(), (t=>TryRegister(t)), out int count, out var duration);
-			DebugConsole.LogSuccess($"[PacketRegistry] Auto-registering {count} packets took {duration.TotalMilliseconds} ms");
+			ProductionLog.LogSuccess($"[PacketRegistry] Auto-registering {count} packets took {duration.TotalMilliseconds} ms");
 		}
 
 		public static int GetRegisteredPacketFingerprint()
@@ -191,7 +191,7 @@ namespace ONI_Together.Networking.Packets.Architecture
                     ? packetType.Name
                     : nameOverride;
 
-                DebugConsole.LogError($"Failed to register {name}: {e}");
+                ProductionLog.LogError($"Failed to register {name}: {e}");
             }
         }
     }
