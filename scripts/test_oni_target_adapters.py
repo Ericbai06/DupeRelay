@@ -27,8 +27,8 @@ def mod_entry(distribution_platform=1, mod_id="3768243603", enabled=True):
             "version": 1784560740,
         },
         "status": 1,
-        "enabled": enabled,
-        "enabledForDlc": ["", "EXPANSION1_ID"],
+        "enabled": False,
+        "enabledForDlc": ["", "EXPANSION1_ID"] if enabled else [],
         "crash_count": 0,
         "reinstall_path": None,
         "staticID": STATIC_ID,
@@ -41,11 +41,11 @@ def mods_json(*entries):
 
 def endpoint_facts(role):
     return {
-        "build": "U59-740622-S",
+        "build": "U59-744825-S",
         "dllHash": DLL_HASH,
-        "protocol": "10",
+        "protocol": "12",
         "dlcFingerprint": "sha256:" + "b" * 64,
-        "steamSession": "109775241095789001",
+        "sessionIdentity": "steam:109775241095789001",
         "role": role,
     }
 
@@ -109,6 +109,17 @@ class ModResolutionTests(unittest.TestCase):
 
         self.assertEqual(expected, actual)
 
+    def test_resolves_u59_dev_dll_from_enabled_for_dlc_and_setup_log(self):
+        root = Path("/Users/Test User/Library/Application Support/ONI/mods")
+        expected = root / "dev" / "ONI_Together_dev" / "ONI_Together.dll"
+        developer = mod_entry(4, "ONI_Together_dev")
+        log = "ONI ONLINE (ONI_Together_dev): Setting up mod."
+
+        actual = production_api("resolve_loaded_mod_dll")(
+            mods_json(developer), log, root, exists=lambda path: path == expected)
+
+        self.assertEqual(expected, actual)
+
     def test_rejects_unloaded_or_ambiguous_dll_and_fixed_path_guess(self):
         root = Path("/tmp/ONI With Spaces/mods")
         configured = root / "Steam" / "3768243603" / "ONI_Together.dll"
@@ -125,6 +136,34 @@ class ModResolutionTests(unittest.TestCase):
 
 
 class PlatformAdapterTests(unittest.TestCase):
+    def test_macos_process_detection_matches_exact_game_name(self):
+        running = mock.Mock(returncode=0, stdout=b"123\n", stderr=b"")
+        stopped = mock.Mock(returncode=1, stdout=b"", stderr=b"")
+
+        with mock.patch.object(
+                oni_target.subprocess, "run", side_effect=(running, stopped)) as run:
+            self.assertTrue(production_api("MacTargetAdapter")("local").game_running())
+            self.assertFalse(production_api("Target")("local").game_running())
+
+        for call in run.call_args_list:
+            self.assertEqual(
+                ["pgrep", "-x", "Oxygen Not Included"],
+                call.args[0],
+            )
+
+    def test_macos_remote_process_detection_uses_exact_game_name(self):
+        stopped = mock.Mock(returncode=1, stdout=b"", stderr=b"")
+
+        with mock.patch.object(
+                oni_target.subprocess, "run", return_value=stopped) as run:
+            self.assertFalse(production_api("MacTargetAdapter")("mm").game_running())
+            self.assertFalse(production_api("Target")("mm").game_running())
+
+        for call in run.call_args_list:
+            command = call.args[0]
+            self.assertEqual("ssh", command[0])
+            self.assertEqual("pgrep -x 'Oxygen Not Included'", command[-1])
+
     def test_macos_local_handles_spaces_for_read_size_and_hash(self):
         with tempfile.TemporaryDirectory(prefix="ONI Adapter ") as directory:
             path = Path(directory) / "Player Log With Spaces.log"
@@ -191,7 +230,7 @@ class PreflightTests(unittest.TestCase):
             "dllHash": "sha256:" + "9" * 64,
             "protocol": "9",
             "dlcFingerprint": "sha256:" + "8" * 64,
-            "steamSession": "0",
+            "sessionIdentity": "0",
             "role": "host",
         }
         for field, value in mutations.items():

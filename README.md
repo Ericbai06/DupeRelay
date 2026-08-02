@@ -1,6 +1,6 @@
 # ONI ONLINE
 
-ONI ONLINE is an independent, unofficial multiplayer fork for Oxygen Not Included. Version 1.0.8 targets game build `U59-740622-S` and uses network protocol version `12`.
+ONI ONLINE is an independent, unofficial multiplayer fork for Oxygen Not Included. Version 1.10.0 targets game build `U59-744825-S` and uses network protocol version `12`.
 
 The project is based on the MIT-licensed [ONI Together](https://github.com/Lyraedan/Oxygen_Not_Included_Together) project by Lyraedan (ItsLuke), Sgt_Imalas, and its contributors. The upstream project remains active. ONI ONLINE has a separate name, Workshop item, release line, and network protocol; it does not replace or represent the upstream project.
 
@@ -36,7 +36,7 @@ Protocol 12 is replacing normal host-authoritative gameplay repair with determin
 
 The current implementation isolates Unity random state and the persistent `Util.random` `KRandom` stream across the complete `Game.SimEveryTick` call. It also moves conduit-network updates, game schedulers, world-damage work, gameplay coroutines, and asynchronous path-result consumption into that scope. System and Klei parameterless random constructors use the tracked simulation stream only while the deterministic scope is active. World generation, cryptographic entropy, UI shuffling, and presentation randomness remain separate.
 
-A joining or reconnecting client receives a generation-bound world snapshot. Its deterministic baseline includes the executed command cursor, queued future commands, Unity and KRandom state, game phase, world-damage tasks, gameplay-coroutine tasks, and entity-allocation cursors. After every ordered snapshot part has been submitted, the client runs one isolated zero-delta native simulation frame so queued grid writes become observable without advancing the deterministic timeline. It then reconciles tracked lifecycle state and validates every live minion and creature before committing the baseline.
+A joining or reconnecting client receives a generation-bound world snapshot. Its deterministic baseline includes the executed command cursor, queued future commands, Unity and KRandom state, game phase, world-damage tasks, gameplay-coroutine tasks, and entity-allocation cursors. After every ordered snapshot part has been submitted, the client observes the loaded grid through a generation-bound, bounded convergence loop. Exact cells require no mutation; mismatches enqueue native Sim corrections with per-frame and per-cell retry limits. Two clean passes are required before the client reconciles tracked lifecycle state, validates every live minion and creature, and commits the baseline.
 
 Gameplay tools, building, research, immigration, movement, duplicant priorities, and converted building controls enter the same host-stamped command timeline. Presentation traffic such as cursors, chat, trails, and pings remains outside it. Existing Steam and LAN transports are unchanged.
 
@@ -54,7 +54,7 @@ Remote commands retain their original sender identity. Sound, notifications, cam
 
 Remote clients do not instantiate the seven host-owned `VideoScreen` sequence objects. The host keeps the presentation screen outside the deterministic iterator state and state hash, while preserving the original wait and completion ordering. Session reset detaches any pending completion callback so an inactive screen cannot survive as stale multiplayer state.
 
-If the isolated baseline flush cannot enter the native reverse-patched simulation frame, the client rejects that snapshot generation in the same frame with the exact exception type and message. It cancels the pending baseline and timeline instead of waiting for the snapshot timeout.
+If grid observation or native correction fails, stalls, exceeds its retry budget, or throws, the client rejects that snapshot generation with a structured diagnostic. It cancels the pending baseline and timeline instead of committing partial world state or waiting for an unrelated snapshot timeout.
 
 ## Relationship to upstream
 

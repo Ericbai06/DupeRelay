@@ -1,9 +1,7 @@
 import hashlib
-import os
 from pathlib import Path, PureWindowsPath
 import re
 import subprocess
-import tempfile
 import time
 
 from scripts.oni_target_contracts import (
@@ -18,135 +16,14 @@ from scripts.oni_target_contracts import (
 )
 from .oni_execution_receipts import parse_execution_receipts
 from .oni_coverage_gate import canonical_coverage_digest, validate_execution_coverage
-from scripts.oni_scenario_execution_specs import ACTION_PROFILES, NATIVE_ACTION_BUILDERS
 
 
 PERSISTENT_REL = "Library/Application Support/unity.Klei.Oxygen Not Included"
 LOG_REL = "Library/Logs/Klei/Oxygen Not Included/Player.log"
-COMMAND_REL = f"{PERSISTENT_REL}/oni_together_debug_command.txt"
 MCP_DLL_REL = f"{PERSISTENT_REL}/mods/Local/OniMcp/OniMcp.dll"
-MODS_REL = f"{PERSISTENT_REL}/mods.json"
+MODS_REL = f"{PERSISTENT_REL}/mods/mods.json"
 SAFE_TARGET = re.compile(r"^[A-Za-z0-9_.@-]+$")
-SAFE_SELECTOR_VALUE = re.compile(r"^[A-Za-z0-9_.@-]+$")
-INTEGER_SELECTOR_FIELDS = frozenset({
-    "cell", "netId", "storageNetId", "itemNetId", "targetCell",
-    "buildingNetId", "rocketNetId", "padNetId",
-})
 POLL_INTERVAL = 0.25
-
-
-def _canonical_selector(selector):
-    parts = []
-    for key in sorted(selector):
-        value = selector[key]
-        if isinstance(value, bool):
-            raise ValueError(f"invalid selector value: {key}")
-        text = str(value)
-        if SAFE_SELECTOR_VALUE.fullmatch(text) is None:
-            raise ValueError(f"unsafe selector value: {key}")
-        parts.append(f"{key}={text}")
-    return ":".join(parts)
-
-
-def _build_scenario_command(operation, scenario, selector, profile=None):
-    failures = validate_target_selector(scenario, selector)
-    if failures:
-        raise ValueError("; ".join(failures))
-    expected_profile = ACTION_PROFILES.get(scenario)
-    if profile != expected_profile:
-        raise ValueError(f"invalid action profile for scenario: {scenario}")
-    match operation:
-        case "action":
-            if f"{scenario}-action" not in NATIVE_ACTION_BUILDERS:
-                raise ValueError(f"unsupported native action scenario: {scenario}")
-        case "cleanup":
-            if scenario not in SCENARIO_EXECUTION_SPECS:
-                raise ValueError(f"unsupported cleanup scenario: {scenario}")
-        case _:
-            raise ValueError(f"unsupported scenario operation: {operation}")
-    command_fields = dict(selector)
-    if profile is not None:
-        command_fields["profile"] = profile
-    return f"scenario-{operation}:{scenario}:{_canonical_selector(command_fields)}"
-
-
-def build_native_action_command(builder, selector, profile=None):
-    if builder not in NATIVE_ACTION_BUILDERS:
-        raise ValueError(f"unsupported native action builder: {builder}")
-    scenario = builder.removesuffix("-action")
-    return _build_scenario_command("action", scenario, selector, profile)
-
-
-def build_scenario_cleanup_command(scenario, selector, profile=None):
-    return _build_scenario_command("cleanup", scenario, selector, profile)
-
-
-def _parse_selector(parts):
-    selector = {}
-    for part in parts:
-        if part.count("=") != 1:
-            return None
-        key, value = part.split("=", 1)
-        if not key or key in selector or SAFE_SELECTOR_VALUE.fullmatch(value) is None:
-            return None
-        if key in INTEGER_SELECTOR_FIELDS:
-            if not value.isdecimal():
-                return None
-            selector[key] = int(value)
-        else:
-            selector[key] = value
-    return selector
-
-
-def _valid_scenario_command(command):
-    match = re.fullmatch(
-        r"scenario-(action|cleanup):([a-z][a-z0-9-]*):(.+)", command)
-    if match is None:
-        return False
-    operation, scenario, encoded = match.groups()
-    selector = _parse_selector(encoded.split(":"))
-    if selector is None:
-        return False
-    profile = selector.pop("profile", None)
-    try:
-        expected = _build_scenario_command(operation, scenario, selector, profile)
-    except ValueError:
-        return False
-    return command == expected
-
-
-def valid_debug_command(command):
-    fixed = {
-        "tests", "riptide", "host", "join", "steam-host", "status",
-        "checkpoint", "pause", "soak", "reconnect-evidence",
-    }
-    build = r"build:[A-Za-z0-9_-]{1,128}:[0-9]{1,7}:[A-Za-z0-9_-]{1,128}"
-    replay_load = re.fullmatch(r"replay-load:([0-9]{1,3}):([0-9]{3,4})", command)
-    if replay_load is not None:
-        frames, payload_bytes = map(int, replay_load.groups())
-        return 1 <= frames <= 512 and 256 <= payload_bytes <= 4096
-    return (
-        command in fixed
-        or _valid_scenario_command(command)
-        or re.fullmatch(r"steam-join:[A-Z0-9]+", command) is not None
-        or re.fullmatch(build, command) is not None
-    )
-
-
-def submit_local(path, command):
-    claim = Path(str(path) + ".processing")
-    if path.exists() or claim.exists():
-        raise RuntimeError(f"Debug command slot is busy: {path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temp_name = tempfile.mkstemp(
-        prefix=".oni-command-", dir=path.parent, text=True)
-    try:
-        with os.fdopen(handle, "w") as stream:
-            stream.write(command + "\n")
-        os.replace(temp_name, path)
-    except Exception:
-        Path(temp_name).unlink(missing_ok=True)
-        raise
 
 
 class Target:
@@ -200,22 +77,13 @@ class Target:
     def game_running(self):
         if self.name == "local":
             result = subprocess.run(
-                ["pgrep", "-f", "[O]xygenNotIncluded"], capture_output=True)
+                ["pgrep", "-x", "Oxygen Not Included"], capture_output=True)
             return result.returncode == 0
         result = subprocess.run([
             "ssh", "-o", "BatchMode=yes", self.name,
-            "pgrep -f '[O]xygenNotIncluded'",
+            "pgrep -x 'Oxygen Not Included'",
         ], capture_output=True)
         return result.returncode == 0
-
-    def _activate_game(self):
-        if self.name != "local":
-            self._remote("open -a 'Oxygen Not Included'")
-            return
-        result = subprocess.run(
-            ["open", "-a", "Oxygen Not Included"], text=True, capture_output=True)
-        if result.returncode:
-            raise RuntimeError(result.stderr.strip() or "Failed to activate ONI")
 
     def restart_game(self, timeout=120):
         if self.name == "local":
@@ -240,25 +108,6 @@ class Target:
             time.sleep(POLL_INTERVAL)
         state = "start" if running else "quit"
         raise RuntimeError(f"{self.name}: ONI did not {state} within {timeout}s")
-
-    def submit(self, command):
-        if not valid_debug_command(command):
-            raise ValueError(f"Unsupported debug command: {command}")
-        if not self.game_running():
-            raise RuntimeError(f"{self.name}: ONI is not running")
-        if self.name == "local":
-            submit_local(self._local_path(COMMAND_REL), command)
-            self._activate_game()
-            return
-        path = self._validate_rel(COMMAND_REL)
-        script = (
-            f'test ! -e "$HOME/{path}.processing" && test ! -e "$HOME/{path}" '
-            f'&& tmp="$HOME/{path}.agent.$$" && umask 077 && cat > "$tmp" '
-            f'&& mv "$tmp" "$HOME/{path}"'
-        )
-        self._remote(script, command + "\n")
-        self._activate_game()
-
 
 class MacTargetAdapter:
     def __init__(self, name):
@@ -331,45 +180,13 @@ class MacTargetAdapter:
     def game_running(self):
         if self.name == "local":
             return subprocess.run(
-                ["pgrep", "-f", "[O]xygenNotIncluded"], capture_output=True,
+                ["pgrep", "-x", "Oxygen Not Included"], capture_output=True,
             ).returncode == 0
         result = subprocess.run([
             "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-            self.name, "pgrep -f '[O]xygenNotIncluded'",
+            self.name, "pgrep -x 'Oxygen Not Included'",
         ], capture_output=True)
         return result.returncode == 0
-
-    def _activate_game(self):
-        command = ["open", "-a", "Oxygen Not Included"]
-        if self.name != "local":
-            command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-                       self.name, "open -a 'Oxygen Not Included'"]
-        self._run(command)
-
-    def submit(self, command):
-        if not valid_debug_command(command):
-            raise ValueError(f"Unsupported debug command: {command}")
-        if not self.game_running():
-            raise RuntimeError(f"{self.name}: ONI is not running")
-        path = self.game_data_root() / "oni_together_debug_command.txt"
-        if self.name == "local":
-            submit_local(path, command)
-        else:
-            quoted = self._quoted(path)
-            remote = (
-                f"test ! -e {quoted}.processing && test ! -e {quoted} "
-                f"&& t={quoted}.agent.$$ && umask 077 "
-                f"&& printf '%s\\n' '{command}' > \"$t\" && mv \"$t\" {quoted}"
-            )
-            self._run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-                       self.name, remote])
-        self._activate_game()
-
-    def invoke_native_action(self, builder, selector, profile=None):
-        self.submit(build_native_action_command(builder, selector, profile))
-
-    def cleanup_scenario(self, scenario, selector, profile=None):
-        self.submit(build_scenario_cleanup_command(scenario, selector, profile))
 
     def restart_game(self, timeout=120):
         Target(self.name).restart_game(timeout)
@@ -429,28 +246,6 @@ class WindowsTargetAdapter:
         script = "if (Get-Process OxygenNotIncluded -ErrorAction SilentlyContinue) {'1'} else {'0'}"
         return self._powershell(script).strip() == "1"
 
-    def submit(self, command):
-        if not valid_debug_command(command):
-            raise ValueError(f"Unsupported debug command: {command}")
-        if not self.game_running():
-            raise RuntimeError(f"{self.name}: ONI is not running")
-        path = self.game_data_root() / "oni_together_debug_command.txt"
-        literal = self._literal(path)
-        payload = command.replace("'", "''")
-        script = (
-            f"$p='{literal}';$c=$p+'.processing';"
-            "if ((Test-Path -LiteralPath $p) -or (Test-Path -LiteralPath $c)) {exit 17};"
-            f"$t=$p+'.agent.'+$PID;[IO.File]::WriteAllText($t,'{payload}`n');"
-            "Move-Item -LiteralPath $t -Destination $p"
-        )
-        self._powershell(script)
-
-    def invoke_native_action(self, builder, selector, profile=None):
-        self.submit(build_native_action_command(builder, selector, profile))
-
-    def cleanup_scenario(self, scenario, selector, profile=None):
-        self.submit(build_scenario_cleanup_command(scenario, selector, profile))
-
     def restart_game(self, timeout=120):
         self._powershell(
             "Get-Process OxygenNotIncluded -ErrorAction SilentlyContinue | Stop-Process -Force;"
@@ -474,7 +269,8 @@ def create_target_adapter(platform, name):
 def resolve_adapter_artifacts(adapter):
     root = adapter.game_data_root()
     mods_root = root / "mods"
-    mods_data = __import__("json").loads(adapter.read_text(root / "mods.json"))
+    mods_data = __import__("json").loads(
+        adapter.read_text(root / "mods" / "mods.json"))
     player_log = adapter.read_text(adapter.player_log_path())
     dll_path = resolve_loaded_mod_dll(
         mods_data, player_log, mods_root, exists=adapter.exists)

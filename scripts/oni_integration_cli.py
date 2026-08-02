@@ -4,7 +4,6 @@ import math
 from pathlib import Path
 
 from .oni_scenario_contracts import SCENARIOS
-from .oni_fault_execution_specs import FAULT_EXECUTION_SPECS
 
 
 def nonnegative_float(value):
@@ -52,11 +51,6 @@ def _add_traffic_parsers(sub):
 
 
 def _add_replay_parsers(sub):
-    replay_measure = sub.add_parser("replay-measure")
-    replay_measure.add_argument("target", choices=("host", "client"))
-    replay_measure.add_argument("--command", default="replay-load:512:4096")
-    replay_measure.add_argument(
-        "--output", type=Path, default=Path(".codex_tmp/replay-evidence.json"))
     replay_compare = sub.add_parser("replay-compare")
     replay_compare.add_argument("before", type=Path)
     replay_compare.add_argument("after", type=Path)
@@ -65,17 +59,14 @@ def _add_replay_parsers(sub):
 
 
 def _add_control_parsers(sub):
-    debug = sub.add_parser("debug-command")
-    debug.add_argument("target", choices=("host", "client"))
-    debug.add_argument("command")
     reconnect = sub.add_parser("reconnect-client")
-    reconnect.add_argument("lobby")
+    reconnect.add_argument("--transport", choices=("steam", "lan"), required=True)
+    reconnect.add_argument("--lobby-code")
+    reconnect.add_argument("--address")
+    reconnect.add_argument("--port", type=int)
     reconnect.add_argument("--launch-timeout", type=nonnegative_float, default=120)
     soak = sub.add_parser("soak-verdict")
     soak.add_argument("target", choices=("host", "client"), default="host", nargs="?")
-    fault = sub.add_parser("fault-execute")
-    fault.add_argument("target", choices=("host", "client"))
-    fault.add_argument("case_id", choices=tuple(FAULT_EXECUTION_SPECS))
 
 
 def _add_run_parser(sub):
@@ -92,9 +83,9 @@ def _add_run_parser(sub):
 def build_parser():
     parser = argparse.ArgumentParser(description="ONI Together real multiplayer integration runner")
     parser.add_argument("--host", default="local")
-    parser.add_argument("--client", default="alienware")
+    parser.add_argument("--client", default="eric@100.87.209.104")
     parser.add_argument("--host-platform", choices=("macos", "windows"), default="macos")
-    parser.add_argument("--client-platform", choices=("macos", "windows"), default="windows")
+    parser.add_argument("--client-platform", choices=("macos", "windows"), default="macos")
     parser.add_argument("--mcp-url", default="http://127.0.0.1:8788/mcp/")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("preflight")

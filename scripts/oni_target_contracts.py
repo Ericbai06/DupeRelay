@@ -18,8 +18,14 @@ STATIC_ID: Final = "ONI_Together"
 
 
 def resolve_enabled_mod(mods_data, static_id):
+    def is_enabled(entry):
+        enabled_for_dlc = entry.get("enabledForDlc")
+        if isinstance(enabled_for_dlc, list):
+            return len(enabled_for_dlc) > 0
+        return entry.get("enabled") is True
+
     matches = [entry for entry in mods_data.get("mods", [])
-               if entry.get("staticID") == static_id and entry.get("enabled") is True]
+               if entry.get("staticID") == static_id and is_enabled(entry)]
     if len(matches) != 1:
         raise ValueError(f"expected one enabled {static_id} entry, found {len(matches)}")
     return matches[0]
@@ -34,13 +40,23 @@ def resolve_loaded_mod_dll(mods_data, player_log, mods_root, exists=Path.exists)
     platform = label.get("distribution_platform")
     if not isinstance(mod_id, str) or not mod_id:
         raise ValueError("enabled ONI_Together label id is invalid")
-    locations = {0: ("Local", "Developer Build"), 1: ("Steam", "ONI ONLINE")}
+    locations = {
+        0: ("Local", (
+            f"Loading mod content DLL [Developer Build:{mod_id}] (provides DLL)",
+        )),
+        1: ("Steam", (
+            f"Loading mod content DLL [ONI ONLINE:{mod_id}] (provides DLL)",
+            f"ONI ONLINE ({mod_id}): Setting up mod.",
+        )),
+        4: ("dev", (
+            f"ONI ONLINE ({mod_id}): Setting up mod.",
+        )),
+    }
     if platform not in locations:
         raise ValueError(f"unsupported ONI mod distribution platform: {platform}")
-    folder, marker_name = locations[platform]
-    marker = f"Loading mod content DLL [{marker_name}:{mod_id}] (provides DLL)"
+    folder, markers = locations[platform]
     candidate = Path(mods_root) / folder / mod_id / "ONI_Together.dll"
-    if marker not in player_log or not exists(candidate):
+    if not any(marker in player_log for marker in markers) or not exists(candidate):
         raise ValueError("configured ONI_Together DLL is not loaded and present")
     return candidate
 
@@ -49,19 +65,19 @@ def validate_multiplayer_preflight(host, client):
     failures = []
     hash_pattern = re.compile(r"sha256:[0-9a-f]{64}\Z")
     for role, facts in (("host", host), ("client", client)):
-        if facts.get("build") != "U59-740622-S":
-            failures.append(f"{role}: build must be U59-740622-S")
-        if facts.get("protocol") != "10":
-            failures.append(f"{role}: protocol must be 10")
+        if facts.get("build") != "U59-744825-S":
+            failures.append(f"{role}: build must be U59-744825-S")
+        if facts.get("protocol") != "12":
+            failures.append(f"{role}: protocol must be 12")
         if facts.get("role") != role:
             failures.append(f"{role}: endpoint role is invalid")
-        if facts.get("steamSession") in {None, "", "0"}:
-            failures.append(f"{role}: Steam session is invalid")
+        if facts.get("sessionIdentity") in {None, "", "0"}:
+            failures.append(f"{role}: session identity is invalid")
         for field in ("dllHash", "dlcFingerprint"):
             value = facts.get(field)
             if not isinstance(value, str) or hash_pattern.fullmatch(value) is None:
                 failures.append(f"{role}: {field} is invalid")
-    for field in ("dllHash", "dlcFingerprint", "steamSession"):
+    for field in ("dllHash", "dlcFingerprint", "sessionIdentity"):
         if host.get(field) != client.get(field):
             failures.append(f"endpoint {field} values differ")
     return failures

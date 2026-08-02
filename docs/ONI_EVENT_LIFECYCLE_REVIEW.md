@@ -10,7 +10,7 @@
 ## 审查范围与证据边界
 
 - 比较基线：`v1.0.2`（`338bb40a294e0b493fd0b203ad2edb687007747c`）到当前工作区。
-- 游戏版本：`Build U59-740622-S`。
+- 游戏版本：`Build U59-744825-S`。
 - 主机日志：`/Users/eric/Library/Logs/Klei/Oxygen Not Included/Player.log`。
 - Windows 客户端日志：`C:\Users\ALIENWARE\AppData\LocalLow\Klei\Oxygen Not Included\Player.log`。
 - 当前游戏程序集：

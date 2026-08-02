@@ -1,6 +1,4 @@
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest import mock
 
@@ -144,20 +142,20 @@ class PreflightBoundaryTests(unittest.TestCase):
 
     def test_protocol_dlc_and_mcp_role_are_hard_preflight_gates(self):
         facts = {
-            "host_status": {"ready": True, "role": "host", "host": "1", "protocol": "10", "dlc": "EXPANSION1_ID"},
-            "client_status": {"ready": True, "role": "client", "host": "1", "protocol": "10", "dlc": "EXPANSION1_ID"},
+            "host_status": {"ready": True, "role": "host", "host": "1", "protocol": "12", "dlc": "EXPANSION1_ID"},
+            "client_status": {"ready": True, "role": "client", "host": "1", "protocol": "12", "dlc": "EXPANSION1_ID"},
             "host_mcp_enabled": True,
             "client_mcp_enabled": False,
         }
 
         self.assertEqual([], oni_integration.validate_session_facts(facts))
         facts["client_status"]["protocol"] = "9"
-        self.assertIn("protocol v10", " ".join(oni_integration.validate_session_facts(facts)))
+        self.assertIn("protocol v12", " ".join(oni_integration.validate_session_facts(facts)))
 
     def test_client_mcp_enabled_is_rejected(self):
         facts = {
-            "host_status": {"ready": True, "role": "host", "host": "1", "protocol": "10", "dlc": ""},
-            "client_status": {"ready": True, "role": "client", "host": "1", "protocol": "10", "dlc": ""},
+            "host_status": {"ready": True, "role": "host", "host": "1", "protocol": "12", "dlc": ""},
+            "client_status": {"ready": True, "role": "client", "host": "1", "protocol": "12", "dlc": ""},
             "host_mcp_enabled": True,
             "client_mcp_enabled": True,
         }
@@ -249,89 +247,69 @@ class TrafficEvidenceTests(unittest.TestCase):
         self.assertFalse(rejected["passed"])
 
 
-class DebugCommandTests(unittest.TestCase):
-    def test_parser_supports_replay_native_call_evidence(self):
-        measure = oni_integration.build_parser().parse_args([
-            "replay-measure", "host", "--output", "/tmp/replay.json",
-        ])
+class AgentBridgeControlTests(unittest.TestCase):
+    def test_session_unknown_outcome_is_recovered_by_query_contract(self):
+        class TargetStub:
+            name = "local"
+
+        responses = (
+            {
+                "ok": False,
+                "error": {
+                    "code": "interrupted_unknown_outcome",
+                    "message": "unknown",
+                    "retryable": False,
+                },
+            },
+            oni_integration.ControlProtocolError(
+                "response_timeout", "unknown", True),
+        )
+        for response in responses:
+            class ClientStub:
+                def __init__(self, platform, name):
+                    pass
+
+                def call(self, operation, arguments, timeout):
+                    if isinstance(response, Exception):
+                        raise response
+                    return response
+
+            with self.subTest(response=type(response).__name__):
+                result = oni_integration._control_call(
+                    TargetStub(),
+                    "session.exit",
+                    {},
+                    client_factory=ClientStub,
+                )
+                self.assertEqual("outcome-unknown", result["state"])
+                self.assertEqual(
+                    "query.session",
+                    result["outcomeRecovery"]["strategy"],
+                )
+
+    def test_replay_load_measurement_command_is_retired(self):
         compare = oni_integration.build_parser().parse_args([
             "replay-compare", "/tmp/before.json", "/tmp/after.json",
         ])
 
-        self.assertEqual("replay-load:512:4096", measure.command)
         self.assertEqual("replay-compare", compare.action)
+        with self.assertRaises(SystemExit):
+            oni_integration.build_parser().parse_args([
+                "replay-measure", "host",
+            ])
 
-    def test_full_unit_suite_uses_its_own_bounded_timeout(self):
-        self.assertEqual(30.0, oni_integration.debug_command_timeout("tests"))
-        self.assertEqual(15.0, oni_integration.debug_command_timeout("build:Tile:95028:SandStone"))
-        self.assertEqual(15.0, oni_integration.debug_command_timeout("replay-load:512:4096"))
-        self.assertEqual(15.0, oni_integration.debug_command_timeout("reconnect-evidence"))
-        self.assertEqual(5.0, oni_integration.debug_command_timeout("status"))
-        self.assertEqual(120.0, oni_integration.debug_command_timeout("steam-join:U0W2QTUASK6"))
-
-    def test_accepts_checkpoint_and_rejects_removed_hard_sync_command(self):
-        self.assertTrue(oni_integration.valid_debug_command("checkpoint"))
-        self.assertFalse(oni_integration.valid_debug_command("hard-sync"))
-        self.assertTrue(oni_integration.valid_debug_command("reconnect-evidence"))
-        self.assertFalse(oni_integration.valid_debug_command("reconnect-evidence:extra"))
-        self.assertFalse(oni_integration.valid_debug_command("prefix-reconnect-evidence"))
-        self.assertEqual("reconnect-evidence", oni_integration.normalized_debug_command("reconnect-evidence"))
-
-    def test_accepts_only_bounded_network_build_command(self):
-        self.assertTrue(oni_integration.valid_debug_command("build:Tile:95028:SandStone"))
-        self.assertFalse(oni_integration.valid_debug_command("build:Tile:-1:SandStone"))
-        self.assertTrue(oni_integration.valid_debug_command("replay-load:512:4096"))
-        self.assertFalse(oni_integration.valid_debug_command("replay-load:513:4096"))
-        self.assertFalse(oni_integration.valid_debug_command("replay-load:512:4097"))
-        self.assertFalse(oni_integration.valid_debug_command("build:../Tile:95028:SandStone"))
-
-    def test_submits_command_atomically_and_rejects_busy_slot(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "oni_together_debug_command.txt"
-
-            oni_integration.submit_local(path, "soak")
-
-            self.assertEqual("soak\n", path.read_text())
-            with self.assertRaisesRegex(RuntimeError, "slot is busy"):
-                oni_integration.submit_local(path, "tests")
-
-    def test_local_submit_activates_after_atomic_delivery(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "oni_together_debug_command.txt"
-            target = oni_integration.Target("local")
-
-            def activate(arguments, **_):
-                self.assertEqual("status\n", path.read_text())
-                return mock.Mock(returncode=0, stderr="")
-
-            with mock.patch.object(target, "game_running", return_value=True), \
-                    mock.patch.object(target, "_local_path", return_value=path), \
-                    mock.patch.object(
-                        oni_target.subprocess, "run", side_effect=activate
-                    ) as run:
-                target.submit("status")
-
-            run.assert_called_once_with(
-                ["open", "-a", "Oxygen Not Included"],
-                text=True,
-                capture_output=True,
-            )
-
-    def test_remote_submit_activates_after_atomic_delivery(self):
-        target = oni_integration.Target("mm")
-        calls = []
-
-        def remote(command, input_text=None):
-            calls.append((command, input_text))
-            return ""
-
-        with mock.patch.object(target, "game_running", return_value=True), \
-                mock.patch.object(target, "_remote", side_effect=remote):
-            target.submit("status")
-
-        self.assertEqual("status\n", calls[0][1])
-        self.assertIn("oni_together_debug_command.txt", calls[0][0])
-        self.assertEqual(("open -a 'Oxygen Not Included'", None), calls[1])
+    def test_text_command_surface_is_not_exposed_by_targets(self):
+        self.assertFalse(hasattr(oni_target, "valid_debug_command"))
+        self.assertFalse(hasattr(oni_target, "submit_local"))
+        self.assertFalse(hasattr(oni_integration, "run_debug_command"))
+        for target in (
+            oni_integration.Target("local"),
+            oni_target.MacTargetAdapter("local"),
+            oni_target.WindowsTargetAdapter("windows-host"),
+        ):
+            with self.subTest(target=type(target).__name__):
+                self.assertFalse(hasattr(target, "submit"))
+                self.assertFalse(hasattr(target, "invoke_native_action"))
 
     def test_remote_restart_uses_applescript_and_steam_uri(self):
         target = oni_integration.Target("mm")
@@ -349,6 +327,124 @@ class DebugCommandTests(unittest.TestCase):
         self.assertIn("osascript", calls[0][0])
         self.assertEqual(("open 'steam://run/457140'", None), calls[1])
 
+    def test_reconnect_client_parser_requires_explicit_transport(self):
+        lan = oni_integration.build_parser().parse_args([
+            "reconnect-client", "--transport", "lan",
+            "--address", "100.90.102.77", "--port", "7777",
+        ])
+        steam = oni_integration.build_parser().parse_args([
+            "reconnect-client", "--transport", "steam",
+            "--lobby-code", "ABC-123",
+        ])
+
+        self.assertEqual("lan", lan.transport)
+        self.assertEqual(7777, lan.port)
+        self.assertEqual("steam", steam.transport)
+        self.assertEqual("ABC-123", steam.lobby_code)
+
+    def test_reconnect_client_exits_world_without_restarting_process(self):
+        args = oni_integration.build_parser().parse_args([
+            "reconnect-client", "--transport", "lan",
+            "--address", "100.90.102.77", "--port", "7777",
+        ])
+        host = mock.Mock()
+        client = mock.Mock()
+        calls = []
+
+        def control_call(target, operation, arguments, timeout=5.0):
+            calls.append((target, operation, arguments, timeout))
+            if operation == "capabilities":
+                return {"sessions": ["session.exit", "session.join"]}
+            if operation == "session.exit":
+                return {"state": "frontend-requested"}
+            if operation == "session.join":
+                return {"state": "join-requested"}
+            session_reads = sum(
+                1 for _, name, _, _ in calls if name == "query.session")
+            if session_reads == 1:
+                return {"connectionGeneration": 1}
+            if session_reads == 2:
+                return {
+                    "connectionGeneration": 0,
+                    "inSession": False,
+                    "scene": "frontend",
+                    "transportConnected": False,
+                    "clientState": "Disconnected",
+                    "serverState": "Stopped",
+                    "teardownComplete": True,
+                }
+            return {
+                "connectionGeneration": 2,
+                "scene": "backend",
+                "inSession": True,
+                "transportConnected": True,
+                "transport": "lan",
+                "role": "client",
+                "state": "InGame",
+                "readyState": "ReadyCommitted",
+            }
+
+        with mock.patch.object(
+                oni_integration, "_control_call", side_effect=control_call):
+            result = oni_integration._execute_control_action(
+                args, host, client)
+
+        self.assertTrue(result["passed"])
+        client.restart_game.assert_not_called()
+        self.assertEqual(
+            ["capabilities", "query.session", "session.exit",
+             "query.session", "session.join", "query.session"],
+            [operation for _, operation, _, _ in calls],
+        )
+
+    def test_reconnect_client_fails_immediately_on_canonical_join_failure(self):
+        args = oni_integration.build_parser().parse_args([
+            "reconnect-client", "--transport", "lan",
+            "--address", "100.90.102.77", "--port", "7777",
+        ])
+        host = mock.Mock()
+        client = mock.Mock()
+        calls = []
+
+        def control_call(target, operation, arguments, timeout=5.0):
+            calls.append(operation)
+            if operation == "capabilities":
+                return {"sessions": ["session.exit", "session.join"]}
+            if operation == "session.exit":
+                return {"state": "frontend-requested"}
+            if operation == "session.join":
+                return {"state": "join-requested"}
+            session_reads = calls.count("query.session")
+            if session_reads == 1:
+                return {"connectionGeneration": 2}
+            if session_reads == 2:
+                return {
+                    "connectionGeneration": 2,
+                    "scene": "frontend",
+                    "transportConnected": False,
+                    "teardownComplete": True,
+                }
+            return {
+                "connectionGeneration": 3,
+                "scene": "backend",
+                "inSession": True,
+                "transportConnected": True,
+                "clientState": "Connected",
+                "canonicalState": "Failed",
+                "canonicalFailureDetail": "journal overflow",
+            }
+
+        with mock.patch.object(
+                oni_integration, "_control_call", side_effect=control_call):
+            with self.assertRaisesRegex(
+                    RuntimeError,
+                    "canonical join point failed: journal overflow"):
+                oni_integration._execute_control_action(
+                    args, host, client)
+
+        self.assertEqual(3, calls.count("query.session"))
+        client.restart_game.assert_not_called()
+
     def test_remote_log_read_replaces_partial_utf8_prefix(self):
         target = oni_integration.Target("mm")
         result = mock.Mock(returncode=0, stdout=b"\x80ready\n", stderr=b"")
@@ -358,55 +454,35 @@ class DebugCommandTests(unittest.TestCase):
 
         self.assertEqual("\ufffdready\n", text)
 
-    def test_submit_refuses_to_activate_when_game_is_not_running(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "oni_together_debug_command.txt"
-            target = oni_integration.Target("local")
-            with mock.patch.object(target, "game_running", return_value=False), \
-                    mock.patch.object(target, "_local_path", return_value=path), \
-                    mock.patch.object(oni_target.subprocess, "run") as run:
-                with self.assertRaisesRegex(RuntimeError, "ONI is not running"):
-                    target.submit("status")
+    def test_reads_and_decodes_status_through_agent_bridge(self):
+        class TargetStub:
+            name = "local"
 
-            self.assertFalse(path.exists())
-            run.assert_not_called()
+        target = TargetStub()
+        client = mock.Mock()
+        client.call.return_value = {
+            "ok": True,
+            "result": {
+                "ready": True,
+                "status": (
+                    "role=client;sessionIdentity=lan:100.90.102.77:7777"
+                    "%2Fsession-2;protocol=12"
+                ),
+            },
+        }
+        factory = mock.Mock(return_value=client)
 
-    def test_parses_ready_multiplayer_status(self):
-        line = (
-            "[DebugCommand][OK] command=status "
-            "reason=role=client;host=1;local=2;session=1;world=1;state=InGame;remotes=1\n"
-        )
-
-        status = oni_integration.parse_status_line(line)
+        status = oni_integration.get_integration_status(
+            target, client_factory=factory)
 
         self.assertTrue(status["ready"])
-        self.assertEqual("1", status["host"])
-
-    def test_debug_command_requires_matching_game_outcome(self):
-        text = (
-            "[DebugCommand][OK] command=status reason=role=host\n"
-            "[DebugCommand][FAIL] command=tests reason=active-multiplayer-session\n"
-        )
-
-        self.assertIsNone(oni_integration.parse_debug_outcome(text, "hard-sync"))
         self.assertEqual(
-            {"passed": False, "reason": "active-multiplayer-session"},
-            oni_integration.parse_debug_outcome(text, "tests"),
+            "lan:100.90.102.77:7777/session-2",
+            status["sessionIdentity"],
         )
-
-    def test_parameterized_commands_match_their_normalized_game_outcomes(self):
-        text = (
-            "[DebugCommand][OK] command=steam-join reason=connect-requested\n"
-            "[DebugCommand][OK] command=build reason=placed\n"
-            "[DebugCommand][OK] command=replay-load reason=completed\n"
-        )
-
-        self.assertEqual({"passed": True, "reason": "connect-requested"},
-                         oni_integration.parse_debug_outcome(text, "steam-join:U0W2QTUASK6"))
-        self.assertEqual({"passed": True, "reason": "placed"},
-                         oni_integration.parse_debug_outcome(text, "build:Tile:95028:SandStone"))
-        self.assertEqual({"passed": True, "reason": "completed"},
-                         oni_integration.parse_debug_outcome(text, "replay-load:512:4096"))
+        factory.assert_called_once_with("macos", "local")
+        client.call.assert_called_once_with(
+            "query.integration_status", {}, 5.0)
 
     def test_rejects_non_finite_timeout(self):
         for value in ("nan", "inf", "-1"):

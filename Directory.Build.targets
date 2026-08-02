@@ -2,7 +2,7 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 
 	<!--Write mod.yaml file-->
-	<Target Name="GenerateModYaml" BeforeTargets="PrepareForRun" Condition="'$(DoNotBuildAsMod)' != 'true'">
+	<Target Name="GenerateModYaml" BeforeTargets="PrepareForRun" Condition="'$(GenerateMetadata)' == 'true'">
 		<ItemGroup>
 			<ModLines Include="title: '$(ModName)'"/>
 			<ModLines Include="description: &quot;$([System.String]::Copy('$(ModDescription)').Replace('&quot;', '\&quot;'))&quot;"/>
@@ -14,7 +14,7 @@
     </ItemGroup>
 	</Target>
 	<!--Write mod_info.yaml file-->
-	<Target Name="GenerateModInfoYaml" BeforeTargets="PrepareForRun" Condition="'$(DoNotBuildAsMod)' != 'true'">
+	<Target Name="GenerateModInfoYaml" BeforeTargets="PrepareForRun" Condition="'$(GenerateMetadata)' == 'true'">
 		<ItemGroup>
 			<ModInfoLines Include="minimumSupportedBuild: $(TargetGameVersion)"/>
 			<ModInfoLines Include="version: $(Version)"/>

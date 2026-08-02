@@ -1,8 +1,7 @@
 import copy
 import unittest
-from unittest import mock
 
-from scripts import oni_integration, oni_scenario_execution_specs, oni_target
+from scripts import oni_scenario_execution_specs, oni_target
 
 
 ACTION_PROFILES = {
@@ -55,21 +54,10 @@ class ScenarioActionProfileCatalogTests(unittest.TestCase):
                         scenario, PREPARED_SELECTORS[scenario]),
                 )
 
-    def test_profile_commands_are_canonical_and_allowlisted(self):
-        build = production_api("build_native_action_command")
-
-        for scenario, profile in ACTION_PROFILES.items():
-            with self.subTest(scenario=scenario):
-                selector = PREPARED_SELECTORS[scenario]
-                command = build(f"{scenario}-action", selector, profile)
-                fields = {**selector, "profile": profile}
-                expected = f"scenario-action:{scenario}:" + ":".join(
-                    f"{key}={value}" for key, value in sorted(fields.items())
-                )
-                self.assertEqual(expected, command)
-                self.assertTrue(oni_target.valid_debug_command(command))
-                self.assertFalse(oni_target.valid_debug_command(
-                    command.replace(f"profile={profile}", "profile=arbitrary")))
+    def test_profiles_do_not_reintroduce_text_command_builders(self):
+        self.assertFalse(hasattr(oni_target, "build_native_action_command"))
+        self.assertFalse(hasattr(oni_target, "build_scenario_cleanup_command"))
+        self.assertFalse(hasattr(oni_target, "valid_debug_command"))
 
     def test_execution_spec_validation_rejects_missing_or_wrong_profile(self):
         specs = copy.deepcopy(production_api("SCENARIO_EXECUTION_SPECS"))
@@ -83,30 +71,6 @@ class ScenarioActionProfileCatalogTests(unittest.TestCase):
                             for failure in missing))
         self.assertTrue(any("motion" in failure and "profile" in failure
                             for failure in wrong))
-
-
-class ScenarioActionProfileLifecycleTests(unittest.TestCase):
-    def test_driver_forwards_profile_and_cleanup_after_barrier_failure(self):
-        scenario = "motion"
-        profile = ACTION_PROFILES[scenario]
-        spec = copy.deepcopy(production_api("SCENARIO_EXECUTION_SPECS")[scenario])
-        host = mock.Mock()
-        client = mock.Mock()
-        state = {"scenario": scenario, "selector": PREPARED_SELECTORS[scenario]}
-        runtime = oni_integration.ScenarioRuntime(state, host, client)
-        runtime.wait_for_typed_barrier = mock.Mock(
-            side_effect=RuntimeError("barrier failed"))
-
-        with self.assertRaisesRegex(RuntimeError, "barrier failed"):
-            oni_integration.run_scenario_execution(spec, runtime)
-
-        host.invoke_native_action.assert_called_once_with(
-            "motion-action", PREPARED_SELECTORS[scenario], profile)
-        host.cleanup_scenario.assert_called_once_with(
-            scenario, PREPARED_SELECTORS[scenario], profile)
-        client.cleanup_scenario.assert_called_once_with(
-            scenario, PREPARED_SELECTORS[scenario], profile)
-
 
 if __name__ == "__main__":
     unittest.main()

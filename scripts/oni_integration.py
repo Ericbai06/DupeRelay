@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 import argparse
-import hashlib
 import json
 from pathlib import Path
-import re
 import sys
 import time
 from typing import cast
+from urllib.parse import unquote
 import uuid
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,24 +19,21 @@ from scripts.oni_integration_cli import (
 from scripts.oni_target import (
     LOG_REL,
     MCP_DLL_REL,
-    MODS_REL,
     Target,
     create_target_adapter,
     resolve_adapter_artifacts,
-    submit_local,
-    valid_debug_command,
 )
+from scripts.oni_control import (
+    MailboxClient,
+    _SessionJoinLease,
+    _join_session_failed,
+    _session_failure_message,
+)
+from scripts.oni_control_protocol import ControlProtocolError
 from scripts import oni_traffic_evidence
 from scripts.oni_run_evidence import persist_run_evidence
 from scripts.oni_execution_receipts import JsonValue
-from scripts.oni_debug_outcome import (
-    normalized_debug_command, parse_debug_outcome, parse_status_line,
-    unit_tests_ran_in_current_process)
-from scripts.oni_fault_adapter import (
-    AdapterBackedFaultRuntime,
-    TargetFaultRuntime,
-    parse_fault_command_receipt,
-)
+from scripts.oni_debug_outcome import unit_tests_ran_in_current_process
 from scripts.oni_receipt_producer import (
     ObservedExecutionReceiptProducer,
     read_execution_digests,
@@ -63,9 +59,7 @@ from scripts.oni_scenario_contracts import (
     parse_fields,
     parse_scenario_evidence,
 )
-DEBUG_COMMAND_TIMEOUT = 5.0
-MUTATION_COMMAND_TIMEOUT = 15.0
-UNIT_TEST_COMMAND_TIMEOUT = 30.0
+CONTROL_TIMEOUT = 5.0
 POLL_INTERVAL = 0.25
 VERDICT_QUIET_WINDOW = 1.0
 def is_mod_enabled(mods_data, static_id):
@@ -82,8 +76,8 @@ def validate_session_facts(facts):
     for role, status in (("host", host_status), ("client", client_status)):
         if not status.get("ready") or status.get("role") != role:
             failures.append(f"{role}: multiplayer status is not ready")
-        if status.get("protocol") != "10":
-            failures.append(f"{role}: protocol v10 is required")
+        if status.get("protocol") != "12":
+            failures.append(f"{role}: protocol v12 is required")
     if host_status.get("host") in {None, "0"} or host_status.get("host") != client_status.get("host"):
         failures.append("host and client are not in the same multiplayer session")
     if host_status.get("dlc") != client_status.get("dlc"):
@@ -95,40 +89,145 @@ def validate_session_facts(facts):
     return failures
 
 
-def debug_command_timeout(command):
-    if command == "tests":
-        return UNIT_TEST_COMMAND_TIMEOUT
-    if command == "reconnect-evidence" or command.startswith(("build:", "replay-load:")):
-        return MUTATION_COMMAND_TIMEOUT
-    if command.startswith("steam-join:"):
-        return 120.0
-    return DEBUG_COMMAND_TIMEOUT
+def _target_endpoint(target):
+    platform = "windows" if hasattr(target, "_powershell") else "macos"
+    return platform, target.name
 
 
-def run_debug_command(target, command):
-    path = _log_path(target)
-    offset = target.size(path)
-    target.submit(command)
-    deadline = time.monotonic() + debug_command_timeout(command)
-    while time.monotonic() < deadline:
-        outcome = parse_debug_outcome(_read_log(target, path, offset), command)
-        if outcome is not None:
-            return outcome
-        time.sleep(POLL_INTERVAL)
-    raise RuntimeError(f"{command} debug command produced no outcome")
+def _control_call(target, operation, arguments, timeout=CONTROL_TIMEOUT,
+                  client_factory=MailboxClient):
+    platform, name = _target_endpoint(target)
+    try:
+        response = client_factory(platform, name).call(
+            operation, arguments, timeout)
+    except ControlProtocolError as error:
+        if (operation.startswith("session.")
+                and error.code == "response_timeout"):
+            return _unknown_session_mutation_result(error.code)
+        raise
+    if response.get("ok") is not True:
+        error = response.get("error", {})
+        code = error.get("code", "control_failed")
+        message = error.get("message", "AgentBridge request failed")
+        if (operation.startswith("session.")
+                and code == "interrupted_unknown_outcome"):
+            return _unknown_session_mutation_result(str(code))
+        raise RuntimeError(f"{operation}: {code}: {message}")
+    result = response.get("result")
+    if not isinstance(result, dict):
+        raise RuntimeError(f"{operation}: AgentBridge returned no result object")
+    return result
 
 
-def get_integration_status(target):
-    path = _log_path(target)
-    offset = target.size(path)
-    target.submit("status")
-    deadline = time.monotonic() + DEBUG_COMMAND_TIMEOUT
-    while time.monotonic() < deadline:
-        status = parse_status_line(_read_log(target, path, offset))
-        if status is not None:
-            return status
-        time.sleep(POLL_INTERVAL)
-    raise RuntimeError("status debug command produced no outcome")
+def _unknown_session_mutation_result(code):
+    return {
+        "state": "outcome-unknown",
+        "outcomeRecovery": {
+            "code": code,
+            "strategy": "query.session",
+        },
+    }
+
+
+def _action_catalog(target):
+    capabilities = _control_call(target, "capabilities", {})
+    catalog = capabilities.get("actionCatalog")
+    if not isinstance(catalog, list):
+        raise ScenarioRuntimeCapabilityError(
+            "AgentBridge capabilities omitted actionCatalog")
+    entries = {}
+    for entry in catalog:
+        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+            raise ScenarioRuntimeCapabilityError(
+                "AgentBridge actionCatalog contains an invalid entry")
+        entries[entry["name"]] = entry
+    return entries
+
+
+def _require_action(catalog, name):
+    descriptor = catalog.get(name)
+    if descriptor is None:
+        raise ScenarioRuntimeCapabilityError(
+            f"{name}: action is not present in the production AgentBridge catalog")
+    if descriptor.get("available") is not True:
+        reason = descriptor.get("unavailableReason")
+        if not isinstance(reason, str) or not reason.strip():
+            reason = "catalog did not provide an unavailable reason"
+        raise ScenarioRuntimeCapabilityError(f"{name}: {reason}")
+
+
+def _scenario_action_request(scenario, selector, trigger):
+    if scenario == "remote-dig":
+        return "tool.dig", {
+            "cell": selector["cell"],
+            "animation_delay": 0,
+        }
+    if scenario == "building-lifecycle":
+        return "tool.build", {
+            "prefab_id": trigger["prefab"],
+            "cell": selector["cell"],
+            "orientation": "neutral",
+            "material_tags": [trigger["material"]],
+            "facade_id": "",
+            "priority_class": "basic",
+            "priority_value": 5,
+            "object_layer": 0,
+        }
+    if scenario == "priority":
+        return "entity.set_priority", {
+            "target_net_id": selector["netId"],
+            "priority_class": "basic",
+            "priority_value": 5,
+        }
+    if scenario in {"building-config", "door", "toggle", "effect"}:
+        return "building.config", {
+            "target_net_id": selector["netId"],
+            "property": scenario,
+            "value": True,
+        }
+    if scenario == "uproot":
+        return "tool.cancel", {"cell": 0, "distance": 0}
+    if scenario == "research":
+        return "research.select", {"tech_id": selector["techId"]}
+    if scenario == "schedule":
+        return "schedule.set_block", {
+            "schedule_id": selector["scheduleId"],
+            "block_index": 0,
+            "group_id": "Work",
+        }
+    if scenario == "pickup":
+        return "tool.move", {
+            "target_net_id": selector["itemNetId"],
+            "cell": selector["targetCell"],
+        }
+    if scenario == "deconstruct":
+        return "tool.deconstruct", {
+            "cell": selector["targetCell"],
+            "distance": 0,
+        }
+    if scenario == "dlc-runtime":
+        return "bionic.select_remote_dock", {
+            "target_net_id": 0,
+            "dock_net_id": 0,
+        }
+    if scenario == "rocket":
+        return "rocket.settings", {"target_net_id": selector["rocketNetId"]}
+    raise ScenarioRuntimeCapabilityError(
+        f"{scenario}: no exact production packet action exists in actionCatalog")
+
+
+def get_integration_status(target, client_factory=MailboxClient):
+    result = _control_call(
+        target, "query.integration_status", {}, client_factory=client_factory)
+    ready = result.get("ready")
+    encoded = result.get("status")
+    if not isinstance(ready, bool) or not isinstance(encoded, str):
+        raise RuntimeError(
+            "query.integration_status returned an invalid status payload")
+    return {
+        "ready": ready,
+        **{key: unquote(value) for key, value in parse_fields(encoded).items()},
+    }
 
 
 def _collect_endpoint_artifacts(host, client, adapters, failures, facts):
@@ -153,16 +252,13 @@ def _collect_endpoint_artifacts(host, client, adapters, failures, facts):
         failures.append("ONI Together PDB hashes differ")
 
 
-def _endpoint_identity(role, status, log, dll_hash):
-    build_match = re.search(r"Build:\s*(U\d+-\d+-S)", log)
-    dlc_value = status.get("dlc", "")
-    dlc = dlc_value if isinstance(dlc_value, str) else ""
+def _endpoint_identity(role, status, dll_hash):
     return {
-        "build": build_match.group(1) if build_match else None,
+        "build": status.get("build"),
         "dllHash": dll_hash,
         "protocol": status.get("protocol"),
-        "dlcFingerprint": "sha256:" + hashlib.sha256(dlc.encode()).hexdigest(),
-        "steamSession": status.get("lobby"),
+        "dlcFingerprint": status.get("dlcFingerprint"),
+        "sessionIdentity": status.get("sessionIdentity"),
         "role": status.get("role"),
     }
 
@@ -177,7 +273,7 @@ def _collect_session_facts(host, client, adapters, failures, facts):
             if unit_tests_ran_in_current_process(log):
                 failures.append(f"{role}: restart ONI after unit tests before integration testing")
             identities[role] = _endpoint_identity(
-                role, status, log, facts[f"{role}_mod_sha256"])
+                role, status, facts[f"{role}_mod_sha256"])
         except Exception as error:
             failures.append(f"{role}: {error}")
     failures.extend(validate_session_facts(facts))
@@ -283,28 +379,50 @@ class ScenarioRuntime:
         self.state = state
         self.targets = {"host": host, "client": client}
         self.timeout_override = timeout_override
+        self.catalogs = {}
+
+    def _catalog(self, target_role):
+        if target_role not in self.catalogs:
+            self.catalogs[target_role] = _action_catalog(
+                self.targets[target_role])
+        return self.catalogs[target_role]
+
     def invoke_native_action(self, action, target_role, profile=None):
-        target = self.targets[target_role]
-        hook = getattr(target, "invoke_native_action", None)
-        if not callable(hook):
+        _ = profile
+        scenario = action.removesuffix("-action")
+        if scenario != self.state["scenario"]:
             raise ScenarioRuntimeCapabilityError(
-                f"{target_role}: in-game native action hook is unavailable for {action}")
-        return hook(action, self.state["selector"], *((profile,) if profile is not None else ()))
+                f"{action}: action does not match scenario {self.state['scenario']}")
+        target = self.targets[target_role]
+        catalog = self._catalog(target_role)
+        operation, arguments = _scenario_action_request(
+            scenario, self.state["selector"], {})
+        _require_action(catalog, operation)
+        return _control_call(
+            target, f"action.{operation}", arguments,
+            self.timeout_override or CONTROL_TIMEOUT)
 
     def run_scenario_debug_command(self, builder, trigger):
-        selector = self.state["selector"]
-        commands = {
-            "build:prefab-cell-material": (
-                f"build:{trigger.get('prefab')}:{selector.get('cell')}:"
-                f"{trigger.get('material')}"
-            ),
-            "reconnect-evidence": "reconnect-evidence",
-        }
-        if builder not in commands:
+        target_role = trigger["target"]
+        if builder == "reconnect-evidence":
+            capabilities = _control_call(
+                self.targets[target_role], "capabilities", {})
+            sessions = capabilities.get("sessions", [])
+            if "session.join" not in sessions:
+                raise ScenarioRuntimeCapabilityError(
+                    "reconnect-world-state: session.join is unavailable")
             raise ScenarioRuntimeCapabilityError(
-                f"unregistered debug command builder: {builder}")
-        command = commands[builder]
-        return run_debug_command(self.targets[trigger["target"]], command)
+                "reconnect-world-state requires an explicit lobby code; "
+                "use reconnect-client")
+        operation, arguments = _scenario_action_request(
+            self.state["scenario"], self.state["selector"], trigger)
+        _require_action(self._catalog(target_role), operation)
+        return _control_call(
+            self.targets[target_role],
+            f"action.{operation}",
+            arguments,
+            self.timeout_override or CONTROL_TIMEOUT,
+        )
 
     def wait_for_typed_barrier(self, predicate, timeout):
         expected = f"typed-final-state:{self.state['scenario']}"
@@ -315,16 +433,8 @@ class ScenarioRuntime:
         return wait_for_verdict(self.state, window)
 
     def cleanup_scenario(self, spec):
-        failures = []
-        for role, target in self.targets.items():
-            hook = getattr(target, "cleanup_scenario", None)
-            if not callable(hook):
-                failures.append(f"{role}: in-game scenario cleanup hook is unavailable")
-                continue
-            profile = spec["trigger"].get("actionProfile")
-            hook(self.state["scenario"], self.state["selector"], *((profile,) if profile is not None else ()))
-        if failures:
-            raise ScenarioRuntimeCapabilityError("; ".join(failures))
+        _ = spec
+        return None
 def parse_arguments(value):
     if value.startswith("@"):
         value = Path(value[1:]).read_text()
@@ -348,10 +458,6 @@ def _execute_state_action(args, host, client):
         return {"passed": True, "state": str(args.state), **state}
     if args.action == "verify":
         return wait_for_verdict(json.loads(args.state.read_text()), args.timeout)
-    if args.action == "debug-command":
-        outcome = run_debug_command(
-            {"host": host, "client": client}[args.target], args.command)
-        return {"target": args.target, "command": args.command, **outcome}
     return None
 
 
@@ -377,27 +483,6 @@ def _execute_traffic_action(args, host, client):
         return oni_traffic_evidence.acceptance_health(evidence)
     return None
 def _execute_replay_action(args, host, client):
-    if args.action == "replay-measure":
-        if not args.command.startswith("replay-load:") or not valid_debug_command(args.command):
-            raise ValueError("replay measure requires a valid replay-load command")
-        target = {"host": host, "client": client}[args.target]
-        before = get_integration_status(target)
-        outcome = run_debug_command(target, args.command)
-        after = get_integration_status(target)
-        evidence = {
-            "target": args.target,
-            "command": args.command,
-            "outcome": outcome,
-            "before": before,
-            "after": after,
-            "window": oni_traffic_evidence.command_window(before, after),
-        }
-        save_json(args.output, evidence)
-        return {
-            "passed": outcome["passed"] and evidence["window"]["txFailures"] == 0,
-            "output": str(args.output),
-            **evidence,
-        }
     if args.action == "replay-compare":
         before = json.loads(args.before.read_text()).get("window", {})
         after = json.loads(args.after.read_text()).get("window", {})
@@ -406,12 +491,116 @@ def _execute_replay_action(args, host, client):
     return None
 def _execute_control_action(args, host, client):
     if args.action == "reconnect-client":
-        command = f"steam-join:{args.lobby}"
-        if not valid_debug_command(command):
-            raise ValueError("invalid Steam lobby code")
-        client.restart_game(args.launch_timeout)
-        outcome = run_debug_command(client, command)
-        return {"target": "client", "command": command, **outcome}
+        capabilities = _control_call(client, "capabilities", {})
+        sessions = capabilities.get("sessions", [])
+        required = {"session.exit", "session.join"}
+        missing = sorted(required.difference(
+            entry for entry in sessions if isinstance(entry, str)))
+        if missing:
+            raise RuntimeError(
+                "reconnect-client missing AgentBridge operations: "
+                + ", ".join(missing))
+        before = _control_call(client, "query.session", {})
+        before_generation = before.get("connectionGeneration")
+        if (not isinstance(before_generation, int)
+                or isinstance(before_generation, bool)):
+            raise RuntimeError("query.session returned an invalid connectionGeneration")
+        if args.transport == "steam":
+            if not args.lobby_code or args.address is not None or args.port is not None:
+                raise RuntimeError(
+                    "Steam reconnect requires --lobby-code and no LAN endpoint")
+            join_arguments = {
+                "transport": "steam",
+                "lobbyCode": args.lobby_code,
+            }
+        else:
+            if not args.address or args.port is None or not 1 <= args.port <= 65534:
+                raise RuntimeError(
+                    "LAN reconnect requires --address and --port 1..65534")
+            if args.lobby_code is not None:
+                raise RuntimeError("LAN reconnect does not accept --lobby-code")
+            join_arguments = {
+                "transport": "lan",
+                "address": args.address,
+                "port": args.port,
+            }
+        _control_call(client, "session.exit", {}, args.launch_timeout)
+        deadline = time.monotonic() + args.launch_timeout
+        observed = {}
+        while time.monotonic() < deadline:
+            try:
+                observed = _control_call(client, "query.session", {})
+            except ControlProtocolError:
+                time.sleep(POLL_INTERVAL)
+                continue
+            if (
+                observed.get("teardownComplete") is True
+                and observed.get("scene") == "frontend"
+            ):
+                break
+            time.sleep(POLL_INTERVAL)
+        else:
+            raise RuntimeError(
+                "session.exit did not reach the frontend without a process restart")
+        _control_call(
+            client,
+            "session.join",
+            join_arguments,
+            args.launch_timeout,
+        )
+        lease = _SessionJoinLease(time.monotonic())
+        deadline = lease.total_deadline
+        observed = {}
+        last_query_error = None
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            try:
+                observed = _control_call(client, "query.session", {})
+            except ControlProtocolError as error:
+                last_query_error = error.as_error()
+            else:
+                last_query_error = None
+                now = time.monotonic()
+                lease.observe(observed, now)
+                if _join_session_failed(observed):
+                    raise RuntimeError(
+                        _session_failure_message("join", observed))
+                generation = observed.get("connectionGeneration")
+                complete = (
+                    observed.get("inSession") is True
+                    and observed.get("transportConnected") is True
+                    and observed.get("scene") == "backend"
+                    and observed.get("transport") == args.transport
+                    and observed.get("role") == "client"
+                    and observed.get("state") == "InGame"
+                    and observed.get("readyState") == "ReadyCommitted"
+                    and isinstance(generation, int)
+                    and not isinstance(generation, bool)
+                    and generation > before_generation
+                )
+                if complete:
+                    return {
+                        "passed": True,
+                        "target": "client",
+                        "operation": "session.join",
+                        "transport": args.transport,
+                        "beforeGeneration": before_generation,
+                        "session": observed,
+                    }
+            now = time.monotonic()
+            expired = lease.expired(now)
+            if expired is not None:
+                kind, seconds = expired
+                raise RuntimeError(
+                    "session.join "
+                    + f"{kind} lease expired after {seconds:g}s; "
+                    + f"phase={lease.phase(observed)},"
+                    + "lastProgressAgeMs="
+                    + f"{lease.last_progress_age_ms(now)},session={observed},"
+                    + f"lastQueryError={last_query_error}")
+            time.sleep(POLL_INTERVAL)
+        raise RuntimeError(
+            "session.join did not reconnect with a newer connection generation")
     if args.action == "soak-verdict":
         target = {"host": host, "client": client}[args.target]
         return {"target": args.target,

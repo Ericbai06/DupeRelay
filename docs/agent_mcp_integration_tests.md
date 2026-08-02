@@ -46,7 +46,14 @@ MCP 是测试控制面，ONI Together 是被测数据面；实体存在、资源
 
 `checkpoint` 直接调用生产环境的 `ProductionDesyncRecovery.TryBeginCycleProbe`。它不修改世界，只把等待一个自然周期的检查缩短为一次显式触发。客户端 repair ACK 跨过下一 Unity frame 后发送，因此游戏暂停时也能完成 apply barrier；hash fence 继续负责证明最终状态与主机一致。
 
-`hard-sync` 检查存档传输、generation-bound world baseline、Ready 前可靠 backlog 和最终提交。每个 `DeferredReliableBatchPacket` 不超过 64 KiB，并携带 `SnapshotGeneration`、`ReplayId:ulong`、`BatchIndex` 和 `BatchCount`。客户端只有在同 generation、同 replay 的全部 batch 成功 dispatch 后才发送一个 `ReadyReplayAppliedPacket`；主机验证 sender、connection generation、reconnect token、snapshot generation、replay ID 和 batch count 后提交 Ready。`replay-load:<frames>:<payloadBytes>` 只能在主机记录 `Snapshot <generation> started` 后提交；在 baseline cut 之前会返回 `ready-replay-window-not-open`。测试器把 `steam-join:*`、`build:*`、`replay-load:*` 归一化到日志中的 command family，并给建造与 replay 命令 15 秒响应时间。
+Ready 回归检查存档传输、generation-bound world baseline、Ready 前可靠
+backlog 和最终提交。每个 `DeferredReliableBatchPacket` 不超过 64 KiB，并携带
+`SnapshotGeneration`、`ReplayId:ulong`、`BatchIndex` 和 `BatchCount`。客户端
+只有在同 generation、同 replay 的全部 batch 成功 dispatch 后才发送一个
+`ReadyReplayAppliedPacket`；主机验证 sender、connection generation、reconnect
+token、snapshot generation、replay ID 和 batch count 后提交 Ready。该契约由
+Debug 游戏内测试和 AgentBridge 的结构化会话/动作回执验证，不再接受文本命令或
+日志命令回执。
 
 ## 使用
 
@@ -62,11 +69,13 @@ dotnet run --project ONI_Together.HeadlessTests/ONI_Together.HeadlessTests.cspro
 
 无游戏层对当前已注册入口做结构性穷举，可以阻止新增 packet 或 Harmony patch 在未满足公共契约时进入代码库。它不执行 Unity 的 `GameObject`、prefab、协程和状态机实现，因此不能证明每个 `OnDispatched` 在所有世界状态下都没有空引用，也不能证明任意 spawn/despawn、建筑物化或重连后的真实帧行为。已建模的 printing pod 回归可在命令行直接拦截；22 个真实双机场景继续覆盖业务语义、Unity apply 和主客终态。
 
-Python 只保留在真实双机层，负责 SSH、MCP、Debug command、日志 offset 和证据判定。这些是进程外编排，不用于模拟 C# 或 Unity 生命周期。
+Python 只保留在真实双机层，负责 SSH、MCP、AgentBridge mailbox、日志 offset
+和证据判定。这些是进程外编排，不用于模拟 C# 或 Unity 生命周期。
 
 ### 真实双机测试
 
-默认主机是本机，客户端是 `ssh mm`，OniMcp 地址是 `http://127.0.0.1:8788/mcp/`。
+默认主机是本机，客户端是 `eric@100.87.209.104`，OniMcp 地址是
+`http://127.0.0.1:8788/mcp/`。
 
 ```bash
 conda run -n base python scripts/oni_integration.py preflight
@@ -75,13 +84,17 @@ conda run -n base python scripts/oni_integration.py preflight
 先记录日志起点：
 
 ```bash
-conda run -n base python scripts/oni_integration.py begin remote-dig --expect-cell 12345
+python scripts/oni_integration.py begin remote-dig \
+  --selector '{"kind":"cell","cell":12345}'
 ```
 
-然后让 Agent 调用主机 MCP，或者直接使用测试器的 MCP 客户端。先以运行时 `tools/list` 或 `oni://tools/manifest` 为准生成参数；`arguments` 必须是该工具的 JSON object，也可以写成 `@文件路径`。当前接口不接受 raw coordinates，挖掘应先取得只包含目标 cell 的 `areaId`。`--expect-cell` 必须填写该目标，避免同一存档中的其他挖掘或建造让测试误绿。
+然后通过 AgentBridge 执行目录中可用的精确动作。动作参数必须匹配
+`capabilities.actionCatalog` 返回的 schema；目录标记不可用的动作会在执行前
+以 `unavailableReason` 失败。
 
 ```bash
-conda run -n base python scripts/oni_integration.py mcp-call orders_control '{"task":"联机挖掘同步测试","domain":"area","action":"dig","areaId":"a1","confirm":true}'
+python -m scripts.oni_control --target host action tool.dig \
+  --args '{"cell":12345,"animation_delay":0}'
 ```
 
 操作完成后检查两端新增日志：
@@ -90,25 +103,24 @@ conda run -n base python scripts/oni_integration.py mcp-call orders_control '{"t
 conda run -n base python scripts/oni_integration.py verify --timeout 120
 ```
 
-已经知道 MCP tool 和参数时，可以一次完成 preflight、操作和验证：
+旧的文本 Debug command mailbox 已移除。外部控制统一使用 AgentBridge v1，
+请求和结果都是带 id 的 JSON；不要再调用 `oni_integration.py debug-command`。
 
 ```bash
-conda run -n base python scripts/oni_integration.py run remote-dig orders_control '{"task":"联机挖掘同步测试","domain":"area","action":"dig","areaId":"a1","confirm":true}' --expect-cell 12345 --timeout 120
+python -m scripts.oni_control --target host capabilities
+python -m scripts.oni_control --target both query integration_status
+python -m scripts.oni_control --target host test --name All
+python -m scripts.oni_control --target client action tool.build --args @build.json
+python -m scripts.oni_control --target host session host \
+  --transport lan --address 100.90.102.77 --port 7777
+python -m scripts.oni_control --target client session join \
+  --transport lan --address 100.90.102.77 --port 7777
 ```
 
-Debug command 必须串行提交。已有命令或 `.processing` claim 未消费时，新命令会失败，不会覆盖旧命令。
-
-```bash
-conda run -n base python scripts/oni_integration.py debug-command host soak
-conda run -n base python scripts/oni_integration.py debug-command host checkpoint
-conda run -n base python scripts/oni_integration.py debug-command host hard-sync
-conda run -n base python scripts/oni_integration.py debug-command host reconnect-evidence
-conda run -n base python scripts/oni_integration.py debug-command host replay-load:512:4096
-conda run -n base python scripts/oni_integration.py debug-command host build:Tile:94290:SandStone
-conda run -n base python scripts/oni_integration.py debug-command client tests
-```
-
-建造场景要先执行 `begin building-lifecycle --expect-cell <cell>`，再提交同一 cell 的 `build:` 命令。不要使用 OniMcp 的直接建筑编辑接口代替它；该接口不会经过 ONI Together 的客户端请求与权威状态发布链路。
+`build.json` 必须使用 `capabilities.actionCatalog` 返回的 typed schema。动作通过
+现有 ONI Together packet、host schedule 和 deterministic dispatch 执行；CLI
+只有在 host/client 两端回执 sequence 与状态 hash 一致后才返回成功。旧的
+旧文本注入步骤不是 AgentBridge v1 能力，不能作为当前 CLI 的验收命令。
 
 ## 流量证据
 
@@ -121,24 +133,15 @@ conda run -n base python scripts/oni_integration.py traffic-compare .codex_tmp/t
 conda run -n base python scripts/oni_integration.py traffic-health .codex_tmp/traffic-after.json
 ```
 
-Ready replay 单独记录命令窗口，避免 630 秒背景流量掩盖 native call 数：
+## AgentBridge v1 验收顺序
 
-```bash
-conda run -n base python scripts/oni_integration.py replay-measure host --output .codex_tmp/replay-after.json
-conda run -n base python scripts/oni_integration.py replay-compare .codex_tmp/replay-before.json .codex_tmp/replay-after.json --minimum-reduction 50
-```
-
-## 验收顺序
-
-1. 两端安装同一份 Debug DLL，启用 ONI Together；只在主机启用 OniMcp。
-2. 两端进入同一个测试存档并达到 `InGame`，再运行 preflight。
-3. 触发一次 `checkpoint`，确认 host 记录 `Causal checkpoint matched`，客户端 fence 的 `resolved` 最终达到 cut，且 `observing=0`。
-4. 逐项执行 22 个业务场景；每项都用独立日志 offset 运行 `begin`/`verify`，不得用上一场景的证据补齐当前场景。
-5. 执行 `hard-sync`。等主机出现本次 generation 的 `Snapshot ... started` 后注入 `replay-load:512:4096`，必须看到客户端 `ReadyReplayLoad Applying/Applied`、主机 `SyncBacklog Replay applied` 和最终 Ready commit。
-6. 用 AppleScript 正常退出客户端，再用 `open 'steam://run/457140'` 启动并执行 `steam-join:<lobby>`；preflight 必须看到新的 connection generation。
-7. 采集 motion、animation、cursor 的 630 秒改后流量，并与同一存档的改前证据比较。六项 calls/bytes 都要下降至少 60%，`replay-load:512:4096` 的 native calls 要下降至少 50%。
-8. 场景通过后关闭 OniMcp，重启主机并跑 21 段、37,800 ticks、630 simulation seconds 的发布 soak。完成后必须运行 `soak-verdict`；它要求恰好 21 次 `POST_KEYFRAME_COMPARE`、`COMPLETE` 标记存在、没有失败标记，且 time、grid、entity、world、storage、clusterRocket 全部一致，lifecycle missing、unexpected、tombstoned、unassigned 全部为零。
-9. `txFailures` 必须为零；Steam queue 最大值低于 1 秒、P95 低于 500 ms；unacked reliable 最大值低于 64 KiB、P95 低于 16 KiB。任何 queue overflow、snapshot lease expiry、barrier timeout、apply failure 或断线都判失败。
+1. 两端安装同一份 Debug DLL，确认 SHA-256 一致并重启游戏。
+2. 用 `session host` 和 `session join` 建立 LAN 或 Steam 会话。
+3. 用 `query session` 和 `query integration_status` 确认协议、角色、会话 identity、connection generation 与远端人数一致。
+4. 只调用 `capabilities.actionCatalog` 中 `available=true` 的 action；CLI 必须返回两端相同 sequence、执行 tick 和状态 hash。
+5. 客户端正常退出并重启后用 `session join` 重连；新的 connection generation 必须大于重连前。
+6. 双端 `session leave` 后运行 `test BuildAuthority`，再查询 `query session`，必须没有 active multiplayer session 残留。
+7. 采集 motion、animation、cursor 流量；`txFailures` 必须为零，且不得出现 queue overflow、snapshot lease expiry、barrier timeout、apply failure、反序列化异常或 desync。
 
 ## 实机记录
 

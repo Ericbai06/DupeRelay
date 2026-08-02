@@ -51,7 +51,7 @@ dotnet restore .\ONI_Together\ONI_Together.csproj
 dotnet build .\ONI_Together\ONI_Together.csproj `
   --no-restore `
   --configuration Release `
-  -p:TargetGameVersion=740622
+  -p:TargetGameVersion=744825
 ```
 
 MSBuild performs the complete development deployment:
@@ -89,11 +89,32 @@ The configurable UDP range is `1..65534`. When the UDP port changes, allow the a
 
 ## Build the Workshop directory
 
-After a Release build, run:
+Workshop packaging accepts only a verified schema-v2 frozen candidate; it
+does not read `bin/Release` or build from the live worktree. Follow
+[docs/frozen_candidate_release_chain.md](docs/frozen_candidate_release_chain.md)
+to freeze and build the candidate.
 
-```bash
+Use a fresh, uniquely named release workspace outside this Git checkout for
+each run. Keep `frozen-source` and `candidate-build` as separate sibling
+directories there; do not use `dist/` or another ignored in-repository path.
+Any Python API `temp_root` must also be external and separate. The freezer
+rejects output/temp paths inside the captured repository, and the builder
+rejects output/temp paths equal to or below its frozen source-evidence
+directory, including lexical and symlink-resolved aliases.
+
+Record the builder's returned identity, then export those reviewed values:
+
+```sh
+export CANDIDATE_BUILD_MANIFEST=/absolute/path/to/candidate-build/candidate-build-manifest.json
+export EXPECTED_CANDIDATE_BUILD_MANIFEST_SHA256='sha256:<reviewed manifestSha256>'
+export EXPECTED_CANDIDATE_TREE='<reviewed treeHash>'
+export EXPECTED_RELEASE_DLL_SHA256='sha256:<reviewed releaseDllSha256>'
 ./scripts/package_workshop.sh
 ```
+
+Do not derive the expected values from the manifest at packaging time. The
+manifest digest sidecar detects accidental corruption; the separately recorded
+`EXPECTED_CANDIDATE_BUILD_MANIFEST_SHA256` is the manifest trust anchor.
 
 The script creates:
 
@@ -103,6 +124,11 @@ dist/ONI_Together-workshop-preview.png
 ```
 
 The content directory contains the DLL, generated YAML metadata, licenses, translations, and all three platform asset bundles. It contains no platform-specific ZIP archives or PDB files.
+
+Internally, each candidate is retained in a content-addressed directory and
+both public paths resolve through one atomically switched current pointer.
+The first run refuses to replace legacy files or directories already occupying
+either public path; move those unmanaged outputs aside before retrying.
 
 Use `dist/ONI_Together-workshop` as the content directory in **Steam Library → Tools → Oxygen Not Included Uploader**. Use `dist/ONI_Together-workshop-preview.png` as the main preview image. The description and change note are stored in `workshop/description.bbcode` and `workshop/changenote.txt`.
 

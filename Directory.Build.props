@@ -14,6 +14,15 @@
 		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
 	</PropertyGroup>
 
+	<PropertyGroup Condition="'$(MSBuildProjectName)' == 'ONI_Together'
+		Or '$(MSBuildProjectName)' == 'ONI_Together_API'
+		Or '$(MSBuildProjectName)' == 'ONI_Together_DedicatedServer'
+		Or '$(MSBuildProjectName)' == 'ONI_Together.HeadlessTests'
+		Or '$(MSBuildProjectName)' == 'Shared'">
+		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+		<RestoreLockedMode>true</RestoreLockedMode>
+	</PropertyGroup>
+
 	<PropertyGroup>
 		<!--Marks Deprecated warnings as errors, recommended by Klei-->
 		<WarningsAsErrors>CS0618,CS0612</WarningsAsErrors>
@@ -44,8 +53,9 @@
 		<PrehistoricRelease>674504</PrehistoricRelease>
 		<QOL2025NovBeta>699556</QOL2025NovBeta>
 		<QOL2025NovRelease>700386</QOL2025NovRelease>
+		<U59Release>744825</U59Release>
 		<!--Latest-->
-		<TargetGameVersion>$(QOL2025NovRelease)</TargetGameVersion>
+		<TargetGameVersion>$(U59Release)</TargetGameVersion>
 	</PropertyGroup>
 
 
@@ -165,7 +175,7 @@
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(IsPacked)' == 'true'">
-		<PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="*">
+		<PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="2.0.46">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
