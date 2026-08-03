@@ -243,6 +243,28 @@ namespace ONI_Together.Multiplayer.GameBridge.U59.Simulation
             }
         }
 
+        /// <summary>
+        /// Whether the session is inside a collection window.
+        ///
+        /// ONI creates state machines lazily: the first Telepad ever built runs
+        /// StateMachineManager.CreateStateMachine, which reaches AddBucket long after
+        /// the layout was sealed. Those registrations are ordinary, unbounded
+        /// gameplay events, so a caller outside the window must skip rather than
+        /// fault. The sealed body stays the collected one; the live bucket graph
+        /// remains the source of layout truth at canonical points.
+        /// </summary>
+        internal bool IsCollecting
+        {
+            get
+            {
+                lock (_gate)
+                    return _state
+                            == U59NativeLayoutProductionSessionState.FreshCollecting
+                        || _state
+                            == U59NativeLayoutProductionSessionState.SuccessorCollecting;
+            }
+        }
+
         internal void RequireActiveGeneration()
         {
             lock (_gate)

@@ -60,6 +60,13 @@ namespace ONI_Together.Multiplayer.GameBridge.U59.Simulation
             UpdateRate rate,
             StateMachineUpdater.BaseUpdateBucket bucket)
         {
+            // Outside a collection window this is not a producer callback at all.
+            // ONI keeps creating state machines lazily for the whole session
+            // (StateMachineManager.CreateStateMachine on the first Telepad, and so on
+            // for every building type), so post-seal AddBucket calls are ordinary
+            // gameplay, not a terminal fault.
+            if (!_session.IsCollecting)
+                return;
             try
             {
                 // SimAndRenderScheduler drives sim and render updaters through the

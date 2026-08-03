@@ -211,6 +211,11 @@ internal static partial class Program
             return GenerationOperationalOwnerRuntimeTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "generation-operational-owner-coordinator-runtime-red",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationOperationalOwnerCoordinatorRuntimeContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "u59-native-producer-runtime-ingress-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return U59NativeProducerRuntimeIngressContractTests.RunCli();
