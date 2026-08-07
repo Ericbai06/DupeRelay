@@ -18,11 +18,6 @@ internal static class EntityLifecycleOwnerGraphContractTests
             Console.WriteLine("PASS entity lifecycle owner graph contract");
             return 0;
         }
-        catch (BlockedContractException error)
-        {
-            Console.Error.WriteLine("BLOCKED entity lifecycle owner graph contract: " + error.Message);
-            return 1;
-        }
         catch (Exception error)
         {
             Console.Error.WriteLine("RED entity lifecycle owner graph contract: " + error);
@@ -38,7 +33,7 @@ internal static class EntityLifecycleOwnerGraphContractTests
         RealIngressAndExecutionCallerAreWired();
         TickJournalAndPersistenceRetainTheSameLifecycleOwner();
         ReconnectUsesTheExistingOwnerAndRollsBackBeforePublication();
-        NativeLifecycleIngressHasAuthorityProofOrBlocks();
+        NativeLifecycleIngressUsesProducerAuthority();
         MissingNativeOwnerDoesNotSilentlyDisappear();
     }
 
@@ -233,36 +228,127 @@ internal static class EntityLifecycleOwnerGraphContractTests
             .OfType<IfStatementSyntax>()
             .FirstOrDefault(statement => statement.Condition.ToString()
                 .Contains("!TryGetExactIdentity", StringComparison.Ordinal)
-                && statement.Statement.DescendantNodesAndSelf()
-                    .OfType<ReturnStatementSyntax>()
-                    .Any(returnStatement => returnStatement.Expression?.ToString() == "null"))
+                && statement.Statement.ToString().Contains(
+                    "Native spawn callback has no exact admitted lifecycle identity.",
+                    StringComparison.Ordinal))
             ?? throw new InvalidOperationException(
-                "native lifecycle observation has no exact-owner guard");
+                "native lifecycle observation has no fail-closed spawn guard");
         bool silentlyReturnsNull = missingIdentity.Statement.DescendantNodesAndSelf()
             .OfType<ReturnStatementSyntax>()
             .Any(returnStatement => returnStatement.Expression?.ToString() == "null");
         if (silentlyReturnsNull)
-            throw new BlockedContractException(
-                "NativeLifecyclePatchAdapter.Observe silently returns null when the native entity has no admitted owner; production must fail closed at this ingress.");
+            throw new InvalidOperationException(
+                "NativeLifecyclePatchAdapter.Observe silently returns null when the native entity has no admitted owner.");
     }
 
-    private static void NativeLifecycleIngressHasAuthorityProofOrBlocks()
+    private static void NativeLifecycleIngressUsesProducerAuthority()
+    {
+        NativeLifecycleAdapterRemainsMaterializationOnly();
+        NativeSpawnUsesNativeObservationCapture();
+        NativeIncubationUsesNativeObservationCapture();
+        NativeObservationCaptureUsesProductionBoundary();
+        HostAuthorityCreatesNativeProofBeforeObservation();
+    }
+
+    private static void NativeLifecycleAdapterRemainsMaterializationOnly()
     {
         string source = Source("Multiplayer/GameBridge/Native/NativeLifecyclePatchAdapter.cs");
         TypeDeclarationSyntax adapter = Type(source, "NativeLifecyclePatchAdapter");
-        string[] requiredTypes =
+        string[] authorityTypes =
         {
             "HostNativeAuthorityProof", "HostCausalTicket", "RandomStreamId", "ImmutablePayload"
         };
-        bool callbackCarriesAuthority = adapter.DescendantNodes()
-            .OfType<ParameterSyntax>()
-            .Select(parameter => parameter.Type?.ToString() ?? string.Empty)
-            .Concat(adapter.DescendantNodes().OfType<FieldDeclarationSyntax>()
-                .SelectMany(field => field.Declaration.Variables.Select(_ => field.Declaration.Type.ToString())))
-            .Any(type => requiredTypes.Any(type.Contains));
-        if (!callbackCarriesAuthority)
-            throw new BlockedContractException(
-                "Native lifecycle callbacks carry no HostNativeAuthorityProof, HostCausalTicket, RandomStreamId, or immutable payload; no real HostNativeObservation caller exists, so wiring lifecycle callbacks into an authority command would require a fake.");
+        foreach (string authorityType in authorityTypes)
+            RequireAbsent(adapter.ToFullString(), authorityType);
+    }
+
+    private static void NativeSpawnUsesNativeObservationCapture()
+    {
+        string source = Source(
+            "Multiplayer/GameBridge/Native/Harmony/NativeSpawnOrePatches.cs");
+        MethodDeclarationSyntax capture = Method(
+            Type(source, "DeterministicNativeSpawnOreBridge"),
+            "CaptureHostObservation");
+        RequireCount(ObjectCreations(capture, "HostNativeObservationCapture"), 1,
+            "native spawn producer must create one HostNativeObservationCapture");
+        RequireInvocation(capture, "NativeObservationIngress.Capture");
+    }
+
+    private static void NativeIncubationUsesNativeObservationCapture()
+    {
+        string source = Source(
+            "Multiplayer/GameBridge/Native/Harmony/NativeIncubationIngressPatches.cs");
+        TypeDeclarationSyntax patch = Type(source, "DeterministicIncubationTransitionPatch");
+        MethodDeclarationSyntax capture = Method(patch, "CaptureHostObservation");
+        MethodDeclarationSyntax create = Method(patch, "TryCreateCapture");
+        RequireInvocation(capture, "NativeObservationIngress.EnterIncubation");
+        RequireCount(ObjectCreations(create, "HostNativeObservationCapture"), 1,
+            "native incubation producer must create one HostNativeObservationCapture");
+    }
+
+    private static void NativeObservationCaptureUsesProductionBoundary()
+    {
+        string ingress = Source(
+            "Multiplayer/GameBridge/Native/Harmony/NativeObservationIngress.cs");
+        RequireOrdered(
+            Constructor(Type(ingress, "NativeObservationIngressBindings"),
+                "NativeObservationIngressBindings").ToFullString(),
+            "IHostNativeObservationCapturePort capture,",
+            "Capture = capture");
+        RequireOrdered(
+            Method(Type(ingress, "NativeObservationIngress"), "Capture").ToFullString(),
+            "RequireBindings().Capture.Capture(");
+
+        string boundary = Source("Multiplayer/GameBridge/Native/NativeProductionBoundary.cs");
+        MethodDeclarationSyntax bind = Method(
+            Type(boundary, "NativeProductionBoundary"),
+            "BindNativeObservationIngress");
+        RequireCount(ObjectCreations(bind, "NativeObservationIngressBindings"), 1,
+            "production boundary must create one native observation binding");
+        RequireInvocationArgument(
+            bind, "NativeObservationIngressBindings", "_nativeObservationCapture");
+
+        string runtime = Source(
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionNativeRuntime.cs");
+        ConstructorDeclarationSyntax constructor = Constructor(
+            Type(runtime, "NativeProductionNativeRuntime"),
+            "NativeProductionNativeRuntime");
+        RequireInvocationArgument(
+            constructor, "NativeProductionBoundaryDependencies", "inputs.NativeObservations");
+
+        string preRoot = Source(
+            "Multiplayer/Integration/Runtime/ProductionPreRootComposition.cs");
+        RequireInvocationArgument(
+            Method(Type(preRoot, "ProductionProcessIdentityGraph"), "CreateNativeInputs"),
+            "ProductionNativeRuntimeInputs", "HostSession");
+    }
+
+    private static void HostAuthorityCreatesNativeProofBeforeObservation()
+    {
+        string slot = Source(
+            "Multiplayer/Integration/Bootstrap/HostAuthoritySessionSlot.cs");
+        TypeDeclarationSyntax slotType = Type(slot, "HostAuthoritySessionSlot");
+        RequireInvocation(Method(slotType, "Capture"), "RequireBound().Capture");
+        RequireOrdered(
+            Method(slotType, "Bind").ToFullString(),
+            "IHostNativeObservationPort observations = new HostNativeObservationPort(",
+            "coordinator,",
+            "coordinator);");
+
+        string gateway = Source("Multiplayer/Host/HostNativeAuthorityGateway.cs");
+        TypeDeclarationSyntax coordinator = Type(gateway, "HostAuthorityCoordinator");
+        RequireInvocationOrder(Method(coordinator, "Capture"),
+            "CaptureLocked", "DispatchOutsideGate");
+        RequireInvocationOrder(Method(coordinator, "CaptureLocked"),
+            "EnsureNativeCaptureWindow", "PrepareNativeCapture", "CompleteNativeCapture");
+        RequireOrdered(Method(coordinator, "CreateNativeAuthority").ToFullString(),
+            "new HostNativeAuthorityProof(",
+            "new HostCausalTicket(",
+            "RandomStreamId stream = RandomStreamId.Command(",
+            "return new HostNativeAuthorityContext(");
+        RequireOrdered(Method(coordinator, "CompleteNativeCapture").ToFullString(),
+            "grant.Evidence.CreateObservation(grant.Authority, grant.Plan)",
+            "if (!outcome.IsAccepted || !grant.IsPublished)");
     }
 
     private static IEnumerable<string> ProductionSources()
@@ -339,7 +425,7 @@ internal static class EntityLifecycleOwnerGraphContractTests
             .Any(invocation => NormalizeInvocation(invocation) == expression), expression);
 
     private static void RequireInvocationArgument(
-        MethodDeclarationSyntax method, string constructorName, string argument)
+        SyntaxNode method, string constructorName, string argument)
     {
         bool found = method.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
             .Where(creation => LastType(creation.Type) == constructorName)
@@ -354,6 +440,19 @@ internal static class EntityLifecycleOwnerGraphContractTests
                     ?? Enumerable.Empty<ArgumentSyntax>())
                 .Any(value => value.Expression.ToString() == argument);
         Require(found, constructorName + "(" + argument + ")");
+    }
+
+    private static void RequireOrdered(string source, params string[] tokens)
+    {
+        int offset = 0;
+        foreach (string token in tokens)
+        {
+            int index = source.IndexOf(token, offset, StringComparison.Ordinal);
+            if (index < 0)
+                throw new InvalidOperationException(
+                    "missing or reordered source contract: " + token);
+            offset = index + token.Length;
+        }
     }
 
     private static void RequireInvocationOrder(
@@ -419,8 +518,4 @@ internal static class EntityLifecycleOwnerGraphContractTests
             throw new InvalidOperationException("forbidden source contract: " + token);
     }
 
-    private sealed class BlockedContractException : Exception
-    {
-        internal BlockedContractException(string message) : base(message) { }
-    }
 }
