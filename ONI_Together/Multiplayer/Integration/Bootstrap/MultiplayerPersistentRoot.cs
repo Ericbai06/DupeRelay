@@ -52,6 +52,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private readonly SealedArtifactLifecycle _sessionArtifacts;
         private readonly ICanonicalSnapshotCaptureSource _snapshotCapture;
         private readonly SealedArtifactCaptureHandoff _initialCapture;
+        private readonly ProductionSessionLifecycleBridge _sessionLifecycle;
         private IClientSessionActivationObserver _sessionActivationObserver;
 
         private readonly PersistentSimulationLoop _simulationLoop;
@@ -113,6 +114,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             ProductionProtocolCodecs codecs,
             ISessionControlIngress sessionControl,
             IProcessSessionControl processSessionControl,
+            ProductionSessionLifecycleBridge sessionLifecycle,
             IAuthorityTransportPort authorityTransport,
             IClientProposalTransportPort clientProposalTransport,
             NativeMutationGate mutationGate,
@@ -135,6 +137,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             _readyCodec = codecs.ReadyCommitted;
             _sessionControl = sessionControl
                 ?? throw new ArgumentNullException(nameof(sessionControl));
+            _sessionLifecycle = sessionLifecycle
+                ?? throw new ArgumentNullException(nameof(sessionLifecycle));
             _authorityTransport = authorityTransport
                 ?? throw new ArgumentNullException(nameof(authorityTransport));
             _mutations = mutationGate
@@ -166,6 +170,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             _proposalIdentities = boundaries.ProposalIdentities;
             _authorityBindings = boundaries.AuthorityBindings;
         }
+
+        internal void PumpClientHandshakeBeforeNativeTickCapture()
+            => _sessionLifecycle.PumpClientHandshakeBeforeNativeTickCapture();
 
         public CanonicalSnapshotCaptureSections Capture(
             CanonicalSnapshotCaptureRequest request)

@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Networking.Transport.Steamworks;
 using Shared.Profiling;
 
@@ -38,6 +39,13 @@ namespace ONI_Together.Patches
 				ProductionLog.Log("SteamManager shutting down – clearing rich presence.");
 				SteamRichPresence.Clear();
 			}
+		}
+
+		[HarmonyPatch(typeof(SteamManager), "Update")]
+		[HarmonyPostfix]
+		public static void PumpClientHandshake()
+		{
+			MultiplayerRuntimeBootstrap.PumpClientHandshakeBeforeNativeTickCapture();
 		}
 	}
 }

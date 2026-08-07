@@ -74,6 +74,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        internal static void PumpClientHandshakeBeforeNativeTickCapture()
+        {
+            MultiplayerPersistentRoot root;
+            lock (Gate) root = _root;
+            root?.PumpClientHandshakeBeforeNativeTickCapture();
+        }
+
         internal static bool TryReadHostSaveLoadPort(
             out IHostSaveLoadPort hostSaveLoad)
         {

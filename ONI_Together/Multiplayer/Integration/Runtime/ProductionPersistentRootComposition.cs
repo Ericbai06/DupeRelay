@@ -29,6 +29,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 preRoot.Protocol.Codecs,
                 preRoot.Generation.Control,
                 preRoot.Generation.Control,
+                owners.SessionLifecycle,
                 owners.AuthorityTransport,
                 owners.ClientProposalTransport,
                 preRoot.Identities.Mutations,
