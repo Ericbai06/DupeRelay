@@ -24,7 +24,7 @@ public static class HostDebugRootCauseRegressionTests
             SnapshotCaptureUsesTemporarySavePath();
             DirectZeroDeltaFailsClosed();
             PublishedActivationClaimIsAccepted();
-            ClientHandshakePumpRunsBeforeNativeTickActivation();
+            SteamManagerUpdatePumpsClientHandshake();
             HostPlanRearmKeepsClientExactPlanBehavior();
             SessionLoopWiringDoesNotSelfBind();
             SessionSimulationLoopSlotDelegatesAndFailsClosed();
@@ -176,48 +176,61 @@ public static class HostDebugRootCauseRegressionTests
         Require(pumpMethod, "PreGenerationNativeTickFactsClaimState.Published");
     }
 
-    public static void ClientHandshakePumpRunsBeforeNativeTickActivation()
+    public static void SteamManagerUpdatePumpsClientHandshake()
     {
-        string contract = Source(
+        string preGeneration = Source(
             "Multiplayer/GameBridge/Simulation/PreGenerationNativeTickFacts.cs");
-        Require(contract, "void PumpClientHandshakeBeforeNativeTickCapture();");
+        Require(!preGeneration.Contains(
+                "PumpClientHandshakeBeforeNativeTickCapture",
+                StringComparison.Ordinal),
+            "pre-generation native tick facts regained a client handshake owner");
 
-        string source = Source(
+        string nativeFacts = Source(
             "Multiplayer/GameBridge/Native/Simulation/NativePreGenerationNativeTickFactsSource.cs");
-        string forward = MethodSource(
-            source, "PumpClientHandshakeBeforeNativeTickCapture");
-        RequireOrdered(
-            forward,
-            "lock (_gate) pump = _activationPump;",
-            "pump?.PumpClientHandshakeBeforeNativeTickCapture();");
+        Require(!nativeFacts.Contains(
+                "PumpClientHandshakeBeforeNativeTickCapture",
+                StringComparison.Ordinal),
+            "native pre-generation facts regained a client handshake forwarder");
 
-        string bridge = Source(
-            "Multiplayer/Integration/Runtime/ProductionSessionLifecycleBridge.cs");
-        string bridgePump = MethodSource(
-            bridge, "PumpClientHandshakeBeforeNativeTickCapture");
-        Require(bridgePump, "if (_pendingFreshHost != null)");
-        Require(bridgePump, "return;");
+        string root = Source(
+            "Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs");
+        Require(root, "private readonly ProductionSessionLifecycleBridge _sessionLifecycle;");
         RequireOrdered(
-            bridgePump,
-            "clientBootstrap = _pendingClientBootstrap;",
-            "PumpClientHandshake(clientBootstrap);");
+            root,
+            "ProductionSessionLifecycleBridge sessionLifecycle",
+            "_sessionLifecycle = sessionLifecycle",
+            "internal void PumpClientHandshakeBeforeNativeTickCapture()",
+            "_sessionLifecycle.PumpClientHandshakeBeforeNativeTickCapture();");
+
+        string composition = Source(
+            "Multiplayer/Integration/Runtime/ProductionPersistentRootComposition.cs");
+        RequireOrdered(
+            MethodSource(composition, "Compose"),
+            "new MultiplayerPersistentRoot(",
+            "owners.SessionLifecycle");
+
+        string bootstrap = Source(
+            "Multiplayer/Integration/Bootstrap/MultiplayerRuntimeBootstrap.cs");
+        string bootstrapPump = MethodSource(
+            bootstrap, "PumpClientHandshakeBeforeNativeTickCapture");
+        Require(bootstrapPump, "root?.PumpClientHandshakeBeforeNativeTickCapture();");
+
+        string steam = Source("Patches/SteamworksPatch.cs");
+        Require(steam, "[HarmonyPatch(typeof(SteamManager), \"Update\")]");
+        RequireOrdered(
+            steam,
+            "public static void PumpClientHandshake()",
+            "MultiplayerRuntimeBootstrap.PumpClientHandshakeBeforeNativeTickCapture();");
 
         string harmony = Source(
             "Multiplayer/GameBridge/Native/Harmony/NativeHarmonyBootstrap.cs");
         string update = MethodSource(harmony, "GameUpdatePostfix");
-        RequireOrdered(
-            update,
-            "preGenerationTicks.PumpClientHandshakeBeforeNativeTickCapture();",
-            "preGenerationTicks.PumpActivationAfterGameUpdate();");
-
-        NativeWorldLoadCompletion completion = SnapshotCompletion();
-        var pump = new PublishingActivationPump(
-            SealedSource(completion),
-            completion,
-            new CanonicalEpochGeneration(42));
-        pump.PumpClientHandshakeBeforeNativeTickCapture();
-        Require(1 == pump.ClientHandshakePumpCalls,
-            "the activation pump fake did not expose the client handshake phase");
+        Require(update,
+            "RequireRuntime().PreGenerationTicks.PumpActivationAfterGameUpdate();");
+        Require(!update.Contains(
+                "PumpClientHandshakeBeforeNativeTickCapture",
+                StringComparison.Ordinal),
+            "Game.Update still owns the pre-world client handshake pump");
     }
 
     public static void HostPlanRearmKeepsClientExactPlanBehavior()
@@ -598,8 +611,6 @@ public static class HostDebugRootCauseRegressionTests
         private readonly CanonicalEpochGeneration _generation;
 
         public PreGenerationNativeTickFactsClaimLease? Claim { get; private set; }
-        public int ClientHandshakePumpCalls { get; private set; }
-
         public PublishingActivationPump(
             NativePreGenerationNativeTickFactsSource source,
             NativeWorldLoadCompletion completion,
@@ -618,8 +629,6 @@ public static class HostDebugRootCauseRegressionTests
             claim.CommitPublished();
         }
 
-        public void PumpClientHandshakeBeforeNativeTickCapture()
-            => ClientHandshakePumpCalls++;
     }
 
     private sealed class RecordingNativePlanPort : ICanonicalNativeStepPlanPort
