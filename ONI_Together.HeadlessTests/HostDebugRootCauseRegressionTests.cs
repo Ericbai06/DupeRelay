@@ -215,15 +215,23 @@ public static class HostDebugRootCauseRegressionTests
             bootstrap, "PumpClientHandshakeBeforeNativeTickCapture");
         Require(bootstrapPump, "root?.PumpClientHandshakeBeforeNativeTickCapture();");
 
-        string steam = Source("Patches/SteamworksPatch.cs");
-        Require(steam, "[HarmonyPatch(typeof(SteamManager), \"Update\")]");
-        RequireOrdered(
-            steam,
-            "public static void PumpClientHandshake()",
-            "MultiplayerRuntimeBootstrap.PumpClientHandshakeBeforeNativeTickCapture();");
-
         string harmony = Source(
             "Multiplayer/GameBridge/Native/Harmony/NativeHarmonyBootstrap.cs");
+        string lifecycle = MethodSource(harmony, "PatchLifecycle");
+        RequireOrdered(
+            lifecycle,
+            "nameof(GameUpdatePostfix)",
+            "PatchSteamUpdate(harmony);");
+        string steamPatch = MethodSource(harmony, "PatchSteamUpdate");
+        RequireOrdered(
+            steamPatch,
+            "AccessTools.Method(typeof(SteamManager), \"Update\")",
+            "harmony.Patch(",
+            "postfix: Method(nameof(SteamManagerUpdatePostfix))");
+        Require(steamPatch, "SteamManager.Update was not found.");
+        Require(
+            MethodSource(harmony, "SteamManagerUpdatePostfix"),
+            "MultiplayerRuntimeBootstrap.PumpClientHandshakeBeforeNativeTickCapture();");
         string update = MethodSource(harmony, "GameUpdatePostfix");
         Require(update,
             "RequireRuntime().PreGenerationTicks.PumpActivationAfterGameUpdate();");
@@ -231,6 +239,31 @@ public static class HostDebugRootCauseRegressionTests
                 "PumpClientHandshakeBeforeNativeTickCapture",
                 StringComparison.Ordinal),
             "Game.Update still owns the pre-world client handshake pump");
+
+        string boundary = Source("ProductionSourceBoundary.props");
+        Require(boundary, "<Compile Include=\"Multiplayer/**/*.cs\" />");
+        Require(boundary, "StartsWith('Patches/')");
+        Require(!boundary.Contains(
+                "<Compile Include=\"Patches/SteamworksPatch.cs\"",
+                StringComparison.Ordinal),
+            "the retired Patches Steam patch re-entered the production graph");
+
+        string transport = Source(
+            "Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle.cs");
+        RequireOrdered(
+            PrivateMethodSource(transport, "TryStartHost"),
+            "SteamNetworkingUtils.InitRelayNetworkAccess();",
+            "SteamNetworkingSockets.CreateListenSocketP2P(");
+        RequireOrdered(
+            PrivateMethodSource(transport, "TryStartClient"),
+            "SteamNetworkingUtils.InitRelayNetworkAccess();",
+            "SteamNetworkingSockets.ConnectP2P(");
+        string nativePump = PrivateMethodSource(transport, "PumpNative");
+        Require(nativePump, "SteamAPI.RunCallbacks();");
+        Require(!nativePump.Contains(
+                "SteamNetworkingSockets.RunCallbacks",
+                StringComparison.Ordinal),
+            "Steam transport still pumps the networking-only callback API");
     }
 
     public static void HostPlanRearmKeepsClientExactPlanBehavior()
@@ -512,6 +545,17 @@ public static class HostDebugRootCauseRegressionTests
         MethodDeclarationSyntax method = root.DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Single(candidate => candidate.Identifier.ValueText == methodName);
+        return method.ToFullString();
+    }
+
+    private static string PrivateMethodSource(string source, string methodName)
+    {
+        var root = CSharpSyntaxTree.ParseText(source).GetRoot();
+        MethodDeclarationSyntax method = root.DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(candidate => candidate.Identifier.ValueText == methodName
+                && candidate.Modifiers.Any(modifier =>
+                    modifier.RawKind == (int)SyntaxKind.PrivateKeyword));
         return method.ToFullString();
     }
 
