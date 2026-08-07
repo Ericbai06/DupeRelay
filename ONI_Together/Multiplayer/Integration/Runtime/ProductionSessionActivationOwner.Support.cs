@@ -10,6 +10,7 @@ using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Transport;
 using ONI_Together.Multiplayer.Integration.Transport.Native.Lan;
 using ONI_Together.Multiplayer.Integration.Transport.Native.Steam;
+using ONI_Together.Multiplayer.Integration.Transport.Steamworks;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
 {
@@ -113,9 +114,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             if (request.Transport == SessionTransportKind.Steam)
             {
+                ushort virtualPort = SteamLobby.CurrentVirtualPort;
+                if (virtualPort == 0)
+                    throw new InvalidOperationException(
+                        "Steam lobby virtual port is unavailable.");
                 return new SteamworksClientTransportConfiguration(
                     request.SteamHostPlatformId,
-                    virtualPort: 0,
+                    virtualPort,
                     TimeSpan.FromSeconds(
                         Configuration.GetClientProperty<int>("TimeoutSeconds")),
                     Configuration.GetClientProperty<int>("MaxMessagesPerPoll"),

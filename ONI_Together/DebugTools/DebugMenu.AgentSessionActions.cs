@@ -163,6 +163,7 @@ namespace ONI_Together.DebugTools
 				"Steam lobby creation is pending before host save loading.");
 			SteamLobby.Initialize();
 			SteamLobby.CreateLobby(
+				virtualPort: request.Port,
 				onSuccess: () => CompleteSteamHost(artifactId, request),
 				onError: AgentSessionOperationState.Fail);
 			return new SessionActivationOutcome(

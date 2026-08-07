@@ -24,6 +24,7 @@ internal static class SessionActivationOwnerContractTests
             int loopbackGenerations = VerifyLoopbackHostGeneration();
             int adjacentChecks = VerifyArmAndLoadBoundary();
             int hostRouteChecks = VerifyHostExactRoute();
+            int steamPortChecks = VerifySteamVirtualPort();
             int hostSaveLoadChecks = VerifyHostSaveLoadCompletionCallback();
             int awaitingStates = VerifyAwaitingClientMaterial();
             Console.WriteLine(
@@ -32,6 +33,7 @@ internal static class SessionActivationOwnerContractTests
                 + $"loopback-first-generations={loopbackGenerations}, "
                 + $"arm-load-checks={adjacentChecks}, "
                 + $"host-route-checks={hostRouteChecks}, "
+                + $"steam-virtual-port-checks={steamPortChecks}, "
                 + $"host-save-load-checks={hostSaveLoadChecks}, "
                 + $"awaiting-client-material={awaitingStates}");
             Console.WriteLine("PASS  session activation owner contract");
@@ -252,6 +254,57 @@ internal static class SessionActivationOwnerContractTests
         Require(owner, "new NativeWorldLoadRequest(");
         Require(owner, "NativeWorldLoadKind.SnapshotArtifact");
         return 17;
+    }
+
+    private static int VerifySteamVirtualPort()
+    {
+        string owner = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionActivationOwner.Support.cs");
+        string lobby = Source(
+            "Networking/Transport/Steamworks/SteamLobby.cs");
+        string debugSession = Source("DebugTools/DebugMenu.AgentSessionActions.cs");
+        string presentation = Source(
+            "Multiplayer/Integration/Presentation/MultiplayerEntryScreen.cs");
+
+        RequireOrdered(owner,
+            "ushort virtualPort = SteamLobby.CurrentVirtualPort;",
+            "if (virtualPort == 0)",
+            "Steam lobby virtual port is unavailable.",
+            "new SteamworksClientTransportConfiguration(",
+            "request.SteamHostPlatformId,",
+            "virtualPort,");
+        RequireAbsent(owner, "virtualPort: 0",
+            "Steam client configuration must not use the unspecified virtual port.");
+        Require(lobby, "using System.Globalization;");
+        Require(lobby,
+            "public static ushort CurrentVirtualPort => _activeVirtualPort;");
+        RequireOrdered(lobby,
+            "public static void CreateLobby(\n            ushort virtualPort,",
+            "if (virtualPort == 0)",
+            "_pendingVirtualPort = virtualPort;");
+        RequireOrdered(lobby,
+            "WriteHostLobbyMetadata(_activeVirtualPort);",
+            "private static void WriteHostLobbyMetadata(ushort virtualPort)",
+            "\"virtual_port\"",
+            "virtualPort.ToString(CultureInfo.InvariantCulture));");
+        int joinStart = lobby.IndexOf(
+            "private static void OnLobbyEntered(", StringComparison.Ordinal);
+        int joinEnd = lobby.IndexOf(
+            "private static bool Succeeded", joinStart, StringComparison.Ordinal);
+        Require(joinStart >= 0 && joinEnd > joinStart,
+            "Steam lobby join callback body was not found.");
+        string join = lobby[joinStart..joinEnd];
+        RequireOrdered(join,
+            "\"virtual_port\"",
+            "NumberStyles.None",
+            "CultureInfo.InvariantCulture",
+            "out ushort virtualPort",
+            "virtualPort == 0",
+            "Steam lobby virtual port metadata is invalid.",
+            "_activeVirtualPort = virtualPort;");
+        Require(debugSession, "virtualPort: request.Port");
+        Require(presentation, "virtualPort: request.Port");
+        return 12;
     }
 
     private static int VerifyHostSaveLoadCompletionCallback()

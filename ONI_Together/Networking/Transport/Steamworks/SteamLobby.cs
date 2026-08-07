@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using ONI_Together.Diagnostics;
 using ONI_Together.Misc;
 using Steamworks;
@@ -21,6 +22,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         private static long _pendingCreateGeneration;
         private static long _activeLobbyGeneration;
         private static ulong _activeLobbyHostId;
+        private static ushort _pendingVirtualPort;
+        private static ushort _activeVirtualPort;
         private static LobbyJoinAttempt _pendingJoin;
         private static string _pendingPasswordHash = string.Empty;
         private static bool _initialized;
@@ -30,6 +33,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         public static CSteamID CurrentLobby { get; private set; } = CSteamID.Nil;
         public static bool InLobby => CurrentLobby.IsValid();
         public static ulong CurrentHostPlatformId => _activeLobbyHostId;
+        public static ushort CurrentVirtualPort => _activeVirtualPort;
         public static int MaxLobbySize { get; private set; }
 
         public static event System.Action<CSteamID> OnLobbyMembersRefreshed;
@@ -82,11 +86,17 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         }
 
         public static void CreateLobby(
+            ushort virtualPort,
             ELobbyType lobbyType = ELobbyType.k_ELobbyTypePublic,
             System.Action onSuccess = null,
             System.Action<string> onError = null,
             Func<bool> canStart = null)
         {
+            if (virtualPort == 0)
+            {
+                onError?.Invoke("Steam virtual port is unavailable.");
+                return;
+            }
             if (!SteamManager.Initialized)
             {
                 onError?.Invoke("Steam is not initialized.");
@@ -106,6 +116,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _onLobbyCreatedSuccess = onSuccess;
             _onLobbyCreatedError = onError;
             _canStartPendingLobby = canStart;
+            _pendingVirtualPort = virtualPort;
             _pendingCreateGeneration = ++_nextCreateGeneration;
             ELobbyType configured = Configuration.Instance.Host.Lobby.IsPrivate
                 ? ELobbyType.k_ELobbyTypeFriendsOnly
@@ -144,7 +155,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             CurrentLobby = new CSteamID(callback.m_ulSteamIDLobby);
             _activeLobbyGeneration = _pendingCreateGeneration;
             _activeLobbyHostId = SteamUser.GetSteamID().m_SteamID;
-            WriteHostLobbyMetadata();
+            _activeVirtualPort = _pendingVirtualPort;
+            WriteHostLobbyMetadata(_activeVirtualPort);
             PublishLobbyFact(
                 SteamLobbyFactKind.HostLobbyCreated,
                 LobbyFactContext(
@@ -158,12 +170,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             UpdateGameInfo();
         }
 
-        private static void WriteHostLobbyMetadata()
+        private static void WriteHostLobbyMetadata(ushort virtualPort)
         {
             SteamMatchmaking.SetLobbyData(CurrentLobby, "name", SteamFriends.GetPersonaName() + "'s Lobby");
             SteamMatchmaking.SetLobbyData(CurrentLobby, "host", SteamUser.GetSteamID().m_SteamID.ToString());
             SteamMatchmaking.SetLobbyData(CurrentLobby, "hostname", SteamFriends.GetPersonaName());
             SteamMatchmaking.SetLobbyData(CurrentLobby, "relay", "steam");
+            SteamMatchmaking.SetLobbyData(
+                CurrentLobby,
+                "virtual_port",
+                virtualPort.ToString(CultureInfo.InvariantCulture));
             bool privateLobby = Configuration.Instance.Host.Lobby.IsPrivate;
             SteamMatchmaking.SetLobbyData(CurrentLobby, "visibility", privateLobby ? "private" : "public");
             SteamMatchmaking.SetLobbyData(CurrentLobby, "is_spacedout", DlcManager.IsExpansion1Active() ? "1" : "0");
@@ -204,6 +220,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _onLobbyCreatedSuccess = null;
             _onLobbyCreatedError = null;
             _canStartPendingLobby = null;
+            _pendingVirtualPort = 0;
             _pendingCreateGeneration = 0;
         }
 
@@ -261,9 +278,25 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
                 FailPendingLobbyJoin(generation, "Steam lobby host metadata is invalid.", lobbyId);
                 return;
             }
+            string virtualPortText = SteamMatchmaking.GetLobbyData(
+                lobbyId, "virtual_port");
+            if (!ushort.TryParse(
+                    virtualPortText,
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out ushort virtualPort)
+                || virtualPort == 0)
+            {
+                FailPendingLobbyJoin(
+                    generation,
+                    "Steam lobby virtual port metadata is invalid.",
+                    lobbyId);
+                return;
+            }
             CurrentLobby = lobbyId;
             _activeLobbyGeneration = generation;
             _activeLobbyHostId = hostId;
+            _activeVirtualPort = virtualPort;
             PublishLobbyFact(
                 SteamLobbyFactKind.ClientLobbyEntered,
                 LobbyFactContext(generation, lobbyId, hostId),
@@ -457,6 +490,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _pendingPasswordHash = string.Empty;
             _activeLobbyGeneration = 0;
             _activeLobbyHostId = 0;
+            _activeVirtualPort = 0;
             LobbyMembers.Clear();
         }
     }

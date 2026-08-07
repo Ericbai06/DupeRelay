@@ -256,6 +256,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 SetStatus("Creating Steam lobby...");
                 SteamLobby.CreateLobby(
+                    virtualPort: request.Port,
                     onSuccess: () => BeginHostActivation(request),
                     onError: SetStatus);
                 return;
