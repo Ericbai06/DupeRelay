@@ -295,6 +295,11 @@ internal static partial class Program
             return GenerationOperationalOwnerRuntimeTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "generation-random-owner-regression-red",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationOperationalOwnerRuntimeTests.RunRandomStateCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "generation-operational-owner-coordinator-runtime-red",
                 StringComparison.OrdinalIgnoreCase))
             return GenerationOperationalOwnerCoordinatorRuntimeContractTests.RunCli();

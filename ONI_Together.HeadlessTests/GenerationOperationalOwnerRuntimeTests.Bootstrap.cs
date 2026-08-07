@@ -1,10 +1,13 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.GameBridge.Composition;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Host.Simulation;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Runtime;
 using ONI_Together.Multiplayer.Integration.Transport;
@@ -14,6 +17,83 @@ namespace ONI_Together.HeadlessTests;
 internal static partial class GenerationOperationalOwnerRuntimeTests
 {
     private static readonly Lazy<ProductionGraph> Graph = new(CreateGraph);
+
+    internal static int RunRandomStateCli()
+    {
+        try
+        {
+            SharedRandomOwnerResetsWithoutProductionBuildFacts();
+            Console.WriteLine("PASS shared random owner isolated regression");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(
+                "FAIL shared random owner isolated regression: " + error);
+            return 1;
+        }
+    }
+
+    private static void SharedRandomOwnerResetsWithoutProductionBuildFacts()
+    {
+        var random = new SessionRandomStateSlot();
+        ProductionGenerationSimulationFactory factory =
+            CreateIsolatedSimulationFactory(random);
+        ImmutablePayload randomState = (ImmutablePayload)(InvokeStatic(
+            ProductionType(
+                "ONI_Together.Multiplayer.GameBridge.Simulation.SimulationSnapshotCodec"),
+            "EncodeRandom", 0x123456789abcdef0UL,
+            Array.Empty<RandomStreamState>())
+            ?? throw new InvalidOperationException("random snapshot encoding failed"));
+
+        Func<GenerationCanonicalStateInputs, ICanonicalDeterministicStatePort>
+            reject = _ => throw new InvalidOperationException("forced state-port rejection");
+        Throws<InvalidOperationException>(
+            () => Invoke(factory, "CreateState", InitialState(41, randomState),
+                true, reject), "generation construction rollback");
+        Require(!random.IsBound, "isolated rollback left random state bound");
+
+        Func<GenerationCanonicalStateInputs, ICanonicalDeterministicStatePort>
+            accept = _ => DispatchProxy.Create<
+                ICanonicalDeterministicStatePort, PassiveInterfaceProxy>();
+        object construction = Invoke(factory, "CreateState",
+            InitialState(42, randomState), false, accept)
+            ?? throw new InvalidOperationException("generation construction was absent");
+        Require(random.IsBound, "isolated construction did not bind random state");
+        GenerationSimulationAggregateOwner owner = CreateClientOwner(
+            new CanonicalEpochGeneration(42), construction);
+        owner.Dispose();
+        Require(!random.IsBound, "isolated owner dispose did not reset random state");
+    }
+
+    private static ProductionGenerationSimulationFactory CreateIsolatedSimulationFactory(
+        SessionRandomStateSlot random)
+    {
+        IProductionNativeRuntime native = DispatchProxy.Create<
+            IProductionNativeRuntime, IsolatedNativeRuntimeProxy>();
+        var nativeProxy = (IsolatedNativeRuntimeProxy)(object)native;
+        nativeProxy.NativeStepPlans =
+            new IsolatedNativeStepPlanPort();
+        nativeProxy.NativeSimulationState =
+            DispatchProxy.Create<ICanonicalNativeSimulationStatePort,
+                PassiveInterfaceProxy>();
+        var state = new GenerationSimulationStateSources(
+            native,
+            (FrozenProductionCommandCatalog)RuntimeHelpers.GetUninitializedObject(
+                typeof(FrozenProductionCommandCatalog)),
+            DispatchProxy.Create<IGenerationCanonicalDeterministicStateFactory,
+                PassiveInterfaceProxy>(),
+            random);
+        var fresh = new FreshGenerationSimulationSources(
+            DispatchProxy.Create<IFreshHostGenerationRandomStateSource,
+                PassiveInterfaceProxy>(),
+            DispatchProxy.Create<IFreshGenesisNativeStepPlanSource,
+                PassiveInterfaceProxy>(),
+            (FreshGenesisTickPorts)RuntimeHelpers.GetUninitializedObject(
+                typeof(FreshGenesisTickPorts)));
+        return new ProductionGenerationSimulationFactory(
+            new ProductionGenerationSimulationDependencies(state, fresh));
+    }
 
     private static void BootstrapReservationsOwnExactIncarnations()
     {
@@ -228,6 +308,31 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
     {
         public void Arm(CanonicalEpochGeneration generation, CanonicalNativeStepPlan plan)
         {
+        }
+    }
+
+    private sealed class IsolatedNativeStepPlanPort : ICanonicalNativeStepPlanPort
+    {
+        public void Arm(CanonicalNativeStepPlan plan) { }
+        public void Clear() { }
+    }
+
+    private class IsolatedNativeRuntimeProxy : DispatchProxy
+    {
+        public ICanonicalNativeStepPlanPort NativeStepPlans { get; set; } = null!;
+        public ICanonicalNativeSimulationStatePort NativeSimulationState { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            return targetMethod?.Name switch
+            {
+                "get_NativeStepPlans" => NativeStepPlans,
+                "get_NativeSimulationState" => NativeSimulationState,
+                _ when targetMethod?.ReturnType == typeof(void) => null,
+                _ when targetMethod?.ReturnType.IsValueType == true =>
+                    Activator.CreateInstance(targetMethod.ReturnType),
+                _ => null
+            };
         }
     }
 
