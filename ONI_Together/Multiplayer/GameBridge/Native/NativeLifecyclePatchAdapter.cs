@@ -171,7 +171,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     out EntityLifecycleIdentity identity,
                     out _,
                     out bool requiresRestore))
-                return null;
+                throw new InvalidOperationException(
+                    "Native spawn callback has no exact admitted lifecycle identity.");
             var observed = new ExpectedBindingDescriptor(identity);
             _nativeTargets.Bind(identity, instance.gameObject);
             if (requiresRestore)
