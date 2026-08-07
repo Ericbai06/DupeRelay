@@ -134,9 +134,9 @@ internal static partial class ClientNativeWorldRebindContractTests
             "typed rebind operation must accept one typed request");
 
         string ports = Type(runtimeSource, "ClientSessionPorts");
-        Require(ports, "public " + portType + "NativeWorldRebind { get; }");
+        Require(ports, "public " + portType + " NativeWorldRebind { get; }");
         RequireOrdered(Constructor(ports),
-            portType + "nativeWorldRebind",
+            portType + " nativeWorldRebind",
             "NativeWorldRebind = nativeWorldRebind",
             "throw new ArgumentNullException(nameof(nativeWorldRebind))");
         Require(runtimeFactory, "_ports.NativeWorldRebind");

@@ -113,7 +113,7 @@ internal static partial class ClientNativeWorldRebindContractTests
             "catch (Exception exception) { failure ??= exception; }",
             "TryCloseClientActivation(ref failure);",
             "try { _dispatch.TerminateDispatch(); }",
-            "TransportLifecycle.TryStop()",
+            "Bootstrap.ReleaseGeneration(CanonicalGeneration, this);",
             "_termination.TerminateSession();",
             "generation termination failed closed.");
         Require(Count(terminate, "_reconnectActivationInstance.Close();") == 1,
@@ -127,7 +127,7 @@ internal static partial class ClientNativeWorldRebindContractTests
             "catch (Exception exception) { failure ??= exception; }",
             "TryCloseClientActivation(ref failure);",
             "try { _dispatch.TerminateDispatch(); }",
-            "TransportLifecycle.TryStop()",
+            "Bootstrap.ReleaseGeneration(CanonicalGeneration, this);",
             "owner.ReleaseExact(this, this);",
             "_reconnectActivation.ClearExact(_reconnectActivationInstance);",
             "generation control release failed closed.");
@@ -169,12 +169,20 @@ internal static partial class ClientNativeWorldRebindContractTests
         string bridge = Type(source, "ProductionSessionLifecycleBridge");
         string activate = Method(bridge, "TryActivateClient");
         RequireOrdered(activate,
+            "if (!IsClientIdentity(localAuthority))",
+            "AuthenticatedControlBootstrap bootstrap = _pendingClientBootstrap",
+            "if (!_clientPreloads.TryReadAuthenticatedPreload(",
+            "bool handedToCoordinator = false;",
             "try",
-            "if (_clientReconnect.TryActivate())",
-            "catch (Exception)",
-            "_coordinator.TerminateSession();",
-            "return RuntimeSessionActivationResult.Rejected;",
-            "_clientPreloads.TryReadAuthenticatedPreload(");
+            "handedToCoordinator = true;",
+            "_activeRuntime = _coordinator.AssembleClient(",
+            "catch (ArgumentException)",
+            "if (!handedToCoordinator)",
+            "_clientPreloads.ReleaseAttempt(bootstrap);",
+            "catch (InvalidOperationException)",
+            "if (!handedToCoordinator)",
+            "_clientPreloads.ReleaseAttempt(bootstrap);");
+        RequireAbsent(activate, "_clientReconnect");
         RequireAbsent(activate, "fallback");
         RequireAbsent(activate, "Fallback");
     }

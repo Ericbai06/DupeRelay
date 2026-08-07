@@ -152,17 +152,27 @@ internal static partial class ClientNativeWorldRebindContractTests
             "_reconnectActivation = reconnectActivation",
             "_reconnectInputs = reconnectInputs",
             "_publication = publication");
-        string create = Method(factory, "Create");
-        RequireOrdered(create,
-            "var projections = new AuthenticatedClientSessionProjectionSlot();",
-            "var clientFactory = new ClientSessionRuntimeFactory(",
+        string bootstrap = Method(factory, "PrepareBootstrap");
+        RequireOrdered(bootstrap,
+            "new AuthenticatedControlBootstrap(",
+            "inputs ?? throw new ArgumentNullException(nameof(inputs))",
+            "_nativeTransports");
+
+        string activate = Method(factory, "ActivateGeneration");
+        RequireOrdered(activate,
+            "var clientFactory = commandPlane.SessionFactories.Client",
             "var reconnectActivation = new ProductionClientReconnectActivation(",
-            "_reconnectInputs.Create(projections, clientFactory)",
+            "_reconnectInputs.Create(bootstrap.ClientProjections, clientFactory)",
             "_publication);",
             "_reconnectActivation.Bind(reconnectActivation)",
             "ReconnectActivation = _reconnectActivation",
-            "ReconnectActivationInstance = reconnectActivation");
-        RequireAbsent(create,
+            "ReconnectActivationInstance = reconnectActivation",
+            "catch",
+            "reconnectActivation.Close();",
+            "_reconnectActivation.ClearExact(reconnectActivation);",
+            "commandPlane.ReleaseUnpublished();",
+            "bootstrap.AbortPreparedGeneration(inputs.CanonicalGeneration);");
+        RequireAbsent(activate,
             "new ProductionClientReconnectActivationInputsFactory(");
     }
 
@@ -218,7 +228,8 @@ internal static partial class ClientNativeWorldRebindContractTests
             "preRoot.Protocol.Catalogs.Executions",
             "preRoot.Protocol.Catalogs.Proposals",
             "clientSessionPorts.NativeWorldRebind",
-            "checkpointStore);");
+            "checkpointStore",
+            "worldLoadLifecycle);");
         RequireOrdered(prepare,
             "var sessionControlFactory = new ProductionSessionControlFactory(",
             "preRoot.Generation.Termination",
@@ -250,13 +261,24 @@ internal static partial class ClientNativeWorldRebindContractTests
         string bridge = Type(bridgeSource, "ProductionSessionLifecycleBridge");
         string activate = Method(bridge, "TryActivateClient");
         RequireOrdered(activate,
-            "if (_clientReconnect.TryActivate())",
-            "_activeRole = MultiplayerRuntimeRole.Client;");
-        Require(activate.IndexOf("_clientReconnect.TryActivate()",
-                StringComparison.Ordinal)
-            < activate.IndexOf("_clientPreloads.TryReadAuthenticatedPreload(",
-                StringComparison.Ordinal),
-            "reconnect activation must precede cold client preload fallback");
+            "if (!IsClientIdentity(localAuthority))",
+            "lock (_gate)",
+            "if (_clientPreloads.HasActiveSession)",
+            "AuthenticatedControlBootstrap bootstrap = _pendingClientBootstrap",
+            "?? _clientPreloads.PrepareBootstrap();",
+            "if (!_clientPreloads.TryReadAuthenticatedPreload(",
+            "out AuthenticatedClientSessionPreload preload",
+            "out IArtifactCurrentness currentness)",
+            "currentness?.IsCurrent != true",
+            "var material = new ClientSnapshotAssemblyMaterial(",
+            "CanonicalGenerationInputs controlInputs =",
+            "_clientControls.Create(preload);",
+            "var request = new ClientAssemblyRequest(",
+            "_activeRuntime = _coordinator.AssembleClient(",
+            "request, _clientActivation);",
+            "_pendingClientBootstrap = null;",
+            "return RuntimeSessionActivationResult.Applied;");
+        RequireAbsent(activate, "_clientReconnect");
 
         string root = Type(rootSource, "MultiplayerPersistentRoot");
         Require(root, "IClientSessionRuntimePublication");
@@ -294,12 +316,12 @@ internal static partial class ClientNativeWorldRebindContractTests
         ArgumentListSyntax? inputFactoryArgumentList =
             inputFactoryCreates[0].Create.ArgumentList;
         Require(inputFactoryArgumentList != null
-                && inputFactoryArgumentList.Arguments.Count == 8,
-            "typed reconnect input source factory must receive all eight "
+                && inputFactoryArgumentList.Arguments.Count == 9,
+            "typed reconnect input source factory must receive all nine "
                 + "production dependencies");
         foreach (string keyword in new[]
                  { "artifact", "native", "lifecycle", "state", "execution",
-                   "proposal", "proof", "checkpoint" })
+                   "proposal", "proof", "checkpoint", "world" })
         {
             Require(inputFactoryArguments.Contains(keyword,
                     StringComparison.OrdinalIgnoreCase),
