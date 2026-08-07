@@ -157,6 +157,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             {
                 SteamNetworkingConfigValue_t[] options = TimeoutOptions(
                     host.TimeoutMilliseconds);
+                SteamNetworkingUtils.InitRelayNetworkAccess();
                 HSteamListenSocket listen = SteamNetworkingSockets.CreateListenSocketP2P(
                     host.VirtualPort, options.Length, options);
                 if (listen.m_HSteamListenSocket == 0)
@@ -200,6 +201,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 identity.SetSteamID64(client.HostPlatformId);
                 SteamNetworkingConfigValue_t[] options = TimeoutOptions(
                     client.TimeoutMilliseconds);
+                SteamNetworkingUtils.InitRelayNetworkAccess();
                 HSteamNetConnection connection = SteamNetworkingSockets.ConnectP2P(
                     ref identity, client.VirtualPort, options.Length, options);
                 if (connection.m_HSteamNetConnection == 0)
@@ -233,7 +235,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             try
             {
-                SteamNetworkingSockets.RunCallbacks();
+                SteamAPI.RunCallbacks();
                 HSteamNetPollGroup poll;
                 HSteamNetConnection? client;
                 int budget;
@@ -319,8 +321,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             {
                 return false;
             }
-            return NativeIngress.TryEncode(payload, out byte[] nativeWire)
-                && SendCanonical(connection, nativeWire);
+            if (!NativeIngress.TryEncode(payload, out byte[] nativeWire))
+            {
+                return false;
+            }
+            return SendCanonical(connection, nativeWire);
         }
 
         private void AbortStart()

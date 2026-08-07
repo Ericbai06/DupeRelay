@@ -239,6 +239,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             RequireRuntime().PreGenerationTicks.PumpActivationAfterGameUpdate();
         }
 
+        public static void SteamManagerUpdatePostfix()
+            => MultiplayerRuntimeBootstrap.PumpClientHandshakeBeforeNativeTickCapture();
+
         internal static void InvokeOriginalSimEveryTick(float deltaTime)
         {
             if (Game.Instance == null)
@@ -300,6 +303,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 catalog.Get("game.update"),
                 nameof(GameUpdatePostfix),
                 typeof(NativeHarmonyBootstrap));
+            PatchSteamUpdate(harmony);
             PatchPostfix(harmony, catalog.Get("game.on-spawn"),
                 nameof(NativeWorldLifecycleAdapter.GameOnSpawnPostfix),
                 typeof(NativeWorldLifecycleAdapter));
@@ -341,6 +345,17 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 finalizer: new HarmonyMethod(AccessTools.Method(
                     typeof(NativeLifecyclePatchAdapter),
                     nameof(NativeLifecyclePatchAdapter.OnCleanUpFinalizer))));
+        }
+
+        private static void PatchSteamUpdate(HarmonyLib.Harmony harmony)
+        {
+            System.Reflection.MethodInfo target =
+                AccessTools.Method(typeof(SteamManager), "Update")
+                ?? throw new InvalidOperationException(
+                    "SteamManager.Update was not found.");
+            harmony.Patch(
+                target,
+                postfix: Method(nameof(SteamManagerUpdatePostfix)));
         }
 
         private static void PatchToolProposalIngress(
