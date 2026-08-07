@@ -95,9 +95,19 @@ internal static class DebugSessionActionContractTests
         Require(queries, "MultiplayerRuntimeBootstrap.TryReadSaveArtifactCatalog(");
         Require(queries, "activationState");
         Require(queries, "artifactId");
+        RequireOrdered(queries,
+            "[\"transport\"] = TransportName(status.Transport)",
+            "[\"lobbyCode\"] = CurrentLobbyCode()",
+            "[\"worldLoadPhase\"] = runtime.WorldLoad.Phase.ToString()");
+        Require(queries, "using ONI_Together.Multiplayer.Integration.Transport.Steamworks;");
+        Require(queries, "private static JToken CurrentLobbyCode()");
+        Require(queries, "SteamLobby.InLobby");
+        Require(queries, "SteamLobby.CurrentLobby.m_SteamID");
+        Require(queries, "CultureInfo.InvariantCulture");
+        Require(queries, "JValue.CreateNull()");
         Require(queries, "[\"failed\"]");
         Require(contracts, "AwaitingSteamLobby");
-        return 8;
+        return 15;
     }
 
     private static bool AgentControlOperationsSourceSaysActionReplaySafe(

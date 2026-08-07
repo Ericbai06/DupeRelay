@@ -8,6 +8,7 @@ using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Runtime;
+using ONI_Together.Multiplayer.Integration.Transport.Steamworks;
 
 namespace ONI_Together.DebugTools
 {
@@ -57,6 +58,7 @@ namespace ONI_Together.DebugTools
 				["inSession"] = runtime.IsRoleBound,
 				["role"] = RoleName(runtime),
 				["transport"] = TransportName(status.Transport),
+				["lobbyCode"] = CurrentLobbyCode(),
 				["worldLoadPhase"] = runtime.WorldLoad.Phase.ToString(),
 				["canonicalGeneration"] = NumberOrNull(
 					runtime.WorldLoad.CanonicalGeneration),
@@ -113,6 +115,12 @@ namespace ONI_Together.DebugTools
 			=> transport.HasValue
 				? transport.Value.ToString().ToLowerInvariant()
 				: null;
+
+		private static JToken CurrentLobbyCode()
+			=> SteamLobby.InLobby
+				? new JValue(SteamLobby.CurrentLobby.m_SteamID.ToString(
+					CultureInfo.InvariantCulture))
+				: JValue.CreateNull();
 
 		private static JToken NumberOrNull(long? value)
 			=> value.HasValue ? new JValue(value.Value) : JValue.CreateNull();
