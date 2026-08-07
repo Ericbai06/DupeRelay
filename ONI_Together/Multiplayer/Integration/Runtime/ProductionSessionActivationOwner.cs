@@ -442,15 +442,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (request == null || _state != SessionState.Idle)
                     return;
             }
-            if (!DebugTools.DebugMenu.TryStartPersistentCoroutine(
-                    BeginPendingHostAfterUnclaimedLoadNextFrame(request)))
+            Game game = Game.Instance;
+            if (game == null)
             {
-                Debug.Log("[U8-probe] OnUnclaimedWorldSpawned persistent scheduler missing.");
+                Debug.Log("[U8-probe] OnUnclaimedWorldSpawned Game instance missing.");
                 lock (_gate)
                     SetState(SessionState.Terminated,
                         "host activation scheduler is unavailable");
                 return;
             }
+            game.StartCoroutine(BeginPendingHostAfterUnclaimedLoadNextFrame(request));
             Debug.Log("[U8-probe] OnUnclaimedWorldSpawned scheduling next frame.");
         }
 
