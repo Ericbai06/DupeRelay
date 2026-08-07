@@ -4,8 +4,8 @@ using System.Threading;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using ONI_Together.Multiplayer.GameBridge.World;
 using ONI_Together.Multiplayer.Integration;
 using ONI_Together.Multiplayer.Integration.Modules.World;
@@ -37,7 +37,7 @@ namespace ONI_Together.Patches.World
         }
 
         internal static bool SubmitEntityName(GameObject target, string name)
-            => U59WorldProposalTargetCapture.TryCapture(
+            => NativeWorldProposalTargetCapture.TryCapture(
                    target, CommandScope.Entity, out SyncTargetId targetId)
                && Submit(
                    target.GetComponent<MinionIdentity>() != null
@@ -74,7 +74,7 @@ namespace ONI_Together.Patches.World
             NativeBuildingConfigurationIntent intent)
         {
             if (intent == null
-                || !U59BuildingConfigurationHandlers.TryGetProposalTargetId(
+                || !NativeBuildingConfigurationHandlers.TryGetProposalTargetId(
                     intent.ConfigHash,
                     intent.ConfigType,
                     out string targetId))
@@ -131,7 +131,7 @@ namespace ONI_Together.Patches.World
             where TProposal : ICommandProposal
         {
             WorldHarmonyIngressBindings bindings = RequireBindings();
-            return U59HarmonyBootstrap.ShouldRunOriginal(
+            return NativeHarmonyBootstrap.ShouldRunOriginal(
                 bindings.Require(targetId),
                 () => new NativeProposal(
                     proposalId,
@@ -141,10 +141,10 @@ namespace ONI_Together.Patches.World
 
         private static WorldHarmonyIngressBindings RequireBindings()
         {
-            if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(
+            if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(
                     out WorldHarmonyIngressBindings bindings))
                 throw new InvalidOperationException(
-                    "Exact U59 World ingress bindings are unavailable.");
+                    "Exact Native World ingress bindings are unavailable.");
             return bindings;
         }
 
@@ -173,7 +173,7 @@ namespace ONI_Together.Patches.World
             out AssignmentProposal proposal)
         {
             proposal = null;
-            if (!U59WorldProposalTargetCapture.TryCapture(
+            if (!NativeWorldProposalTargetCapture.TryCapture(
                     assignable?.gameObject,
                     CommandScope.Entity,
                     out SyncTargetId target)
@@ -221,7 +221,7 @@ namespace ONI_Together.Patches.World
                 ? proxy.GetTargetGameObject()
                 : (assignee as KMonoBehaviour)?.gameObject;
             kind = WorldAssigneeKind.Entity;
-            return U59WorldProposalTargetCapture.TryCapture(
+            return NativeWorldProposalTargetCapture.TryCapture(
                 gameObject, CommandScope.Entity, out target);
         }
     }

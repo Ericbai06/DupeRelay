@@ -4,6 +4,7 @@ using System.Linq;
 using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Composition;
 using ONI_Together.Multiplayer.Host.Admission;
+using ONI_Together.Multiplayer.Host.Joining;
 
 namespace ONI_Together.Multiplayer.Integration.Bootstrap
 {
@@ -30,16 +31,22 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
     public sealed class ProductionCommandCatalog
     {
         private readonly ProductionRegistrationSourceBundle _sources;
+        private readonly CanonicalControlExecutionSlot _controlExecution;
 
         public ProductionCommandCatalog(
-            ProductionRegistrationSourceBundle sources)
+            ProductionRegistrationSourceBundle sources,
+            CanonicalControlExecutionSlot controlExecution)
         {
             _sources = sources ?? throw new ArgumentNullException(nameof(sources));
+            _controlExecution = controlExecution
+                ?? throw new ArgumentNullException(nameof(controlExecution));
         }
 
         public FrozenProductionCommandCatalog Freeze()
         {
             var executionBuilder = new SyncRegistryBuilder();
+            new CanonicalControlRegistrationSource(_controlExecution)
+                .Register(executionBuilder);
             foreach (IProductionExecutionRegistrationSource source in Ordered(
                 _sources.Executions, source => source.SourceId))
                 source.RegisterExecutions(executionBuilder);

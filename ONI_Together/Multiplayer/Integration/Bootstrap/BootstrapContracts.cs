@@ -102,7 +102,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             TypedHostSimulatorPort hostSimulator,
             HostWorldActivationPortSlot worldActivation,
             IHostNativeCapturePlanner nativeCapturePlanner,
-            P13SessionAdmissionPorts p13Session,
+            SessionAdmissionPorts sessionAdmission,
             IClientSessionRuntimeFactory clientRuntimeFactory,
             string gameBuildId);
     }
@@ -148,8 +148,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public ILocalProposalIdentitySource LocalProposalIdentity { get; }
 
         public BootstrapBoundaries(
-            IP13AuthenticatedTransportDirectory connections,
-            P13LocalAuthorityIdentitySlot localAuthority)
+            IAuthenticatedTransportDirectory connections,
+            LocalAuthorityIdentitySlot localAuthority)
         {
             if (connections == null)
                 throw new ArgumentNullException(nameof(connections));
@@ -170,9 +170,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public IClientProposalTransportPort ClientProposalPort { get; }
 
         public BootstrapTransport(
-            IP13AuthenticatedTransportDirectory connections,
-            IP13NativeCarrierDirectory carriers,
-            IP13NativeTransportSender sender)
+            IAuthenticatedTransportDirectory connections,
+            INativeCarrierDirectory carriers,
+            INativeTransportSender sender)
         {
             if (connections == null)
                 throw new ArgumentNullException(nameof(connections));

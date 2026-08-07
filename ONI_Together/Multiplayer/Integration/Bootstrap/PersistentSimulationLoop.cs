@@ -14,7 +14,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private readonly HostSimulationLoop _hostLifecycle;
         private readonly WorldLoadDispatchGate _dispatch;
         private readonly RuntimeRoleSlot _roles;
-        private readonly IP13ProcessSessionControl _sessionControl;
+        private readonly IProcessSessionControl _sessionControl;
         private readonly System.Action _onTransportFault;
         private ISimulationLoopSink _active;
         private bool _transportFaulted;
@@ -24,7 +24,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             ISimulationLoopSink client,
             WorldLoadDispatchGate dispatch,
             RuntimeRoleSlot roles,
-            IP13ProcessSessionControl sessionControl,
+            IProcessSessionControl sessionControl,
             System.Action onTransportFault)
         {
             _hostLifecycle = new HostSimulationLoop(
@@ -103,9 +103,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             {
                 if (_transportFaulted)
                     return false;
-                P13TransportPumpResult result = _sessionControl.TryPump();
-                if (result is P13TransportPumpResult.Unbound
-                    or P13TransportPumpResult.Pumped)
+                TransportPumpResult result = _sessionControl.TryPump();
+                if (result is TransportPumpResult.Unbound
+                    or TransportPumpResult.Pumped)
                 {
                     return true;
                 }

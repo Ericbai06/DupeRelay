@@ -5,8 +5,8 @@ using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
 using ONI_Together.Multiplayer.GameBridge.Social;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using UnityEngine;
 
 namespace ONI_Together.Patches.Social
@@ -22,7 +22,7 @@ namespace ONI_Together.Patches.Social
             where TProposal : ICommandProposal
         {
             if (proposal == null) throw new ArgumentNullException(nameof(proposal));
-            return U59HarmonyBootstrap.ShouldRunOriginal(
+            return NativeHarmonyBootstrap.ShouldRunOriginal(
                 ingress ?? throw new ArgumentNullException(nameof(ingress)),
                 () => new NativeProposal(
                     proposalId,
@@ -35,16 +35,16 @@ namespace ONI_Together.Patches.Social
             CommandScope scope,
             out SyncTargetId target)
         {
-            return U59WorldProposalTargetCapture.TryCapture(
+            return NativeWorldProposalTargetCapture.TryCapture(
                 gameObject, scope, out target);
         }
 
         internal static SocialHarmonyIngressBindings RequireBindings()
         {
-            if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+            if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
                     out SocialHarmonyIngressBindings bindings))
                 throw new InvalidOperationException(
-                    "Exact U59 Social Harmony ingress bindings are unavailable.");
+                    "Exact Native Social Harmony ingress bindings are unavailable.");
             return bindings;
         }
 

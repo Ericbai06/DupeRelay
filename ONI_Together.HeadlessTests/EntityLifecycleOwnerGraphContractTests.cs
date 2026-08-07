@@ -33,7 +33,7 @@ internal static class EntityLifecycleOwnerGraphContractTests
     internal static void OwnerGraphIsFailClosed()
     {
         ProductionRootOwnsTheOnlyLifecycleRegistry();
-        U59RuntimeOwnsTheOnlyEntityComposition();
+        NativeRuntimeOwnsTheOnlyEntityComposition();
         PersistentResetAndReleaseNeverRebuildEntityOwners();
         RealIngressAndExecutionCallerAreWired();
         TickJournalAndPersistenceRetainTheSameLifecycleOwner();
@@ -64,42 +64,42 @@ internal static class EntityLifecycleOwnerGraphContractTests
             "new LifecycleRegistry");
     }
 
-    private static void U59RuntimeOwnsTheOnlyEntityComposition()
+    private static void NativeRuntimeOwnsTheOnlyEntityComposition()
     {
         string runtime = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionNativeRuntime.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionNativeRuntime.cs");
         ConstructorDeclarationSyntax constructor = Constructor(
-            Type(runtime, "U59ProductionNativeRuntime"), "U59ProductionNativeRuntime");
-        RequireCount(ObjectCreations(constructor, "U59EntityMaterializationComposition"), 1,
-            "U59 runtime must construct one entity materialization composition");
+            Type(runtime, "NativeProductionNativeRuntime"), "NativeProductionNativeRuntime");
+        RequireCount(ObjectCreations(constructor, "NativeEntityMaterializationComposition"), 1,
+            "Native runtime must construct one entity materialization composition");
         VariableDeclaratorSyntax entities = constructor.DescendantNodes()
             .OfType<VariableDeclaratorSyntax>()
             .SingleOrDefault(node => node.Identifier.ValueText == "entities")
             ?? throw new InvalidOperationException(
-                "U59 runtime does not retain the canonical entity composition local.");
-        RequireEqual("U59EntityMaterializationComposition",
+                "Native runtime does not retain the canonical entity composition local.");
+        RequireEqual("NativeEntityMaterializationComposition",
             LastType(entities.Initializer?.Value as ObjectCreationExpressionSyntax),
-            "U59 runtime entity composition type");
+            "Native runtime entity composition type");
 
         ObjectCreationExpressionSyntax source = constructor.DescendantNodes()
             .OfType<ObjectCreationExpressionSyntax>()
-            .Single(node => LastType(node.Type) == "U59EntityLifecycleExecutionSource");
+            .Single(node => LastType(node.Type) == "NativeEntityLifecycleExecutionSource");
         RequireEqual("entities.EntityLifecycles",
             source.ArgumentList?.Arguments.Single().Expression.ToString(),
             "execution source must receive the composition-owned catalog");
 
         int compositionCreations = ProductionSources()
             .SelectMany(sourceText => ObjectCreations(Parse(sourceText),
-                "U59EntityMaterializationComposition"))
+                "NativeEntityMaterializationComposition"))
             .Count();
         RequireEqual(1, compositionCreations,
             "production has more than one entity materialization composition owner");
 
         string composition = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59EntityMaterializationComposition.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeEntityMaterializationComposition.cs");
         ConstructorDeclarationSyntax compositionConstructor = Constructor(
-            Type(composition, "U59EntityMaterializationComposition"),
-            "U59EntityMaterializationComposition");
+            Type(composition, "NativeEntityMaterializationComposition"),
+            "NativeEntityMaterializationComposition");
         ObjectCreationExpressionSyntax catalog = compositionConstructor.DescendantNodes()
             .OfType<ObjectCreationExpressionSyntax>()
             .Single(node => LastType(node.Type) == "EntityLifecycleExecutionCatalog");
@@ -119,10 +119,10 @@ internal static class EntityLifecycleOwnerGraphContractTests
             foreach (string typeName in new[]
             {
                 "LifecycleRegistry", "EntityIdAllocator", "EntityMaterializerRegistry",
-                "EntityLifecycleExecutionCatalog", "U59EntityMaterializationComposition"
+                "EntityLifecycleExecutionCatalog", "NativeEntityMaterializationComposition"
             })
                 RequireCount(ObjectCreations(method, typeName), 0,
-                    methodName + " must not reconstruct " + typeName);
+                    methodName + "must not reconstruct " + typeName);
         }
 
         RequireInvocationOrder(Method(rootType, "ReleaseSessionCheckpoint"),
@@ -136,9 +136,9 @@ internal static class EntityLifecycleOwnerGraphContractTests
     private static void RealIngressAndExecutionCallerAreWired()
     {
         string runtime = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionNativeRuntime.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionNativeRuntime.cs");
         MethodDeclarationSyntax bind = Method(
-            Type(runtime, "U59ProductionNativeRuntime"), "BindProposalIngress");
+            Type(runtime, "NativeProductionNativeRuntime"), "BindProposalIngress");
         RequireCount(ObjectCreations(bind, "HarmonySyncBridge"), 1,
             "runtime must create the one typed Harmony bridge for native ingress");
         RequireInvocationOrder(bind,
@@ -147,9 +147,9 @@ internal static class EntityLifecycleOwnerGraphContractTests
         RequireInvocationArgument(bind, "BindNativeObservationIngress", "bridge");
 
         string harmony = Source(
-            "Multiplayer/GameBridge/U59/Harmony/U59HarmonyBootstrap.cs");
+            "Multiplayer/GameBridge/Native/Harmony/NativeHarmonyBootstrap.cs");
         MethodDeclarationSyntax install = Method(
-            Type(harmony, "U59HarmonyBootstrap"), "InstallPrepared");
+            Type(harmony, "NativeHarmonyBootstrap"), "InstallPrepared");
         RequireInvocationOrder(install,
             "Install", "Install", "Install", "PatchLifecycle");
         RequireInvocation(install, "entityLifecycle.Install");
@@ -188,9 +188,9 @@ internal static class EntityLifecycleOwnerGraphContractTests
             "lifecycle hash contributor must use the pre-root owner");
 
         string loader = Source(
-            "Multiplayer/Integration/Runtime/ProductionP13ClientSnapshotLoaderFactory.cs");
+            "Multiplayer/Integration/Runtime/ProductionClientSnapshotLoaderFactory.cs");
         MethodDeclarationSyntax create = Method(
-            Type(loader, "ProductionP13ClientSnapshotLoaderFactory"), "Create");
+            Type(loader, "ProductionClientSnapshotLoaderFactory"), "Create");
         RequireInvocationArgument(create,
             "ProductionLifecycleSnapshotRestorePort", "inputs.State.Lifecycles");
         RequireInvocationArgument(create,
@@ -218,7 +218,7 @@ internal static class EntityLifecycleOwnerGraphContractTests
         foreach (string typeName in new[]
         {
             "LifecycleRegistry", "EntityMaterializerRegistry", "EntityLifecycleExecutionCatalog",
-            "U59EntityMaterializationComposition"
+            "NativeEntityMaterializationComposition"
         })
             RequireCount(ObjectCreations(bindClient, typeName), 0,
                 "reconnect must reuse, not reconstruct, " + typeName);
@@ -226,9 +226,9 @@ internal static class EntityLifecycleOwnerGraphContractTests
 
     private static void MissingNativeOwnerDoesNotSilentlyDisappear()
     {
-        string source = Source("Multiplayer/GameBridge/U59/U59LifecyclePatchAdapter.cs");
+        string source = Source("Multiplayer/GameBridge/Native/NativeLifecyclePatchAdapter.cs");
         MethodDeclarationSyntax observe = Method(
-            Type(source, "U59LifecyclePatchAdapter"), "Observe");
+            Type(source, "NativeLifecyclePatchAdapter"), "Observe");
         IfStatementSyntax missingIdentity = observe.DescendantNodes()
             .OfType<IfStatementSyntax>()
             .FirstOrDefault(statement => statement.Condition.ToString()
@@ -243,13 +243,13 @@ internal static class EntityLifecycleOwnerGraphContractTests
             .Any(returnStatement => returnStatement.Expression?.ToString() == "null");
         if (silentlyReturnsNull)
             throw new BlockedContractException(
-                "U59LifecyclePatchAdapter.Observe silently returns null when the native entity has no admitted owner; production must fail closed at this ingress.");
+                "NativeLifecyclePatchAdapter.Observe silently returns null when the native entity has no admitted owner; production must fail closed at this ingress.");
     }
 
     private static void NativeLifecycleIngressHasAuthorityProofOrBlocks()
     {
-        string source = Source("Multiplayer/GameBridge/U59/U59LifecyclePatchAdapter.cs");
-        TypeDeclarationSyntax adapter = Type(source, "U59LifecyclePatchAdapter");
+        string source = Source("Multiplayer/GameBridge/Native/NativeLifecyclePatchAdapter.cs");
+        TypeDeclarationSyntax adapter = Type(source, "NativeLifecyclePatchAdapter");
         string[] requiredTypes =
         {
             "HostNativeAuthorityProof", "HostCausalTicket", "RandomStreamId", "ImmutablePayload"
@@ -262,7 +262,7 @@ internal static class EntityLifecycleOwnerGraphContractTests
             .Any(type => requiredTypes.Any(type.Contains));
         if (!callbackCarriesAuthority)
             throw new BlockedContractException(
-                "U59 lifecycle callbacks carry no HostNativeAuthorityProof, HostCausalTicket, RandomStreamId, or immutable payload; no real HostNativeObservation caller exists, so wiring lifecycle callbacks into an authority command would require a fake.");
+                "Native lifecycle callbacks carry no HostNativeAuthorityProof, HostCausalTicket, RandomStreamId, or immutable payload; no real HostNativeObservation caller exists, so wiring lifecycle callbacks into an authority command would require a fake.");
     }
 
     private static IEnumerable<string> ProductionSources()

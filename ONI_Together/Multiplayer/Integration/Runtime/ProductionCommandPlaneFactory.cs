@@ -59,7 +59,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             TypedHostSimulatorPort hostSimulator,
             HostWorldActivationPortSlot worldActivation,
             IHostNativeCapturePlanner nativeCapturePlanner,
-            P13SessionAdmissionPorts p13Session,
+            SessionAdmissionPorts sessionAdmission,
             IClientSessionRuntimeFactory clientRuntimeFactory,
             string gameBuildId)
         {
@@ -87,8 +87,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         ?? throw new ArgumentNullException(nameof(nativeCapturePlanner)),
                     hostSession
                         ?? throw new ArgumentNullException(nameof(hostSession)),
-                    p13Session
-                        ?? throw new ArgumentNullException(nameof(p13Session))),
+                    sessionAdmission
+                        ?? throw new ArgumentNullException(nameof(sessionAdmission))),
                 new HostPublicationPorts(
                     _authority,
                     _authority,

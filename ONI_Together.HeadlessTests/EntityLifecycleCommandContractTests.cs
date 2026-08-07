@@ -259,28 +259,28 @@ internal static class EntityLifecycleCommandContractTests
         Require(frozen, "Executions = executions");
 
         string composition = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionRegistrationSources.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionRegistrationSources.cs");
         string toolProposal = Type(
-            composition, "U59ToolsProposalRegistrationSource");
+            composition, "NativeToolsProposalRegistrationSource");
         string toolExecution = Type(
-            composition, "U59ToolsExecutionRegistrationSource");
+            composition, "NativeToolsExecutionRegistrationSource");
         string toolPlanner = Type(
-            composition, "U59ToolsPlannerRegistrationSource");
+            composition, "NativeToolsPlannerRegistrationSource");
         string lifecycleExecution = Type(
-            composition, "U59EntityLifecycleExecutionSource");
+            composition, "NativeEntityLifecycleExecutionSource");
         string entityComposition = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59EntityMaterializationComposition.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeEntityMaterializationComposition.cs");
         RequireOrdered(
             Constructor(
-                Type(entityComposition, "U59EntityMaterializationComposition"),
-                "U59EntityMaterializationComposition"),
+                Type(entityComposition, "NativeEntityMaterializationComposition"),
+                "NativeEntityMaterializationComposition"),
             "EntityLifecycles = new EntityLifecycleExecutionCatalog(");
         Require(toolProposal, ": IProductionProposalRegistrationSource");
         Require(toolExecution, ": IProductionExecutionRegistrationSource");
         Require(toolPlanner, ": IProductionPlannerRegistrationSource");
         RequireOrdered(toolExecution,
-            "U59ToolsRegistrationDependencies dependencies",
-            "_catalog = new U59ToolExecutionCatalog(",
+            "NativeToolsRegistrationDependencies dependencies",
+            "_catalog = new NativeToolExecutionCatalog(",
             "public void RegisterExecutions(",
             "_catalog.Register(");
         RequireOrdered(lifecycleExecution,
@@ -294,7 +294,7 @@ internal static class EntityLifecycleCommandContractTests
         RequireAbsent(toolExecution, "EntityLifecycleExecutionCatalog");
         RequireAbsent(toolPlanner, "EntityLifecycleExecutionCatalog");
         RequireAbsent(lifecycleExecution, "new EntityLifecycleExecutionCatalog(");
-        RequireAbsent(composition, "U59ToolsRegistrationSource");
+        RequireAbsent(composition, "NativeToolsRegistrationSource");
     }
 
     private static void ForbiddenFallbacksAreAbsent(

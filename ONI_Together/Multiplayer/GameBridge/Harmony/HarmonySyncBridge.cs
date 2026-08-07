@@ -84,7 +84,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
                         .NoInstalledSessionRunOriginal =>
                     HarmonyCallDisposition.RunOriginal,
                 ProductionNativeProposalIngressDisposition
-                        .ActiveP13SubmitAndSkip =>
+                        .ActiveSubmitAndSkip =>
                     SubmitProposal(ingress, capture),
                 ProductionNativeProposalIngressDisposition.SkipOriginal =>
                     HarmonyCallDisposition.SkipOriginal,

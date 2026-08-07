@@ -5,7 +5,7 @@ using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
 using ONI_Together.Multiplayer.GameBridge.Social;
 using ONI_Together.Multiplayer.GameBridge.Tools;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 
 namespace ONI_Together.HeadlessTests;
 
@@ -15,30 +15,30 @@ public static class SyncPatchRegistryIntegrationContractTests
     {
         try
         {
-            LoadU59Abi(root);
+            LoadNativeAbi(root);
             object catalog = Invoke<object>(
-                "ONI_Together.Multiplayer.GameBridge.U59.Harmony.U59HarmonyTargetCatalog", "Create");
+                "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeHarmonyTargetCatalog", "Create");
             ToolHarmonyIngressBindings tools = Invoke<ToolHarmonyIngressBindings>(
-                "ONI_Together.Multiplayer.GameBridge.U59.Composition.U59ProductionIngressCatalog", "BindTools", catalog);
+                "ONI_Together.Multiplayer.GameBridge.Native.Composition.NativeProductionIngressCatalog", "BindTools", catalog);
             SocialHarmonyIngressBindings social = Invoke<SocialHarmonyIngressBindings>(
-                "ONI_Together.Multiplayer.GameBridge.U59.Composition.U59ProductionIngressCatalog", "BindSocial", catalog);
+                "ONI_Together.Multiplayer.GameBridge.Native.Composition.NativeProductionIngressCatalog", "BindSocial", catalog);
             WorldHarmonyIngressBindings world = Invoke<WorldHarmonyIngressBindings>(
-                "ONI_Together.Multiplayer.GameBridge.U59.World.U59WorldIngressCatalog", "Bind", catalog);
+                "ONI_Together.Multiplayer.GameBridge.Native.World.NativeWorldIngressCatalog", "Bind", catalog);
             SyncPatchRegistry registry = Invoke<SyncPatchRegistry>(
-                "ONI_Together.Multiplayer.GameBridge.U59.Composition.U59SyncPatchRegistryFactory", "Create", tools, social, world);
+                "ONI_Together.Multiplayer.GameBridge.Native.Composition.NativeSyncPatchRegistryFactory", "Create", tools, social, world);
 
-            Require(registry.Registrations.Count == 69, "U59 factory did not freeze all 69 ingress bindings.");
+            Require(registry.Registrations.Count == 69, "Native factory did not freeze all 69 ingress bindings.");
             SyncMethodRegistration[] methods = registry.Registrations.OfType<SyncMethodRegistration>().ToArray();
-            Require(methods.Length == 69, "U59 registry contains a non-method ingress registration.");
+            Require(methods.Length == 69, "Native registry contains a non-method ingress registration.");
             SyncMethodRegistration[] observations = methods.Where(item => item.Mode is SyncMethodRegistrationMode.HostNativeObservation).ToArray();
-            Require(observations.Length == 2, "U59 registry must contain exactly two host-native observations.");
+            Require(observations.Length == 2, "Native registry must contain exactly two host-native observations.");
             Require(observations.All(item => item.Mode is SyncMethodRegistrationMode.HostNativeObservation),
                 "Host-native observation carried a proposal route.");
             Require(observations.Select(item => ((SyncMethodRegistrationMode.HostNativeObservation)item.Mode)
                     .ExecutionRegistrationId.Value)
                 .OrderBy(value => value, StringComparer.Ordinal)
                 .SequenceEqual(new[] { "world.incubation-transition.commit.v1", "world.incubation-transition.commit.v1" }),
-                "Observation execution id drifted from the exact U59 contract.");
+                "Observation execution id drifted from the exact Native contract.");
             Require(methods.Where(item => item.Mode is SyncMethodRegistrationMode.ClientProposal)
                 .All(item => ((SyncMethodRegistrationMode.ClientProposal)item.Mode).Routes.Count > 0),
                 "Client-proposal ingress was frozen without a route.");
@@ -87,19 +87,19 @@ public static class SyncPatchRegistryIntegrationContractTests
         return (T)(method.Invoke(null, arguments) ?? throw new InvalidOperationException("Production factory returned null."));
     }
 
-    private static void LoadU59Abi(string root)
+    private static void LoadNativeAbi(string root)
     {
         string projectRoot = Directory.Exists(Path.Combine(root, "PublicisedAssembly"))
             ? root
             : Path.Combine(root, "ONI_Together");
         string directory = Path.Combine(projectRoot, "PublicisedAssembly");
         string path = Path.Combine(directory, "Assembly-CSharp_public.dll");
-        if (!File.Exists(path)) throw new InvalidOperationException("U59 publicized assembly is unavailable.");
+        if (!File.Exists(path)) throw new InvalidOperationException("Native publicized assembly is unavailable.");
         string managed = Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.ApplicationData), "Steam", "steamapps", "common",
             "OxygenNotIncluded", "OxygenNotIncluded.app", "Contents", "Resources", "Data", "Managed");
         if (!Directory.Exists(managed))
-            throw new InvalidOperationException("Installed U59 managed runtime is unavailable.");
+            throw new InvalidOperationException("Installed Native managed runtime is unavailable.");
         AssemblyLoadContext.Default.Resolving += (_, name) =>
         {
             string installed = Path.Combine(managed, name.Name + ".dll");

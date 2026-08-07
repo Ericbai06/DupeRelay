@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using ONI_Together.Multiplayer.GameBridge.U59.Abi;
+using ONI_Together.Multiplayer.GameBridge.Native.Abi;
 
 namespace ONI_Together.HeadlessTests;
 
@@ -10,25 +10,24 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         "/Users/eric/Library/Application Support/Steam/steamapps/common/" +
         "OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed";
     private const string ExpectedManifestFingerprint =
-        // Rebound 2026-08-02 after world.incubation.go-to moved off StateMachine.GoTo
-        // (abstract root; the only override shares native code across every generic
-        // instantiation) onto the static IncubationMonitor.IsReadyToHatch predicate.
-        "u59-game-abi-v1:73af9e4cf1c500e24a9fccd57aae5938301ac903962aecdce0627449f7c4a090";
+        // Rebound 2026-08-04 after the MainMenu and PauseScreen presentation
+        // infrastructure targets were added to the exact Native catalog.
+        "native-game-abi-v1:ed94f9e411684d1abd071b25582a7666063ca6958469cc0db6b051533e185d92";
 
     private static readonly AssemblyExpectation[] ExpectedAssemblies =
     [
-        new("Assembly-CSharp.dll", U59GameAbiManifest.AssemblyCSharpFullName,
+        new("Assembly-CSharp.dll", NativeGameAbiManifest.AssemblyCSharpFullName,
             "20cdadc4-12bf-48a5-b773-8fca8b598338",
-            U59GameAbiManifest.AssemblyCSharpSha256),
-        new("Assembly-CSharp-firstpass.dll", U59GameAbiManifest.FirstPassFullName,
+            NativeGameAbiManifest.AssemblyCSharpSha256),
+        new("Assembly-CSharp-firstpass.dll", NativeGameAbiManifest.FirstPassFullName,
             "d1331fd2-ec41-4db9-aebd-95f197063e59",
-            U59GameAbiManifest.FirstPassSha256),
-        new("UnityEngine.CoreModule.dll", U59GameAbiManifest.UnityCoreFullName,
+            NativeGameAbiManifest.FirstPassSha256),
+        new("UnityEngine.CoreModule.dll", NativeGameAbiManifest.UnityCoreFullName,
             "9a777389-c899-4bc1-849d-78eaee164e3d",
-            U59GameAbiManifest.UnityCoreSha256)
+            NativeGameAbiManifest.UnityCoreSha256)
     ];
 
-    private static void InstalledSteamU59AbiResolvesExactly()
+    private static void InstalledSteamNativeAbiResolvesExactly()
     {
         Require(Directory.Exists(SteamManagedDirectory),
             "installed Steam Managed directory is missing: " + SteamManagedDirectory);
@@ -39,21 +38,21 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
             ManagedAssemblyMetadata metadata = ManagedAssemblyMetadataReader.Read(
                 SteamManagedDirectory, path);
             Require(metadata.Identity.FullName == expected.FullName,
-                expected.FileName + " identity changed: " + metadata.Identity.FullName);
+                expected.FileName + "identity changed: " + metadata.Identity.FullName);
             Require(metadata.Mvid == expected.Mvid,
-                expected.FileName + " MVID changed: " + metadata.Mvid);
+                expected.FileName + "MVID changed: " + metadata.Mvid);
             Require(metadata.Sha256 == "sha256:" + expected.Sha256,
-                expected.FileName + " SHA-256 changed: " + metadata.Sha256);
+                expected.FileName + "SHA-256 changed: " + metadata.Sha256);
             Console.WriteLine("INFO steam-abi " + path
-                + " mvid=" + metadata.Mvid + " " + metadata.Sha256);
+                + "mvid=" + metadata.Mvid + " " + metadata.Sha256);
         }
 
-        string productionAssembly = typeof(U59GameAbiManifest).Assembly.Location;
+        string productionAssembly = typeof(NativeGameAbiManifest).Assembly.Location;
         using var context = new SteamManagedLoadContext(
             SteamManagedDirectory, AppContext.BaseDirectory);
         Assembly isolatedProduction = context.LoadFromAssemblyPath(productionAssembly);
         Type catalogType = isolatedProduction.GetType(
-            "ONI_Together.Multiplayer.GameBridge.U59.Harmony.U59HarmonyTargetCatalog",
+            "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeHarmonyTargetCatalog",
             throwOnError: true)!;
         object catalog = InvokeIsolated(catalogType.GetMethod(
             "Create", BindingFlags.Public | BindingFlags.Static)!, null)!;
@@ -62,13 +61,13 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         object assemblies = ReadIsolated(manifest, "Assemblies")!;
         string fingerprint = (string)ReadIsolated(manifest, "Fingerprint")!;
 
-        Require((int)ReadIsolated(targets, "Count")! == 117,
-            "installed Steam ABI did not resolve 117/117 targets");
+        Require((int)ReadIsolated(targets, "Count")! == 118,
+            "installed Steam ABI did not resolve 118/118 targets");
         Require((int)ReadIsolated(assemblies, "Count")! == 3,
             "installed Steam ABI did not retain three assembly identities");
         Require(fingerprint == ExpectedManifestFingerprint,
             "installed Steam ABI manifest fingerprint changed: " + fingerprint);
-        Console.WriteLine("INFO steam-abi targets=117/117 assemblies=3 fingerprint="
+        Console.WriteLine("INFO steam-abi targets=118/118 assemblies=3 fingerprint="
             + fingerprint);
     }
 
@@ -106,7 +105,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
 
         protected override Assembly? Load(AssemblyName assemblyName)
         {
-            if (assemblyName.Name is "mscorlib" or "netstandard"
+            if (assemblyName.Name is "mscorlib"or "netstandard"
                 || assemblyName.Name?.StartsWith("System", StringComparison.Ordinal) == true
                 || assemblyName.Name?.StartsWith("Microsoft", StringComparison.Ordinal) == true)
                 return null;

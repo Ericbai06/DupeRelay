@@ -65,18 +65,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     }
 
     internal sealed class ProductionGenerationCommandPlaneFactory
-        : IP13GenerationCommandPlaneFactory
+        : IGenerationCommandPlaneFactory
     {
         private readonly ProductionGenerationCommandPlaneDependencies _dependencies;
+        private readonly GenerationSessionSimulationLoopSlot _sessionSimulationLoop;
 
         public ProductionGenerationCommandPlaneFactory(
-            ProductionGenerationCommandPlaneDependencies dependencies)
-            => _dependencies = dependencies
+            ProductionGenerationCommandPlaneDependencies dependencies,
+            GenerationSessionSimulationLoopSlot sessionSimulationLoop)
+        {
+            _dependencies = dependencies
                 ?? throw new ArgumentNullException(nameof(dependencies));
+            _sessionSimulationLoop = sessionSimulationLoop
+                ?? throw new ArgumentNullException(nameof(sessionSimulationLoop));
+        }
 
-        public P13GenerationCommandPlane Create(
-            P13AuthenticatedControlBootstrap bootstrap,
-            P13CanonicalGenerationInputs inputs,
+        public GenerationCommandPlane Create(
+            AuthenticatedControlBootstrap bootstrap,
+            CanonicalGenerationInputs inputs,
             GenerationSimulationAggregate simulation)
         {
             if (bootstrap == null)
@@ -95,41 +101,41 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 bootstrap.AuthenticatedTransportDirectory,
                 bootstrap.AuthenticatedHostPeerPublisher,
                 inputs.HostIssuer);
-            P13SessionAdmissionPorts p13Admissions = CreateP13Admissions(
+            SessionAdmissionPorts sessionAdmissions = CreateAdmissions(
                 bootstrap, inputs);
             IHostAuthoritySessionFactory host = CreateHostFactory(
-                authority, p13Admissions);
+                authority, sessionAdmissions);
             var client = new ClientSessionRuntimeFactory(
                 inputs.ClientCatalogs,
                 inputs.ClientPorts,
                 bootstrap.ClientTailBuffer,
                 simulation.NativePlans);
-            var factories = new P13GenerationSessionFactories(
+            var factories = new GenerationSessionFactories(
                 generation,
-                new P13GenerationSessionFactoryPorts(
+                new GenerationSessionFactoryPorts(
                     host,
                     client,
-                    simulation.RoleLoop));
+                    _sessionSimulationLoop));
             HostAuthorityGenerationReservation hostReservation =
                 _dependencies.HostSession.PrepareGeneration(
                     generation,
                     bootstrap.HostAdmissions);
-            return new P13GenerationCommandPlane(
+            return new GenerationCommandPlane(
                 generation,
                 bootstrap,
-                new P13GenerationCommandPlaneParts(
+                new GenerationCommandPlaneParts(
                     hostReservation,
                     authority,
-                    new P13GenerationCommandPlaneBindings(
-                        p13Admissions,
+                    new GenerationCommandPlaneBindings(
+                        sessionAdmissions,
                         factories,
                         simulation.NativePlans)));
         }
 
-        private P13SessionAdmissionPorts CreateP13Admissions(
-            P13AuthenticatedControlBootstrap bootstrap,
-            P13CanonicalGenerationInputs inputs)
-            => new P13SessionAdmissionPorts(
+        private SessionAdmissionPorts CreateAdmissions(
+            AuthenticatedControlBootstrap bootstrap,
+            CanonicalGenerationInputs inputs)
+            => new SessionAdmissionPorts(
                 inputs.FrozenManifest,
                 inputs.SessionCapacities,
                 bootstrap.TrustedBindings,
@@ -138,10 +144,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         private IHostAuthoritySessionFactory CreateHostFactory(
             ProductionAuthorityRuntimePorts authority,
-            P13SessionAdmissionPorts p13Admissions)
+            SessionAdmissionPorts sessionAdmissions)
         {
             HostAuthorityConfiguration configuration = CreateHostConfiguration();
-            HostAuthorityPorts ports = CreateHostPorts(authority, p13Admissions);
+            HostAuthorityPorts ports = CreateHostPorts(authority, sessionAdmissions);
             return new HostAuthoritySessionFactory(configuration, ports);
         }
 
@@ -163,15 +169,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         private HostAuthorityPorts CreateHostPorts(
             ProductionAuthorityRuntimePorts authority,
-            P13SessionAdmissionPorts p13Admissions)
+            SessionAdmissionPorts sessionAdmissions)
             => new HostAuthorityPorts(
                 new HostAdmissionPorts(
                     authority,
-                    authority,
+                    sessionAdmissions.Issuer,
                     _dependencies.Planners,
                     _dependencies.NativeCapturePlanner,
                     _dependencies.HostSession,
-                    p13Admissions),
+                    sessionAdmissions),
                 new HostPublicationPorts(
                     authority,
                     authority,

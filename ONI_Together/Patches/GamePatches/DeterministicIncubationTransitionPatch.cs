@@ -7,8 +7,8 @@ using System.Reflection.Emit;
 using HarmonyLib;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Composition;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using ONI_Together.Multiplayer.GameBridge.World;
 using ONI_Together.Networking;
 using ONI_Together.Networking.Determinism;
@@ -48,7 +48,7 @@ namespace ONI_Together.Patches.GamePatches
 			}
 			if (matches.Count != 1)
 				throw new InvalidProgramException(
-					"U59 IncubationMonitor.SpawnBaby must contain exactly "
+					"Native IncubationMonitor.SpawnBaby must contain exactly "
 					+ "one SaveLoader.saveManager.Unregister(egg) chain; "
 					+ $"found {matches.Count}");
 			int start = matches[0];
@@ -59,7 +59,7 @@ namespace ONI_Together.Patches.GamePatches
 				if (rewritten[index].labels.Count != 0
 				    || rewritten[index].blocks.Count != 0)
 					throw new InvalidProgramException(
-						"U59 SpawnBaby early egg unregister chain "
+						"Native SpawnBaby early egg unregister chain "
 						+ "unexpectedly owns control-flow metadata");
 			}
 			rewritten.RemoveRange(start, UnregisterChainLength);
@@ -159,7 +159,7 @@ namespace ONI_Together.Patches.GamePatches
 			IncubationTransitionCommit.TransitionPhase phase,
 			string targetId)
 		{
-			return U59NativeObservationIngress
+			return NativeObservationIngress
 				.ResolveIncubationDisposition() switch
 			{
 				ProductionNativeIncubationIngressDisposition
@@ -172,7 +172,7 @@ namespace ONI_Together.Patches.GamePatches
 				ProductionNativeIncubationIngressDisposition
 					.SkipOriginal => false,
 				_ => throw new InvalidOperationException(
-					"U59 incubation ingress policy returned an unknown disposition.")
+					"Native incubation ingress policy returned an unknown disposition.")
 			};
 		}
 
@@ -186,7 +186,7 @@ namespace ONI_Together.Patches.GamePatches
 					out string failure))
 				throw new InvalidOperationException(
 					"Could not queue authoritative incubation transition: " + failure);
-			return U59NativeObservationIngress.EnterIncubation(capture, targetId);
+			return NativeObservationIngress.EnterIncubation(capture, targetId);
 		}
 
 		internal static bool TryClassifyTransition(
@@ -222,12 +222,12 @@ namespace ONI_Together.Patches.GamePatches
 				failure = "incubation state machine is unavailable";
 				return false;
 			}
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 				    instance.gameObject,
 				    CommandScope.Building,
 				    out SyncTargetId incubatorTarget))
 			{
-				failure = "incubation receiver has no exact U59 building target";
+				failure = "incubation receiver has no exact Native building target";
 				return false;
 			}
 			GameObject spawnedPrefab =
@@ -250,7 +250,7 @@ namespace ONI_Together.Patches.GamePatches
 					spawnedPrefabHash,
 					phase);
 				capture = new HostNativeObservationCapture(
-					U59NativeObservationIngress.RequireIncubationDescriptor(targetId),
+					NativeObservationIngress.RequireIncubationDescriptor(targetId),
 					HostNativeReceiverClassification.IncubationStateMachine,
 					HostNativeCaptureCodecs.EncodeIncubation(parameters),
 					new HostNativeWorldPrefabFacts(

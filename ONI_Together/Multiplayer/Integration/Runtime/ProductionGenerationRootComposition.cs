@@ -163,7 +163,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 ProductionGenerationProviderBlocker blocker =
                     result.Blockers[index];
-                diagnostics[index] = blocker.ProviderId + " requires "
+                diagnostics[index] = blocker.ProviderId + "requires "
                     + blocker.RequiredOwnerType + " (" + blocker.DetailId + ")";
             }
             return "Production generation providers cannot bind atomically: "

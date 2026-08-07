@@ -33,6 +33,8 @@ from scripts.oni_target import (
 
 POLL_INTERVAL = 0.1
 BOTH_ALLOWED = frozenset({"capabilities", "query"})
+STEAM_DEFAULT_BIND_ADDRESS = "127.0.0.1"
+STEAM_DEFAULT_PORT = 7777
 SESSION_JOIN_CONNECT_TIMEOUT = 30.0
 SESSION_JOIN_WORLD_LOAD_TIMEOUT = 120.0
 SESSION_JOIN_SYNC_STALL_TIMEOUT = 45.0
@@ -74,7 +76,6 @@ SESSION_WORLD_LOAD_PHASE_ORDER = {
 }
 SEMANTIC_NAME_PATTERN = re.compile(
     r"^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$")
-TEST_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*$")
 
 
 def positive_float(value: str) -> float:
@@ -108,12 +109,6 @@ def semantic_name(value: str) -> str:
     return value
 
 
-def test_name(value: str) -> str:
-    if TEST_NAME_PATTERN.fullmatch(value) is None:
-        raise argparse.ArgumentTypeError("test name must be identifier-like")
-    return value
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="ONI AgentBridge mailbox v1 client")
     parser.add_argument("--target", choices=("host", "client", "both"), required=True)
@@ -132,9 +127,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_session_command(commands)
     screenshot = commands.add_parser("screenshot")
     screenshot.add_argument("--args", type=json_object, default={})
-    test = commands.add_parser("test")
-    test.add_argument("--name", type=test_name, required=True)
-    test.add_argument("--args", type=json_object, default={})
+    process = commands.add_parser("process")
+    process_actions = process.add_subparsers(
+        dest="process_action", required=True)
+    for name in ("status", "quit", "restart"):
+        process_actions.add_parser(name)
     return parser
 
 
@@ -151,14 +148,13 @@ def _add_session_command(commands) -> None:
     host.add_argument("--transport", choices=("steam", "lan"), required=True)
     host.add_argument("--address")
     host.add_argument("--port", type=int)
+    host.add_argument("--artifact-id")
     join = actions.add_parser("join")
     join.add_argument("--transport", choices=("steam", "lan"), required=True)
     join.add_argument("--address")
     join.add_argument("--port", type=int)
     join.add_argument("--lobby-code")
-    actions.add_parser("leave")
-    actions.add_parser("exit")
-    actions.add_parser("quit")
+    actions.add_parser("terminate")
 
 
 def operation_for(args) -> tuple[str, dict[str, Any]]:
@@ -169,14 +165,17 @@ def operation_for(args) -> tuple[str, dict[str, Any]]:
     if args.command == "action":
         return f"action.{args.name}", args.args
     if args.command == "session":
-        return f"session.{args.session_action}", _session_payload(args)
+        return f"action.session.{args.session_action}", _session_payload(args)
     if args.command == "screenshot":
         return "screenshot", args.args
-    return f"test.{args.name}", args.args
+    if args.command == "process":
+        return f"process.{args.process_action}", {}
+    raise ControlProtocolError(
+        "unsupported_command", f"unsupported CLI command: {args.command}")
 
 
 def _session_payload(args) -> dict[str, Any]:
-    if args.session_action in {"leave", "exit", "quit"}:
+    if args.session_action == "terminate":
         return {}
     if args.transport == "lan":
         if not args.address or args.port is None:
@@ -188,11 +187,17 @@ def _session_payload(args) -> dict[str, Any]:
         if getattr(args, "lobby_code", None):
             raise ControlProtocolError(
                 "invalid_args", "LAN session does not accept --lobby-code")
-        return {
+        payload = {
             "transport": "lan",
-            "address": args.address,
+            "bindAddress": args.address
+            if args.session_action == "host" else args.address,
             "port": args.port,
         }
+        if args.session_action == "join":
+            payload["hostAddress"] = payload.pop("bindAddress")
+        if args.session_action == "host" and args.artifact_id:
+            payload["artifactId"] = args.artifact_id
+        return payload
     if args.address is not None or args.port is not None:
         raise ControlProtocolError(
             "invalid_args", "Steam session does not accept LAN endpoint flags")
@@ -201,7 +206,17 @@ def _session_payload(args) -> dict[str, Any]:
             raise ControlProtocolError(
                 "invalid_args", "Steam join requires --lobby-code")
         return {"transport": "steam", "lobbyCode": args.lobby_code}
-    return {"transport": "steam"}
+    if not args.artifact_id:
+        raise ControlProtocolError(
+            "invalid_args", "Steam host requires --artifact-id")
+    payload = {
+        "transport": "steam",
+        "bindAddress": STEAM_DEFAULT_BIND_ADDRESS,
+        "port": STEAM_DEFAULT_PORT,
+    }
+    if args.artifact_id:
+        payload["artifactId"] = args.artifact_id
+    return payload
 
 
 def resolve_endpoint_specs(args) -> list[tuple[str, str, str]]:
@@ -315,13 +330,18 @@ class MailboxClient:
 
 
 def execute(args, client_factory: Callable = MailboxClient) -> dict[str, Any]:
+    if args.command == "process":
+        return _execute_process(args)
     op, payload = operation_for(args)
     endpoint_specs = resolve_endpoint_specs(args)
     if args.target != "both":
         _, platform, name = endpoint_specs[0]
         client = client_factory(platform, name)
-        if args.command == "action":
-            _require_action_capability(client, args.name, args.timeout)
+        action_descriptor = None
+        if args.command in {"action", "session"}:
+            action_name = op.removeprefix("action.")
+            action_descriptor = _require_action_capability(
+                client, action_name, args.timeout)
         try:
             response = client.call(op, payload, args.timeout)
         except ControlProtocolError as error:
@@ -329,8 +349,9 @@ def execute(args, client_factory: Callable = MailboxClient) -> dict[str, Any]:
                 raise
             response = _unknown_session_outcome_response(
                 op, error.code, error.details.get("id"))
-        if args.command == "action" and response.get("ok") is True:
-            return _verify_action(args, response, client_factory)
+        if (args.command == "action"
+                and response.get("ok") is True):
+            return _complete_action(args, response, action_descriptor, client_factory)
         if args.command == "session":
             if response.get("ok") is not True:
                 error = response.get("error", {})
@@ -338,11 +359,30 @@ def execute(args, client_factory: Callable = MailboxClient) -> dict[str, Any]:
                     return response
                 response = _unknown_session_outcome_response(
                     op, str(error["code"]), response.get("id"))
-            if args.session_action == "quit":
-                return _wait_for_game_quit(args, response, client)
             return _wait_for_session(args, response, client)
         return response
     return _execute_both(endpoint_specs, op, payload, args.timeout, client_factory)
+
+
+def _execute_process(args) -> dict[str, Any]:
+    if args.target == "both":
+        raise ControlProtocolError(
+            "target_not_allowed", "process control requires one target")
+    platform = getattr(args, f"{args.target}_platform")
+    name = getattr(args, args.target)
+    adapter = create_target_adapter(platform, name)
+    if args.process_action == "status":
+        running = adapter.game_running()
+        return {"ok": True, "result": {"running": running}}
+    if args.process_action == "quit":
+        adapter.quit_game(args.timeout)
+        return {"ok": True, "result": {"state": "stopped"}}
+    if args.process_action == "restart":
+        adapter.restart_game(args.timeout)
+        return {"ok": True, "result": {"state": "running"}}
+    raise ControlProtocolError(
+        "unsupported_command",
+        f"unsupported process command: {args.process_action}")
 
 
 def _unknown_session_outcome_response(
@@ -361,7 +401,8 @@ def _unknown_session_outcome_response(
     }
 
 
-def _require_action_capability(client, action: str, timeout: float) -> None:
+def _require_action_capability(
+        client, action: str, timeout: float) -> dict[str, Any]:
     response = client.call("capabilities", {}, timeout)
     if response.get("ok") is not True:
         error = response.get("error", {})
@@ -401,6 +442,21 @@ def _require_action_capability(client, action: str, timeout: float) -> None:
             f"{action}: {reason}",
             details={"action": action, "unavailableReason": reason},
         )
+    return descriptor
+
+
+def _complete_action(
+        args, response: dict[str, Any], descriptor: dict[str, Any],
+        client_factory: Callable) -> dict[str, Any]:
+    result = response.get("result")
+    if not isinstance(result, dict):
+        raise ControlProtocolError(
+            "verification_failed", "action response did not include a result object")
+    submission_kind = descriptor.get("submissionKind")
+    if (submission_kind == "DeterministicPacket"
+            or (submission_kind is None and result.get("packetHash"))):
+        return _verify_action(args, response, client_factory)
+    return response
 
 
 class _SessionJoinLease:
@@ -803,91 +859,38 @@ def _wait_for_session(args, response: dict[str, Any], client) -> dict[str, Any]:
 
 
 def _session_complete(args, state: dict[str, Any]) -> bool:
-    if args.session_action == "leave":
-        return state.get("teardownComplete") is True
-    if args.session_action == "exit":
-        return (
-            state.get("teardownComplete") is True
-            and state.get("scene") == "frontend"
-        )
+    current = state.get("state")
+    if args.session_action == "terminate":
+        return current in {"Terminated", "Idle"}
+    expected = "HostLive" if args.session_action == "host" else "ClientLive"
     expected_role = "host" if args.session_action == "host" else "client"
-    if (state.get("inSession") is not True
-            or state.get("transportConnected") is not True
-            or state.get("scene") != "backend"
-            or state.get("role") != expected_role
-            or state.get("transport") != args.transport):
-        return False
-    expected_state = "Started" if args.session_action == "host" else "InGame"
-    if state.get("state") != expected_state:
-        return False
-    if args.transport == "steam" and args.session_action == "host":
-        if not isinstance(state.get("lobbyCode"), str) or not state["lobbyCode"]:
-            return False
     return (
-        args.session_action != "join"
-        or state.get("readyState") == "ReadyCommitted"
+        current == expected
+        and state.get("inSession") is True
+        and state.get("role") == expected_role
+        and state.get("transport") == args.transport
     )
 
 
 def _session_failed(args, state: dict[str, Any]) -> bool:
-    if args.session_action == "host":
-        return state.get("serverState") == "Error"
-    if args.session_action == "join":
-        return _join_session_failed(state)
-    return False
+    if args.session_action == "terminate":
+        return False
+    return state.get("failed") is True or state.get("state") == "Error" \
+        or state.get("state") == "Terminated" \
+        or bool(state.get("lastError"))
 
 
 def _join_session_failed(state: dict[str, Any]) -> bool:
-    return (
-        state.get("clientState") == "Error"
-        or state.get("canonicalState") == "Failed"
-        or _world_load_value(
-            state, "worldLoadPhase", "phase") == "Failed"
-    )
+    return state.get("failed") is True \
+        or state.get("state") in {"Error", "Terminated"}
 
 
 def _session_failure_message(
         session_action: str, state: dict[str, Any]) -> str:
-    if session_action == "host":
-        diagnostic = state.get("serverTerminalDiagnostic")
-        if isinstance(diagnostic, dict):
-            stage = diagnostic.get("stage")
-            reason = diagnostic.get("reason")
-            if (isinstance(stage, str) and stage
-                    and isinstance(reason, str) and reason):
-                return f"session.host failed at {stage}: {reason}"
-    if session_action == "join":
-        if state.get("canonicalState") == "Failed":
-            reason = state.get("canonicalFailureDetail")
-            if isinstance(reason, str) and reason:
-                return f"session.join canonical join point failed: {reason}"
-            return "session.join canonical join point failed"
-        if _world_load_value(
-                state, "worldLoadPhase", "phase") == "Failed":
-            reason = _world_load_value(
-                state, "worldLoadFailureReason", "failureReason")
-            if isinstance(reason, str) and reason:
-                return f"session.join world load failed: {reason}"
-            return "session.join world load failed"
-    reason = state.get("lastError")
+    reason = state.get("detail") or state.get("lastError")
     if isinstance(reason, str) and reason:
         return f"session.{session_action} failed: {reason}"
     return f"session.{session_action} entered Error state"
-
-
-def _wait_for_game_quit(args, response: dict[str, Any], client) -> dict[str, Any]:
-    deadline = time.monotonic() + args.timeout
-    while time.monotonic() < deadline:
-        if not client.transport.game_running():
-            result = dict(response["result"])
-            result["state"] = "completed"
-            return {**response, "result": result}
-        time.sleep(min(POLL_INTERVAL, max(0, deadline - time.monotonic())))
-    raise ControlProtocolError(
-        "session_timeout",
-        f"session.quit did not stop the game within {args.timeout:g}s",
-        True,
-    )
 
 
 def _verify_action(args, response: dict[str, Any],

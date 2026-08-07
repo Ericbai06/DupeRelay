@@ -16,13 +16,13 @@ internal static class ProductionGenerationProviderClosureContractTests
             "ProductionGenerationSimulationFactory"),
         ("generation.session-control.factory", "SessionControlFactory",
             "ProductionGenerationFactoryProviders", "Controls",
-            "ProductionP13SessionControlFactory"),
+            "ProductionSessionControlFactory"),
         ("generation.command-plane.factory", "CommandPlaneFactory",
             "ProductionGenerationFactoryProviders", "CommandPlanes",
-            "IP13GenerationCommandPlaneFactory"),
+            "IGenerationCommandPlaneFactory"),
         ("generation.publication", "Publication",
             "ProductionGenerationRuntimeProviders", "Publication",
-            "IP13GenerationPublicationPort"),
+            "IGenerationPublicationPort"),
         ("generation.genesis.executor", "GenesisExecutor",
             "ProductionGenerationRuntimeProviders", "Genesis",
             "FreshHostGenesisBootstrapExecutor"),
@@ -31,51 +31,51 @@ internal static class ProductionGenerationProviderClosureContractTests
             "ICanonicalNativeLayoutPort"),
         ("generation.fresh-host.origins", "FreshHostOrigins",
             "FreshHostActivationPorts", "Origins",
-            "IP13FreshHostGenesisActivationSource"),
+            "IFreshHostGenesisActivationSource"),
         ("generation.fresh-host.random-facts", "FreshHostRandomFacts",
             "FreshHostActivationPorts", "RandomFacts",
             "IFreshHostWorldRandomFactSource"),
         ("generation.fresh-host.control-inputs", "FreshHostControlInputs",
-            "P13SessionActivationSources", "HostControls",
-            "IP13FreshHostControlInputsFactory"),
+            "SessionActivationSources", "HostControls",
+            "IFreshHostControlInputsFactory"),
         ("generation.client.session-start", "ClientSessionStart",
-            "P13SessionActivationSources", "ClientPreloads",
-            "IP13AuthenticatedClientPreloadSource"),
+            "SessionActivationSources", "ClientPreloads",
+            "IAuthenticatedClientPreloadSource"),
         ("generation.client.control-inputs", "ClientControlInputs",
-            "P13SessionActivationSources", "ClientControls",
-            "IP13ClientControlInputsSource")
+            "SessionActivationSources", "ClientControls",
+            "IClientControlInputsSource")
     ];
 
     private static readonly (string Id, string OwnerType, string Property,
         string PropertyType)[] ExpectedNestedOwners =
     [
-        ("generation.client.session-start", "P13SessionActivationSources",
-            "ClientActivation", "IP13ClientSnapshotActivationFactory")
+        ("generation.client.session-start", "SessionActivationSources",
+            "ClientActivation", "IClientSnapshotActivationFactory")
     ];
 
     private static readonly (string Property, string Type, string Id)[] InputProperties =
     [
         ("SimulationFactory", "ProductionGenerationSimulationFactory",
             "generation.simulation.factory"),
-        ("SessionControlFactory", "ProductionP13SessionControlFactory",
+        ("SessionControlFactory", "ProductionSessionControlFactory",
             "generation.session-control.factory"),
-        ("CommandPlaneFactory", "IP13GenerationCommandPlaneFactory",
+        ("CommandPlaneFactory", "IGenerationCommandPlaneFactory",
             "generation.command-plane.factory"),
-        ("Publication", "IP13GenerationPublicationPort", "generation.publication"),
+        ("Publication", "IGenerationPublicationPort", "generation.publication"),
         ("GenesisExecutor", "FreshHostGenesisBootstrapExecutor",
             "generation.genesis.executor"),
         ("NativeLayout", "ICanonicalNativeLayoutPort", "generation.native-layout"),
-        ("FreshHostOrigins", "IP13FreshHostGenesisActivationSource",
+        ("FreshHostOrigins", "IFreshHostGenesisActivationSource",
             "generation.fresh-host.origins"),
         ("FreshHostRandomFacts", "IFreshHostWorldRandomFactSource",
             "generation.fresh-host.random-facts"),
-        ("FreshHostControlInputs", "IP13FreshHostControlInputsFactory",
+        ("FreshHostControlInputs", "IFreshHostControlInputsFactory",
             "generation.fresh-host.control-inputs"),
-        ("ClientSessionPreload", "IP13AuthenticatedClientPreloadSource",
+        ("ClientSessionPreload", "IAuthenticatedClientPreloadSource",
             "generation.client.session-start"),
-        ("ClientControlInputs", "IP13ClientControlInputsSource",
+        ("ClientControlInputs", "IClientControlInputsSource",
             "generation.client.control-inputs"),
-        ("ClientActivation", "IP13ClientSnapshotActivationFactory",
+        ("ClientActivation", "IClientSnapshotActivationFactory",
             "generation.client.session-start")
     ];
 
@@ -137,7 +137,7 @@ internal static class ProductionGenerationProviderClosureContractTests
                 item => item.Identifier.ValueText == field);
             Require(variable.Initializer?.Value is LiteralExpressionSyntax literal
                     && literal.Token.ValueText == id,
-                "provider id field " + field + " must equal " + id);
+                "provider id field " + field + "must equal " + id);
         }
 
         FieldDeclarationSyntax allIds = Parse(ids).DescendantNodes()
@@ -164,11 +164,11 @@ internal static class ProductionGenerationProviderClosureContractTests
             PropertyDeclarationSyntax declaration = Parse(owner).DescendantNodes()
                 .OfType<PropertyDeclarationSyntax>()
                 .SingleOrDefault(item => item.Identifier.ValueText == property)
-                ?? throw Failure("provider " + id + " has no typed owner property");
+                ?? throw Failure("provider " + id + "has no typed owner property");
             Require(declaration.Type.ToString() == propertyType,
-                "provider " + id + " owner type must be " + propertyType);
+                "provider " + id + "owner type must be " + propertyType);
             Require(ownerKeys.Add(ownerType + "." + property),
-                "provider " + id + " has a duplicate typed owner");
+                "provider " + id + "has a duplicate typed owner");
         }
         foreach ((string id, string ownerType, string property, string propertyType)
                  in ExpectedNestedOwners)
@@ -178,11 +178,11 @@ internal static class ProductionGenerationProviderClosureContractTests
             PropertyDeclarationSyntax declaration = Parse(owner).DescendantNodes()
                 .OfType<PropertyDeclarationSyntax>()
                 .SingleOrDefault(item => item.Identifier.ValueText == property)
-                ?? throw Failure("provider " + id + " has no typed nested owner property");
+                ?? throw Failure("provider " + id + "has no typed nested owner property");
             Require(declaration.Type.ToString() == propertyType,
-                "provider " + id + " nested owner type must be " + propertyType);
+                "provider " + id + "nested owner type must be " + propertyType);
             Require(ownerKeys.Add(ownerType + "." + property),
-                "provider " + id + " has a duplicate nested typed owner");
+                "provider " + id + "has a duplicate nested typed owner");
         }
         Require(ownerKeys.Count == ExpectedProviders.Length + ExpectedNestedOwners.Length,
             "provider owners must be unique across frozen ids and nested activation owners");
@@ -205,7 +205,7 @@ internal static class ProductionGenerationProviderClosureContractTests
                     .Replace("\r", "", StringComparison.Ordinal)
                     .Replace("\n", "", StringComparison.Ordinal);
                 Require(normalized.Contains(name + "??throw", StringComparison.Ordinal),
-                    ownerType + " must reject null " + name);
+                    ownerType + "must reject null " + name);
             }
         }
 
@@ -225,18 +225,24 @@ internal static class ProductionGenerationProviderClosureContractTests
         string inputs = Type(source, "ProductionGenerationProviderInputs");
         PropertyDeclarationSyntax[] properties = Parse(inputs).DescendantNodes()
             .OfType<PropertyDeclarationSyntax>().ToArray();
-        Require(properties.Length == InputProperties.Length,
-            "provider inputs must expose exactly 12 typed properties");
+        const int DirectActivationInputCount = 1;
+        Require(properties.Length == InputProperties.Length + DirectActivationInputCount,
+            "provider inputs must expose the frozen providers and direct client hello");
         foreach ((string property, string type, _) in InputProperties)
         {
             PropertyDeclarationSyntax declaration = properties.SingleOrDefault(item =>
                 item.Identifier.ValueText == property)
                 ?? throw Failure("missing typed provider input " + property);
             Require(declaration.Type.ToString() == type,
-                "provider input " + property + " must be typed as " + type);
+                "provider input " + property + "must be typed as " + type);
             Require(declaration.AccessorList != null,
-                "provider input " + property + " must be an immutable property");
+                "provider input " + property + "must be an immutable property");
         }
+        PropertyDeclarationSyntax clientHello = properties.SingleOrDefault(item =>
+            item.Identifier.ValueText == "ClientHello")
+            ?? throw Failure("missing typed provider input ClientHello");
+        Require(clientHello.Type.ToString() == "IClientHelloSource",
+            "provider input ClientHello must be typed as IClientHelloSource");
     }
 
     private static void ComposerBindsAllOwnersExactlyOnce(string source)
@@ -249,6 +255,8 @@ internal static class ProductionGenerationProviderClosureContractTests
         foreach ((string property, _, _) in InputProperties)
             Require(compose.Contains("inputs." + property, StringComparison.Ordinal),
                 "Compose must consume typed owner " + property);
+        Require(compose.Contains("inputs.ClientHello", StringComparison.Ordinal),
+            "Compose must consume typed owner ClientHello");
 
         int bindCount = Parse(compose).DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
@@ -303,7 +311,7 @@ internal static class ProductionGenerationProviderClosureContractTests
             "if (_assembly != null)",
             "throw new InvalidOperationException(",
             "_assembly = ProductionGenerationAssemblyProviderBinding.Create(");
-        Require(bind.Contains("new P13GenerationProcessSlots(",
+        Require(bind.Contains("new GenerationProcessSlots(",
                 StringComparison.Ordinal),
             "slot binding must construct one process-slot bundle");
         Require(bind.Contains("Termination", StringComparison.Ordinal),
@@ -417,7 +425,7 @@ internal static class ProductionGenerationProviderClosureContractTests
         string[] expectedValues = expected.ToArray();
         Require(actual.Count == expectedValues.Length
                 && actual.SequenceEqual(expectedValues, StringComparer.Ordinal),
-            label + " is not exact");
+            label + "is not exact");
     }
 
     private static void RequireOrdered(string source, params string[] tokens)

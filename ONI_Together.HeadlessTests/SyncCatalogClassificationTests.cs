@@ -79,7 +79,100 @@ internal static class SyncCatalogClassificationTests
             error.Code.Contains("classification", StringComparison.OrdinalIgnoreCase));
         True(separated || rejected,
             "incompatible path statuses were silently merged across variants");
+
+        LocalPresentationCallbacksAreNotSyncEventSubscriptions();
     }
+
+    private static void LocalPresentationCallbacksAreNotSyncEventSubscriptions()
+    {
+        SyncCatalogScan catalog = SyncSurfaceScanner.ScanCatalogSources(
+            new Dictionary<string, string>
+            {
+                ["Shared/KButton.cs"] = KButtonFixture,
+                ["Multiplayer/Integration/Presentation/Lib/Fui/FButton.cs"] =
+                    FButtonFixture,
+                ["Multiplayer/Integration/Presentation/MultiplayerEntryScreen.cs"] =
+                    PresentationCallbackFixture,
+                ["Multiplayer/Integration/Transport/Native/Lan/RiptideNativeTransportLifecycle.cs"] =
+                    RiptideSubscriptionFixture
+            }, new[] { DebugMac });
+        SyncEntry[] subscriptions = catalog.Entries
+            .Where(entry => entry.Kind == SyncEntryKind.EventSubscribe).ToArray();
+
+        True(subscriptions.Any(entry => entry.FullyQualifiedSymbol.Contains(
+                "Multiplayer.Integration.Transport.Native.Lan.RiptideNativeTransportLifecycle",
+                StringComparison.Ordinal)),
+            "Riptide native transport event subscription was not catalogued");
+        True(!subscriptions.Any(entry => EntryText(entry).Contains(
+                "Multiplayer.Integration.Presentation.Lib.Fui.FButton.OnClick",
+                StringComparison.Ordinal)),
+            "local FButton.OnClick callback was catalogued as EventSubscribe");
+        True(!subscriptions.Any(entry => EntryText(entry).Contains(
+                "KButton.onClick", StringComparison.Ordinal)),
+            "local KButton.onClick callback was catalogued as EventSubscribe");
+        True(!subscriptions.Any(entry => EntryText(entry).Contains(
+                "KButton.onPointerEnter", StringComparison.Ordinal)),
+            "local KButton.onPointerEnter callback was catalogued as EventSubscribe");
+    }
+
+    private const string KButtonFixture = """
+        public sealed class KButton
+        {
+            public event System.Action onClick = delegate { };
+            public event System.Action onPointerEnter = delegate { };
+        }
+        """;
+
+    private const string FButtonFixture = """
+        namespace ONI_Together.Multiplayer.Integration.Presentation.Lib.Fui
+        {
+            public sealed class FButton
+            {
+                public event System.Action OnClick = delegate { };
+            }
+        }
+        """;
+
+    private const string PresentationCallbackFixture = """
+        using ONI_Together.Multiplayer.Integration.Presentation.Lib.Fui;
+        namespace ONI_Together.Multiplayer.Integration.Presentation
+        {
+            public sealed class MultiplayerEntryScreen
+            {
+                public void Bind(FButton button) => button.OnClick += OnClick;
+                public static void OpenFromMainMenu() { }
+                private void OnClick() { }
+            }
+            public static class MainMenuEntryPoint
+            {
+                public static void BindMultiplayerButton(KButton button)
+                {
+                    button.onPointerEnter += MarkMultiplayerButtonEntered;
+                    button.onClick += MultiplayerEntryScreen.OpenFromMainMenu;
+                }
+                private static void MarkMultiplayerButtonEntered() { }
+            }
+        }
+        """;
+
+    private const string RiptideSubscriptionFixture = """
+        namespace Riptide
+        {
+            public sealed class Server
+            {
+                public event System.Action MessageReceived = delegate { };
+            }
+        }
+        namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
+        {
+            public sealed class RiptideNativeTransportLifecycle
+            {
+                public void Bind(Riptide.Server server) =>
+                    server.MessageReceived += OnHostMessageReceived;
+                private void OnHostMessageReceived() { }
+            }
+        }
+        """;
 
     public static void RegisteredDisabledPropagatesToPacketSend()
     {
@@ -161,13 +254,21 @@ internal static class SyncCatalogClassificationTests
 
         True(catalog.Entries.All(entry => entry.Status == SyncEntryStatus.Active),
             "actual catalog contains a non-active production entry");
-        Equal(9, catalog.Entries.Count(entry =>
+        Equal(8, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch));
         Equal(1, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.EventPublish));
         True(catalog.Entries.All(entry =>
-                entry.Kind is SyncEntryKind.HarmonyPatch or SyncEntryKind.EventPublish),
+                entry.Kind is SyncEntryKind.HarmonyPatch
+                    or SyncEntryKind.EventPublish
+                    or SyncEntryKind.EventSubscribe),
             "actual catalog contains an entry outside the current production boundary");
+        True(catalog.Entries
+                .Where(entry => entry.Kind == SyncEntryKind.EventSubscribe)
+                .All(entry => entry.FullyQualifiedSymbol.Contains(
+                    "Multiplayer.Integration.Transport.Native.Lan.RiptideNativeTransportLifecycle",
+                    StringComparison.Ordinal)),
+            "actual catalog contains an unexpected active event subscription");
     }
 
     private const string DisabledFixture = """

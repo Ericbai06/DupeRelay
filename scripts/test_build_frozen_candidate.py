@@ -960,7 +960,7 @@ class BuildFrozenCandidateTests(unittest.TestCase):
         cases.append(("numeric-success", numeric_success))
 
         for field in (
-            "missingP13ManifestTypes",
+            "missingManifestTypes",
             "legacyPacketTypes",
             "nonEmbeddedResources",
             "forbiddenReleaseTypes",
@@ -972,8 +972,8 @@ class BuildFrozenCandidateTests(unittest.TestCase):
             cases.append((f"nonempty-{field}", violation))
 
         mismatched_manifest = BuildFrozenCandidateTests._json_clone(valid)
-        mismatched_manifest["p13ManifestTypes"] = []
-        cases.append(("mismatched-p13-manifest", mismatched_manifest))
+        mismatched_manifest["matchedManifestTypes"] = []
+        cases.append(("mismatched-manifest", mismatched_manifest))
 
         bad_marker_hash = BuildFrozenCandidateTests._json_clone(valid)
         bad_marker_hash["forbiddenMarkerSetSha256"] = "wrong"

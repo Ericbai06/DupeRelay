@@ -157,9 +157,9 @@ namespace ONI_Together.DebugTools
 			{
 				object member = property.GetValue(value, null);
 				if (property.PropertyType == typeof(string) && string.IsNullOrEmpty(member as string))
-					errors.Add(path + "." + property.Name + " is required");
+					errors.Add(path + "." + property.Name + "is required");
 				else if (!property.PropertyType.IsValueType && member == null)
-					errors.Add(path + "." + property.Name + " is required");
+					errors.Add(path + "." + property.Name + "is required");
 			}
 		}
 
@@ -192,14 +192,14 @@ namespace ONI_Together.DebugTools
 
 		private static void Require(string value, string name, List<string> errors)
 		{
-			if (string.IsNullOrEmpty(value)) errors.Add(name + " is required");
+			if (string.IsNullOrEmpty(value)) errors.Add(name + "is required");
 		}
 
 		private static void RequireHash(string value, string name, List<string> errors)
 		{
 			if (value == null || value.Length != 71 || !value.StartsWith("sha256:", StringComparison.Ordinal)
 			    || value.Substring(7).Any(character => !((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'))))
-				errors.Add(name + " must be a lowercase sha256 value");
+				errors.Add(name + "must be a lowercase sha256 value");
 		}
 
 		private static string Hash(string text)

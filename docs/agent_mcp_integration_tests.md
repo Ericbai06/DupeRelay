@@ -158,7 +158,7 @@ conda run -n base python scripts/oni_integration.py traffic-health .codex_tmp/tr
 - 已部署并经 Mac mini 游戏内测试的 Debug DLL SHA-256：`c9af66a2fda9a22e62065fd413a80d5d3fcfa0860c89f8ad1479052447eba32a`；本机与 Mac mini 文件 hash 一致。
 - 使用本机 ONI `Managed` 路径和 `DOTNET_ROLL_FORWARD=Major` 构建成功，4 warnings、0 errors。仓库原始 `dotnet build ONI_Together/ONI_Together.csproj -c Debug` 会命中 Windows 游戏路径和缺失 .NET 6 publicizer，不能作为 macOS 构建命令。
 - 当前 ILRepack 输出不是字节级可复现构建：同一源码连续构建得到不同 SHA-256。重新构建后的 DLL 必须作为新工件重新部署并重跑游戏内验收，不能沿用 `c9af...` 的实机证据。
-- Mac mini 重启后在真实 U59 游戏进程中运行更新 DLL：`total=556, passed=530, failed=0, notRun=26`。日志证据为 `.codex_tmp/evidence/20260721-v10-macmini-ingame-unit-tests.log`。
+- Mac mini 重启后在真实 Native 游戏进程中运行更新 DLL：`total=556, passed=530, failed=0, notRun=26`。日志证据为 `.codex_tmp/evidence/20260721-v10-macmini-ingame-unit-tests.log`。
 - Python runner：33 tests 全部通过；五个 Python 文件通过 `py_compile`。
 - MacBook 本机 Steam client 无法连接 CM：`PingWebSocketCM ... timeout/neterror`、`ConnectFailed`、`Logged Off`，ONI 随后记录 `Can't init Steam distribution platform` 并退出。Mac mini 同时保持 `ConnectionCompleted ... WebSocket` 和 `Logged On`。本机普通 HTTPS 可用不能证明 Steam CM 正常。
 - 因主机进程无法启动，本轮没有执行 v10 的 `remote-dig`、building、checkpoint、hard-sync、fresh-generation reconnect、630 秒 soak 和流量对比。当前 DLL 不能标记为发布验收通过。
@@ -169,7 +169,7 @@ conda run -n base python scripts/oni_integration.py traffic-health .codex_tmp/tr
 - 各业务域已在真实 host-submit/client-apply seam 记录结构化证据；revision 探针调用各域现有 guard，不用模拟日志替代生产路径。
 - 首次真实 host/join 暴露 spawn 证据递归：`SpawnPrefabPacket.Serialize` 内捕获全局状态会重新分配 identity 并再次序列化 spawn 包。实现已改为只由 packet wire fields 生成 canonical state，避免任何世界读取或发送；对应游戏内测试已加入。
 - 当前部署 Debug DLL SHA-256：`0de7fdbb6369ddc4b92bba3cd02fbf6907383ecb37cb0fe8467efbcb8dc3fad1`，本机和 Mac mini 文件一致。
-- Mac mini U59 游戏内测试连续两次通过：`total=665, passed=641, failed=0, notRun=24`。Python runner 39 tests 全部通过；相关脚本通过 `py_compile`；Debug build 为 4 warnings、0 errors。
+- Mac mini Native 游戏内测试连续两次通过：`total=665, passed=641, failed=0, notRun=24`。Python runner 39 tests 全部通过；相关脚本通过 `py_compile`；Debug build 为 4 warnings、0 errors。
 - 全量双机业务验收仍未完成。本机 Steam 重启后仍以 `steamid=0` 运行，ONI 记录 `Can't init Steam distribution platform` 后退出；Mac mini 已登录并可稳定运行。必须先人工恢复本机 Steam 登录，再重跑 22 场景、reconnect 和 630 秒 soak，不能把上述实现/单测结果写成联机验收通过。
 
 脚本自身测试：

@@ -1,5 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.World.SideScreen
@@ -21,7 +21,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
+			return !NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -35,7 +35,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
+			return !NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -51,7 +51,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
+			return !NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 }

@@ -15,15 +15,15 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
             ("fresh allocator successors are monotonic", FreshAllocatorSuccessorsAreMonotonic),
             ("bootstrap reservations own exact incarnations", BootstrapReservationsOwnExactIncarnations),
             ("shared random owner resets on rollback and dispose", SharedRandomOwnerResetsOnRollbackAndDispose),
-            ("installed Steam U59 ABI resolves exactly", InstalledSteamU59AbiResolvesExactly),
+            ("installed Steam Native ABI resolves exactly", InstalledSteamNativeAbiResolvesExactly),
             ("production root boot constructs offline", ProductionRootBootConstructsOffline),
             ("production root boot rejects a second assembly bind",
                 ProductionRootBootRejectsSecondAssemblyBind),
             ("absent provider still terminates boot with a typed blocker",
                 AbsentProviderStillTerminatesBootWithTypedBlocker),
-            ("every U59 target can carry a Harmony patch",
-                EveryU59TargetCanCarryAHarmonyPatch),
-            ("non-void U59 ingress owns unique return adapters", NonVoidU59IngressOwnsUniqueReturnAdapters),
+            ("every Native target can carry a Harmony patch",
+                EveryNativeTargetCanCarryAHarmonyPatch),
+            ("non-void Native ingress owns unique return adapters", NonVoidNativeIngressOwnsUniqueReturnAdapters),
             ("schedule shift prefix carries ref bool result", ScheduleShiftPrefixCarriesRefBoolResult)
         ];
 
@@ -135,7 +135,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
     {
         try { action(); }
         catch (TException) { return; }
-        throw new InvalidOperationException(label + " did not fail closed");
+        throw new InvalidOperationException(label + "did not fail closed");
     }
 
     private static void Require(bool condition, string message)

@@ -29,7 +29,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
                 || prefixCommitment.FrameOrdinal != markerOrdinal
                 || prefixCommitment.LastPublishedCommandSequence != cutSequence)
                 throw new ArgumentException(
-                    "Prefix commitment must identify the exact P13 cut marker.",
+                    "Prefix commitment must identify the exact  cut marker.",
                     nameof(prefixCommitment));
             CanonicalGeneration = canonicalGeneration;
             CutTick = cutTick;
@@ -263,7 +263,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
                 || !manifest.SemanticSealsDigest.Equals(deterministicState.SemanticSeals.Digest)
                 || !manifest.PendingCommandsDigest.Equals(deterministicState.PendingCommands.Digest))
                 throw new ArgumentException(
-                    "Snapshot bytes do not match their P13 manifest digests.");
+                    "Snapshot bytes do not match their  manifest digests.");
             NativeSaveArtifact = new ImmutablePayload(nativeSaveArtifact.ToArray());
         }
 

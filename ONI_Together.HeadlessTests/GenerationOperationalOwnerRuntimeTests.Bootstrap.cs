@@ -18,18 +18,18 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
     private static void BootstrapReservationsOwnExactIncarnations()
     {
         ProductionGraph graph = Graph.Value;
-        IP13AuthenticatedClientPreloadSource owner = graph.Bootstraps;
+        IAuthenticatedClientPreloadSource owner = graph.Bootstraps;
         var generation = new CanonicalEpochGeneration(31);
-        P13AuthenticatedControlBootstrap first = owner.PrepareBootstrap();
+        AuthenticatedControlBootstrap first = owner.PrepareBootstrap();
         PrepareBootstrapGeneration(graph, first, generation);
 
-        using (IP13BootstrapActivationReservation cancelled = owner.PrepareActive(
+        using (IBootstrapActivationReservation cancelled = owner.PrepareActive(
                    first, generation, MultiplayerRuntimeRole.Client))
         {
             Require(!owner.HasActiveSession,
                 "an uncommitted bootstrap reservation became active");
         }
-        using IP13BootstrapActivationReservation committed = owner.PrepareActive(
+        using IBootstrapActivationReservation committed = owner.PrepareActive(
             first, generation, MultiplayerRuntimeRole.Client);
         committed.CommitActive();
         Require(owner.HasActiveSession
@@ -44,7 +44,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         Require(!owner.HasActiveSession && !owner.ActiveRole.HasValue,
             "exact active release did not clear bootstrap ownership");
 
-        P13AuthenticatedControlBootstrap successor = owner.PrepareBootstrap();
+        AuthenticatedControlBootstrap successor = owner.PrepareBootstrap();
         Require(!ReferenceEquals(first, successor)
                 && !first.Incarnation.Equals(successor.Incarnation),
             "released bootstrap did not create a new incarnation");
@@ -56,10 +56,10 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
 
     private static void PrepareBootstrapGeneration(
         ProductionGraph graph,
-        P13AuthenticatedControlBootstrap bootstrap,
+        AuthenticatedControlBootstrap bootstrap,
         CanonicalEpochGeneration generation)
     {
-        var inputs = new P13CanonicalGenerationInputs(
+        var inputs = new CanonicalGenerationInputs(
             generation, graph.GenerationDependencies);
         Invoke(graph.SessionControlFactory,
             "PrepareGeneration", inputs, graph.NativePlans, bootstrap);
@@ -170,11 +170,11 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         object inputs = Read(graph, "Inputs")!;
         object clientControls = Read(inputs, "ClientControlInputs")!;
         return new ProductionGraph(
-            (IP13AuthenticatedClientPreloadSource)Read(
+            (IAuthenticatedClientPreloadSource)Read(
                 inputs, "ClientSessionPreload")!,
-            (ProductionP13SessionControlFactory)Read(
+            (ProductionSessionControlFactory)Read(
                 inputs, "SessionControlFactory")!,
-            (P13GenerationDependencies)Read(clientControls, "_dependencies")!,
+            (GenerationDependencies)Read(clientControls, "_dependencies")!,
             (ProductionGenerationSimulationFactory)Read(
                 inputs, "SimulationFactory")!,
             (SessionRandomStateSlot)Read(owners, "Random")!,
@@ -211,19 +211,19 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
     }
 
     private static bool IsFrameworkAssembly(string? name) =>
-        name is "mscorlib" or "netstandard" ||
+        name is "mscorlib"or "netstandard" ||
         name?.StartsWith("System", StringComparison.Ordinal) == true ||
         name?.StartsWith("Microsoft", StringComparison.Ordinal) == true;
 
     private sealed record ProductionGraph(
-        IP13AuthenticatedClientPreloadSource Bootstraps,
-        ProductionP13SessionControlFactory SessionControlFactory,
-        P13GenerationDependencies GenerationDependencies,
+        IAuthenticatedClientPreloadSource Bootstraps,
+        ProductionSessionControlFactory SessionControlFactory,
+        GenerationDependencies GenerationDependencies,
         ProductionGenerationSimulationFactory SimulationFactory,
         SessionRandomStateSlot Random,
-        IP13GenerationNativeStepPlanPort NativePlans);
+        IGenerationNativeStepPlanPort NativePlans);
 
-    private sealed class NativePlanPort : IP13GenerationNativeStepPlanPort
+    private sealed class NativePlanPort : IGenerationNativeStepPlanPort
     {
         public void Arm(CanonicalEpochGeneration generation, CanonicalNativeStepPlan plan)
         {

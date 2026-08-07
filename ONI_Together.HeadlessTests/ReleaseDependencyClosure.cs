@@ -202,7 +202,7 @@ internal static class ReleaseDependencyClosure
     {
         string normalized = value.Replace('\\', '/');
         if (Path.IsPathRooted(value) || normalized.Split('/').Any(part =>
-                part.Length == 0 || part is "." or ".."))
+                part.Length == 0 || part is "."or ".."))
             throw new InvalidDataException(
                 $"managed assembly path is not relative: {value}");
         return normalized;

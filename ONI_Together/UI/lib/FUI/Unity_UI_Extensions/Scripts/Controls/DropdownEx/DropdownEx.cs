@@ -271,12 +271,12 @@ namespace UI.lib.UI.FUI.Unity_UI_Extensions.Scripts.Controls.DropdownEx
 		///         //Clear the old options of the Dropdown menu
 		///         m_Dropdown.ClearOptions();
 		///
-		///         //Create a new option for the Dropdown menu which reads "Option 1" and add to messages List
+		///         //Create a new option for the Dropdown menu which reads "Option 1"and add to messages List
 		///         m_NewData = new Dropdown.OptionData();
 		///         m_NewData.text = "Option 1";
 		///         m_Messages.Add(m_NewData);
 		///
-		///         //Create a new option for the Dropdown menu which reads "Option 2" and add to messages List
+		///         //Create a new option for the Dropdown menu which reads "Option 2"and add to messages List
 		///         m_NewData2 = new Dropdown.OptionData();
 		///         m_NewData2.text = "Option 2";
 		///         m_Messages.Add(m_NewData2);
@@ -297,7 +297,7 @@ namespace UI.lib.UI.FUI.Unity_UI_Extensions.Scripts.Controls.DropdownEx
 		///         //TextField for user to type new entry to add to Dropdown
 		///         m_MyString = GUI.TextField(new Rect(0, 40, 100, 40), m_MyString);
 		///
-		///         //Press the "Add" Button to add a new entry to the Dropdown
+		///         //Press the "Add"Button to add a new entry to the Dropdown
 		///         if (GUI.Button(new Rect(0, 0, 100, 40), "Add"))
 		///         {
 		///             //Make the index the last number of entries
@@ -314,7 +314,7 @@ namespace UI.lib.UI.FUI.Unity_UI_Extensions.Scripts.Controls.DropdownEx
 		///             m_Dropdown.options.Insert(m_Index, temp);
 		///         }
 		///
-		///         //Press the "Remove" button to delete the selected option
+		///         //Press the "Remove"button to delete the selected option
 		///         if (GUI.Button(new Rect(110, 0, 100, 40), "Remove"))
 		///         {
 		///             //Remove the current selected item from the Dropdown from the messages List

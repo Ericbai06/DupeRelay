@@ -1,8 +1,13 @@
 #if DEBUG
+using System;
+using System.Globalization;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using ONI_Together.DebugTools.AgentControl;
 using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.DebugTools
 {
@@ -10,7 +15,7 @@ namespace ONI_Together.DebugTools
 	{
 		internal static readonly IReadOnlyList<string> Names = new[]
 		{
-			"integration_status", "session", "replay",
+			"integration_status", "save_artifacts", "session", "replay",
 		};
 
 		internal static AgentControlResponse Execute(
@@ -23,6 +28,7 @@ namespace ONI_Together.DebugTools
 					$"{name} does not accept parameters.");
 			return name switch
 			{
+				"save_artifacts" => SaveArtifacts(request),
 				"session" => Session(request),
 				"replay" => Replay(request),
 				_ => Fail(request, "unsupported_op", $"Unknown query '{name}'."),
@@ -31,21 +37,85 @@ namespace ONI_Together.DebugTools
 
 		private static AgentControlResponse Session(AgentControlRequest request)
 		{
-			if (!DebugRuntimeDependencies.TryGetQueryPort(out IReadOnlyQueryPort queryPort))
+			if (!MultiplayerRuntimeBootstrap.TryReadSessionActivation(
+					out ISessionActivationPort activation)
+				|| !MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+					out RuntimeSessionStatus runtime)
+				|| runtime == null)
 				return Unavailable(request);
-			SessionStatus status = queryPort.GetSessionStatus();
+			SessionActivationStatus status = activation.Read();
+			AgentSessionOperationState.Read(
+				out bool pending, out string pendingDetail, out string error);
+			string detail = string.IsNullOrWhiteSpace(error)
+				? status.Detail
+				: error;
 			return AgentControlResponse.Ok(request.Id, request.Operation, new JObject
 			{
-				["availability"] = status.Availability.ToString(),
-				["canonicalGeneration"] = status.CanonicalGeneration.HasValue
-					? new JValue(status.CanonicalGeneration.Value.Value)
-					: JValue.CreateNull(),
-				["connectionGeneration"] = status.ConnectionGeneration.HasValue
-					? new JValue(status.ConnectionGeneration.Value.Value)
-					: JValue.CreateNull(),
-				["detail"] = status.Detail,
+				["availability"] = "Available",
+				["activationState"] = status.State.ToString(),
+				["state"] = status.State.ToString(),
+				["inSession"] = runtime.IsRoleBound,
+				["role"] = RoleName(runtime),
+				["transport"] = TransportName(status.Transport),
+				["worldLoadPhase"] = runtime.WorldLoad.Phase.ToString(),
+				["canonicalGeneration"] = NumberOrNull(
+					runtime.WorldLoad.CanonicalGeneration),
+				["clientCanonicalGeneration"] = NumberOrNull(
+					runtime.ClientCanonicalGeneration),
+				["connectionGeneration"] = NumberOrNull(
+					runtime.ClientConnectionGeneration),
+				["clientEpochState"] = runtime.ClientEpoch?.ToString(),
+				["clientTerminal"] = runtime.IsClientTerminal,
+				["isLive"] = runtime.IsLive,
+				["pending"] = pending,
+				["pendingDetail"] = pendingDetail,
+				["failed"] = !string.IsNullOrWhiteSpace(error),
+				["lastError"] = string.IsNullOrWhiteSpace(error)
+					? JValue.CreateNull()
+					: new JValue(error),
+				["teardownComplete"] = status.State is
+					SessionState.Idle or SessionState.Terminated,
+				["detail"] = detail,
 			});
 		}
+
+		private static AgentControlResponse SaveArtifacts(
+			AgentControlRequest request)
+		{
+			if (!MultiplayerRuntimeBootstrap.TryReadSaveArtifactCatalog(
+					out ISaveArtifactCatalogPort catalog)
+				|| catalog == null)
+				return Unavailable(request);
+			var artifacts = new JArray();
+			foreach (SaveArtifactSummary artifact in catalog.ListHostableArtifacts())
+				artifacts.Add(new JObject
+				{
+					["artifactId"] = artifact.ArtifactId,
+					["displayName"] = artifact.DisplayName,
+					["cycle"] = artifact.Cycle,
+					["lastWriteTimeUtc"] = artifact.LastWriteTimeUtc
+						.ToUniversalTime()
+						.ToString("O", CultureInfo.InvariantCulture),
+					["dlcMarker"] = artifact.DlcMarker,
+				});
+			return AgentControlResponse.Ok(request.Id, request.Operation, new JObject
+			{
+				["artifacts"] = artifacts,
+			});
+		}
+
+		private static string RoleName(RuntimeSessionStatus runtime)
+			=> runtime.Role.HasValue
+				? runtime.Role.Value.ToString().ToLowerInvariant()
+				: null;
+
+		private static string TransportName(SessionTransportKind? transport)
+			=> transport.HasValue
+				? transport.Value.ToString().ToLowerInvariant()
+				: null;
+
+		private static JToken NumberOrNull(long? value)
+			=> value.HasValue ? new JValue(value.Value) : JValue.CreateNull();
 
 		private static AgentControlResponse Replay(AgentControlRequest request)
 		{
@@ -71,7 +141,7 @@ namespace ONI_Together.DebugTools
 			=> Fail(
 				request,
 				"runtime_unavailable",
-				"Typed P13 debug query ingress is unavailable.");
+				"Typed  debug query ingress is unavailable.");
 
 		private static AgentControlResponse Fail(
 			AgentControlRequest request, string code, string message)

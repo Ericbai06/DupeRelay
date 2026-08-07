@@ -26,9 +26,9 @@ internal static class WorldEntityExecutionLifecycleContractTests
         RequireOrdered(Method(Type(source, "GenericPrefabMaterializer"), "Materialize"), "_mutationGate.Require(§return _creation.Execute(§descriptor.Identity§observation => _nativeAdapter.Instantiate(§descriptor, observation));");
         RequireOrdered(Method(Type(source, "ElementResourceMaterializer"), "Materialize"), "_mutationGate.Require(§return _creation.Execute(§descriptor.Identity§observation => _nativeAdapter.Spawn(§descriptor, observation));");
 
-        source = Source("Multiplayer/GameBridge/U59/U59MaterializationAdapters.cs");
-        RequireOrdered(Method(Type(source, "U59GenericPrefabNativeAdapter"), "Instantiate"), "GameObject result = Util.KInstantiate(§if (result == null || result.IsNullOrDestroyed())§observation.MarkObservableSideEffect();§return _nativeTargets.Bind(descriptor.Identity, result);");
-        RequireOrdered(Method(Type(source, "U59ElementResourceNativeAdapter"), "Spawn"), "GameObject result = substance.SpawnResource(§if (result == null || result.IsNullOrDestroyed())§observation.MarkObservableSideEffect();§return _nativeTargets.Bind(descriptor.Identity, result);");
+        source = Source("Multiplayer/GameBridge/Native/NativeMaterializationAdapters.cs");
+        RequireOrdered(Method(Type(source, "NativeGenericPrefabNativeAdapter"), "Instantiate"), "GameObject result = Util.KInstantiate(§if (result == null || result.IsNullOrDestroyed())§observation.MarkObservableSideEffect();§return _nativeTargets.Bind(descriptor.Identity, result);");
+        RequireOrdered(Method(Type(source, "NativeElementResourceNativeAdapter"), "Spawn"), "GameObject result = substance.SpawnResource(§if (result == null || result.IsNullOrDestroyed())§observation.MarkObservableSideEffect();§return _nativeTargets.Bind(descriptor.Identity, result);");
     }
 
     private static void WorldCreationUsesPlannedIdentityAndMaterializer()
@@ -58,24 +58,24 @@ internal static class WorldEntityExecutionLifecycleContractTests
         RequireOrdered(Method(registry, "BindAfterNativeRestore"), "RequireExactBinding(entry, observedBinding);§if (entry.State != LifecycleState.Allocated§|| !entry.RequiresNativeRestoreBinding)§entry.RequiresNativeRestoreBinding = false;§entry.State = LifecycleState.Bound");
         RequireOrdered(Method(registry, "Lookup", "SyncTargetId"), "entry.Identity.Revision != target.LifecycleRevision§entry.Identity.Descriptor.WorldId != target.WorldId§entry.Identity.Descriptor.PrefabHash != target.PrefabHash§if (entry.State == LifecycleState.Tombstoned)§return entry.State == LifecycleState.Bound");
 
-        source = Source("Multiplayer/GameBridge/U59/U59LifecyclePatchAdapter.cs");
-        RequireOrdered(Method(Type(source, "U59LifecyclePatchAdapter"), "TryGetExactIdentity"), "TryGetBindingExpectation(§expected.Revision != revision§expected.WorldId != worldId§expected.PrefabHash != prefabHash§throw new InvalidOperationException");
-        RequireOrdered(Method(Type(source, "U59LifecyclePatchAdapter"), "Observe"), "if (!TryGetExactIdentity(§var observed = new ExpectedBindingDescriptor(identity);§_nativeTargets.Bind(identity, instance.gameObject);§if (requiresRestore)§_lifecycles.BindAfterNativeRestore(identity, observed);");
+        source = Source("Multiplayer/GameBridge/Native/NativeLifecyclePatchAdapter.cs");
+        RequireOrdered(Method(Type(source, "NativeLifecyclePatchAdapter"), "TryGetExactIdentity"), "TryGetBindingExpectation(§expected.Revision != revision§expected.WorldId != worldId§expected.PrefabHash != prefabHash§throw new InvalidOperationException");
+        RequireOrdered(Method(Type(source, "NativeLifecyclePatchAdapter"), "Observe"), "if (!TryGetExactIdentity(§var observed = new ExpectedBindingDescriptor(identity);§_nativeTargets.Bind(identity, instance.gameObject);§if (requiresRestore)§_lifecycles.BindAfterNativeRestore(identity, observed);");
 
-        source = Source("Multiplayer/GameBridge/U59/World/U59WorldTargetPorts.cs");
-        RequireOrdered(Method(Type(source, "U59WorldTargetPorts"), "TryResolveTarget"), "IdentityLookupResult lookup = _lifecycles.Lookup(target);§failure = Map(lookup.Status);§resolved = new ResolvedEntityTarget(target, lookup.Identity);§failure = _nativeTargets.ValidateBoundTarget(resolved);§if (failure == TargetResolutionFailure.None)§return true;");
+        source = Source("Multiplayer/GameBridge/Native/World/NativeWorldTargetPorts.cs");
+        RequireOrdered(Method(Type(source, "NativeWorldTargetPorts"), "TryResolveTarget"), "IdentityLookupResult lookup = _lifecycles.Lookup(target);§failure = Map(lookup.Status);§resolved = new ResolvedEntityTarget(target, lookup.Identity);§failure = _nativeTargets.ValidateBoundTarget(resolved);§if (failure == TargetResolutionFailure.None)§return true;");
         source = Source("Multiplayer/GameBridge/Entity/IdentityLookup.cs");
         RequireOrdered(Method(Type(source, "IdentityLookupTargetResolver"), "TryResolve"), "IdentityLookupResult result = _lookup.Lookup(target);§if (failure != TargetResolutionFailure.None)§resolvedTarget = new ResolvedEntityTarget(target, result.Identity);§failure = _nativeTargets.ValidateBoundTarget(resolvedTarget);");
 
-        source = Source("Multiplayer/Integration/Runtime/ProductionP13ClientSnapshotLoaderFactory.cs");
+        source = Source("Multiplayer/Integration/Runtime/ProductionClientSnapshotLoaderFactory.cs");
         RequireOrdered(
-            Type(source, "ProductionP13ClientSnapshotStatePorts"),
+            Type(source, "ProductionClientSnapshotStatePorts"),
             "public LifecycleRegistry Lifecycles { get; }§LifecycleRegistry lifecycles");
         string create = Method(
-            Type(source, "ProductionP13ClientSnapshotLoaderFactory"), "Create");
+            Type(source, "ProductionClientSnapshotLoaderFactory"), "Create");
         RequireOrdered(
             create,
-            "var deterministic = inputs.State.DeterministicState§as CanonicalDeterministicStatePort§var lifecycleRestore = new ProductionLifecycleSnapshotRestorePort(§inputs.State.Lifecycles§deterministic.CreatePostNativeRestorePort());§var restore = new CanonicalSnapshotRestorePort(§inputs.State.NativeRuntime.WorldLoads§lifecycleRestore);§new ProductionP13SnapshotLoader(restore)");
+            "var deterministic = inputs.State.DeterministicState§as CanonicalDeterministicStatePort§var lifecycleRestore = new ProductionLifecycleSnapshotRestorePort(§inputs.State.Lifecycles§deterministic.CreatePostNativeRestorePort());§var restore = new CanonicalSnapshotRestorePort(§inputs.State.NativeRuntime.WorldLoads§lifecycleRestore);§new ProductionSnapshotLoader(restore)");
 
         source = Source(
             "Multiplayer/GameBridge/Loading/ProductionLifecycleSnapshotRestorePort.cs");

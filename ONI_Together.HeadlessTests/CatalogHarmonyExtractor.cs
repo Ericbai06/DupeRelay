@@ -105,7 +105,7 @@ internal static class CatalogHarmonyExtractor
 
     private static bool IsTargetProvider(IMethodSymbol method)
     {
-        return method.Name is "TargetMethod" or "TargetMethods" ||
+        return method.Name is "TargetMethod"or "TargetMethods" ||
             CatalogSymbolHelpers.HasAttribute(method, "HarmonyTargetMethod") ||
             CatalogSymbolHelpers.HasAttribute(method, "HarmonyTargetMethods");
     }

@@ -5,8 +5,9 @@ using ONI_Together.Multiplayer.GameBridge.Entity;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.GameBridge.Social;
-using ONI_Together.Multiplayer.GameBridge.U59.Simulation;
+using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
 using ONI_Together.Multiplayer.Host;
+using ONI_Together.Multiplayer.Host.Joining;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Transport;
 
@@ -54,6 +55,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (harmony == null) throw new ArgumentNullException(nameof(harmony));
             ProductionProcessIdentityGraph identities =
                 ProductionProcessIdentityGraph.Create();
+            var controlExecution = new CanonicalControlExecutionSlot();
             IProductionNativeRuntime native;
             try
             {
@@ -63,8 +65,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             catch (Exception exception)
             {
                 throw new ProductionPreRootCompositionException(
-                    "game-bridge.u59.runtime",
-                    "u59_production_native_runtime_unavailable",
+                    "game-bridge.native.runtime",
+                    "native_production_native_runtime_unavailable",
                     exception);
             }
             identities.BindNative(native);
@@ -72,8 +74,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             try
             {
                 protocol = buildFacts == null
-                    ? ProductionProtocolGraph.Freeze(native)
-                    : ProductionProtocolGraph.Freeze(native, buildFacts);
+                    ? ProductionProtocolGraph.Freeze(
+                        native,
+                        ProductionBuildFacts.Capture(),
+                        controlExecution)
+                    : ProductionProtocolGraph.Freeze(
+                        native,
+                        buildFacts,
+                        controlExecution);
             }
             catch (Exception exception)
             {
@@ -162,14 +170,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal IProductionNativeRuntime NativeRuntime { get; }
         internal ICanonicalNativeLayoutPort NativeLayout { get; }
         internal FrozenProductionCommandCatalog Catalogs { get; }
+        internal CanonicalControlExecutionSlot ControlExecution { get; }
         internal ProductionProtocolCodecs Codecs { get; }
         internal ProductionBuildFacts BuildFacts { get; }
-        internal P13FrozenBootstrapPolicy Policy { get; }
+        internal FrozenBootstrapPolicy Policy { get; }
         internal ISemanticSnapshotSealSource SemanticSeals { get; }
 
         private ProductionProtocolGraph(
             IProductionNativeRuntime nativeRuntime,
             FrozenProductionCommandCatalog catalogs,
+            CanonicalControlExecutionSlot controlExecution,
             ProductionProtocolCodecs codecs,
             ProductionBuildFacts buildFacts)
         {
@@ -178,11 +188,17 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             NativeLayout = nativeRuntime.NativeSimulationState
                 as ICanonicalNativeLayoutPort;
             Catalogs = catalogs ?? throw new ArgumentNullException(nameof(catalogs));
+            ControlExecution = controlExecution
+                ?? throw new ArgumentNullException(nameof(controlExecution));
             Codecs = codecs ?? throw new ArgumentNullException(nameof(codecs));
             BuildFacts = buildFacts
                 ?? throw new ArgumentNullException(nameof(buildFacts));
-            Policy = P13FrozenBootstrapPolicy.Freeze(
-                BuildFacts, Catalogs, Codecs, NativeRuntime);
+            Policy = FrozenBootstrapPolicy.Freeze(
+                BuildFacts,
+                Catalogs,
+                Codecs,
+                NativeRuntime,
+                ControlExecution);
             SemanticSeals = NativeRuntime.CreateSemanticSnapshotSealSource(
                 new ProductionSemanticSnapshotRuntimeInputs(
                     Catalogs.Executions,
@@ -198,13 +214,26 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal static ProductionProtocolGraph Freeze(
             IProductionNativeRuntime nativeRuntime,
             ProductionBuildFacts buildFacts)
+            => Freeze(
+                nativeRuntime,
+                buildFacts,
+                new CanonicalControlExecutionSlot());
+
+        internal static ProductionProtocolGraph Freeze(
+            IProductionNativeRuntime nativeRuntime,
+            ProductionBuildFacts buildFacts,
+            CanonicalControlExecutionSlot controlExecution)
         {
             if (buildFacts == null)
                 throw new ArgumentNullException(nameof(buildFacts));
+            if (controlExecution == null)
+                throw new ArgumentNullException(nameof(controlExecution));
             return new ProductionProtocolGraph(
                 nativeRuntime,
                 new ProductionCommandCatalog(
-                    nativeRuntime?.RegistrationSources).Freeze(),
+                    nativeRuntime?.RegistrationSources,
+                    controlExecution).Freeze(),
+                controlExecution,
                 ProductionProtocolCodecsFactory.Create(),
                 buildFacts);
         }
@@ -216,12 +245,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private ProductionGenerationAssemblyProviderBinding _assembly;
 
         internal GenerationSimulationLoopBindingSlot Loop { get; } = new();
-        internal P13SessionControlSlot Control { get; } = new();
-        internal P13CanonicalWireIngressSlot CanonicalWire { get; } = new();
-        internal P13SessionTerminationSlot Termination { get; } = new();
-        internal P13GenerationSessionFactoriesSlot SessionFactories { get; } = new();
-        internal P13LocalAuthorityIdentitySlot LocalAuthority { get; } = new();
-        internal P13SealedArtifactLifecycle Artifacts { get; } = new();
+        internal GenerationSessionSimulationLoopSlot SessionSimulationLoop
+            { get; } = new();
+        internal SessionControlSlot Control { get; } = new();
+        internal CanonicalWireIngressSlot CanonicalWire { get; } = new();
+        internal SessionTerminationSlot Termination { get; } = new();
+        internal GenerationSessionFactoriesSlot SessionFactories { get; } = new();
+        internal LocalAuthorityIdentitySlot LocalAuthority { get; } = new();
+        internal SealedArtifactLifecycle Artifacts { get; } = new();
         internal HostAuthorityLifecycleBindingSlot HostLifecycle { get; } = new();
         internal ProductionProcessTransportBindingSlot Transport { get; } = new();
 
@@ -272,7 +303,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         "The production generation assembly is already bound.");
                 _assembly = ProductionGenerationAssemblyProviderBinding.Create(
                     providers,
-                    new P13GenerationProcessSlots(
+                    new GenerationProcessSlots(
                         Loop,
                         Control,
                         SessionFactories),

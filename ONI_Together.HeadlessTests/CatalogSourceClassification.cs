@@ -12,7 +12,8 @@ internal static class CatalogSourceClassification
         if (ContainsPair(segments, "DebugTools", "UnitTests") ||
             segments.Contains("Tests", StringComparer.OrdinalIgnoreCase))
             return SyncEntryStatus.TestOnly;
-        if (ContainsPair(segments, "UI", "lib"))
+        if (ContainsPair(segments, "UI", "lib") ||
+            ContainsPair(segments, "Presentation", "Lib"))
             return SyncEntryStatus.Vendor;
         return SyncEntryStatus.Active;
     }

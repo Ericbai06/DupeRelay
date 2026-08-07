@@ -16,12 +16,12 @@ namespace ONI_Together.Multiplayer.Common.Syncing
         public static string RequireStableIdentity(string value, string parameterName)
         {
             if (string.IsNullOrWhiteSpace(value))
-                throw new ArgumentException("A stable P13 identity is required.", parameterName);
+                throw new ArgumentException("A stable  identity is required.", parameterName);
             if (value.IndexOf('|') >= 0 || Utf8.GetByteCount(value) > MaximumStableIdentityBytes)
-                throw new ArgumentException("A stable P13 identity is malformed or oversized.", parameterName);
+                throw new ArgumentException("A stable  identity is malformed or oversized.", parameterName);
             foreach (char character in value)
                 if (char.IsControl(character))
-                    throw new ArgumentException("A stable P13 identity cannot contain controls.", parameterName);
+                    throw new ArgumentException("A stable  identity cannot contain controls.", parameterName);
             return value;
         }
 

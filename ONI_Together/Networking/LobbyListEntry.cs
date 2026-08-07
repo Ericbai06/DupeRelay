@@ -1,7 +1,6 @@
-using Shared.Profiling;
 using Steamworks;
 
-namespace ONI_Together.Networking
+namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 {
 	/// <summary>
 	/// Represents a lobby entry in the lobby browser list.
@@ -36,17 +35,17 @@ namespace ONI_Together.Networking
 		public string PlayerCountDisplay => $"{PlayerCount}/{MaxPlayers}";
 
 		/// <summary>
-		/// Returns a formatted ping display (e.g., "45ms" or "---").
+		/// Returns a formatted ping display (e.g., "45ms"or "---").
 		/// </summary>
 		public string PingDisplay => PingMs >= 0 ? $"{PingMs}ms" : "---";
 
 		/// <summary>
-		/// Returns the cycle display (e.g., "42" or "---").
+		/// Returns the cycle display (e.g., "42"or "---").
 		/// </summary>
 		public string CycleDisplay => Cycle > 0 ? Cycle.ToString() : "---";
 
 		/// <summary>
-		/// Returns the duplicant count display (e.g., "7/9" or "7" or "---").
+		/// Returns the duplicant count display (e.g., "7/9"or "7"or "---").
 		/// Shows alive/total if deaths occurred, otherwise just alive count.
 		/// </summary>
 		public string DuplicantDisplay
@@ -78,15 +77,13 @@ namespace ONI_Together.Networking
 
 
 		/// <summary>
-		/// override the equality comparer to make use of hashset/dict. "Contains" function
+		/// override the equality comparer to make use of hashset/dict. "Contains"function
 		/// </summary>
 		/// <param name="other"></param>
 		/// <returns></returns>
 		/// ------------------
 		public bool Equals(LobbyListEntry other)
 		{
-			using var _ = Profiler.Scope();
-
 			return other?.HostSteamId == this.HostSteamId && other?.LobbyId == this.LobbyId;
 		}
 		public override bool Equals(object obj) => obj is LobbyListEntry other && Equals(other);
@@ -95,8 +92,6 @@ namespace ONI_Together.Networking
 		public static bool operator !=(LobbyListEntry a, LobbyListEntry b) => !(a == b);
 		public override int GetHashCode()
 		{
-			using var _ = Profiler.Scope();
-
 			return LobbyId.GetHashCode() ^ HostSteamId.GetHashCode();
 		}
 	}

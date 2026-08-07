@@ -1,5 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.World
@@ -14,7 +14,7 @@ namespace ONI_Together.Patches.World
 			public static bool Prefix(LogicSwitch __instance)
 			{
 				using var _ = Profiler.Scope();
-				return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
+				return !NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 			}
 		}
 
@@ -26,7 +26,7 @@ namespace ONI_Together.Patches.World
 			{
 				using var _ = Profiler.Scope();
 
-				return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
+				return !NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 			}
 		}
 

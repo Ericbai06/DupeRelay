@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using System.Reflection;
 
 namespace ONI_Together.HeadlessTests;
 
@@ -29,20 +30,22 @@ internal static class GenerationCommandPlaneTransportContractTests
         CommandPlaneInterfaceKeepsTypedGenerationBoundary();
         CommandPlaneFactoryBindsHostClientAndRoleLoop();
         NativeTransportFactoryDispatchesOnlyExactConfigurations();
+        SteamProductionBoundaryOwnsMigratedSources();
+        RiptideFrameCodecRoundTripsAndRejectsOversize();
         SessionTransportSenderFailsClosed();
     }
 
     private static void CommandPlaneInterfaceKeepsTypedGenerationBoundary()
     {
         string source = Source(
-            "Multiplayer/Integration/Runtime/P13SessionMaterializationSources.cs");
-        string contract = Type(source, "IP13GenerationCommandPlaneFactory");
+            "Multiplayer/Integration/Runtime/SessionMaterializationSources.cs");
+        string contract = Type(source, "IGenerationCommandPlaneFactory");
         string create = Method(contract, "Create");
 
-        Require(contract, "internal interface IP13GenerationCommandPlaneFactory");
-        Require(create, "P13GenerationCommandPlane Create(");
-        Require(create, "P13AuthenticatedControlBootstrap bootstrap");
-        Require(create, "P13CanonicalGenerationInputs inputs");
+        Require(contract, "internal interface IGenerationCommandPlaneFactory");
+        Require(create, "GenerationCommandPlane Create(");
+        Require(create, "AuthenticatedControlBootstrap bootstrap");
+        Require(create, "CanonicalGenerationInputs inputs");
         Require(create, "GenerationSimulationAggregate simulation");
         RequireAbsent(create, "object control");
         RequireAbsent(create, "dynamic");
@@ -61,7 +64,7 @@ internal static class GenerationCommandPlaneTransportContractTests
 
         Require(factory,
             "internal sealed class ProductionGenerationCommandPlaneFactory");
-        Require(factory, ": IP13GenerationCommandPlaneFactory");
+        Require(factory, ": IGenerationCommandPlaneFactory");
         foreach (string typeName in new[]
                  {
                      "ProductionCommandPlaneDependencies",
@@ -81,9 +84,9 @@ internal static class GenerationCommandPlaneTransportContractTests
         Require(constructor,
             "ProductionGenerationCommandPlaneDependencies dependencies");
         Require(constructor, "_dependencies = dependencies");
-        Require(create, "public P13GenerationCommandPlane Create(");
-        Require(create, "P13AuthenticatedControlBootstrap bootstrap");
-        Require(create, "P13CanonicalGenerationInputs inputs");
+        Require(create, "public GenerationCommandPlane Create(");
+        Require(create, "AuthenticatedControlBootstrap bootstrap");
+        Require(create, "CanonicalGenerationInputs inputs");
         Require(create, "GenerationSimulationAggregate simulation");
         RequireOrdered(create,
             "if (bootstrap == null)",
@@ -92,14 +95,14 @@ internal static class GenerationCommandPlaneTransportContractTests
             "CanonicalEpochGeneration generation = inputs.CanonicalGeneration",
             "bootstrap.CanonicalGeneration != generation",
             "var authority = new ProductionAuthorityRuntimePorts(",
-            "P13SessionAdmissionPorts p13Admissions = CreateP13Admissions(",
+            "SessionAdmissionPorts sessionAdmissions = CreateAdmissions(",
             "IHostAuthoritySessionFactory host = CreateHostFactory(",
             "var client = new ClientSessionRuntimeFactory(",
-            "var factories = new P13GenerationSessionFactories(",
+            "var factories = new GenerationSessionFactories(",
             "simulation.RoleLoop",
             "HostAuthorityGenerationReservation hostReservation =",
             "_dependencies.HostSession.PrepareGeneration(",
-            "return new P13GenerationCommandPlane(");
+            "return new GenerationCommandPlane(");
         Require(create, "throw new ArgumentException(");
         RequireAbsent(create, "new MultiplayerCommandPlanes");
         RequireAbsent(create, "new ClientSessionSlot");
@@ -109,32 +112,41 @@ internal static class GenerationCommandPlaneTransportContractTests
 
     private static void NativeTransportFactoryDispatchesOnlyExactConfigurations()
     {
-        string source = Source("Networking/Transport/P13NativeTransportFactory.cs");
-        string factory = Type(source, "P13NativeTransportFactory");
+        string source = Source(
+            "Multiplayer/Integration/Transport/NativeTransportFactory.cs");
+        string factory = Type(source, "NativeTransportFactory");
         string host = Method(factory, "TryCreateHost");
         string client = Method(factory, "TryCreateClient");
 
-        Require(factory, "public sealed class P13NativeTransportFactory");
-        Require(factory, ": IP13NativeTransportFactory");
+        Require(factory, "public sealed class NativeTransportFactory");
+        Require(factory, ": INativeTransportFactory");
         Require(host,
-            "P13NativeIngress ingress,");
+            "NativeIngress ingress,");
         Require(host,
-            "IP13NativeHostTransportConfiguration configuration,");
+            "INativeHostTransportConfiguration configuration,");
         Require(client,
-            "P13NativeIngress ingress,");
+            "NativeIngress ingress,");
         Require(client,
-            "IP13NativeClientTransportConfiguration configuration,");
+            "INativeClientTransportConfiguration configuration,");
 
         RequireExactDispatch(host,
-            "P13RiptideHostTransportConfiguration",
-            "P13RiptideNativeTransportLifecycle",
-            "P13SteamworksHostTransportConfiguration",
-            "P13SteamworksNativeTransportLifecycle");
+            ("CompositeHostTransportConfiguration",
+                "CompositeNativeTransportLifecycle"),
+            ("SteamCompositeHostTransportConfiguration",
+                "CompositeSteamNativeTransportLifecycle"),
+            ("RiptideHostTransportConfiguration",
+                "RiptideNativeTransportLifecycle"),
+            ("LoopbackHostTransportConfiguration",
+                "LoopbackNativeTransportLifecycle"),
+            ("SteamworksHostTransportConfiguration",
+                "SteamworksNativeTransportLifecycle"));
         RequireExactDispatch(client,
-            "P13RiptideClientTransportConfiguration",
-            "P13RiptideNativeTransportLifecycle",
-            "P13SteamworksClientTransportConfiguration",
-            "P13SteamworksNativeTransportLifecycle");
+            ("RiptideClientTransportConfiguration",
+                "RiptideNativeTransportLifecycle"),
+            ("LoopbackClientTransportConfiguration",
+                "LoopbackNativeTransportLifecycle"),
+            ("SteamworksClientTransportConfiguration",
+                "SteamworksNativeTransportLifecycle"));
 
         foreach (string method in new[] { host, client })
         {
@@ -144,25 +156,62 @@ internal static class GenerationCommandPlaneTransportContractTests
                 "return false;");
             Require(method, "return false;");
             RequireAbsent(method, "Activator.CreateInstance");
-            RequireAbsent(method, "new P13NativeTransportLifecycle");
+            RequireAbsent(method, "new NativeTransportLifecycle");
             RequireAbsent(method, "return true;\n            }\n            return true;");
+        }
+        Require(factory, "return false;");
+        RequireAbsent(factory, "ONI_Together.Networking");
+    }
+
+    private static void SteamProductionBoundaryOwnsMigratedSources()
+    {
+        string boundary = Source("ProductionSourceBoundary.props");
+        Require(boundary,
+            "<Compile Include=\"Networking/Transport/Steamworks/SteamLobby*.cs\" />");
+        Require(boundary,
+            "<Compile Include=\"Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle*.cs\" />");
+
+        string steamRoot = Path.Combine(FindRepositoryRoot(), "ONI_Together",
+            "Networking", "Transport", "Steamworks");
+        string[] lifecycleSources = Directory.GetFiles(
+            steamRoot, "SteamworksNativeTransportLifecycle*.cs");
+        string[] lobbySources = Directory.GetFiles(steamRoot, "SteamLobby*.cs");
+        if (lifecycleSources.Length == 0 || lobbySources.Length == 0)
+            throw new InvalidOperationException(
+                "Steam lifecycle/lobby production sources are missing.");
+
+        RequireMigratedNamespace(lifecycleSources,
+            "namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam");
+        RequireMigratedNamespace(lobbySources,
+            "namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks");
+    }
+
+    private static void RequireMigratedNamespace(
+        IEnumerable<string> paths,
+        string expectedNamespace)
+    {
+        foreach (string path in paths)
+        {
+            string source = File.ReadAllText(path);
+            Require(source, expectedNamespace);
+            RequireAbsent(source, "namespace ONI_Together.Networking");
         }
     }
 
     private static void SessionTransportSenderFailsClosed()
     {
         string source = Source(
-            "Multiplayer/Integration/Transport/P13SessionTransportLifecycleContracts.cs");
-        string lifecycle = Type(source, "P13SessionTransportLifecycle");
+            "Multiplayer/Integration/Transport/SessionTransportLifecycleContracts.cs");
+        string lifecycle = Type(source, "SessionTransportLifecycle");
         string sender = Method(lifecycle, "TrySend");
 
-        Require(sender, "bool IP13NativeTransportSender.TrySend(");
-        Require(sender, "P13NativeTransportCarrier carrier,");
-        Require(sender, "P13WirePayload payload)");
+        Require(sender, "bool INativeTransportSender.TrySend(");
+        Require(sender, "NativeTransportCarrier carrier,");
+        Require(sender, "WirePayload payload)");
         RequireOrdered(sender,
             "if (carrier == null || payload == null)",
             "return false;",
-            "IP13NativeTransportLifecycle native = CaptureNative();",
+            "INativeTransportLifecycle native = CaptureNative();",
             "if (native == null)",
             "return false;",
             "try",
@@ -174,22 +223,98 @@ internal static class GenerationCommandPlaneTransportContractTests
             "return native != null && native.TrySend(carrier, payload);");
     }
 
+    private static void RiptideFrameCodecRoundTripsAndRejectsOversize()
+    {
+        Assembly assembly = typeof(ONI_Together.Multiplayer.Integration.Transport
+            .NativeTransportFactory).Assembly;
+        Type codec = assembly.GetType(
+            "ONI_Together.Multiplayer.Integration.Transport.Native.Lan.RiptideFrameCodec",
+            throwOnError: true)!;
+        MethodInfo reset = codec.GetMethod(
+            "ResetSessionState", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo create = codec.GetMethod(
+            "TryCreateFrames", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo accept = codec.GetMethod(
+            "Accept", BindingFlags.Static | BindingFlags.NonPublic)!;
+        reset.Invoke(null, null);
+
+        byte[] expected = Enumerable.Range(0, 2500)
+            .Select(value => (byte)(value % 251))
+            .ToArray();
+        object[] createArgs = { expected, null! };
+        bool created = (bool)create.Invoke(null, createArgs)!;
+        List<byte[]> frames = (List<byte[]>)createArgs[1]!;
+        if (!created || frames.Count < 2)
+            throw new InvalidOperationException(
+                "Riptide codec did not create a multi-frame payload.");
+
+        var source = new ONI_Together.Multiplayer.Integration.Transport
+            .TrustedTransportIdentity(7, senderIsHost: true, 1, 3);
+        byte[] complete = null!;
+        for (int index = frames.Count - 1; index >= 0; index--)
+        {
+            object[] acceptArgs = { frames[index], source, null! };
+            object result = accept.Invoke(null, acceptArgs)!;
+            if (index != 0 && !string.Equals(
+                    result.ToString(), "Incomplete", StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    "Riptide codec completed before all frames arrived.");
+            if (index == 0)
+            {
+                if (!string.Equals(
+                        result.ToString(), "Complete", StringComparison.Ordinal))
+                    throw new InvalidOperationException(
+                        "Riptide codec did not complete the round-trip.");
+                complete = (byte[])acceptArgs[2]!;
+            }
+        }
+        if (!expected.SequenceEqual(complete))
+            throw new InvalidOperationException(
+                "Riptide codec round-trip changed canonical bytes.");
+
+        byte[] tooLarge = new byte[16 * 1024 * 1024 + 1];
+        object[] tooLargeCreateArgs = { tooLarge, null! };
+        if ((bool)create.Invoke(null, tooLargeCreateArgs)!)
+            throw new InvalidOperationException(
+                "Riptide codec accepted an oversized canonical payload.");
+        object[] oversizedFrameArgs =
+            { new byte[1001], source, null! };
+        object oversizedResult = accept.Invoke(null, oversizedFrameArgs)!;
+        if (!string.Equals(
+                oversizedResult.ToString(), "Rejected", StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                "Riptide codec accepted an oversized native frame.");
+        Console.WriteLine(
+            $"INFO transport contract7 host-branches=5, client-branches=3 "
+            + $"(Composite/SteamComposite/Riptide/loopback/Steamworks); "
+            + $"contract8 frames={frames.Count}, oversized-rejections=2");
+        reset.Invoke(null, null);
+    }
+
     private static void RequireExactDispatch(
         string method,
-        string firstConfiguration,
-        string firstLifecycle,
-        string secondConfiguration,
-        string secondLifecycle)
+        params (string Configuration, string Lifecycle)[] dispatches)
     {
-        RequireOrdered(method,
-            "if (configuration is " + firstConfiguration + ")",
-            "lifecycle = new " + firstLifecycle + "(ingress);",
-            "return true;",
-            "if (configuration is " + secondConfiguration + ")",
-            "lifecycle = new " + secondLifecycle + "(ingress);",
-            "return true;",
-            "return false;");
+        var tokens = new List<string>();
+        foreach ((string configuration, string lifecycle) in dispatches)
+        {
+            tokens.Add("if (configuration is " + configuration + ")");
+            tokens.Add("lifecycle = new " + lifecycle + "(");
+            tokens.Add("ingress, new NativeConnectionGenerationAllocator());");
+            tokens.Add("return true;");
+        }
+        tokens.Add("return false;");
+        RequireOrdered(method, tokens.ToArray());
+
+        int actualBranches = Count(method, "if (configuration is ");
+        if (actualBranches != dispatches.Length)
+            throw new InvalidOperationException(
+                $"Native transport dispatch branch count expected "
+                + $"{dispatches.Length}, actual {actualBranches}.");
     }
+
+    private static int Count(string source, string token)
+        => source.Split(token, StringSplitOptions.None).Length - 1;
 
     private static string Source(string relativePath)
     {

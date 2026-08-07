@@ -1,7 +1,7 @@
 using HarmonyLib;
 using ONI_Together.Multiplayer.Common.Protocol;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using ONI_Together.Networking;
 using Shared;
 using Shared.Profiling;
@@ -23,7 +23,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
+			return !NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -34,7 +34,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			return !U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
+			return !NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings);
 		}
 	}
 
@@ -51,11 +51,11 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (__instance.targetTimedSwitch == null) return false;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.targetTimedSwitch.gameObject,
 					CommandScope.Building,
 					out SyncTargetId target))
@@ -108,11 +108,11 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (IsSettingTarget)
 				return true;
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (__instance.targetTimedSwitch == null) return false;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.targetTimedSwitch.gameObject,
 					CommandScope.Building,
 					out SyncTargetId target))

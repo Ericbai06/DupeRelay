@@ -112,8 +112,8 @@ internal static class ImmigrantRehydrationRngContractTests
 			}
 			if (parameter.Name.StartsWith("__", StringComparison.Ordinal))
 			{
-				True(parameter.Name is "__args" or "__originalMethod" or
-					"__result" or "__resultRef" or "__state" or "__runOriginal",
+				True(parameter.Name is "__args"or "__originalMethod"or
+					"__result"or "__resultRef"or "__state"or "__runOriginal",
 					$"HARMONY-BIND unknown special Prefix parameter " +
 					$"'{parameter.Name}' in {barrier.PatchType}");
 				continue;
@@ -226,17 +226,17 @@ internal static class ImmigrantRehydrationRngContractTests
             ?? DeclaringType(edge.Signature);
         string name = edge.Target?.Name ?? MethodName(edge.Signature);
 		return type == "ONI_Together.Networking.Packets.Social.ImmigrantOptionEntry"
-		       && name is "ToGameDeliverable" or "MaterializeDuplicant"
+		       && name is "ToGameDeliverable"or "MaterializeDuplicant"
 		       || type == "MinionStartingStats"
-		       && name is ".ctor" or "GenerateStats" or "GenerateCharacter"
-		       || name is "GenerateStats" or "GenerateCharacter"
+		       && name is ".ctor"or "GenerateStats"or "GenerateCharacter"
+		       || name is "GenerateStats"or "GenerateCharacter"
 		       || type == "UnityEngine.Random"
 		       || type.EndsWith("KRandom", StringComparison.Ordinal)
 		       || type == "ImmigrantScreen" && name == "Initialize"
 		       || type == "CharacterSelectionController"
 		       && name == "InitializeContainers"
 		       || type == "CharacterContainer"
-		       && name is "SetMinion" or "GetIdleAnim";
+		       && name is "SetMinion"or "GetIdleAnim";
 	}
 
 	private static bool IsDelegateBindingBarrier(CallReference call)
@@ -400,7 +400,7 @@ internal static class ImmigrantRehydrationRngContractTests
 
 	private static bool IsAnimationCall(MethodReference reference)
 		=> reference.DeclaringType.FullName == "KAnimControllerBase"
-			&& reference.Name is "Queue" or "Play" or "AddAnimOverrides";
+			&& reference.Name is "Queue"or "Play"or "AddAnimOverrides";
 
 	private static bool IsField(Instruction instruction, string type, string name)
 		=> instruction.Operand is FieldReference field
@@ -584,7 +584,7 @@ internal static class ImmigrantRehydrationRngContractTests
 		internal bool IsSafeAnimationCall(bool guarded, MethodDefinition target)
 			=> guarded && (target.DeclaringType.FullName is "KAnimControllerBase"
 				or "KBatchedAnimController")
-				&& target.Name is "Queue" or "Play" or "AddAnimOverrides"
+				&& target.Name is "Queue"or "Play"or "AddAnimOverrides"
 					or "SwapAnims";
 	}
 

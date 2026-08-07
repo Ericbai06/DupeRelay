@@ -1,6 +1,6 @@
 # ONI ONLINE
 
-ONI ONLINE is an independent, unofficial multiplayer fork for Oxygen Not Included. Version 1.10.0 targets game build `U59-744825-S` and uses network protocol version `12`.
+ONI ONLINE is an independent, unofficial multiplayer fork for Oxygen Not Included. Version 1.10.0 targets game build `Native-744825-S` and uses network protocol version `12`.
 
 The project is based on the MIT-licensed [ONI Together](https://github.com/Lyraedan/Oxygen_Not_Included_Together) project by Lyraedan (ItsLuke), Sgt_Imalas, and its contributors. The upstream project remains active. ONI ONLINE has a separate name, Workshop item, release line, and network protocol; it does not replace or represent the upstream project.
 

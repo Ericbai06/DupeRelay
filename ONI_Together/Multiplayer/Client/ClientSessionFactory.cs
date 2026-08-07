@@ -218,14 +218,14 @@ namespace ONI_Together.Multiplayer.Client
     {
         private readonly ClientSessionCatalogs _catalogs;
         private readonly ClientSessionPorts _ports;
-        private readonly P13ClientTailBuffer _tailBuffer;
-        private readonly IP13GenerationNativeStepPlanPort _nativeStepPlans;
+        private readonly ClientTailBuffer _tailBuffer;
+        private readonly IGenerationNativeStepPlanPort _nativeStepPlans;
 
         public ClientSessionRuntimeFactory(
             ClientSessionCatalogs catalogs,
             ClientSessionPorts ports,
-            P13ClientTailBuffer tailBuffer,
-            IP13GenerationNativeStepPlanPort nativeStepPlans)
+            ClientTailBuffer tailBuffer,
+            IGenerationNativeStepPlanPort nativeStepPlans)
         {
             _catalogs = catalogs ?? throw new ArgumentNullException(nameof(catalogs));
             _ports = ports ?? throw new ArgumentNullException(nameof(ports));
@@ -391,7 +391,7 @@ namespace ONI_Together.Multiplayer.Client
         private void ValidateLiveRebind(ClientSessionStart start)
         {
             ClientRestorePlan plan = start.RestorePlan;
-            if (plan.AdmissionMode != P13AdmissionMode.Reconnect
+            if (plan.AdmissionMode != AdmissionMode.Reconnect
                 || plan.SourceKind != ClientRestoreSourceKind.AppliedCheckpointStore
                 || plan.ExecutionKind != ClientRestoreExecutionKind.LiveNativeRebind)
             {

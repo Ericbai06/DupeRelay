@@ -212,7 +212,7 @@ namespace ONI_Together.UI.lib
 		public static void ListComponents(GameObject instance)
 		{
 			int count = instance.GetComponents(typeof(Component)).Count();
-			Console.WriteLine(count + " objects found");
+			Console.WriteLine(count + "objects found");
 			foreach (var comp in instance.GetComponents(typeof(UnityEngine.Object)))
 			{
 				if (comp != null)
@@ -314,7 +314,7 @@ namespace ONI_Together.UI.lib
 					return tab.bodyInstance;
 				}
 			}
-			ProductionLog.LogError(targetTab + " not found!");
+			ProductionLog.LogError(targetTab + "not found!");
 			return null;
 		}
 		private static bool GetElements(out List<SideScreenRef> screens, out List<SidescreenTab> tabs)

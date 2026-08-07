@@ -23,7 +23,7 @@ namespace ONI_Together.Multiplayer.Client
         public ClientAppliedCheckpointIdentity CheckpointIdentity
             => CheckpointCoordinator.Checkpoint.Identity;
         private readonly ClientTailReplayer _tail;
-        private readonly P13ClientTailBuffer _tailBuffer;
+        private readonly ClientTailBuffer _tailBuffer;
         private readonly ClientReadyCommittedReceiver _ready;
         private readonly ClientReadyHandoffService _handoff;
         private readonly ReadyCommitToken _expectedReadyToken;
@@ -42,7 +42,7 @@ namespace ONI_Together.Multiplayer.Client
             ClientCommandPlane commandPlane,
             ClientSimulationLoop simulationLoop,
             ClientTailReplayer tail,
-            P13ClientTailBuffer tailBuffer,
+            ClientTailBuffer tailBuffer,
             ClientReadyCommittedReceiver ready,
             ClientReadyHandoffService handoff,
             ReadyCommitToken expectedReadyToken,
@@ -206,7 +206,7 @@ namespace ONI_Together.Multiplayer.Client
         public ClientStepResult PrepareReady()
         {
             ClientStepResult captured = _tail.TryCaptureFinalCheckpoint(
-                out P13TailReplayCheckpoint checkpoint);
+                out TailReplayCheckpoint checkpoint);
             if (captured.IsFailure)
                 return captured;
             var body = new ClientPreparedProofBody(
@@ -263,15 +263,18 @@ namespace ONI_Together.Multiplayer.Client
                 throw new InvalidOperationException(replaying.Detail);
             if (!_tailBuffer.TryBind(_tail, _decoder, CommandPlane))
                 throw new InvalidOperationException(
-                    "P13 tail buffer could not bind after client world validation.");
+                    "tail buffer could not bind after client world validation.");
         }
 
 		public ClientRuntimeStatus ReadStatus()
 		{
 			ClientEpochState state = Epoch.State;
+			ConnectionGeneration? connectionGeneration = Epoch.Binding?.Lease
+				.Connection.ConnectionGeneration;
 			return new ClientRuntimeStatus(
 				state,
 				CanonicalGeneration,
+				connectionGeneration,
 				state == ClientEpochState.Terminal || CommandPlane.IsTerminal);
 		}
     }
@@ -404,7 +407,7 @@ namespace ONI_Together.Multiplayer.Client
 
         private ClientSessionRuntime RequireRuntime()
             => _runtime ?? throw new InvalidOperationException(
-                "No P13 client session is bound.");
+                "No  client session is bound.");
 
         public SimulationTickStart Begin(NativeSimulationInvocation invocation)
         {

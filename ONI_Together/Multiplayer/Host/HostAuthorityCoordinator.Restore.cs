@@ -110,20 +110,20 @@ namespace ONI_Together.Multiplayer.Host
             return cut;
         }
 
-        private IP13SessionAdmissionPort RestoreSessionAdmission(
+        private ISessionAdmissionPort RestoreSessionAdmission(
             AuthoritativeCommandJournal journal,
             HostPeerAuthorityLeaseLedger leases)
         {
-            var service = new P13SessionAdmissionService(
+            var service = new SessionAdmissionService(
                 _gate,
                 _configuration,
-                _ports.Admission.P13Session,
+                _ports.Admission.Session,
                 _ports.Admission.ReconnectCredentials,
                 leases,
-                ReadP13AdmissionState,
+                ReadAdmissionState,
                 journal.ContainsCommitment,
                 new System.Action(EnsureActive));
-            return new CoordinatorP13SessionAdmissionPort(this, service);
+            return new CoordinatorSessionAdmissionPort(this, service);
         }
 
         private sealed class RestoredAuthorityState
@@ -139,7 +139,7 @@ namespace ONI_Together.Multiplayer.Host
             internal AuthorityEgressTransaction Egress { get; set; }
             internal HostReadyHandoffService Ready { get; set; }
             internal CanonicalCutCoordinator Cut { get; set; }
-            internal IP13SessionAdmissionPort SessionAdmission { get; set; }
+            internal ISessionAdmissionPort SessionAdmission { get; set; }
             internal int NativeAuthorityOrdinal { get; set; }
         }
     }

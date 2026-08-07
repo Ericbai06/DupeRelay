@@ -197,7 +197,7 @@ public static partial class SaveHelper
 			if (modsToBeActive.Contains(localId) != isCurrentlyActive)
 			{
 				diffCount++;
-				ProductionLog.Log("mod " + mod.title + " is different from host, it should be: " + (isCurrentlyActive ? "disabled" : "enabled"));
+				ProductionLog.Log("mod " + mod.title + "is different from host, it should be: " + (isCurrentlyActive ? "disabled" : "enabled"));
 
 				if (isCurrentlyActive)
 					toDisable.Add(localId);

@@ -229,7 +229,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
             var descriptor = new SyncCommandDescriptor(
                 "entity.lifecycle.execute.v1",
                 "entity.lifecycle.execution.v1",
-                "entity.lifecycle.binding.v1/u59.2025.759664");
+                "entity.lifecycle.binding.v1/native.2025.759664");
             var bindings = new SyncHandlerBinding<EntityLifecycleCommand, EntityLifecycleTarget>(
                 AuthorityPolicy.HostOnly,
                 new SyncPayloadBinding<EntityLifecycleCommand>(

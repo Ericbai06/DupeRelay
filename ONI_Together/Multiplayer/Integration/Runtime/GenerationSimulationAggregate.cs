@@ -1,4 +1,5 @@
 using System;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.GameBridge.Loading;
@@ -103,6 +104,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal void BindRole(ISimulationLoopSink role)
         {
             if (role == null) throw new ArgumentNullException(nameof(role));
+            if (ReferenceEquals(this, role))
+                throw new InvalidOperationException(
+                    "Generation role loop cannot bind to itself.");
             lock (_gate)
             {
                 if (_role != null || _genesisLease != null
@@ -172,23 +176,27 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     }
 
     internal sealed class GenerationNativeStepPlanState
-        : IP13GenerationNativeStepPlanPort
+        : IGenerationNativeStepPlanPort
     {
         private readonly object _gate = new object();
         private readonly CanonicalEpochGeneration _generation;
         private readonly ICanonicalNativeStepPlanPort _native;
+        private readonly bool _retainPlanAfterExecution;
         private CanonicalNativeStepPlan _armed;
         private SimulationTickLease _activeLease;
         private bool _cleared;
+        private int _rearmProbeCount;
 
         internal GenerationNativeStepPlanState(
             CanonicalEpochGeneration generation,
-            ICanonicalNativeStepPlanPort native)
+            ICanonicalNativeStepPlanPort native,
+            bool retainPlanAfterExecution)
         {
             _generation = generation.Value > 0
                 ? generation
                 : throw new ArgumentOutOfRangeException(nameof(generation));
             _native = native ?? throw new ArgumentNullException(nameof(native));
+            _retainPlanAfterExecution = retainPlanAfterExecution;
         }
 
         public void Arm(
@@ -234,7 +242,51 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
-        internal void FinishLease(SimulationTickLease lease)
+        internal void CompleteLease(SimulationTickLease lease)
+            => FinishLease(lease, _retainPlanAfterExecution);
+
+        internal void AbortLease(SimulationTickLease lease)
+            => FinishLease(lease, false);
+
+        internal void RearmAfterNativeExecution(SimulationTickLease lease)
+        {
+            lock (_gate)
+            {
+                if (!_retainPlanAfterExecution)
+                    return;
+                if (_cleared
+                    || _activeLease != null
+                    || lease == null
+                    || !ReferenceEquals(_armed, lease.NativeStepPlan))
+                {
+                    throw new InvalidOperationException(
+                        "Only the exact completed host plan may be rearmed.");
+                }
+                try
+                {
+                    if (_rearmProbeCount < 5)
+                    {
+                        _rearmProbeCount++;
+                        ProductionLog.Log(
+                            "[U8-probe] host native plan rearm begin count="
+                            + _rearmProbeCount);
+                    }
+                    _native.Arm(_armed);
+                    if (_rearmProbeCount <= 5)
+                        ProductionLog.Log("[U8-probe] host native plan rearm finished.");
+                }
+                catch
+                {
+                    _armed = null;
+                    _cleared = true;
+                    throw;
+                }
+            }
+        }
+
+        private void FinishLease(
+            SimulationTickLease lease,
+            bool retainPlan)
         {
             lock (_gate)
             {
@@ -245,7 +297,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         "Only the exact native-plan lease may consume an arm.");
                 }
                 _activeLease = null;
-                _armed = null;
+                if (!retainPlan)
+                    _armed = null;
             }
         }
 
@@ -256,6 +309,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_activeLease != null)
                     throw new InvalidOperationException(
                         "An active native-plan lease cannot be cleared.");
+                _native.Clear();
                 _armed = null;
                 _cleared = true;
             }

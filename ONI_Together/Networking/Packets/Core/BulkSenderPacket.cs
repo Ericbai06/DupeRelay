@@ -74,7 +74,7 @@ namespace ONI_Together.Networking.Packets.Core
 			using var _ = Profiler.Scope();
 			ValidatePayloads();
 			throw new InvalidDataException(
-				"Bulk relay wrappers are not admitted P13 ingress.");
+				"Bulk relay wrappers are not admitted  ingress.");
 		}
 
 		private void ValidatePayloads()

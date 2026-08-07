@@ -17,7 +17,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
             if (start == null) throw new ArgumentNullException(nameof(start));
             if (runtimeFactory == null)
                 throw new ArgumentNullException(nameof(runtimeFactory));
-            if (!Enum.IsDefined(typeof(P13AdmissionMode), plan.AdmissionMode))
+            if (!Enum.IsDefined(typeof(AdmissionMode), plan.AdmissionMode))
                 throw new ArgumentOutOfRangeException(nameof(plan));
             if (plan.Admission == null
                 || plan.Admission.Mode != plan.AdmissionMode

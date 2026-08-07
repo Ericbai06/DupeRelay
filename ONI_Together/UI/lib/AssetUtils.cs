@@ -25,7 +25,7 @@ namespace ONI_Together.UI.lib
 			sprite.name = spriteId;
 			if (!overrideExisting && instance.SpriteAssets.Any(spritef => spritef != null && spritef.name == spriteId))
 			{
-				ProductionLog.Log("Sprite " + spriteId + " was already existent in the sprite assets");
+				ProductionLog.Log("Sprite " + spriteId + "was already existent in the sprite assets");
 				return null;
 			}
 			if (overrideExisting)
@@ -50,7 +50,7 @@ namespace ONI_Together.UI.lib
 			sprite.name = spriteid;
 			if (!overrideExisting && instance.SpriteAssets.Any(spritef => spritef != null && spritef.name == spriteid))
 			{
-				ProductionLog.Log("Sprite " + spriteid + " was already existent in the sprite assets");
+				ProductionLog.Log("Sprite " + spriteid + "was already existent in the sprite assets");
 				return null;
 			}
 			if (overrideExisting)

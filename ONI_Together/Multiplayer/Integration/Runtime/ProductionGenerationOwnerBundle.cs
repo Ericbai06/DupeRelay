@@ -7,6 +7,7 @@ using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.GameBridge.World;
 using ONI_Together.Multiplayer.Host;
+using ONI_Together.Multiplayer.Host.Joining;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Transport;
 using ONI_Together.Multiplayer.Common.Session;
@@ -70,37 +71,43 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal IAuthorityTransportPort AuthorityTransport { get; }
         internal IClientProposalTransportPort ClientProposalTransport { get; }
         internal WorldLoadDispatchGate WorldDispatch { get; }
+        internal WorldLoadLifecycleStateMachine WorldLoadLifecycle { get; }
+        internal HostWorldReloadFence HostReloadFence { get; }
         internal SessionRandomStateSlot Random { get; }
         internal ProductionGenerationStateSlot State { get; }
         internal IIncubationPendingLifecyclePort PendingCommands { get; }
         internal ICanonicalSnapshotCaptureSource SnapshotCapture { get; }
-        internal P13SealedArtifactCaptureHandoff InitialCapture { get; }
+        internal SealedArtifactCaptureHandoff InitialCapture { get; }
         internal HostWorldActivationPortSlot WorldActivation { get; }
         internal ClientSessionPorts ClientPorts { get; }
         internal ProductionClientReconnectActivationSlot ClientReconnectActivation
             { get; }
         internal ProductionClientSessionRuntimePublicationSlot ClientPublication
             { get; }
+        internal FreshHostGenesisIdentityAllocator CanonicalGenerationAllocator
+            { get; }
+        internal SnapshotGenerationAllocator SnapshotGenerations { get; }
         internal IClientReconnectActivationInputsFactory ClientReconnectInputsFactory
             { get; }
-        internal ProductionP13SessionControlFactory SessionControlFactory { get; }
+        internal ProductionSessionControlFactory SessionControlFactory { get; }
         internal ProductionHostSessionRuntimePublicationSlot HostPublication
             { get; }
+        internal ProductionSessionLifecycleBridge SessionLifecycle { get; private set; }
 
         internal LifecycleRegistry Lifecycles => _preRoot.Identities.Lifecycles;
         internal HostAuthoritySessionSlot HostSession
             => _preRoot.Identities.HostSession;
-        internal P13SessionTerminationSlot SessionTermination
+        internal SessionTerminationSlot SessionTermination
             => _preRoot.Generation.Termination;
-        internal P13LocalAuthorityIdentitySlot LocalAuthority
+        internal LocalAuthorityIdentitySlot LocalAuthority
             => _preRoot.Generation.LocalAuthority;
-        internal P13SealedArtifactLifecycle Artifacts
+        internal SealedArtifactLifecycle Artifacts
             => _preRoot.Generation.Artifacts;
         internal HostAuthorityLifecycleBindingSlot HostLifecycle
             => _preRoot.Generation.HostLifecycle;
         internal ProductionProcessTransportBindingSlot GenerationTransport
             => _preRoot.Generation.Transport;
-        internal P13CanonicalWireIngressSlot CanonicalWireIngress
+        internal CanonicalWireIngressSlot CanonicalWireIngress
             => _preRoot.Generation.CanonicalWire;
 
         internal ProductionGenerationOwnerBundle(
@@ -109,17 +116,21 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             BootstrapBoundaries boundaries,
             BootstrapTransport transport,
             WorldLoadDispatchGate worldDispatch,
+            WorldLoadLifecycleStateMachine worldLoadLifecycle,
+            HostWorldReloadFence hostReloadFence,
             SessionRandomStateSlot random,
             ProductionGenerationStateSlot state,
             IIncubationPendingLifecyclePort pendingCommands,
             ICanonicalSnapshotCaptureSource snapshotCapture,
-            P13SealedArtifactCaptureHandoff initialCapture,
+            SealedArtifactCaptureHandoff initialCapture,
             HostWorldActivationPortSlot worldActivation,
             ClientSessionPorts clientPorts,
             ProductionClientReconnectActivationSlot clientReconnectActivation,
             ProductionClientSessionRuntimePublicationSlot clientPublication,
+            FreshHostGenesisIdentityAllocator canonicalGenerationAllocator,
+            SnapshotGenerationAllocator snapshotGenerations,
             IClientReconnectActivationInputsFactory clientReconnectInputsFactory,
-            ProductionP13SessionControlFactory sessionControlFactory,
+            ProductionSessionControlFactory sessionControlFactory,
             ProductionHostSessionRuntimePublicationSlot hostPublication)
         {
             _preRoot = preRoot ?? throw new ArgumentNullException(nameof(preRoot));
@@ -131,6 +142,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ClientProposalTransport = transport.ClientProposalPort;
             WorldDispatch = worldDispatch
                 ?? throw new ArgumentNullException(nameof(worldDispatch));
+            WorldLoadLifecycle = worldLoadLifecycle
+                ?? throw new ArgumentNullException(nameof(worldLoadLifecycle));
+            HostReloadFence = hostReloadFence
+                ?? throw new ArgumentNullException(nameof(hostReloadFence));
             Random = random ?? throw new ArgumentNullException(nameof(random));
             State = state ?? throw new ArgumentNullException(nameof(state));
             PendingCommands = pendingCommands
@@ -147,6 +162,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? throw new ArgumentNullException(nameof(clientReconnectActivation));
             ClientPublication = clientPublication
                 ?? throw new ArgumentNullException(nameof(clientPublication));
+            CanonicalGenerationAllocator = canonicalGenerationAllocator
+                ?? throw new ArgumentNullException(nameof(canonicalGenerationAllocator));
+            SnapshotGenerations = snapshotGenerations
+                ?? throw new ArgumentNullException(nameof(snapshotGenerations));
             ClientReconnectInputsFactory = clientReconnectInputsFactory
                 ?? throw new ArgumentNullException(nameof(clientReconnectInputsFactory));
             SessionControlFactory = sessionControlFactory
@@ -164,6 +183,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     "Persistent generation owners belong to another pre-root.",
                     nameof(preRoot));
             }
+        }
+
+        internal void BindSessionLifecycle(ProductionSessionLifecycleBridge lifecycle)
+        {
+            if (lifecycle == null) throw new ArgumentNullException(nameof(lifecycle));
+            if (SessionLifecycle != null)
+                throw new InvalidOperationException(
+                    "Production session lifecycle is already bound to generation owners.");
+            SessionLifecycle = lifecycle;
         }
     }
 }

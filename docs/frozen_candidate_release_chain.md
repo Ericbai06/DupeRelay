@@ -112,13 +112,15 @@ fourteenth resource, or any non-embedded manifest resource fails the audit.
 The frozen-candidate verifier and Workshop packager validate this full audit
 result schema rather than trusting `success: true`.
 
-The inner Release audit result uses schema version 2. Its
+The inner Release audit result uses schema version 4. Its
 `forbiddenReleaseSymbols` evidence is empty only after an
 Ordinal-ignore-case scan of defined/nested/exported types, type and member
 references, fields, methods, properties, events, parameters and generic
 parameters, resource names, IL strings, constants/defaults, and custom
 attribute strings finds no `AgentBridge`, `AgentControl`, or `AgentJoin`
-marker. Embedded resources up to 256 KiB are additionally decoded only when
+marker. The result also records the exact `dependencyAssemblies`,
+`dependencySetDigest`, `mergedDependencyAssemblies`, and
+`mergedDependencyClosureDigest` consumed by the candidate. Embedded resources up to 256 KiB are additionally decoded only when
 they satisfy bounded UTF-8 or UTF-16 text checks; binary images and bundles
 are not treated as text. The outer `releaseAudit` source-tree/tool/DLL binding
 remains schema version 1.

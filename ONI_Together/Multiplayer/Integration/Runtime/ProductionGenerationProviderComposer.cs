@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using ONI_Together.Multiplayer.GameBridge.U59.Simulation;
+using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
 using ONI_Together.Multiplayer.Host.Genesis;
 using ONI_Together.Multiplayer.Integration.Transport;
 
@@ -10,31 +10,33 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     internal sealed class ProductionGenerationProviderInputs
     {
         internal ProductionGenerationSimulationFactory SimulationFactory { get; }
-        internal ProductionP13SessionControlFactory SessionControlFactory { get; }
-        internal IP13GenerationCommandPlaneFactory CommandPlaneFactory { get; }
-        internal IP13GenerationPublicationPort Publication { get; }
+        internal ProductionSessionControlFactory SessionControlFactory { get; }
+        internal IGenerationCommandPlaneFactory CommandPlaneFactory { get; }
+        internal IGenerationPublicationPort Publication { get; }
         internal FreshHostGenesisBootstrapExecutor GenesisExecutor { get; }
         internal ICanonicalNativeLayoutPort NativeLayout { get; }
-        internal IP13FreshHostGenesisActivationSource FreshHostOrigins { get; }
+        internal IFreshHostGenesisActivationSource FreshHostOrigins { get; }
         internal IFreshHostWorldRandomFactSource FreshHostRandomFacts { get; }
-        internal IP13FreshHostControlInputsFactory FreshHostControlInputs { get; }
-        internal IP13AuthenticatedClientPreloadSource ClientSessionPreload { get; }
-        internal IP13ClientControlInputsSource ClientControlInputs { get; }
-        internal IP13ClientSnapshotActivationFactory ClientActivation { get; }
+        internal IFreshHostControlInputsFactory FreshHostControlInputs { get; }
+        internal IAuthenticatedClientPreloadSource ClientSessionPreload { get; }
+        internal IClientControlInputsSource ClientControlInputs { get; }
+        internal IClientSnapshotActivationFactory ClientActivation { get; }
+        internal IClientHelloSource ClientHello { get; }
 
         internal ProductionGenerationProviderInputs(
             ProductionGenerationSimulationFactory simulationFactory,
-            ProductionP13SessionControlFactory sessionControlFactory,
-            IP13GenerationCommandPlaneFactory commandPlaneFactory,
-            IP13GenerationPublicationPort publication,
+            ProductionSessionControlFactory sessionControlFactory,
+            IGenerationCommandPlaneFactory commandPlaneFactory,
+            IGenerationPublicationPort publication,
             FreshHostGenesisBootstrapExecutor genesisExecutor,
             ICanonicalNativeLayoutPort nativeLayout,
-            IP13FreshHostGenesisActivationSource freshHostOrigins,
+            IFreshHostGenesisActivationSource freshHostOrigins,
             IFreshHostWorldRandomFactSource freshHostRandomFacts,
-            IP13FreshHostControlInputsFactory freshHostControlInputs,
-            IP13AuthenticatedClientPreloadSource clientSessionPreload,
-            IP13ClientControlInputsSource clientControlInputs,
-            IP13ClientSnapshotActivationFactory clientActivation)
+            IFreshHostControlInputsFactory freshHostControlInputs,
+            IAuthenticatedClientPreloadSource clientSessionPreload,
+            IClientControlInputsSource clientControlInputs,
+            IClientSnapshotActivationFactory clientActivation,
+            IClientHelloSource clientHello)
         {
             SimulationFactory = simulationFactory
                 ?? throw ProductionGenerationProviderException.Missing(
@@ -72,6 +74,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ClientActivation = clientActivation
                 ?? throw ProductionGenerationProviderException.Missing(
                     ProductionGenerationAssemblyProviderIds.ClientSessionStart);
+            ClientHello = clientHello
+                ?? throw new ArgumentNullException(nameof(clientHello));
         }
     }
 
@@ -109,11 +113,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     new FreshHostActivationPorts(
                         inputs.FreshHostOrigins,
                         inputs.FreshHostRandomFacts),
-                    new P13SessionActivationSources(
+                    new SessionActivationSources(
                         inputs.FreshHostControlInputs,
                         inputs.ClientSessionPreload,
                         inputs.ClientControlInputs,
-                        inputs.ClientActivation)));
+                        inputs.ClientActivation,
+                        inputs.ClientHello)));
 
             _slots.BindOperationalAssembly(providers);
             return _slots.RequireOperationalAssemblyBinding();
@@ -152,7 +157,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                          inputs.FreshHostControlInputs,
                          inputs.ClientSessionPreload,
                          inputs.ClientControlInputs,
-                         inputs.ClientActivation
+                         inputs.ClientActivation,
+                         inputs.ClientHello
                      })
             {
                 if (!owners.Add(owner))

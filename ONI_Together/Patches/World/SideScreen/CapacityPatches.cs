@@ -1,5 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using Shared.Profiling;
 using System.Runtime.CompilerServices;
 using UnityEngine;
@@ -30,7 +30,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (__instance.target == null) return false;
 

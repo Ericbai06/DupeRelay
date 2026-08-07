@@ -137,8 +137,8 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 				"flip_v" => BuildOrientation.FlipV,
 				_ => default,
 			};
-			return value is "neutral" or "r90" or "r180" or "r270"
-				or "flip_h" or "flip_v";
+			return value is "neutral"or "r90"or "r180"or "r270"
+				or "flip_h"or "flip_v";
 		}
 	}
 }

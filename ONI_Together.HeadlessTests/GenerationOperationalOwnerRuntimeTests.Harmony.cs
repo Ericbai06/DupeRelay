@@ -9,14 +9,14 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
 {
     private const string ScheduleShiftTargetId = "social.schedule.shift";
 
-    private static void NonVoidU59IngressOwnsUniqueReturnAdapters()
+    private static void NonVoidNativeIngressOwnsUniqueReturnAdapters()
     {
         using var context = new SteamManagedLoadContext(
             SteamManagedDirectory, AppContext.BaseDirectory);
         Assembly production = context.LoadFromAssemblyPath(
             typeof(SocialContractIds).Assembly.Location);
         Type catalogType = IsolatedType(production,
-            "ONI_Together.Multiplayer.GameBridge.U59.Harmony.U59HarmonyTargetCatalog");
+            "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeHarmonyTargetCatalog");
         object catalog = InvokeIsolated(catalogType.GetMethod(
             "Create", BindingFlags.Public | BindingFlags.Static)!, null)!;
 
@@ -35,17 +35,17 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
 
             nonVoidCount++;
             object binding = entry.Value
-                ?? throw new InvalidOperationException("U59 ingress binding is null");
+                ?? throw new InvalidOperationException("Native ingress binding is null");
             object descriptor = ReadIsolated(binding, "Descriptor")!;
             string adapter = (string)ReadIsolated(
                 descriptor, "ProposalReturnAdapterId")!;
             Require(!string.IsNullOrWhiteSpace(adapter),
-                "non-void U59 ingress has no stable return adapter: " + targetId);
+                "non-void Native ingress has no stable return adapter: " + targetId);
             Require(adapters.Add(adapter),
-                "non-void U59 ingress return adapter is not unique: " + adapter);
+                "non-void Native ingress return adapter is not unique: " + adapter);
         }
 
-        Require(nonVoidCount > 0, "exact U59 ingress catalog has no non-void targets");
+        Require(nonVoidCount > 0, "exact Native ingress catalog has no non-void targets");
         object shift = bindings[ScheduleShiftTargetId]
             ?? throw new InvalidOperationException("schedule shift ingress is unbound");
         object shiftDescriptor = ReadIsolated(shift, "Descriptor")!;
@@ -54,7 +54,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
             == SocialContractIds.ScheduleShiftProposalReturnAdapter,
             "schedule shift descriptor has the wrong return adapter");
         Console.WriteLine("INFO steam-abi non-void-ingress=" + nonVoidCount
-            + " unique-return-adapters=" + adapters.Count);
+            + "unique-return-adapters=" + adapters.Count);
     }
 
     private static void ScheduleShiftPrefixCarriesRefBoolResult()
@@ -64,7 +64,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         Assembly production = context.LoadFromAssemblyPath(
             typeof(SocialContractIds).Assembly.Location);
         Type ingress = IsolatedType(production,
-            "ONI_Together.Multiplayer.GameBridge.U59.Harmony.U59SocialProposalIngress");
+            "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSocialProposalIngress");
         MethodInfo prefix = ingress.GetMethod("ShiftTimetablePrefix",
                 BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new MissingMethodException(
@@ -89,15 +89,15 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         Assembly production, object catalog)
     {
         InvokeIsolated(IsolatedType(production,
-                "ONI_Together.Multiplayer.GameBridge.U59.Composition.U59ProductionIngressCatalog")
+                "ONI_Together.Multiplayer.GameBridge.Native.Composition.NativeProductionIngressCatalog")
             .GetMethod("BindTools", BindingFlags.NonPublic | BindingFlags.Static)!,
             null, catalog);
         InvokeIsolated(IsolatedType(production,
-                "ONI_Together.Multiplayer.GameBridge.U59.World.U59WorldIngressCatalog")
+                "ONI_Together.Multiplayer.GameBridge.Native.World.NativeWorldIngressCatalog")
             .GetMethod("Bind", BindingFlags.Public | BindingFlags.Static)!,
             null, catalog);
         InvokeIsolated(IsolatedType(production,
-                "ONI_Together.Multiplayer.GameBridge.U59.Composition.U59ProductionIngressCatalog")
+                "ONI_Together.Multiplayer.GameBridge.Native.Composition.NativeProductionIngressCatalog")
             .GetMethod("BindSocial", BindingFlags.NonPublic | BindingFlags.Static)!,
             null, catalog);
     }
@@ -111,7 +111,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         MethodInfo prefix)
     {
         Type bootstrap = IsolatedType(production,
-            "ONI_Together.Multiplayer.GameBridge.U59.Harmony.U59HarmonyBootstrap");
+            "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeHarmonyBootstrap");
         MethodInfo install = bootstrap.GetMethod("InstallPrepared",
                 BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new MissingMethodException(bootstrap.FullName, "InstallPrepared");
@@ -124,15 +124,15 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
             ?? throw new MissingMethodException(bootstrap.FullName, "PatchPrefix");
 
         Require(IlCalls(install, patchOwner),
-            "U59 bootstrap does not install the social patch owner");
+            "Native bootstrap does not install the social patch owner");
         Require(IlCalls(patchOwner, patchPrefix),
-            "U59 social patch owner does not install a Harmony Prefix");
+            "Native social patch owner does not install a Harmony Prefix");
         Require(IlReferencesType(patchOwner, ingress),
-            "U59 social patch owner does not reference its production ingress type");
+            "Native social patch owner does not reference its production ingress type");
         Require(IlContainsString(patchOwner, ScheduleShiftTargetId),
-            "U59 social patch owner does not target schedule shift");
+            "Native social patch owner does not target schedule shift");
         Require(IlContainsString(patchOwner, prefix.Name),
-            "U59 social patch owner does not reference ShiftTimetablePrefix");
+            "Native social patch owner does not reference ShiftTimetablePrefix");
     }
 
     private static bool IlCalls(MethodInfo owner, MethodInfo expected)

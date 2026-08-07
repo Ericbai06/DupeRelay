@@ -174,9 +174,9 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
         self,
     ) -> None:
         mutations = {
-            "missing-p13-manifest": lambda result: result.update({
-                "p13ManifestTypes": [],
-                "missingP13ManifestTypes": ["fixture.p13.Manifest"],
+            "missing-manifest": lambda result: result.update({
+                "matchedManifestTypes": [],
+                "missingManifestTypes": ["fixture.Manifest"],
             }),
             "legacy-packet": lambda result: result[
                 "legacyPacketTypes"].append("LegacyPacket"),

@@ -1,8 +1,8 @@
 using HarmonyLib;
 using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
 using ONI_Together.Multiplayer.Common.Protocol;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using ONI_Together.Networking;
 using Shared;
 using Shared.Profiling;
@@ -76,10 +76,10 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
 				return true;
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
 				return false;
 
@@ -109,10 +109,10 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
 				return true;
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
 				return false;
 
@@ -144,10 +144,10 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
 				return true;
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
 				return false;
 
@@ -177,10 +177,10 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
 				return true;
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
 				return false;
 
@@ -214,10 +214,10 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
 				return true;
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
 				return false;
 
@@ -247,10 +247,10 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			if (ActiveRangeSideScreen_SetTarget_Patch.IsSettingTarget)
 				return true;
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.gameObject, CommandScope.Building, out SyncTargetId target))
 				return false;
 

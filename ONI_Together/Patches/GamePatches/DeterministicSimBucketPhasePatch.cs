@@ -771,7 +771,7 @@ namespace ONI_Together.Patches.GamePatches
 
     internal static class DeterministicSimBucketPhasePatch
     {
-        internal static void OnU59SimSubTickPrefix(StateMachineUpdater __instance)
+        internal static void OnNativeSimSubTickPrefix(StateMachineUpdater __instance)
         {
             if (!DeterministicSimulation.IsSimulating)
                 return;
@@ -1066,7 +1066,7 @@ namespace ONI_Together.Patches.GamePatches
             if (__state.Before.IsComplete
                 && __state.Before.ImplementedMask != 0)
             {
-                // U59 UpdaterManager<T>.Add is explicitly idempotent:
+                // Native UpdaterManager<T>.Add is explicitly idempotent:
                 // every manager schedules only when Contains(updater) is
                 // false. Keep the original call visible to other patches,
                 // but do not advance deterministic cursors a second time.

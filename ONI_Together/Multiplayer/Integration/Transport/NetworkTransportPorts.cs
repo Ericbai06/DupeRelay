@@ -6,19 +6,19 @@ using ONI_Together.Multiplayer.Common.Session;
 
 namespace ONI_Together.Multiplayer.Integration.Transport
 {
-    public sealed class NetworkP13SessionHandshakeTransportPort
-        : IP13SessionHandshakeTransportPort
+    public sealed class NetworkSessionHandshakeTransportPort
+        : ISessionHandshakeTransportPort
     {
-        private readonly P13ClientHelloCodec _helloCodec;
-        private readonly P13ClientReconnectCodec _reconnectCodec;
-        private readonly IP13NativeCarrierDirectory _carriers;
-        private readonly IP13NativeTransportSender _sender;
+        private readonly ClientHelloCodec _helloCodec;
+        private readonly ClientReconnectCodec _reconnectCodec;
+        private readonly INativeCarrierDirectory _carriers;
+        private readonly INativeTransportSender _sender;
 
-        public NetworkP13SessionHandshakeTransportPort(
-            P13ClientHelloCodec helloCodec,
-            P13ClientReconnectCodec reconnectCodec,
-            IP13NativeCarrierDirectory carriers,
-            IP13NativeTransportSender sender)
+        public NetworkSessionHandshakeTransportPort(
+            ClientHelloCodec helloCodec,
+            ClientReconnectCodec reconnectCodec,
+            INativeCarrierDirectory carriers,
+            INativeTransportSender sender)
         {
             _helloCodec = helloCodec ?? throw new ArgumentNullException(nameof(helloCodec));
             _reconnectCodec = reconnectCodec
@@ -44,26 +44,26 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private bool TrySendToClientHost(ImmutablePayload canonicalBytes)
         {
             return _carriers.TryResolveClientHostCarrier(
-                    out P13NativeTransportCarrier host)
-                && P13WirePayload.TryCreate(
-                    P13WirePayloadCategory.SessionControl,
+                    out NativeTransportCarrier host)
+                && WirePayload.TryCreate(
+                    WirePayloadCategory.SessionControl,
                     canonicalBytes,
-                    out P13WirePayload payload)
+                    out WirePayload payload)
                 && _sender.TrySend(host, payload);
         }
     }
 
-    public sealed class NetworkP13HostSessionControlTransportPort
-        : IP13HostSessionControlTransportPort
+    public sealed class NetworkHostSessionControlTransportPort
+        : IHostSessionControlTransportPort
     {
-        private readonly P13ClientAdmissionCodec _admissionCodec;
-        private readonly IP13NativeCarrierDirectory _carriers;
-        private readonly IP13NativeTransportSender _sender;
+        private readonly ClientAdmissionCodec _admissionCodec;
+        private readonly INativeCarrierDirectory _carriers;
+        private readonly INativeTransportSender _sender;
 
-        public NetworkP13HostSessionControlTransportPort(
-            P13ClientAdmissionCodec admissionCodec,
-            IP13NativeCarrierDirectory carriers,
-            IP13NativeTransportSender sender)
+        public NetworkHostSessionControlTransportPort(
+            ClientAdmissionCodec admissionCodec,
+            INativeCarrierDirectory carriers,
+            INativeTransportSender sender)
         {
             _admissionCodec = admissionCodec
                 ?? throw new ArgumentNullException(nameof(admissionCodec));
@@ -72,28 +72,27 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         }
 
         public bool TrySendAdmission(
-            P13TrustedTransportBinding peer,
+            TrustedTransportBinding peer,
             ImmutablePayload canonicalAdmissionBytes)
         {
             if (peer == null || canonicalAdmissionBytes == null
                 || !_admissionCodec.TryDecode(
                     canonicalAdmissionBytes,
-                    out P13ClientAdmission admission,
+                    out ClientAdmission admission,
                     out _)
                 || !string.Equals(
                     admission.Peer.Value,
                     peer.Source.AuthenticatedSenderId.ToString(
                         CultureInfo.InvariantCulture),
                     StringComparison.Ordinal)
-                || !admission.LeaseBinding.Equals(
-                    P13LeaseBinding.FromTrustedConnection(peer.Connection))
+                || !admission.LeaseBinding.Equals(peer.LeaseBinding)
                 || !_carriers.TryResolveHostPeerCarrier(
                     peer.Source,
-                    out P13NativeTransportCarrier carrier)
-                || !P13WirePayload.TryCreate(
-                    P13WirePayloadCategory.SessionControl,
+                    out NativeTransportCarrier carrier)
+                || !WirePayload.TryCreate(
+                    WirePayloadCategory.SessionControl,
                     canonicalAdmissionBytes,
-                    out P13WirePayload payload))
+                    out WirePayload payload))
             {
                 return false;
             }
@@ -103,14 +102,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
 
     public sealed class NetworkAuthorityTransportPort : IAuthorityTransportPort
     {
-        private readonly IP13AuthenticatedTransportDirectory _connections;
-        private readonly IP13NativeCarrierDirectory _carriers;
-        private readonly IP13NativeTransportSender _sender;
+        private readonly IAuthenticatedTransportDirectory _connections;
+        private readonly INativeCarrierDirectory _carriers;
+        private readonly INativeTransportSender _sender;
 
         public NetworkAuthorityTransportPort(
-            IP13AuthenticatedTransportDirectory connections,
-            IP13NativeCarrierDirectory carriers,
-            IP13NativeTransportSender sender)
+            IAuthenticatedTransportDirectory connections,
+            INativeCarrierDirectory carriers,
+            INativeTransportSender sender)
         {
             _connections = connections
                 ?? throw new ArgumentNullException(nameof(connections));
@@ -123,13 +122,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             if (target == null || canonicalEnvelopeBytes == null
                 || canonicalEnvelopeBytes.Length == 0
                 || !_connections.TryResolveHostPeer(
-                    target, out P13AuthenticatedTransportConnection peer)
-                || !P13AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(
-                    _carriers, peer, out P13NativeTransportCarrier carrier)
-                || !P13WirePayload.TryCreate(
-                    P13WirePayloadCategory.Authority,
+                    target, out AuthenticatedTransportConnection peer)
+                || !AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(
+                    _carriers, peer, out NativeTransportCarrier carrier)
+                || !WirePayload.TryCreate(
+                    WirePayloadCategory.Authority,
                     new ImmutablePayload(canonicalEnvelopeBytes),
-                    out P13WirePayload payload))
+                    out WirePayload payload))
             {
                 return false;
             }
@@ -139,14 +138,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
 
     public sealed class NetworkClientProposalTransportPort : IClientProposalTransportPort
     {
-        private readonly IP13AuthenticatedTransportDirectory _connections;
-        private readonly IP13NativeCarrierDirectory _carriers;
-        private readonly IP13NativeTransportSender _sender;
+        private readonly IAuthenticatedTransportDirectory _connections;
+        private readonly INativeCarrierDirectory _carriers;
+        private readonly INativeTransportSender _sender;
 
         public NetworkClientProposalTransportPort(
-            IP13AuthenticatedTransportDirectory connections,
-            IP13NativeCarrierDirectory carriers,
-            IP13NativeTransportSender sender)
+            IAuthenticatedTransportDirectory connections,
+            INativeCarrierDirectory carriers,
+            INativeTransportSender sender)
         {
             _connections = connections
                 ?? throw new ArgumentNullException(nameof(connections));
@@ -158,13 +157,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         {
             if (canonicalEnvelopeBytes == null
                 || !_connections.TryResolveClientHost(
-                    out P13AuthenticatedTransportConnection host)
-                || !P13AuthenticatedCarrierResolver.TryResolveClientHostCarrier(
-                    _carriers, host, out P13NativeTransportCarrier carrier)
-                || !P13WirePayload.TryCreate(
-                    P13WirePayloadCategory.ClientIntent,
+                    out AuthenticatedTransportConnection host)
+                || !AuthenticatedCarrierResolver.TryResolveClientHostCarrier(
+                    _carriers, host, out NativeTransportCarrier carrier)
+                || !WirePayload.TryCreate(
+                    WirePayloadCategory.ClientIntent,
                     canonicalEnvelopeBytes,
-                    out P13WirePayload payload))
+                    out WirePayload payload))
             {
                 return false;
             }
@@ -172,12 +171,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         }
     }
 
-    internal static class P13AuthenticatedCarrierResolver
+    internal static class AuthenticatedCarrierResolver
     {
         internal static bool TryResolveClientHostCarrier(
-            IP13NativeCarrierDirectory carriers,
-            P13AuthenticatedTransportConnection connection,
-            out P13NativeTransportCarrier carrier)
+            INativeCarrierDirectory carriers,
+            AuthenticatedTransportConnection connection,
+            out NativeTransportCarrier carrier)
         {
             carrier = null;
             return carriers != null
@@ -188,9 +187,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         }
 
         internal static bool TryResolveHostPeerCarrier(
-            IP13NativeCarrierDirectory carriers,
-            P13AuthenticatedTransportConnection connection,
-            out P13NativeTransportCarrier carrier)
+            INativeCarrierDirectory carriers,
+            AuthenticatedTransportConnection connection,
+            out NativeTransportCarrier carrier)
         {
             carrier = null;
             return carriers != null
@@ -202,8 +201,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         }
 
         private static bool Matches(
-            P13AuthenticatedTransportConnection connection,
-            P13NativeTransportCarrier carrier)
+            AuthenticatedTransportConnection connection,
+            NativeTransportCarrier carrier)
         {
             TrustedTransportIdentity expected = connection?.Identity;
             TrustedTransportIdentity actual = carrier?.Identity;

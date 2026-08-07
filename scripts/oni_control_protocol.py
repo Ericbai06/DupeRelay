@@ -12,8 +12,8 @@ MAX_REQUEST_BYTES = 64 * 1024
 MAX_RESPONSE_BYTES = 1024 * 1024
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 OP_PATTERN = re.compile(
-    r"^(?:capabilities|screenshot|(?:query|action|session)\.[a-z][a-z0-9_-]*"
-    r"(?:\.[a-z][a-z0-9_-]*)*|test\.[A-Za-z][A-Za-z0-9_.-]*)$")
+    r"^(?:capabilities|screenshot|(?:query|action)\.[a-z][a-z0-9_-]*"
+    r"(?:\.[a-z][a-z0-9_-]*)*)$")
 
 
 class ControlProtocolError(ValueError):

@@ -1,7 +1,7 @@
 using System;
 using ONI_Together.Multiplayer.GameBridge.Entity;
-using ONI_Together.Multiplayer.GameBridge.U59;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using ONI_Together.Multiplayer.GameBridge.World;
 using ONI_Together.Multiplayer.Integration.Modules.World;
 
@@ -9,8 +9,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 {
     public static class ProductionWorldModuleFactory
     {
-        public static WorldStateModule CreateU59(
-            U59WorldModuleDependencies dependencies,
+        public static WorldStateModule CreateNative(
+            NativeWorldModuleDependencies dependencies,
             EntityMaterializerRegistry materializers)
         {
             if (dependencies == null)
@@ -18,13 +18,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (materializers == null)
                 throw new ArgumentNullException(nameof(materializers));
 
-            var targets = new U59WorldTargetPorts(
+            var targets = new NativeWorldTargetPorts(
                 dependencies.Lifecycles, dependencies.NativeTargets);
-            var state = new U59WorldStateCommandPorts(
+            var state = new NativeWorldStateCommandPorts(
                 dependencies.NativeTargets,
                 dependencies.PermitIssuer,
                 dependencies.IngressBindings);
-            var nativeEvents = new U59NativeEventMaterializationPort(
+            var nativeEvents = new NativeEventMaterializationPort(
                 materializers,
                 dependencies);
             IncubationMaterializer incubation = materializers.RequireIncubation();
@@ -43,7 +43,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             return new WorldStateModule(
                 executions,
                 new AuthoritativeWorldRevisionPlanningPort(),
-                new U59BuildingConfigurationAdmissionPort(
+                new NativeBuildingConfigurationAdmissionPort(
                     targets,
                     dependencies.NativeTargets));
         }

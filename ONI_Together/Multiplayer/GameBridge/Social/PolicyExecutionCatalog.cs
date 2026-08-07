@@ -95,7 +95,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Social
                 + "/social.target.v1/" + typeof(TTarget).Name
                 + "/social.executor.v1";
             var descriptor = new SyncCommandDescriptor(
-                handlerId, schemaId, "u59.2025.759664/" + handlerId);
+                handlerId, schemaId, "native.2025.759664/" + handlerId);
             var binding = new SyncHandlerBinding<TPayload, TTarget>(
                 AuthorityPolicy.AnyReadyPeer,
                 new SyncPayloadBinding<TPayload>(new SyncCodecBinding<TPayload>(

@@ -13,7 +13,7 @@ namespace ONI_Together.Patches.World
             [HarmonyPrefix]
             public static bool Prefix()
             {
-                if (IsSyncing || !HasP13SessionRole()) return true;
+                if (IsSyncing || !HasSessionRole()) return true;
 
 				bool state = !ClusterManager.Instance.activeWorld.AlertManager
 					.IsRedAlertToggledOn();
@@ -21,7 +21,7 @@ namespace ONI_Together.Patches.World
 					ClusterManager.Instance.activeWorldId, state);
             }
 
-            private static bool HasP13SessionRole()
+            private static bool HasSessionRole()
                 => MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
                     out RuntimeSessionStatus status) && status.IsRoleBound;
         }

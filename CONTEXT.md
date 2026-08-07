@@ -82,12 +82,12 @@ _Avoid_: UI preview、排序后的 option 集合、local reshuffle result
 _Avoid_: single result identity、temporary wrapper identity
 
 **精确 native ingress（Exact Native Ingress）**:
-一个以 declaring type、方法、完整参数与版本指纹定义的 U59 interception 点。
+一个以 declaring type、方法、完整参数与版本指纹定义的 Native interception 点。
 _Avoid_: inherited reflection match、method-name-only hook、executor descriptor
 
 **Admission Mode**:
-P13 客户端 admission 的明确入口语义，只有 `Fresh` 和 `Reconnect`。它由 host 在构造
-`P13ClientAdmission` 时写入，并由客户端 pending handshake 状态交叉校验。
+session 客户端 admission 的明确入口语义，只有 `Fresh` 和 `Reconnect`。它由 host 在构造
+`ClientAdmission` 时写入，并由客户端 pending handshake 状态交叉校验。
 _Avoid_: 从 lease、旧连接、文件是否存在或日志猜测 Fresh/Reconnect
 
 **Client Restore Plan**:

@@ -17,7 +17,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
     }
 
     public sealed class GenerationSimulationLoopBindingSlot
-        : ISimulationLoopSink
+        : ISimulationLoopSink, INativeExecutionCompletionPort
     {
         private readonly object _gate = new object();
         private GenerationSimulationLoopBindingPhase _phase =
@@ -170,6 +170,19 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 RequireActiveLease(lease);
                 try { _driver.Abort(lease, error); }
                 finally { _activeLease = null; }
+            }
+        }
+
+        void INativeExecutionCompletionPort.CompleteNativeExecution(
+            SimulationTickLease lease)
+        {
+            lock (_gate)
+            {
+                GenerationSimulationDriver driver = _driver
+                    ?? throw new InvalidOperationException(
+                        "The active generation has no simulation driver.");
+                if (driver is INativeExecutionCompletionPort completion)
+                    completion.CompleteNativeExecution(lease);
             }
         }
 

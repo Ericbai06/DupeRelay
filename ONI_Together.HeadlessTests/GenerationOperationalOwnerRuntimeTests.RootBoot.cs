@@ -6,7 +6,7 @@ using ONI_Together.Multiplayer.Integration.Bootstrap;
 namespace ONI_Together.HeadlessTests;
 
 /// <summary>
-/// Exercises the real production boot graph end to end against the installed U59
+/// Exercises the real production boot graph end to end against the installed Native
 /// assemblies: pre-root composition, durable owner preparation, the single
 /// generation provider composition seam, and persistent root construction.
 ///
@@ -86,15 +86,15 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
                 rootComposition, "FromAbsentProvider", providerId)!;
             Require(
                 !(bool)Read(result, "CanBindAtomically")!,
-                providerId + " did not terminate the boot when its owner is absent");
+                providerId + "did not terminate the boot when its owner is absent");
             var blockers = (IEnumerable)Read(result, "Blockers")!;
             object blocker = blockers.Cast<object>().Single();
             Require(
                 (string)Read(blocker, "ProviderId")! == providerId,
-                providerId + " reported another provider id");
+                providerId + "reported another provider id");
             Require(
                 !string.IsNullOrWhiteSpace((string)Read(blocker, "DetailId")!),
-                providerId + " reported no typed detail id");
+                providerId + "reported no typed detail id");
             checkedIds++;
         }
         Require(checkedIds == 8, $"expected 8 root blocker ids, saw {checkedIds}");

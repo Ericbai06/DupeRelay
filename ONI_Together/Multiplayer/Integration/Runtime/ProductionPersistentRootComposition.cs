@@ -7,6 +7,7 @@ using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Host.Joining;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Transport;
 
@@ -37,7 +38,23 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 preRoot.Generation.Artifacts,
                 owners.SnapshotCapture,
                 owners.InitialCapture);
+            preRoot.Generation.SessionSimulationLoop.Bind(
+                root.GenerationSimulationLoop);
             BindRoot(preRoot, owners, root);
+            root.BindSaveArtifactCatalog(
+                preRoot.Protocol.NativeRuntime.SaveArtifactCatalog);
+            var activation = new ProductionSessionActivationOwner(
+                root,
+                owners.SessionLifecycle,
+                preRoot.Protocol.NativeRuntime,
+                owners.WorldLoadLifecycle,
+                owners.HostReloadFence,
+                owners.CanonicalGenerationAllocator,
+                owners.SnapshotGenerations,
+                preRoot.Identities.WorldLoadCompletions,
+                preRoot.Protocol.NativeRuntime.SnapshotArtifacts,
+                preRoot.Protocol.NativeRuntime.WorldLoads);
+            root.BindSessionActivation(activation);
             return root;
         }
 
@@ -65,10 +82,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 preRoot.Generation.Transport,
                 preRoot.Generation.Transport,
                 preRoot.Generation.Transport);
+            var worldLoadLifecycle = new WorldLoadLifecycleStateMachine();
             var worldDispatch = new WorldLoadDispatchGate(
                 planes,
                 preRoot.Identities.Mutations,
-                new WorldLoadLifecycleStateMachine());
+                worldLoadLifecycle);
+            var hostReloadFence = new HostWorldReloadFence(worldLoadLifecycle);
             var random = new SessionRandomStateSlot();
             var checkpointStoreOwner = new ProductionClientCheckpointStoreOwner(
                 durableStorage.InstallScopedPath,
@@ -88,7 +107,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             var snapshotCapture = new CanonicalSnapshotCaptureSource(
                 preRoot.Protocol.NativeRuntime.SnapshotArtifacts,
                 state);
-            P13SealedArtifactCaptureHandoff initialCapture = preRoot.Generation
+            SealedArtifactCaptureHandoff initialCapture = preRoot.Generation
                 .Artifacts.CreateCaptureHandoff(snapshotCapture);
             var clientReconnectActivation =
                 new ProductionClientReconnectActivationSlot();
@@ -103,10 +122,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     preRoot.Protocol.Catalogs.Executions,
                     preRoot.Protocol.Catalogs.Proposals,
                     (IClientNativeWorldRebindProof)clientSessionPorts.NativeWorldRebind,
-                    checkpointStore);
-            var sessionControlFactory = new ProductionP13SessionControlFactory(
+                    checkpointStore,
+                    worldLoadLifecycle);
+            var sessionControlFactory = new ProductionSessionControlFactory(
                 preRoot.Generation.Termination,
-                new P13NativeTransportFactory(),
+                new NativeTransportFactory(),
                 clientReconnectActivation,
                 clientReconnectInputsFactory,
                 clientPublication);
@@ -116,6 +136,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 boundaries,
                 transport,
                 worldDispatch,
+                worldLoadLifecycle,
+                hostReloadFence,
                 random,
                 state,
                 pendingCommands,
@@ -125,6 +147,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 clientSessionPorts,
                 clientReconnectActivation,
                 clientPublication,
+                new FreshHostGenesisIdentityAllocator(),
+                new SnapshotGenerationAllocator(),
                 clientReconnectInputsFactory,
                 sessionControlFactory,
                 new ProductionHostSessionRuntimePublicationSlot());

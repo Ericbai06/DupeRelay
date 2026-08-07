@@ -5,16 +5,16 @@ using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Build;
 using ONI_Together.Multiplayer.GameBridge.Entity;
 using ONI_Together.Multiplayer.GameBridge.Tools;
-using ONI_Together.Multiplayer.GameBridge.U59;
+using ONI_Together.Multiplayer.GameBridge.Native;
 using ONI_Together.Multiplayer.Host.Admission;
 
 namespace ONI_Together.Multiplayer.Integration.Modules.Tools
 {
     internal sealed class ToolsPlannerCatalog
     {
-        private readonly U59BuildToolProductionPorts _ports;
+        private readonly NativeBuildToolProductionPorts _ports;
 
-        internal ToolsPlannerCatalog(U59BuildToolProductionPorts ports)
+        internal ToolsPlannerCatalog(NativeBuildToolProductionPorts ports)
             => _ports = ports ?? throw new ArgumentNullException(nameof(ports));
 
         internal void Register(HostCommandPlannerRegistryBuilder builder)
@@ -39,7 +39,7 @@ namespace ONI_Together.Multiplayer.Integration.Modules.Tools
             private readonly IBuildingIdentityReservationPort _reservations;
             private readonly BuildCommitPlanFactory _commits;
 
-            internal BuildPlanner(U59BuildToolProductionPorts ports)
+            internal BuildPlanner(NativeBuildToolProductionPorts ports)
             {
                 _planning = ports.BuildPlanning;
                 _reservations = ports.BuildingReservations;
@@ -71,9 +71,9 @@ namespace ONI_Together.Multiplayer.Integration.Modules.Tools
         private sealed class CellRangePlanner
             : IHostCommandPlanner<CellRangeToolProposal>
         {
-            private readonly U59CellRangeTargetPort _targets;
+            private readonly NativeCellRangeTargetPort _targets;
 
-            internal CellRangePlanner(U59CellRangeTargetPort targets)
+            internal CellRangePlanner(NativeCellRangeTargetPort targets)
                 => _targets = targets ?? throw new ArgumentNullException(nameof(targets));
 
             public HostCommandPlan Plan(
@@ -316,7 +316,7 @@ namespace ONI_Together.Multiplayer.Integration.Modules.Tools
         {
             if (baseDistance > int.MaxValue - offset)
                 throw new InvalidOperationException(
-                    "Cell-drag distance exceeds the U59 integer range.");
+                    "Cell-drag distance exceeds the Native integer range.");
             return baseDistance + offset;
         }
 
@@ -326,7 +326,7 @@ namespace ONI_Together.Multiplayer.Integration.Modules.Tools
         {
             if (proposal.CellStart != proposal.CellEnd)
                 throw new InvalidOperationException(
-                    action + " requires exactly one target cell.");
+                    action + "requires exactly one target cell.");
         }
 
         private static void RequireScope(

@@ -9,7 +9,7 @@ namespace ONI_Together.Networking.Trackers
 		public static readonly HashSet<Disinfectable> Disinfectables = new HashSet<Disinfectable>();
 
 		// We patch KPrefabID because Disinfectable might not override OnSpawn/OnCleanUp,
-		// causing "Undefined target method" crashes if we try to patch Disinfectable directly.
+		// causing "Undefined target method"crashes if we try to patch Disinfectable directly.
 		[HarmonyPatch(typeof(KPrefabID), "OnSpawn")]
 		public static class Disinfectable_OnSpawn_Patch
 		{

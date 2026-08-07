@@ -4,26 +4,26 @@ using ONI_Together.Multiplayer.GameBridge.Social;
 using ONI_Together.Multiplayer.GameBridge.Entity;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.Social;
+using ONI_Together.Multiplayer.GameBridge.Native;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Social;
 using ONI_Together.Multiplayer.Host.Admission;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Multiplayer.Integration.Modules.Social
 {
-    public sealed class SocialU59ProductionDependencies
+    public sealed class SocialNativeProductionDependencies
     {
         public LifecycleRegistry Lifecycles { get; }
-        public U59NativeTargetHandlePort NativeTargets { get; }
+        public NativeTargetHandlePort NativeTargets { get; }
         public NativeMutationGate MutationGate { get; }
         public IPolicyRevisionPlanningPort Revisions { get; }
         public IHarmonyExecutionPermitIssuer PermitIssuer { get; }
         public SocialHarmonyIngressBindings IngressBindings { get; }
 
-        public SocialU59ProductionDependencies(
+        public SocialNativeProductionDependencies(
             LifecycleRegistry lifecycles,
-            U59NativeTargetHandlePort nativeTargets,
+            NativeTargetHandlePort nativeTargets,
             NativeMutationGate mutationGate,
             IPolicyRevisionPlanningPort revisions,
             IHarmonyExecutionPermitIssuer permitIssuer,
@@ -61,22 +61,22 @@ namespace ONI_Together.Multiplayer.Integration.Modules.Social
             _policyPlanners = new PolicyPlannerCatalog(revisions);
         }
 
-        public static SocialHarmonyIngressBindings BindU59Ingress(
-            U59HarmonyTargetCatalog catalog)
+        public static SocialHarmonyIngressBindings BindNativeIngress(
+            NativeHarmonyTargetCatalog catalog)
             => SocialHarmonyIngressCatalog.Bind(
                 catalog ?? throw new ArgumentNullException(nameof(catalog)));
 
-        public static SocialProductionCommandModule CreateU59(
-            SocialU59ProductionDependencies dependencies)
+        public static SocialProductionCommandModule CreateNative(
+            SocialNativeProductionDependencies dependencies)
         {
             if (dependencies == null) throw new ArgumentNullException(nameof(dependencies));
-            var targets = new U59SocialTargetPort(
+            var targets = new NativeSocialTargetPort(
                 dependencies.Lifecycles, dependencies.NativeTargets);
-            var schedules = new U59ScheduleNativePort(
+            var schedules = new NativeScheduleNativePort(
                 dependencies.NativeTargets,
                 dependencies.PermitIssuer,
                 dependencies.IngressBindings);
-            var policies = new U59PolicyNativePorts(
+            var policies = new NativePolicyNativePorts(
                 dependencies.NativeTargets,
                 dependencies.PermitIssuer,
                 dependencies.IngressBindings);

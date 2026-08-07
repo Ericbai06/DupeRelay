@@ -62,14 +62,14 @@ namespace ONI_Together.Multiplayer.Host.Admission
 
     internal sealed class HostNativeCaptureEvidence
     {
-        private const string U59FingerprintPrefix =
-            "u59:9b6e9ef6d1cef9477d20a7cbb70680e892c1218a4ac0ba61d2affc4c3a496095:";
+        private const string NativeFingerprintPrefix =
+            "native:9b6e9ef6d1cef9477d20a7cbb70680e892c1218a4ac0ba61d2affc4c3a496095:";
         private const string SpawnFingerprint =
-            U59FingerprintPrefix + "substance.spawn-resource";
+            NativeFingerprintPrefix + "substance.spawn-resource";
         private const string IncubationStartFingerprint =
-            U59FingerprintPrefix + "world.incubation.go-to";
+            NativeFingerprintPrefix + "world.incubation.go-to";
         private const string IncubationCompleteFingerprint =
-            U59FingerprintPrefix + "world.incubation.spawn-baby";
+            NativeFingerprintPrefix + "world.incubation.spawn-baby";
         private static readonly string[] SpawnParameterTypes =
         {
             "UnityEngine.Vector3",
@@ -269,7 +269,7 @@ namespace ONI_Together.Multiplayer.Host.Admission
                     SpawnParameterTypes))
             {
                 throw new ArgumentException(
-                    "Native spawn capture does not carry the exact U59 ingress descriptor.",
+                    "Native spawn capture does not carry the exact Native ingress descriptor.",
                     nameof(descriptor));
             }
         }
@@ -283,7 +283,7 @@ namespace ONI_Together.Multiplayer.Host.Admission
             if (IsIncubationStartDescriptor(descriptor)) return true;
             if (IsIncubationCompleteDescriptor(descriptor)) return false;
             throw new ArgumentException(
-                "Native incubation capture does not carry an exact U59 ingress descriptor.",
+                "Native incubation capture does not carry an exact Native ingress descriptor.",
                 nameof(descriptor));
         }
 

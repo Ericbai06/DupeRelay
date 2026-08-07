@@ -56,7 +56,7 @@ public static class ImmigrationPresentationLifecycleContractTests
 		bool constructorFree = !ReflectionExecutionGraph.ReachesConstructor(
 			delivery, typeof(MinionStartingStats));
 		bool noGenerator = !typeof(MinionStartingStats).GetMethods(AllMethods)
-			.Where(method => method.Name is "GenerateStats" or "GenerateTraits")
+			.Where(method => method.Name is "GenerateStats"or "GenerateTraits")
 			.Any(method => ReflectionExecutionGraph.Reaches(delivery, method));
 		return factoryRoute && constructorFree && noGenerator
 			? UnitTestResult.Pass("Committed snapshot delivery uses the constructor-free restored stats factory")

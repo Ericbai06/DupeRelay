@@ -5,5 +5,20 @@
 	  <DoNotBuildAsMod>true</DoNotBuildAsMod>	  
   </PropertyGroup>
 
+  <!--
+    The  production graph consumes only NetworkingHash.  The legacy
+    Shared/Interfaces/Networking source remains available to the API and
+    dedicated-server projects, but must not enter the merged production DLL.
+  -->
+  <PropertyGroup Condition="'$(ProductionSharedCompileBoundary)' == 'true'">
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ProductionSharedCompileBoundary)' == 'true'">
+    <Compile Remove="**/*.cs" />
+    <Compile Include="NetworkingHash.cs" />
+    <Compile Include="Profiling/Profiler.cs" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+
 
 </Project>

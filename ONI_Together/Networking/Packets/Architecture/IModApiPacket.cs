@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace ONI_Together.Networking.Packets.Architecture
 {
 	/// <summary>
-	/// interface to check if a packet is a ModApiPacket, because generic types cannot be used in "is" checks
+	/// interface to check if a packet is a ModApiPacket, because generic types cannot be used in "is"checks
 	/// </summary>
 	internal interface IModApiPacket
 	{

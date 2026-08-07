@@ -6,71 +6,71 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
 using ONI_Together.Multiplayer.Common.Protocol;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.Simulation;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
 
 namespace ONI_Together.Multiplayer.Integration.Bootstrap
 {
-    public sealed class U59AbiFacts
+    public sealed class NativeAbiFacts
     {
         public string AssemblyIdentity { get; }
         public Guid ModuleVersionId { get; }
         public ImmutableDigest AssemblySha256 { get; }
 
-        internal U59AbiFacts(
+        internal NativeAbiFacts(
             string assemblyIdentity,
             Guid moduleVersionId,
             ImmutableDigest assemblySha256)
         {
             if (string.IsNullOrWhiteSpace(assemblyIdentity))
                 throw new ArgumentException(
-                    "U59 assembly identity is required.", nameof(assemblyIdentity));
+                    "Native assembly identity is required.", nameof(assemblyIdentity));
             if (moduleVersionId == Guid.Empty)
                 throw new ArgumentException(
-                    "U59 module version id is required.", nameof(moduleVersionId));
+                    "Native module version id is required.", nameof(moduleVersionId));
             AssemblySha256 = assemblySha256
                 ?? throw new ArgumentNullException(nameof(assemblySha256));
             if (!string.Equals(
                     AssemblySha256.ToHex(),
-                    U59HarmonyTargetCatalog.U59AssemblySha256,
+                    NativeHarmonyTargetCatalog.AssemblySha256,
                     StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
-                    "The loaded Assembly-CSharp binary does not match the exact U59 ABI.");
+                    "The loaded Assembly-CSharp binary does not match the exact Native ABI.");
             }
             AssemblyIdentity = assemblyIdentity;
             ModuleVersionId = moduleVersionId;
         }
     }
 
-    public sealed class U59FirstpassAbiFacts
+    public sealed class NativeFirstpassAbiFacts
     {
         public string AssemblyIdentity { get; }
         public Guid ModuleVersionId { get; }
         public ImmutableDigest AssemblySha256 { get; }
 
-        internal U59FirstpassAbiFacts(
+        internal NativeFirstpassAbiFacts(
             string assemblyIdentity,
             Guid moduleVersionId,
             ImmutableDigest assemblySha256)
         {
             if (string.IsNullOrWhiteSpace(assemblyIdentity))
                 throw new ArgumentException(
-                    "U59 firstpass assembly identity is required.",
+                    "Native firstpass assembly identity is required.",
                     nameof(assemblyIdentity));
             if (moduleVersionId == Guid.Empty)
                 throw new ArgumentException(
-                    "U59 firstpass module version id is required.",
+                    "Native firstpass module version id is required.",
                     nameof(moduleVersionId));
             AssemblySha256 = assemblySha256
                 ?? throw new ArgumentNullException(nameof(assemblySha256));
             if (!string.Equals(
                     AssemblySha256.ToHex(),
-                    U59CanonicalSimulationStatePort.U59FirstpassAssemblySha256,
+                    NativeCanonicalSimulationStatePort.FirstpassAssemblySha256,
                     StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
-                    "The loaded Assembly-CSharp-firstpass binary does not match the exact U59 ABI.");
+                    "The loaded Assembly-CSharp-firstpass binary does not match the exact Native ABI.");
             }
             AssemblyIdentity = assemblyIdentity;
             ModuleVersionId = moduleVersionId;
@@ -85,14 +85,14 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public ImmutableDigest ModAssemblySha256 { get; }
         public string ModVersion { get; }
         public IReadOnlyList<string> ActiveDlcIds { get; }
-        public U59AbiFacts U59Abi { get; }
-        public U59FirstpassAbiFacts U59FirstpassAbi { get; }
+        public NativeAbiFacts GameAbi { get; }
+        public NativeFirstpassAbiFacts GameFirstpassAbi { get; }
 
         private ProductionBuildFacts(
             ProductionAssemblyFacts assemblies,
             ProductionContentFacts content,
-            U59AbiFacts u59Abi,
-            U59FirstpassAbiFacts u59FirstpassAbi)
+            NativeAbiFacts gameAbi,
+            NativeFirstpassAbiFacts gameFirstpassAbi)
         {
             if (assemblies == null)
                 throw new ArgumentNullException(nameof(assemblies));
@@ -104,13 +104,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 throw new ArgumentException(
                     "Game and mod assembly identities must be distinct.",
                     nameof(assemblies));
-            U59Abi = u59Abi ?? throw new ArgumentNullException(nameof(u59Abi));
-            if (!ReferenceEquals(GameAssemblySha256, U59Abi.AssemblySha256))
+            GameAbi = gameAbi ?? throw new ArgumentNullException(nameof(gameAbi));
+            if (!ReferenceEquals(GameAssemblySha256, GameAbi.AssemblySha256))
                 throw new ArgumentException(
-                    "U59 ABI facts must retain the exact game assembly digest.",
-                    nameof(u59Abi));
-            U59FirstpassAbi = u59FirstpassAbi
-                ?? throw new ArgumentNullException(nameof(u59FirstpassAbi));
+                    "Native ABI facts must retain the exact game assembly digest.",
+                    nameof(gameAbi));
+            GameFirstpassAbi = gameFirstpassAbi
+                ?? throw new ArgumentNullException(nameof(gameFirstpassAbi));
 
             KleiBuild = content.KleiBuild;
             GameBuildId = KleiBuild.ToString(CultureInfo.InvariantCulture)
@@ -133,7 +133,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 || ReferenceEquals(gameAssembly, modAssembly)
                 || ReferenceEquals(firstpassAssembly, modAssembly))
                 throw new InvalidOperationException(
-                    "U59 game, firstpass and mod code must come from distinct assemblies.");
+                    "Native game, firstpass and mod code must come from distinct assemblies.");
 
             ImmutableDigest gameHash = HashAssembly(gameAssembly, "game");
             ImmutableDigest firstpassHash = HashAssembly(
@@ -146,12 +146,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 throw new InvalidOperationException(
                     "The loaded mod assembly has no informational version.");
 
-            U59HarmonyTargetCatalog.Create();
-            var abi = new U59AbiFacts(
+            NativeHarmonyTargetCatalog.Create();
+            var abi = new NativeAbiFacts(
                 gameAssembly.FullName,
                 gameAssembly.ManifestModule.ModuleVersionId,
                 gameHash);
-            var firstpassAbi = new U59FirstpassAbiFacts(
+            var firstpassAbi = new NativeFirstpassAbiFacts(
                 firstpassAssembly.FullName,
                 firstpassAssembly.ManifestModule.ModuleVersionId,
                 firstpassHash);
@@ -202,7 +202,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             string path = assembly?.Location;
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
                 throw new InvalidOperationException(
-                    "The loaded " + assemblyRole + " assembly file is unavailable.");
+                    "The loaded " + assemblyRole + "assembly file is unavailable.");
             using FileStream input = File.OpenRead(path);
             using SHA256 sha256 = SHA256.Create();
             return new ImmutableDigest(sha256.ComputeHash(input));

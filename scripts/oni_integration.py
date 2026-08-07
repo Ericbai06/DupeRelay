@@ -101,7 +101,7 @@ def _control_call(target, operation, arguments, timeout=CONTROL_TIMEOUT,
         response = client_factory(platform, name).call(
             operation, arguments, timeout)
     except ControlProtocolError as error:
-        if (operation.startswith("session.")
+        if (operation.startswith("action.session.")
                 and error.code == "response_timeout"):
             return _unknown_session_mutation_result(error.code)
         raise
@@ -109,7 +109,7 @@ def _control_call(target, operation, arguments, timeout=CONTROL_TIMEOUT,
         error = response.get("error", {})
         code = error.get("code", "control_failed")
         message = error.get("message", "AgentBridge request failed")
-        if (operation.startswith("session.")
+        if (operation.startswith("action.session.")
                 and code == "interrupted_unknown_outcome"):
             return _unknown_session_mutation_result(str(code))
         raise RuntimeError(f"{operation}: {code}: {message}")
@@ -407,8 +407,8 @@ class ScenarioRuntime:
         if builder == "reconnect-evidence":
             capabilities = _control_call(
                 self.targets[target_role], "capabilities", {})
-            sessions = capabilities.get("sessions", [])
-            if "session.join" not in sessions:
+            actions = capabilities.get("actions", [])
+            if "action.session.join" not in actions:
                 raise ScenarioRuntimeCapabilityError(
                     "reconnect-world-state: session.join is unavailable")
             raise ScenarioRuntimeCapabilityError(
@@ -492,10 +492,10 @@ def _execute_replay_action(args, host, client):
 def _execute_control_action(args, host, client):
     if args.action == "reconnect-client":
         capabilities = _control_call(client, "capabilities", {})
-        sessions = capabilities.get("sessions", [])
-        required = {"session.exit", "session.join"}
+        actions = capabilities.get("actions", [])
+        required = {"action.session.terminate", "action.session.join"}
         missing = sorted(required.difference(
-            entry for entry in sessions if isinstance(entry, str)))
+            entry for entry in actions if isinstance(entry, str)))
         if missing:
             raise RuntimeError(
                 "reconnect-client missing AgentBridge operations: "
@@ -521,10 +521,11 @@ def _execute_control_action(args, host, client):
                 raise RuntimeError("LAN reconnect does not accept --lobby-code")
             join_arguments = {
                 "transport": "lan",
-                "address": args.address,
+                "hostAddress": args.address,
                 "port": args.port,
             }
-        _control_call(client, "session.exit", {}, args.launch_timeout)
+        _control_call(
+            client, "action.session.terminate", {}, args.launch_timeout)
         deadline = time.monotonic() + args.launch_timeout
         observed = {}
         while time.monotonic() < deadline:
@@ -533,18 +534,15 @@ def _execute_control_action(args, host, client):
             except ControlProtocolError:
                 time.sleep(POLL_INTERVAL)
                 continue
-            if (
-                observed.get("teardownComplete") is True
-                and observed.get("scene") == "frontend"
-            ):
+            if observed.get("state") in {"Terminated", "Idle"}:
                 break
             time.sleep(POLL_INTERVAL)
         else:
             raise RuntimeError(
-                "session.exit did not reach the frontend without a process restart")
+                "session.terminate did not reach Terminated without a process restart")
         _control_call(
             client,
-            "session.join",
+            "action.session.join",
             join_arguments,
             args.launch_timeout,
         )
@@ -568,12 +566,9 @@ def _execute_control_action(args, host, client):
                 generation = observed.get("connectionGeneration")
                 complete = (
                     observed.get("inSession") is True
-                    and observed.get("transportConnected") is True
-                    and observed.get("scene") == "backend"
                     and observed.get("transport") == args.transport
                     and observed.get("role") == "client"
-                    and observed.get("state") == "InGame"
-                    and observed.get("readyState") == "ReadyCommitted"
+                    and observed.get("state") == "ClientLive"
                     and isinstance(generation, int)
                     and not isinstance(generation, bool)
                     and generation > before_generation
@@ -582,7 +577,7 @@ def _execute_control_action(args, host, client):
                     return {
                         "passed": True,
                         "target": "client",
-                        "operation": "session.join",
+                        "operation": "action.session.join",
                         "transport": args.transport,
                         "beforeGeneration": before_generation,
                         "session": observed,

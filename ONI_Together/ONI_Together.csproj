@@ -25,6 +25,9 @@
 		<GenerateMetadata>true</GenerateMetadata>
 		<!--Merges dlls into one, becomes relevant if PLib is added, does not play nice with gDrives transitive nuget requirements-->
 		<IsPacked>true</IsPacked>
+		<!-- Keep the Shared project on the same production compile seam when
+		     this project is built transitively by HeadlessTests. -->
+		<ProductionSharedCompileBoundary>true</ProductionSharedCompileBoundary>
 	</PropertyGroup>
 
 	<Import Project="ProductionSourceBoundary.props" />
@@ -64,7 +67,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
-	  <ProjectReference Include="..\Shared\Shared.csproj" />
+	  <ProjectReference Include="..\Shared\Shared.csproj">
+	    <!-- The production compile boundary must flow across this project edge;
+	         properties declared in ONI_Together itself are not inherited by
+	         referenced projects. -->
+	    <AdditionalProperties>ProductionSharedCompileBoundary=true</AdditionalProperties>
+	  </ProjectReference>
 	</ItemGroup>
 
 	<ItemGroup>

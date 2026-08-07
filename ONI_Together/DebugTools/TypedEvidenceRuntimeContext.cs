@@ -68,12 +68,12 @@ namespace ONI_Together.DebugTools
 					out RuntimeSessionStatus status))
 			{
 				throw new InvalidOperationException(
-					"Typed evidence requires an installed P13 runtime status port.");
+					"Typed evidence requires an installed  runtime status port.");
 			}
 			if (!status.IsLive)
 			{
 				throw new InvalidOperationException(
-					"Typed evidence requires a live P13 runtime session.");
+					"Typed evidence requires a live  runtime session.");
 			}
 
 			var envelope = new TypedEvidenceEnvelope
@@ -124,7 +124,7 @@ namespace ONI_Together.DebugTools
 				MultiplayerRuntimeRole.Host => "host",
 				MultiplayerRuntimeRole.Client => "client",
 				_ => throw new InvalidOperationException(
-					"Typed evidence requires a bound P13 runtime role."),
+					"Typed evidence requires a bound  runtime role."),
 			};
 
 		private static TypedEvidenceContextSnapshot Copy(TypedEvidenceContextSnapshot value)

@@ -82,7 +82,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             => Create(inputs);
 
         public ICanonicalDeterministicStatePort CreateClient(
-            P13ClientSnapshotAssemblyMaterial material,
+            ClientSnapshotAssemblyMaterial material,
             GenerationCanonicalStateInputs inputs)
             => Create(inputs);
 
@@ -107,7 +107,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             GenerationCanonicalStateInputs inputs);
 
         ICanonicalDeterministicStatePort CreateClient(
-            P13ClientSnapshotAssemblyMaterial material,
+            ClientSnapshotAssemblyMaterial material,
             GenerationCanonicalStateInputs inputs);
     }
 
@@ -166,13 +166,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
     }
 
-    public sealed class P13VerifiedClientGenerationMaterial
+    public sealed class VerifiedClientGenerationMaterial
     {
         public ClientSessionStart AuthenticatedStart { get; }
         public CanonicalSnapshot Snapshot { get; }
         public SnapshotGeneration SnapshotGeneration { get; }
 
-        public P13VerifiedClientGenerationMaterial(
+        public VerifiedClientGenerationMaterial(
             ClientSessionStart authenticatedStart)
         {
             AuthenticatedStart = authenticatedStart
@@ -189,7 +189,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             => Snapshot.Manifest.PrefixAnchor.CanonicalGeneration;
     }
 
-    public sealed class P13ClientSnapshotAssemblyMaterial
+    public sealed class ClientSnapshotAssemblyMaterial
     {
         public AuthenticatedClientSessionPreload Preload { get; }
         public CanonicalSnapshot Snapshot => Preload.Snapshot;
@@ -198,7 +198,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public CanonicalEpochGeneration CanonicalGeneration
             => Preload.CanonicalGeneration;
 
-        public P13ClientSnapshotAssemblyMaterial(
+        public ClientSnapshotAssemblyMaterial(
             AuthenticatedClientSessionPreload preload)
         {
             Preload = preload
@@ -219,12 +219,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public ISessionRandomStatePort RandomState { get; }
         public ICanonicalDeterministicStatePort DeterministicState { get; }
         public ICanonicalNativeSimulationStatePort NativeSimulationState { get; }
-        public IP13GenerationNativeStepPlanPort NativeStepPlans { get; }
+        public IGenerationNativeStepPlanPort NativeStepPlans { get; }
 
         internal GenerationSimulationServices(
             GenerationCanonicalStateInputs canonical,
             ICanonicalDeterministicStatePort deterministic,
-            IP13GenerationNativeStepPlanPort nativePlans)
+            IGenerationNativeStepPlanPort nativePlans)
         {
             if (canonical == null)
                 throw new ArgumentNullException(nameof(canonical));
@@ -321,7 +321,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
 
         public GenerationSimulationAggregateOwner CreateClientOwner(
-            P13ClientSnapshotAssemblyMaterial material)
+            ClientSnapshotAssemblyMaterial material)
         {
             if (material == null) throw new ArgumentNullException(nameof(material));
             RequireCatalogs(
@@ -365,19 +365,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             GenerationInitialState initial)
             => CreateState(
                 initial,
+                true,
                 inputs => _dependencies.State.DeterministicStates.CreateFreshHost(
                     origin, inputs));
 
         private GenerationConstruction CreateClientState(
-            P13ClientSnapshotAssemblyMaterial material,
+            ClientSnapshotAssemblyMaterial material,
             GenerationInitialState initial)
             => CreateState(
                 initial,
+                false,
                 inputs => _dependencies.State.DeterministicStates.CreateClient(
                     material, inputs));
 
         private GenerationConstruction CreateState(
             GenerationInitialState initial,
+            bool retainPlanAfterExecution,
             Func<GenerationCanonicalStateInputs, ICanonicalDeterministicStatePort>
                 createDeterministic)
         {
@@ -391,7 +394,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 nativePlans = new GenerationNativeStepPlanState(
                     initial.Generation,
-                    _dependencies.State.NativeRuntime.NativeStepPlans);
+                    _dependencies.State.NativeRuntime.NativeStepPlans,
+                    retainPlanAfterExecution);
                 ICanonicalNativeSimulationStatePort nativeState =
                     _dependencies.State.NativeRuntime.NativeSimulationState;
                 var ticks = new SimulationTickBridge(initial.TickState);

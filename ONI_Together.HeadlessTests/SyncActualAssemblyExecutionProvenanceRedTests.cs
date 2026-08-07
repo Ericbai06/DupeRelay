@@ -176,8 +176,8 @@ internal static class SyncActualAssemblyExecutionProvenanceRedTests
     {
         if (!method.IsStatic || !method.HasBody ||
             method.Parameters.Count > 2 ||
-            method.ReturnType.FullName is not ("System.Boolean" or "System.Int32" or
-                "System.String" or "System.Void"))
+            method.ReturnType.FullName is not ("System.Boolean"or "System.Int32"or
+                "System.String"or "System.Void"))
             return false;
         if (!method.Name.StartsWith("Try", StringComparison.Ordinal) &&
             !method.Name.StartsWith("Can", StringComparison.Ordinal) &&
@@ -204,7 +204,7 @@ internal static class SyncActualAssemblyExecutionProvenanceRedTests
     private static bool IsAllowedScope(TypeReference type)
     {
         string scope = type.Scope?.Name ?? "";
-        return scope is "ONI_Together" or "mscorlib" or "System.Runtime" ||
+        return scope is "ONI_Together"or "mscorlib"or "System.Runtime" ||
             type.Namespace.StartsWith("System", StringComparison.Ordinal);
     }
 

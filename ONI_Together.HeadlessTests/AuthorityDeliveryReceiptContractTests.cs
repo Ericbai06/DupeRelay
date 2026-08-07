@@ -82,19 +82,19 @@ internal static class AuthorityDeliveryReceiptContractTests
         string publish = ReservationMethod("PublishCommittedLocked");
 
         RequireCount(publish, "_sender.TrySend", 0);
-        RequireCount(publish, "P13AuthenticatedCarrierResolver", 0);
+        RequireCount(publish, "AuthenticatedCarrierResolver", 0);
         RequireOrdered(publish,
-            "P13AuthenticatedHostPeerPublicationResult result =",
+            "AuthenticatedHostPeerPublicationResult result =",
             "_publisher.TryPublishHostPeer(",
             "request.Peer",
             "request.Binding",
             "reservation.Input.Connection",
-            "out P13AuthenticatedTransportConnection observed",
-            "if (result == P13AuthenticatedHostPeerPublicationResult.BindingStale)",
+            "out AuthenticatedTransportConnection observed",
+            "if (result == AuthenticatedHostPeerPublicationResult.BindingStale)",
             "AuthorityDeliveryStatus.BindingStale",
-            "if (result == P13AuthenticatedHostPeerPublicationResult.SendRejected)",
+            "if (result == AuthenticatedHostPeerPublicationResult.SendRejected)",
             "AuthorityDeliveryStatus.SendRejected",
-            "if (result != P13AuthenticatedHostPeerPublicationResult.Published)",
+            "if (result != AuthenticatedHostPeerPublicationResult.Published)",
             "_committed.Remove(key)",
             "AuthorityDeliveryStatus.Published");
     }
@@ -105,9 +105,9 @@ internal static class AuthorityDeliveryReceiptContractTests
 
         RequireCount(publish, "AuthorityDeliveryStatus.BindingStale", 1);
         RequireOrdered(publish,
-            "out P13AuthenticatedTransportConnection observed",
+            "out AuthenticatedTransportConnection observed",
             "ConnectionGeneration? observedGeneration = ObservedGenerationOf(observed)",
-            "if (result == P13AuthenticatedHostPeerPublicationResult.BindingStale)",
+            "if (result == AuthenticatedHostPeerPublicationResult.BindingStale)",
             "observedGeneration",
             "AuthorityDeliveryStatus.BindingStale");
     }

@@ -38,7 +38,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Social
             string schemaId = "social.command.canonical-json.v1/" + typeof(TPayload).Name
                 + "/social.immigration-target.v1/social.immigration-executor.v1";
             var descriptor = new SyncCommandDescriptor(
-                handlerId, schemaId, "u59.2025.759664/" + handlerId);
+                handlerId, schemaId, "native.2025.759664/" + handlerId);
             var binding = new SyncHandlerBinding<TPayload, ResolvedEntityTarget>(
                 AuthorityPolicy.AnyReadyPeer,
                 new SyncPayloadBinding<TPayload>(new SyncCodecBinding<TPayload>(

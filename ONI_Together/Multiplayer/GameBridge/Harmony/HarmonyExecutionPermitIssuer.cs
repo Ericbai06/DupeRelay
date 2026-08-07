@@ -69,7 +69,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
                 throw new ArgumentNullException(nameof(ingress));
             if (!_bindings.Contains(ingress))
                 throw new InvalidOperationException(
-                    "Harmony ingress binding was not issued by the frozen U59 catalog.");
+                    "Harmony ingress binding was not issued by the frozen Native catalog.");
         }
 
         private sealed class HarmonyExecutionPermit : IDisposable

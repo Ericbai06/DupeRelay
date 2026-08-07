@@ -11,9 +11,9 @@ namespace ONI_Together.DebugTools.UnitTests
 	public static class CreatureLifecycleRepairContractTests
 	{
 		[UnitTest(
-			name: "Creature lifecycle metadata matches installed U59 graph",
+			name: "Creature lifecycle metadata matches installed Native graph",
 			category: "Determinism")]
-		public static UnitTestResult InstalledLifecycleMetadataMatchesU59()
+		public static UnitTestResult InstalledLifecycleMetadataMatchesNative()
 		{
 			bool available =
 				Field(typeof(ChoreConsumer), "choreProvider")
@@ -38,7 +38,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				&& Field(typeof(SaveLoadRoot), "hasOnSpawnRun");
 			return available
 				? UnitTestResult.Pass(
-					"Installed U59 exposes every field required by the Creature fail-closed lifecycle graph")
+					"Installed Native exposes every field required by the Creature fail-closed lifecycle graph")
 				: UnitTestResult.Fail(
 					"Installed Creature lifecycle metadata drifted and must be re-audited");
 		}

@@ -2,6 +2,7 @@ AgentBridge
 AgentControl
 AgentAction
 AgentJoin
+ONI_Together.Networking
 DebugTools
 DebugMenu
 DebugConsole

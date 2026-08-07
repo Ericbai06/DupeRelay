@@ -127,7 +127,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
         private static ImmutablePayload ReadPayload(BinaryReader reader)
         {
             int length = reader.ReadInt32();
-            if (length <= 0 || length > P13SessionControlValues.MaximumControlBytes)
+            if (length <= 0 || length > SessionControlValues.MaximumControlBytes)
                 throw new InvalidDataException(
                     "Executable tick-start payload length is invalid.");
             byte[] bytes = reader.ReadBytes(length);

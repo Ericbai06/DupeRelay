@@ -1,5 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.World.SideScreen
@@ -10,7 +10,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		public static bool Prefix(Assignable __instance, IAssignableIdentity new_assignee)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			return WorldProposalSubmission.SubmitAssignment(
 				__instance, new_assignee);
@@ -25,7 +25,7 @@ namespace ONI_Together.Patches.World.SideScreen
 			AssignableSlotInstance specificSlotInstance)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			return WorldProposalSubmission.SubmitAssignment(
 				__instance, new_assignee, specificSlotInstance);
@@ -38,7 +38,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		public static bool Prefix(Assignable __instance)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			return WorldProposalSubmission.SubmitAssignment(__instance, null);
 		}

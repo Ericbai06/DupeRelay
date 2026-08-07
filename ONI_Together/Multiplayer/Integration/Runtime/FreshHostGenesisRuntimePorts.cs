@@ -11,12 +11,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     public sealed class ProductionFreshHostGenerationEntropySource
         : IFreshHostGenerationEntropySource
     {
-        public P13SealedHostGenerationEntropy Create()
+        public SealedHostGenerationEntropy Create()
         {
-            var bytes = new byte[P13SealedHostGenerationEntropy.Bytes];
+            var bytes = new byte[SealedHostGenerationEntropy.Bytes];
             using (RandomNumberGenerator random = RandomNumberGenerator.Create())
                 random.GetBytes(bytes);
-            return new P13SealedHostGenerationEntropy(
+            return new SealedHostGenerationEntropy(
                 new ImmutablePayload(bytes));
         }
     }
@@ -30,7 +30,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             IInitialHostArtifactCapturePort capture)
             => _capture = capture ?? throw new ArgumentNullException(nameof(capture));
 
-        public P13SealedCanonicalArtifact CaptureAndPublish(
+        public SealedCanonicalArtifact CaptureAndPublish(
             CanonicalSnapshotCaptureRequest request,
             SnapshotGeneration snapshotGeneration)
             => _capture.CaptureAndPublishInitialArtifact(

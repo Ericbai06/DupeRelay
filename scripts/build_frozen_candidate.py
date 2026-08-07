@@ -49,9 +49,9 @@ RELEASE_AUDIT_RESULT_KEYS = frozenset({
     "requiredProtocolVersion",
     "assemblyVersion",
     "forbiddenMarkerSetSha256",
-    "requiredP13ManifestTypes",
-    "p13ManifestTypes",
-    "missingP13ManifestTypes",
+    "requiredManifestTypes",
+    "matchedManifestTypes",
+    "missingManifestTypes",
     "legacyPacketTypes",
     "resources",
     "nonEmbeddedResources",
@@ -110,7 +110,7 @@ WORKSHOP_STAGE_INPUTS = (
 WORKSHOP_VALIDATION_INPUTS = (
     (
         "ONI_Together/Multiplayer/Common/Protocol/CommandTypes.cs",
-        "workshop-inputs/validation/P13ProtocolCompatibility.cs",
+        "workshop-inputs/validation/ProtocolCompatibility.cs",
         "protocolSource",
     ),
     (
@@ -140,7 +140,7 @@ class CandidateBuildError(RuntimeError):
 
 
 def valid_release_audit_result() -> dict[str, object]:
-    manifest_types = ["fixture.p13.Manifest"]
+    manifest_types = ["fixture.Manifest"]
     return {
         "schemaVersion": RELEASE_AUDIT_RESULT_SCHEMA_VERSION,
         "kind": RELEASE_AUDIT_RESULT_KIND,
@@ -149,9 +149,9 @@ def valid_release_audit_result() -> dict[str, object]:
         "requiredProtocolVersion": RELEASE_AUDIT_REQUIRED_PROTOCOL_VERSION,
         "assemblyVersion": "1.10.0.0",
         "forbiddenMarkerSetSha256": "sha256:" + "0" * 64,
-        "requiredP13ManifestTypes": manifest_types,
-        "p13ManifestTypes": manifest_types,
-        "missingP13ManifestTypes": [],
+        "requiredManifestTypes": manifest_types,
+        "matchedManifestTypes": manifest_types,
+        "missingManifestTypes": [],
         "legacyPacketTypes": [],
         "resources": [],
         "nonEmbeddedResources": [],
@@ -1292,9 +1292,9 @@ def _validate_release_audit_result(payload: bytes) -> dict[str, object]:
         "releaseAudit.result.mergedDependencyClosureDigest",
     )
     for field in (
-        "requiredP13ManifestTypes",
-        "p13ManifestTypes",
-        "missingP13ManifestTypes",
+        "requiredManifestTypes",
+        "matchedManifestTypes",
+        "missingManifestTypes",
         "legacyPacketTypes",
         "resources",
         "nonEmbeddedResources",
@@ -1317,7 +1317,7 @@ def _validate_release_audit_result(payload: bytes) -> dict[str, object]:
             raise CandidateBuildError(
                 f"Release assembly audit field is not canonical: {field}")
     for field in (
-        "missingP13ManifestTypes",
+        "missingManifestTypes",
         "legacyPacketTypes",
         "nonEmbeddedResources",
         "forbiddenReleaseTypes",
@@ -1327,10 +1327,10 @@ def _validate_release_audit_result(payload: bytes) -> dict[str, object]:
         if value[field] != []:
             raise CandidateBuildError(
                 f"Release assembly audit policy failed: {field}")
-    required_types = value["requiredP13ManifestTypes"]
-    if not required_types or value["p13ManifestTypes"] != required_types:
+    required_types = value["requiredManifestTypes"]
+    if not required_types or value["matchedManifestTypes"] != required_types:
         raise CandidateBuildError(
-            "Release assembly audit P13 manifest inventory is invalid")
+            "Release assembly audit session manifest inventory is invalid")
     if not value["dependencyAssemblies"] or not value[
         "mergedDependencyAssemblies"
     ]:

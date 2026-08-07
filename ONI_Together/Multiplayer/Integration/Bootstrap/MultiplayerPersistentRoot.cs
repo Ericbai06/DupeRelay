@@ -30,7 +30,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         IFreshHostRandomBindingPort,
         IInitialHostArtifactCapturePort,
         IClientSessionRuntimePublication,
-        IP13CanonicalWireIngress
+        ICanonicalWireIngress
     {
         public const int MaximumWireBytes = 16 * 1024 * 1024;
         public const int MaximumProposalBytes = 1024 * 1024;
@@ -41,7 +41,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private readonly AuthenticatedClientIntentDecoder _clientIntentDecoder;
         private readonly ReadyCommittedMessageCodec _readyCodec;
         private readonly IAuthorityTransportPort _authorityTransport;
-        private readonly IP13SessionControlIngress _sessionControl;
+        private readonly ISessionControlIngress _sessionControl;
         private readonly ITrustedProposalIdentityResolver _proposalIdentities;
         private readonly ITrustedAuthorityBindingResolver _authorityBindings;
         private readonly object _sessionGate = new object();
@@ -49,12 +49,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private readonly RuntimeRoleSlot _roles;
         private readonly NativeMutationGate _mutations;
         private readonly ISessionRandomStatePort _random;
-        private readonly P13SealedArtifactLifecycle _sessionArtifacts;
+        private readonly SealedArtifactLifecycle _sessionArtifacts;
         private readonly ICanonicalSnapshotCaptureSource _snapshotCapture;
-        private readonly P13SealedArtifactCaptureHandoff _initialCapture;
+        private readonly SealedArtifactCaptureHandoff _initialCapture;
+        private IClientSessionActivationObserver _sessionActivationObserver;
 
         private readonly PersistentSimulationLoop _simulationLoop;
         internal WorldLoadDispatchGate WorldLoadDispatchGate { get; }
+        internal ISessionActivationPort SessionActivation { get; private set; }
+        internal ISaveArtifactCatalogPort SaveArtifactCatalog { get; private set; }
         internal ISimulationLoopSink GenerationSimulationLoop
             => _simulationLoop;
         internal IIntentPort IntentPort { get; }
@@ -78,21 +81,47 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        internal void BindSessionActivation(ISessionActivationPort activation)
+        {
+            if (activation == null) throw new ArgumentNullException(nameof(activation));
+            lock (_sessionGate)
+            {
+                if (SessionActivation != null)
+                    throw new InvalidOperationException(
+                        "The persistent root already owns a session activation port.");
+                SessionActivation = activation;
+                _sessionActivationObserver = activation
+                    as IClientSessionActivationObserver;
+            }
+        }
+
+        internal void BindSaveArtifactCatalog(ISaveArtifactCatalogPort catalog)
+        {
+            if (catalog == null) throw new ArgumentNullException(nameof(catalog));
+            lock (_sessionGate)
+            {
+                if (SaveArtifactCatalog != null)
+                    throw new InvalidOperationException(
+                        "The persistent root already owns a save artifact catalog.");
+                SaveArtifactCatalog = catalog;
+            }
+        }
+
         internal MultiplayerPersistentRoot(
             MultiplayerCommandPlanes planes,
             BootstrapBoundaries boundaries,
             ProductionProtocolCodecs codecs,
-            IP13SessionControlIngress sessionControl,
-            IP13ProcessSessionControl processSessionControl,
+            ISessionControlIngress sessionControl,
+            IProcessSessionControl processSessionControl,
             IAuthorityTransportPort authorityTransport,
             IClientProposalTransportPort clientProposalTransport,
             NativeMutationGate mutationGate,
             WorldLoadDispatchGate worldLoadDispatchGate,
             RuntimeRoleSlot roles,
             ISessionRandomStatePort random,
-            P13SealedArtifactLifecycle sessionArtifacts,
+            SealedArtifactLifecycle sessionArtifacts,
             ICanonicalSnapshotCaptureSource snapshotCapture,
-            P13SealedArtifactCaptureHandoff initialCapture)
+            SealedArtifactCaptureHandoff initialCapture)
         {
             if (planes == null)
                 throw new ArgumentNullException(nameof(planes));
@@ -143,7 +172,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             => _snapshotCapture.Capture(
                 request ?? throw new ArgumentNullException(nameof(request)));
 
-        public P13SealedCanonicalArtifact CaptureAndPublishInitialArtifact(
+        public SealedCanonicalArtifact CaptureAndPublishInitialArtifact(
             CanonicalSnapshotCaptureRequest request,
             SnapshotGeneration snapshotGeneration)
         {
@@ -358,7 +387,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private void ResetSessionCore()
         {
             _sessionArtifacts.TryReadPublished(
-                out P13SealedCanonicalArtifact artifact);
+                out SealedCanonicalArtifact artifact);
+            if (SessionActivation is IWorldUnloadSessionResetObserver resetObserver)
+                resetObserver.ResetAfterWorldUnload();
             WorldLoadDispatchGate.ResetSession();
             _simulationLoop.ResetSession();
             _planes.ClientSessions.Reset();
@@ -385,20 +416,20 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 return PersistentIngressStatus.Rejected;
 
             var immutableWire = new ImmutablePayload(wireBytes);
-            P13SessionControlIngressStatus sessionControl =
+            SessionControlIngressStatus sessionControl =
                 _sessionControl.TryReceive(immutableWire, source);
-            if (sessionControl != P13SessionControlIngressStatus.NotP13)
+            if (sessionControl != SessionControlIngressStatus.Not)
                 return MapSessionControl(sessionControl);
 
             return ReceiveNonSessionWire(immutableWire, source);
         }
 
-        public P13CanonicalWireIngressResult Receive(
+        public CanonicalWireIngressResult Receive(
             ImmutablePayload canonicalBytes,
             TrustedTransportIdentity source)
         {
             if (canonicalBytes == null || source == null)
-                return P13CanonicalWireIngressResult.Rejected;
+                return CanonicalWireIngressResult.Rejected;
             return MapCanonicalWireResult(
                 ReceiveNonSessionWire(canonicalBytes, source));
         }
@@ -455,9 +486,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                         out AuthorityReceiveBinding readyBinding)
                     || readyBinding == null)
                     return PersistentIngressStatus.Rejected;
-                return Map(WorldLoadDispatchGate.DispatchReadyCommitted(
-                    readyBinding,
-                    immutableWire));
+                PersistentIngressStatus status = Map(
+                    WorldLoadDispatchGate.DispatchReadyCommitted(
+                        readyBinding,
+                        immutableWire));
+                if (status == PersistentIngressStatus.Applied)
+                    _sessionActivationObserver?.OnClientReadyCommitted();
+                return status;
             }
 
             bool isClientIntentEnvelope =
@@ -482,20 +517,20 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             return PersistentIngressStatus.Rejected;
         }
 
-        private static P13CanonicalWireIngressResult MapCanonicalWireResult(
+        private static CanonicalWireIngressResult MapCanonicalWireResult(
             PersistentIngressStatus status)
         {
             return status switch
             {
                 PersistentIngressStatus.Applied =>
-                    P13CanonicalWireIngressResult.Applied,
+                    CanonicalWireIngressResult.Applied,
                 PersistentIngressStatus.Rejected =>
-                    P13CanonicalWireIngressResult.Rejected,
+                    CanonicalWireIngressResult.Rejected,
                 PersistentIngressStatus.Quarantined =>
-                    P13CanonicalWireIngressResult.Rejected,
+                    CanonicalWireIngressResult.Rejected,
                 PersistentIngressStatus.Terminal =>
-                    P13CanonicalWireIngressResult.Terminal,
-                _ => P13CanonicalWireIngressResult.Terminal
+                    CanonicalWireIngressResult.Terminal,
+                _ => CanonicalWireIngressResult.Terminal
             };
         }
 
@@ -525,15 +560,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         }
 
         private PersistentIngressStatus MapSessionControl(
-            P13SessionControlIngressStatus status)
+            SessionControlIngressStatus status)
         {
             switch (status)
             {
-                case P13SessionControlIngressStatus.Applied:
+                case SessionControlIngressStatus.Applied:
                     return PersistentIngressStatus.Applied;
-                case P13SessionControlIngressStatus.Rejected:
+                case SessionControlIngressStatus.Rejected:
                     return PersistentIngressStatus.Rejected;
-                case P13SessionControlIngressStatus.Terminal:
+                case SessionControlIngressStatus.Terminal:
                     WorldLoadDispatchGate.FailClosed();
                     return PersistentIngressStatus.Terminal;
                 default:

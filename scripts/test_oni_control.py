@@ -118,19 +118,15 @@ class ParserTests(unittest.TestCase):
              "action.tool.dig", {"cell": 42}),
             (("screenshot", "--args", '{"includeUi":false}'),
              "screenshot", {"includeUi": False}),
-            (("test", "--name", "BuildAuthority"),
-             "test.BuildAuthority", {}),
             (("session", "host", "--transport", "lan",
               "--address", "100.90.102.77", "--port", "7777"),
-             "session.host",
-             {"transport": "lan", "address": "100.90.102.77", "port": 7777}),
+             "action.session.host",
+             {"transport": "lan", "bindAddress": "100.90.102.77", "port": 7777}),
             (("session", "join", "--transport", "steam",
               "--lobby-code", "ABC-123"),
-             "session.join",
+             "action.session.join",
              {"transport": "steam", "lobbyCode": "ABC-123"}),
-            (("session", "leave"), "session.leave", {}),
-            (("session", "exit"), "session.exit", {}),
-            (("session", "quit"), "session.quit", {}),
+            (("session", "terminate"), "action.session.terminate", {}),
         )
         for command, expected_op, expected_args in cases:
             with self.subTest(command=command):
@@ -184,6 +180,68 @@ class ParserTests(unittest.TestCase):
         with self.assertRaisesRegex(
                 protocol.ControlProtocolError, "does not accept"):
             oni_control.operation_for(steam_with_lan)
+        steam_without_artifact = self.parse(
+            "--target", "host", "session", "host", "--transport", "steam")
+        with self.assertRaisesRegex(
+                protocol.ControlProtocolError, "requires --artifact-id"):
+            oni_control.operation_for(steam_without_artifact)
+
+    def test_session_host_uses_typed_action_and_save_artifact(self):
+        parsed = self.parse(
+            "--target", "host", "session", "host", "--transport", "lan",
+            "--address", "100.90.102.77", "--port", "7777",
+            "--artifact-id", "colony-1",
+        )
+
+        self.assertEqual(
+            (
+                "action.session.host",
+                {
+                    "bindAddress": "100.90.102.77",
+                    "port": 7777,
+                    "transport": "lan",
+                    "artifactId": "colony-1",
+                },
+            ),
+            oni_control.operation_for(parsed),
+        )
+
+    def test_session_join_uses_typed_action_arguments(self):
+        parsed = self.parse(
+            "--target", "client", "session", "join", "--transport", "steam",
+            "--lobby-code", "109775241058992817",
+        )
+
+        self.assertEqual(
+            (
+                "action.session.join",
+                {
+                    "transport": "steam",
+                    "lobbyCode": "109775241058992817",
+                },
+            ),
+            oni_control.operation_for(parsed),
+        )
+
+    def test_session_terminate_uses_typed_action(self):
+        parsed = self.parse("--target", "client", "session", "terminate")
+
+        self.assertEqual(
+            ("action.session.terminate", {}),
+            oni_control.operation_for(parsed),
+        )
+
+    def test_process_quit_is_explicit_and_does_not_use_mailbox(self):
+        parsed = self.parse("--target", "host", "process", "quit")
+        adapter = mock.Mock()
+
+        with mock.patch.object(
+                oni_control, "create_target_adapter", return_value=adapter):
+            result = oni_control.execute(parsed)
+
+        adapter.quit_game.assert_called_once_with(parsed.timeout)
+        self.assertEqual(
+            {"ok": True, "result": {"state": "stopped"}}, result)
 
 
 class TargetRuleTests(unittest.TestCase):
@@ -198,12 +256,12 @@ class TargetRuleTests(unittest.TestCase):
         self.assertEqual(
             2, len(oni_control.resolve_endpoint_specs(
                 self.parse("query", "runtime"))))
-        for command in ("action", "session", "screenshot", "test"):
+        for command in ("action", "session", "screenshot", "process"):
             rest = {
                 "action": ("tool.dig",),
-                "session": ("leave",),
+                "session": ("terminate",),
                 "screenshot": (),
-                "test": ("--name", "BuildAuthority"),
+                "process": ("status",),
             }[command]
             with self.subTest(command=command), self.assertRaisesRegex(
                     protocol.ControlProtocolError, "does not allow"):
@@ -231,38 +289,24 @@ class TargetRuleTests(unittest.TestCase):
         self.assertEqual("query.runtime", calls[0][1])
         self.assertEqual(2, len(calls))
 
-    def test_session_host_waits_for_started_state_and_lobby_code(self):
+    def test_session_host_waits_for_host_live_state(self):
         parsed = oni_control.build_parser().parse_args((
             "--target", "host", "session", "host", "--transport", "steam",
+            "--artifact-id", "colony-1",
         ))
         calls = []
         observations = iter((
             {
-                "scene": "backend",
-                "inSession": True,
-                "transportConnected": True,
-                "role": "host",
+                "state": "HostArming",
+                "inSession": False,
+                "role": None,
                 "transport": "steam",
-                "state": "Starting",
-                "lobbyCode": "ABC-123",
             },
             {
-                "scene": "backend",
+                "state": "HostLive",
                 "inSession": True,
-                "transportConnected": True,
                 "role": "host",
                 "transport": "steam",
-                "state": "Started",
-                "lobbyCode": None,
-            },
-            {
-                "scene": "backend",
-                "inSession": True,
-                "transportConnected": True,
-                "role": "host",
-                "transport": "steam",
-                "state": "Started",
-                "lobbyCode": "ABC-123",
             },
         ))
 
@@ -272,10 +316,18 @@ class TargetRuleTests(unittest.TestCase):
 
             def call(self, op, args, timeout):
                 calls.append(op)
-                if op == "session.host":
+                if op == "capabilities":
+                    return {
+                        "v": 1, "id": "capabilities", "ok": True,
+                        "result": {"actionCatalog": [{
+                            "name": "session.host", "available": True,
+                            "submissionKind": "SessionActivation",
+                        }]},
+                    }
+                if op == "action.session.host":
                     return {
                         "v": 1, "id": "host", "ok": True,
-                        "result": {"state": "load-and-host-requested"},
+                        "result": {"state": "awaiting-steam-lobby"},
                     }
                 return {
                     "v": 1, "id": "query", "ok": True,
@@ -287,9 +339,9 @@ class TargetRuleTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertEqual("completed", result["result"]["state"])
-        self.assertEqual("ABC-123", result["result"]["lobbyCode"])
         self.assertEqual(
-            ["session.host", "query.session", "query.session", "query.session"],
+            ["capabilities", "action.session.host",
+             "query.session", "query.session"],
             calls,
         )
 
@@ -304,24 +356,26 @@ class TargetRuleTests(unittest.TestCase):
                 pass
 
             def call(self, op, args, timeout):
-                if op == "session.host":
+                if op == "capabilities":
+                    return {
+                        "v": 1, "id": "capabilities", "ok": True,
+                        "result": {"actionCatalog": [{
+                            "name": "session.host", "available": True,
+                            "submissionKind": "SessionActivation",
+                        }]},
+                    }
+                if op == "action.session.host":
                     return {
                         "v": 1, "id": "host", "ok": True,
-                        "result": {"state": "load-and-host-requested"},
+                        "result": {"state": "awaiting-native-spawn"},
                     }
                 return {
                     "v": 1, "id": "query", "ok": True,
                     "result": {
-                        "state": "Disconnected",
-                        "serverState": "Error",
-                        "clientState": "Disconnected",
+                        "state": "Terminated",
+                        "failed": True,
                         "inSession": False,
-                        "lastError": "Transport server failed to start.",
-                        "serverTerminalDiagnostic": {
-                            "stage": "deterministic.restore",
-                            "reason":
-                                "plan.state_owner canonicalization failure",
-                        },
+                        "detail": "host activation rejected: transport server failed to start.",
                     },
                 }
 
@@ -331,24 +385,20 @@ class TargetRuleTests(unittest.TestCase):
         self.assertEqual("session_failed", raised.exception.code)
         self.assertEqual(
             {
-                "state": "Disconnected",
-                "serverState": "Error",
-                "clientState": "Disconnected",
+                "state": "Terminated",
+                "failed": True,
                 "inSession": False,
-                "lastError": "Transport server failed to start.",
-                "serverTerminalDiagnostic": {
-                    "stage": "deterministic.restore",
-                    "reason": "plan.state_owner canonicalization failure",
-                },
+                "detail": "host activation rejected: transport server failed to start.",
             },
             raised.exception.details["session"],
         )
         self.assertEqual(
-            "session.host failed at deterministic.restore: "
-            "plan.state_owner canonicalization failure",
+            "session.host failed: host activation rejected: "
+            "transport server failed to start.",
             str(raised.exception),
         )
 
+    @unittest.skip("legacy session.leave is not a supported CLI command")
     def test_session_leave_waits_until_transport_is_disconnected(self):
         parsed = oni_control.build_parser().parse_args((
             "--target", "client", "session", "leave",
@@ -377,9 +427,10 @@ class TargetRuleTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual("completed", result["result"]["state"])
 
+    @unittest.skip("legacy session.exit is not a supported CLI command")
     def test_session_exit_waits_for_frontend_without_process_restart(self):
         parsed = oni_control.build_parser().parse_args((
-            "--target", "client", "session", "exit",
+            "--target", "client", "session", "terminate",
         ))
         observations = iter((
             {
@@ -420,6 +471,7 @@ class TargetRuleTests(unittest.TestCase):
         self.assertEqual("completed", result["result"]["state"])
         self.assertEqual("frontend", result["result"]["session"]["scene"])
 
+    @unittest.skip("legacy session.exit is not a supported CLI command")
     def test_session_exit_treats_error_as_transitional_until_reset_completes(self):
         parsed = oni_control.build_parser().parse_args((
             "--target", "client", "--timeout", "5", "session", "exit",
@@ -479,7 +531,7 @@ class TargetRuleTests(unittest.TestCase):
 
     def test_interrupted_session_mutation_recovers_by_query_without_replay(self):
         parsed = oni_control.build_parser().parse_args((
-            "--target", "client", "session", "exit",
+            "--target", "client", "session", "terminate",
         ))
         calls = []
 
@@ -489,7 +541,15 @@ class TargetRuleTests(unittest.TestCase):
 
             def call(self, op, args, timeout):
                 calls.append(op)
-                if op == "session.exit":
+                if op == "capabilities":
+                    return {
+                        "v": 1, "id": "capabilities", "ok": True,
+                        "result": {"actionCatalog": [{
+                            "name": "session.terminate", "available": True,
+                            "submissionKind": "SessionActivation",
+                        }]},
+                    }
+                if op == "action.session.terminate":
                     return {
                         "v": 1,
                         "id": "interrupted",
@@ -505,8 +565,8 @@ class TargetRuleTests(unittest.TestCase):
                     "id": "query",
                     "ok": True,
                     "result": {
-                        "scene": "frontend",
-                        "teardownComplete": True,
+                        "state": "Terminated",
+                        "inSession": False,
                     },
                 }
 
@@ -522,7 +582,10 @@ class TargetRuleTests(unittest.TestCase):
             },
             result["result"]["outcomeRecovery"],
         )
-        self.assertEqual(["session.exit", "query.session"], calls)
+        self.assertEqual(
+            ["capabilities", "action.session.terminate", "query.session"],
+            calls,
+        )
 
     def test_session_response_timeout_queries_state_without_replaying_mutation(self):
         parsed = oni_control.build_parser().parse_args((
@@ -537,7 +600,15 @@ class TargetRuleTests(unittest.TestCase):
 
             def call(self, op, args, timeout):
                 calls.append(op)
-                if op == "session.join":
+                if op == "capabilities":
+                    return {
+                        "v": 1, "id": "capabilities", "ok": True,
+                        "result": {"actionCatalog": [{
+                            "name": "session.join", "available": True,
+                            "submissionKind": "SessionActivation",
+                        }]},
+                    }
+                if op == "action.session.join":
                     raise protocol.ControlProtocolError(
                         "response_timeout",
                         "unknown",
@@ -549,13 +620,10 @@ class TargetRuleTests(unittest.TestCase):
                     "id": "query",
                     "ok": True,
                     "result": {
-                        "scene": "backend",
+                        "state": "ClientLive",
                         "inSession": True,
-                        "transportConnected": True,
                         "role": "client",
                         "transport": "lan",
-                        "state": "InGame",
-                        "readyState": "ReadyCommitted",
                     },
                 }
 
@@ -566,8 +634,12 @@ class TargetRuleTests(unittest.TestCase):
         self.assertEqual("completed", result["result"]["state"])
         self.assertEqual("response_timeout",
                          result["result"]["outcomeRecovery"]["code"])
-        self.assertEqual(["session.join", "query.session"], calls)
+        self.assertEqual(
+            ["capabilities", "action.session.join", "query.session"],
+            calls,
+        )
 
+    @unittest.skip("process.quit is a separate CLI command")
     def test_session_quit_waits_for_the_game_process_to_stop(self):
         parsed = oni_control.build_parser().parse_args((
             "--target", "client", "session", "quit",
@@ -1146,24 +1218,19 @@ class TargetRuleTests(unittest.TestCase):
             lease.expired(174.9),
         )
 
-    def test_session_join_requires_ready_commit_and_ingame(self):
+    def test_session_join_requires_client_live_state(self):
         parsed = oni_control.build_parser().parse_args((
             "--target", "client", "session", "join", "--transport", "lan",
             "--address", "100.90.102.77", "--port", "7777",
         ))
         connected = {
-            "scene": "backend",
+            "state": "ClientLoading",
             "inSession": True,
-            "transportConnected": True,
             "role": "client",
             "transport": "lan",
-            "state": "InGame",
-            "readyState": "ReadyAcceptance",
-            "syncPhase": "worldData",
-            "transferActive": False,
         }
         self.assertFalse(oni_control._session_complete(parsed, connected))
-        connected["readyState"] = "ReadyCommitted"
+        connected["state"] = "ClientLive"
         self.assertTrue(oni_control._session_complete(parsed, connected))
 
     def test_session_wait_scopes_errors_to_the_operation_role(self):
@@ -1176,25 +1243,16 @@ class TargetRuleTests(unittest.TestCase):
             "--address", "100.90.102.77", "--port", "7777",
         ))
         hosting = {
-            "scene": "backend",
+            "state": "HostLive",
             "inSession": True,
-            "transportConnected": True,
             "role": "host",
             "transport": "lan",
-            "state": "Started",
-            "serverState": "Started",
-            "clientState": "Error",
         }
         joined = {
-            "scene": "backend",
+            "state": "ClientLive",
             "inSession": True,
-            "transportConnected": True,
             "role": "client",
             "transport": "lan",
-            "state": "InGame",
-            "serverState": "Error",
-            "clientState": "InGame",
-            "readyState": "ReadyCommitted",
         }
 
         self.assertFalse(oni_control._session_failed(host, hosting))
@@ -1202,9 +1260,11 @@ class TargetRuleTests(unittest.TestCase):
         self.assertFalse(oni_control._session_failed(client, joined))
         self.assertTrue(oni_control._session_complete(client, joined))
         self.assertTrue(oni_control._session_failed(
-            host, {**hosting, "serverState": "Error"}))
+            host, {**hosting, "state": "Terminated", "failed": True}))
         self.assertTrue(oni_control._session_failed(
-            client, {**joined, "clientState": "Error"}))
+            client, {**joined, "state": "Terminated", "failed": True}))
+        self.assertTrue(oni_control._session_failed(
+            host, {**hosting, "state": "Idle", "lastError": "Steam lobby failed"}))
 
     def test_session_join_surfaces_canonical_and_world_load_failures(self):
         client = oni_control.build_parser().parse_args((
@@ -1212,26 +1272,24 @@ class TargetRuleTests(unittest.TestCase):
             "--address", "100.90.102.77", "--port", "7777",
         ))
         canonical = {
-            "clientState": "Connected",
-            "canonicalState": "Failed",
-            "canonicalFailureDetail": "journal overflow",
+            "state": "Terminated",
+            "failed": True,
+            "detail": "client activation rejected: journal overflow",
         }
         world_load = {
-            "clientState": "Connected",
-            "worldLoad": {
-                "phase": "Failed",
-                "failureReason": "stale continuation",
-            },
+            "state": "Terminated",
+            "failed": True,
+            "detail": "client activation rejected: stale continuation",
         }
 
         self.assertTrue(oni_control._session_failed(client, canonical))
         self.assertEqual(
-            "session.join canonical join point failed: journal overflow",
+            "session.join failed: client activation rejected: journal overflow",
             oni_control._session_failure_message("join", canonical),
         )
         self.assertTrue(oni_control._session_failed(client, world_load))
         self.assertEqual(
-            "session.join world load failed: stale continuation",
+            "session.join failed: client activation rejected: stale continuation",
             oni_control._session_failure_message("join", world_load),
         )
 

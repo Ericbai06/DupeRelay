@@ -32,7 +32,7 @@ namespace ONI_Together.Multiplayer.Client.Session
     public sealed class ClientTransportLease
     {
         public ConnectionBinding Connection { get; }
-        public P13LeaseBinding LeaseBinding { get; }
+        public LeaseBinding LeaseBinding { get; }
         public PeerLeaseRevision LeaseRevision { get; }
         public string BarrierOwnerId { get; }
         public string TailOwnerId { get; }
@@ -40,7 +40,7 @@ namespace ONI_Together.Multiplayer.Client.Session
 
         public ClientTransportLease(
             ConnectionBinding connection,
-            P13LeaseBinding leaseBinding,
+            LeaseBinding leaseBinding,
             PeerLeaseRevision leaseRevision,
             string barrierOwnerId,
             string tailOwnerId,
@@ -51,10 +51,10 @@ namespace ONI_Together.Multiplayer.Client.Session
             LeaseBinding = leaseBinding
                 ?? throw new ArgumentNullException(nameof(leaseBinding));
             if (!LeaseBinding.Equals(
-                    P13LeaseBinding.FromTrustedConnection(Connection)))
+                    LeaseBinding.FromTrustedConnection(Connection)))
             {
                 throw new ArgumentException(
-                    "P13 lease binding must retain the exact trusted connection binding.",
+                    "lease binding must retain the exact trusted connection binding.",
                     nameof(leaseBinding));
             }
             if (leaseRevision.Value <= 0)
@@ -72,7 +72,7 @@ namespace ONI_Together.Multiplayer.Client.Session
     {
         public string CapabilityId { get; }
         public ConnectionBinding Connection { get; }
-        public P13LeaseBinding LeaseBinding { get; }
+        public LeaseBinding LeaseBinding { get; }
         public PeerLeaseRevision LeaseRevision { get; }
         public string BarrierOwnerId { get; }
         public string TailOwnerId { get; }

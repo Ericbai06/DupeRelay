@@ -1,7 +1,8 @@
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
-using ONI_Together.Multiplayer.GameBridge.U59.Simulation;
+using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.HeadlessTests;
 
@@ -10,7 +11,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
     private static void NativeFactsClaimsFailClosed()
     {
         NativeWorldLoadCompletion firstCompletion = Completion(1);
-        U59PreGenerationNativeTickFactsSource source = SealedSource(firstCompletion);
+        NativePreGenerationNativeTickFactsSource source = SealedSource(firstCompletion);
         var firstGeneration = new CanonicalEpochGeneration(11);
         PreGenerationNativeTickFactsClaimLease claim = source.Claim(
             firstCompletion, firstGeneration, 1);
@@ -48,11 +49,11 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
             "double pending release");
     }
 
-    private static U59PreGenerationNativeTickFactsSource SealedSource(
+    private static NativePreGenerationNativeTickFactsSource SealedSource(
         NativeWorldLoadCompletion completion)
     {
-        var source = new U59PreGenerationNativeTickFactsSource();
-        Invoke(source, "BindNativeTimingAbi", "sim-every-tick@u59", "game-update@u59");
+        var source = new NativePreGenerationNativeTickFactsSource();
+        Invoke(source, "BindNativeTimingAbi", "sim-every-tick@native", "game-update@native");
         Invoke(source, "Arm", completion);
         object capture = Invoke(source, "BeginOrdinaryInvocation", 0.2f)
             ?? throw new InvalidOperationException("first native capture was not created");
@@ -63,9 +64,12 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
     private static void FreshAllocatorSuccessorsAreMonotonic()
     {
         object allocator = Construct(ProductionType(
-            "ONI_Together.Multiplayer.Integration.Runtime.P13FreshHostGenesisIdentityAllocator"));
+            "ONI_Together.Multiplayer.Integration.Runtime.FreshHostGenesisIdentityAllocator"));
+        var snapshotGenerations = new SnapshotGenerationAllocator();
         NativeWorldLoadCompletion firstCompletion = Completion(21);
-        object first = Invoke(allocator, "Allocate", firstCompletion)
+        SnapshotGeneration firstSnapshot = snapshotGenerations.Next();
+        object first = Invoke(allocator, "Allocate",
+                firstCompletion, firstSnapshot)
             ?? throw new InvalidOperationException("first fresh allocation was absent");
         var firstGeneration = (CanonicalEpochGeneration)(Read(
             first, "CanonicalGeneration")
@@ -73,7 +77,9 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         Invoke(allocator, "ReleaseExact", firstCompletion, firstGeneration);
 
         NativeWorldLoadCompletion successorCompletion = Completion(22);
-        object successor = Invoke(allocator, "Allocate", successorCompletion)
+        SnapshotGeneration successorSnapshot = snapshotGenerations.Next();
+        object successor = Invoke(allocator, "Allocate",
+                successorCompletion, successorSnapshot)
             ?? throw new InvalidOperationException("successor fresh allocation was absent");
         var successorGeneration = (CanonicalEpochGeneration)(Read(
             successor, "CanonicalGeneration")

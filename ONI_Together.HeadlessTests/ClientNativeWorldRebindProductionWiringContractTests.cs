@@ -9,7 +9,7 @@ internal static partial class ClientNativeWorldRebindContractTests
         string activationSource = Source(
             "Multiplayer/Integration/Runtime/ProductionClientReconnectActivation.cs");
         string controlFactorySource = Source(
-            "Multiplayer/Integration/Transport/ProductionP13SessionFactory.cs");
+            "Multiplayer/Integration/Transport/ProductionSessionFactory.cs");
         string ownerSource = Source(
             "Multiplayer/Integration/Runtime/ProductionGenerationOwnerBundle.cs");
         string compositionSource = Source(
@@ -17,7 +17,7 @@ internal static partial class ClientNativeWorldRebindContractTests
         string bridgeSource = Source(
             "Multiplayer/Integration/Runtime/ProductionSessionLifecycleBridge.cs");
         string controlSource = Source(
-            "Multiplayer/Integration/Transport/P13GenerationControl.cs");
+            "Multiplayer/Integration/Transport/GenerationControl.cs");
         string rootSource = Source(
             "Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs");
 
@@ -78,7 +78,7 @@ internal static partial class ClientNativeWorldRebindContractTests
         Require(factory, ": IClientReconnectActivationInputsFactory");
         string constructor = Constructor(factory);
         RequireOrdered(constructor,
-            "P13SealedArtifactLifecycle artifacts",
+            "SealedArtifactLifecycle artifacts",
             "IProductionNativeRuntime nativeRuntime",
             "LifecycleRegistry lifecycles",
             "ICanonicalDeterministicStatePort deterministicState",
@@ -124,7 +124,7 @@ internal static partial class ClientNativeWorldRebindContractTests
             "out IClientLiveRebindFactory runtimeFactory");
         RequireOrdered(read,
             "_projections.TryCapture(out projection)",
-            "projection.Admission.Mode != P13AdmissionMode.Reconnect",
+            "projection.Admission.Mode != AdmissionMode.Reconnect",
             "_artifacts.TryReadPublished(",
             "snapshot = artifact.Snapshot",
             "nativeWorldProof = _nativeWorldProof",
@@ -134,7 +134,7 @@ internal static partial class ClientNativeWorldRebindContractTests
 
     private static void RequireControlFactoryWiring(string source)
     {
-        string factory = Type(source, "ProductionP13SessionControlFactory");
+        string factory = Type(source, "ProductionSessionControlFactory");
         Require(factory,
             "private readonly ProductionClientReconnectActivationSlot "
                 + "_reconnectActivation;");
@@ -180,14 +180,14 @@ internal static partial class ClientNativeWorldRebindContractTests
             "internal IClientReconnectActivationInputsFactory "
                 + "ClientReconnectInputsFactory");
         Require(owner,
-            "internal ProductionP13SessionControlFactory SessionControlFactory");
+            "internal ProductionSessionControlFactory SessionControlFactory");
         string constructor = Constructor(owner);
         RequireOrdered(constructor,
             "ClientSessionPorts clientPorts",
             "ProductionClientReconnectActivationSlot clientReconnectActivation",
             "ProductionClientSessionRuntimePublicationSlot clientPublication",
             "IClientReconnectActivationInputsFactory clientReconnectInputsFactory",
-            "ProductionP13SessionControlFactory sessionControlFactory",
+            "ProductionSessionControlFactory sessionControlFactory",
             "ClientPorts = clientPorts",
             "ClientReconnectActivation = clientReconnectActivation",
             "ClientPublication = clientPublication",
@@ -220,9 +220,9 @@ internal static partial class ClientNativeWorldRebindContractTests
             "clientSessionPorts.NativeWorldRebind",
             "checkpointStore);");
         RequireOrdered(prepare,
-            "var sessionControlFactory = new ProductionP13SessionControlFactory(",
+            "var sessionControlFactory = new ProductionSessionControlFactory(",
             "preRoot.Generation.Termination",
-            "new P13NativeTransportFactory()",
+            "new NativeTransportFactory()",
             "clientReconnectActivation",
             "clientReconnectInputsFactory",
             "clientPublication);");
@@ -239,11 +239,11 @@ internal static partial class ClientNativeWorldRebindContractTests
         string bridgeSource,
         string rootSource)
     {
-        string control = Type(controlSource, "ProductionP13SessionControl");
+        string control = Type(controlSource, "ProductionSessionControl");
         Require(control, "internal IClientReconnectActivation ReconnectActivation");
         string advance = Method(control, "AdvanceClientAfterPump");
         RequireOrdered(advance,
-            "P13ClientSessionActivationAdvanceResult result = ClientActivation.Advance();",
+            "ClientSessionActivationAdvanceResult result = ClientActivation.Advance();",
             "if (!activationReady)",
             "return ReconnectActivation.TryActivate() || activationReady;");
 
@@ -312,19 +312,19 @@ internal static partial class ClientNativeWorldRebindContractTests
                 .DescendantNodes()
                 .OfType<ObjectCreationExpressionSyntax>()
                 .Where(create => create.Type.ToString()
-                    == "ProductionP13SessionControlFactory")
+                    == "ProductionSessionControlFactory")
                 .Select(create => (Path: path, Create: create)))
             .ToArray();
         Require(controlFactoryCreates.Length == 1,
 
-            "production must construct exactly one typed P13 session control "
+            "production must construct exactly one typed  session control "
                 + "factory; found " + controlFactoryCreates.Length);
         var controlFactoryCreate = controlFactoryCreates[0].Create;
         ArgumentListSyntax? controlFactoryArgumentList =
             controlFactoryCreate.ArgumentList;
         Require(controlFactoryArgumentList != null
                 && controlFactoryArgumentList.Arguments.Count == 5,
-            "typed P13 session control factory must receive termination, native "
+            "typed  session control factory must receive termination, native "
                 + "transport, activation slot, input factory, and publication");
         string controlFactoryArguments = controlFactoryArgumentList!.ToString();
         foreach (string keyword in new[]
@@ -332,7 +332,7 @@ internal static partial class ClientNativeWorldRebindContractTests
         {
             Require(controlFactoryArguments.Contains(keyword,
                     StringComparison.OrdinalIgnoreCase),
-                "typed P13 session control factory wiring lost dependency: "
+                "typed  session control factory wiring lost dependency: "
                     + keyword);
         }
     }
@@ -398,7 +398,7 @@ internal static partial class ClientNativeWorldRebindContractTests
                 == start!.Identifier.ValueText,
             "CreateLiveRebind must consume the same projection-produced start");
 
-        foreach (string forbidden in new[] { "P13ClientSnapshotAssemblyMaterial",
+        foreach (string forbidden in new[] { "ClientSnapshotAssemblyMaterial",
             "CreatePreload(", "CreateStart(", "AssembleClient(", "AssembeClient(",
             "BeginNativeLoad", "SaveLoader", "fallback", "Fallback" })
             RequireAbsent(callerSource, forbidden);

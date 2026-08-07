@@ -121,7 +121,7 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
         CoordinatorGraph graph = ComposeCoordinatorGraph();
 
         Throws<InvalidOperationException>(
-            () => Invoke(graph.Coordinator, "TerminateP13Session"),
+            () => Invoke(graph.Coordinator, "TerminateSession"),
             "terminating a detached coordinator");
         Require(Read(graph.Coordinator, "_active") == null,
             "detached coordinator exposes an active generation runtime");
@@ -149,14 +149,14 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
         try
         {
             object rollback = Construct(
-                ProductionType(RuntimeNamespace + "P13GenerationRollbackState"),
+                ProductionType(RuntimeNamespace + "GenerationRollbackState"),
                 generation,
                 Construct(
-                    ProductionType(RuntimeNamespace + "P13GenerationRollbackRuntime"),
+                    ProductionType(RuntimeNamespace + "GenerationRollbackRuntime"),
                     (object?)null, (object?)null, (object?)null, bootstrap,
                     (object?)null),
                 Construct(
-                    ProductionType(RuntimeNamespace + "P13GenerationInstallState"),
+                    ProductionType(RuntimeNamespace + "GenerationInstallState"),
                     false, false));
 
             Invoke(graph.Coordinator, "RollBackUnpublished", rollback);
@@ -187,7 +187,7 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
 
     private static void ProviderComposeHasExactlyOneProductionCaller()
     {
-        string assemblyPath = typeof(P13GenerationAssemblyCoordinator).Assembly.Location;
+        string assemblyPath = typeof(GenerationAssemblyCoordinator).Assembly.Location;
         Require(File.Exists(assemblyPath),
             "built production assembly is missing: " + assemblyPath);
 
@@ -229,25 +229,25 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
     private static void CoordinatorConstructorGuardsAreTyped()
     {
         Type coordinator = ProductionType(
-            RuntimeNamespace + "P13GenerationAssemblyCoordinator");
+            RuntimeNamespace + "GenerationAssemblyCoordinator");
         CoordinatorGraph graph = SharedGraph.Value;
 
         object factories = Construct(
-            ProductionType(RuntimeNamespace + "P13GenerationAssemblyFactories"),
+            ProductionType(RuntimeNamespace + "GenerationAssemblyFactories"),
             graph.SimulationFactory,
             graph.SessionControlFactory,
             graph.CommandPlaneFactory);
         object slots = Construct(
-            ProductionType(RuntimeNamespace + "P13GenerationProcessSlots"),
+            ProductionType(RuntimeNamespace + "GenerationProcessSlots"),
             graph.Loop,
             graph.Control,
             graph.SessionFactories);
         object services = Construct(
-            ProductionType(RuntimeNamespace + "P13GenerationAssemblyServices"),
+            ProductionType(RuntimeNamespace + "GenerationAssemblyServices"),
             graph.Publication,
             graph.GenesisExecutor,
             Construct(
-                ProductionType(RuntimeNamespace + "P13GenerationAssemblyGuards"),
+                ProductionType(RuntimeNamespace + "GenerationAssemblyGuards"),
                 graph.NativeLayout,
                 graph.Termination),
             graph.ClientSessionPreload);
@@ -325,8 +325,8 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
             () => Invoke(composer, "Compose", inputs),
             (GenerationSimulationLoopBindingSlot)Read(
                 generationSlots, "Loop")!,
-            (P13SessionControlSlot)Read(generationSlots, "Control")!,
-            (P13GenerationSessionFactoriesSlot)Read(
+            (SessionControlSlot)Read(generationSlots, "Control")!,
+            (GenerationSessionFactoriesSlot)Read(
                 generationSlots, "SessionFactories")!,
             Read(inputs, "SimulationFactory")!,
             Read(inputs, "SessionControlFactory")!,
@@ -344,7 +344,7 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
         {
             if (name.Name?.StartsWith("System", StringComparison.Ordinal) == true
                 || name.Name?.StartsWith("Microsoft", StringComparison.Ordinal) == true
-                || name.Name is "mscorlib" or "netstandard")
+                || name.Name is "mscorlib"or "netstandard")
             {
                 return null;
             }
@@ -369,7 +369,7 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
     }
 
     private static Type ProductionType(string fullName)
-        => typeof(P13GenerationAssemblyCoordinator).Assembly.GetType(fullName, true)
+        => typeof(GenerationAssemblyCoordinator).Assembly.GetType(fullName, true)
             ?? throw new InvalidOperationException(
                 "Production type is missing: " + fullName);
 
@@ -389,7 +389,7 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
     {
         if (target == null)
             throw new InvalidOperationException(
-                "Cannot invoke " + method + " on a null production instance.");
+                "Cannot invoke " + method + "on a null production instance.");
         MethodInfo selected = target.GetType().GetMethods(
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Single(candidate => candidate.Name == method
@@ -410,7 +410,7 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
     {
         if (target == null)
             throw new InvalidOperationException(
-                "Cannot read " + member + " from a null production instance.");
+                "Cannot read " + member + "from a null production instance.");
         Type type = target.GetType();
         PropertyInfo? property = type.GetProperty(member,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -454,7 +454,7 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
     {
         try { action(); }
         catch (TException) { return; }
-        throw new InvalidOperationException(label + " did not fail closed");
+        throw new InvalidOperationException(label + "did not fail closed");
     }
 
     private static void Require(bool condition, string message)
@@ -469,8 +469,8 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
         object Lifecycle,
         Func<object?> ComposeAgain,
         GenerationSimulationLoopBindingSlot Loop,
-        P13SessionControlSlot Control,
-        P13GenerationSessionFactoriesSlot SessionFactories,
+        SessionControlSlot Control,
+        GenerationSessionFactoriesSlot SessionFactories,
         object SimulationFactory,
         object SessionControlFactory,
         object CommandPlaneFactory,

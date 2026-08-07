@@ -1,0 +1,262 @@
+using System;
+using System.IO;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.GameBridge.Loading;
+
+namespace ONI_Together.Multiplayer.GameBridge.Native
+{
+    public sealed class NativeWorldLoadOperationSlot :
+        INativeWorldLoadPort,
+        IFreshHostNativeWorldLoadPort
+    {
+        private readonly object _gate = new();
+        private readonly NativeTargetHandlePort _nativeTargets;
+        private NativeWorldLoadRequest _armed;
+        private NativeWorldLoadOperationAttachment _active;
+
+        public NativeWorldLoadOperationSlot(NativeTargetHandlePort nativeTargets)
+        {
+            _nativeTargets = nativeTargets
+                ?? throw new ArgumentNullException(nameof(nativeTargets));
+        }
+
+        public void ArmFreshHost(WorldLoadCapability capability)
+            => Arm(new NativeWorldLoadRequest(
+                capability,
+                NativeWorldLoadKind.GeneratedWorld));
+
+        public NativeWorldLoadResult Load(
+            NativeWorldLoadRequest request,
+            ISnapshotArtifactReadPort artifacts)
+        {
+            if (request == null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.Kind == NativeWorldLoadKind.SnapshotArtifact
+                && artifacts == null)
+            {
+                throw new ArgumentNullException(nameof(artifacts));
+            }
+            Arm(request);
+            bool succeeded;
+            try
+            {
+                succeeded = InvokeNativeLoad(request, artifacts);
+            }
+            catch
+            {
+                Abandon(request);
+                throw;
+            }
+            if (!succeeded)
+            {
+                Abandon(request);
+                return NativeWorldLoadResult.Failure(
+                    $"Native {request.Kind} native load returned false.");
+            }
+            if (request.Kind == NativeWorldLoadKind.GeneratedWorld)
+                RequireCompletedLoad(request);
+            return NativeWorldLoadResult.Success;
+        }
+
+        internal NativeWorldLoadOperationAttachment AttachNativeLoad(
+            NativeWorldLoadKind kind)
+        {
+            lock (_gate)
+            {
+                if (_active != null)
+                {
+                    throw new InvalidOperationException(
+                        "A generation-bound native world load is already active.");
+                }
+                if (_armed == null)
+                    return null;
+                if (_armed.Kind != kind)
+                {
+                    _armed = null;
+                    throw new InvalidOperationException(
+                        "Native world-load entrypoint conflicts with the armed operation.");
+                }
+                var attachment = new NativeWorldLoadOperationAttachment(_armed);
+                _armed = null;
+                _active = attachment;
+                try
+                {
+                    _nativeTargets.ResetForWorldLoad();
+                    return attachment;
+                }
+                catch (Exception exception)
+                {
+                    attachment.RecordTerminalFailure(exception);
+                    _active = null;
+                    throw;
+                }
+            }
+        }
+
+        internal void RecordLoadResult(
+            NativeWorldLoadOperationAttachment attachment,
+            bool succeeded)
+        {
+            if (attachment == null)
+                return;
+            lock (_gate)
+            {
+                RequireActiveAttachment(attachment);
+                attachment.RecordResult(succeeded);
+                if (!succeeded)
+                    _active = null;
+            }
+        }
+
+        internal NativeWorldLoadCompletion CompleteNativeSpawn()
+        {
+            lock (_gate)
+            {
+                NativeWorldLoadOperationAttachment attachment = _active;
+                if (attachment == null) return null;
+                if (!attachment.LoadSucceeded)
+                {
+                    throw new InvalidOperationException(
+                        "World spawn arrived before its native load completed.");
+                }
+                var completion = new NativeWorldLoadCompletion(attachment.Request);
+                _active = null;
+                return completion;
+            }
+        }
+
+        internal bool TryAbandonNativeLoad(
+            NativeWorldLoadOperationAttachment attachment,
+            Exception exception)
+        {
+            if (attachment == null) return false;
+            if (exception == null)
+                throw new ArgumentNullException(nameof(exception));
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_active, attachment)) return false;
+                attachment.RecordTerminalFailure(exception);
+                _active = null;
+                return true;
+            }
+        }
+
+        private void Arm(NativeWorldLoadRequest request)
+        {
+            lock (_gate)
+            {
+                if (_armed != null || _active != null)
+                {
+                    throw new InvalidOperationException(
+                        "A generation-bound native world load is already active.");
+                }
+                _armed = request;
+            }
+        }
+
+        private static bool InvokeNativeLoad(
+            NativeWorldLoadRequest request,
+            ISnapshotArtifactReadPort artifacts)
+            => request.Kind switch
+            {
+                NativeWorldLoadKind.GeneratedWorld =>
+                    SaveLoader.Instance.LoadFromWorldGen(),
+                NativeWorldLoadKind.SnapshotArtifact =>
+                    LoadSnapshotArtifact(request, artifacts),
+                _ => throw new ArgumentOutOfRangeException(nameof(request))
+            };
+
+        private static bool LoadSnapshotArtifact(
+            NativeWorldLoadRequest request,
+            ISnapshotArtifactReadPort artifacts)
+        {
+            byte[] bytes = artifacts.ReadAllBytes(request.Artifact);
+            string path = SaveLoader.GetActiveSaveFilePath();
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                throw new InvalidOperationException(
+                    "Native snapshot loading has no active save file path.");
+            }
+            File.WriteAllBytes(path, bytes);
+            SaveLoader.SetActiveSaveFilePath(path);
+            LoadingOverlay.Load(LoadSnapshotWorld);
+            return true;
+        }
+
+        private static void LoadSnapshotWorld()
+        {
+            SaveLoader.LoadScene();
+        }
+
+        private void RequireCompletedLoad(NativeWorldLoadRequest request)
+        {
+            lock (_gate)
+            {
+                if (_active == null
+                    || !ReferenceEquals(_active.Request, request)
+                    || !_active.LoadSucceeded)
+                {
+                    Clear(request);
+                    throw new InvalidOperationException(
+                        "Native world load did not complete through the Native lifecycle hooks.");
+                }
+            }
+        }
+
+        private void Abandon(NativeWorldLoadRequest request)
+        {
+            lock (_gate)
+                Clear(request);
+        }
+
+        private void Clear(NativeWorldLoadRequest request)
+        {
+            if (ReferenceEquals(_armed, request))
+                _armed = null;
+            if (_active != null && ReferenceEquals(_active.Request, request))
+                _active = null;
+        }
+
+        private void RequireActiveAttachment(
+            NativeWorldLoadOperationAttachment attachment)
+        {
+            if (!ReferenceEquals(_active, attachment))
+            {
+                throw new InvalidOperationException(
+                    "Native world-load callback does not match the active operation.");
+            }
+        }
+    }
+
+    internal sealed class NativeWorldLoadOperationAttachment
+    {
+        internal NativeWorldLoadRequest Request { get; }
+        internal bool LoadSucceeded { get; private set; }
+        internal Exception TerminalFailure { get; private set; }
+        private bool _resultRecorded;
+
+        internal NativeWorldLoadOperationAttachment(NativeWorldLoadRequest request)
+        {
+            Request = request ?? throw new ArgumentNullException(nameof(request));
+        }
+
+        internal void RecordResult(bool succeeded)
+        {
+            if (_resultRecorded)
+            {
+                throw new InvalidOperationException(
+                    "Native world-load result was recorded more than once.");
+            }
+            _resultRecorded = true;
+            LoadSucceeded = succeeded;
+        }
+
+        internal void RecordTerminalFailure(Exception exception)
+        {
+            if (exception == null)
+                throw new ArgumentNullException(nameof(exception));
+            TerminalFailure = exception;
+            LoadSucceeded = false;
+        }
+    }
+}

@@ -134,9 +134,9 @@ internal static partial class ClientNativeWorldRebindContractTests
             "typed rebind operation must accept one typed request");
 
         string ports = Type(runtimeSource, "ClientSessionPorts");
-        Require(ports, "public " + portType + " NativeWorldRebind { get; }");
+        Require(ports, "public " + portType + "NativeWorldRebind { get; }");
         RequireOrdered(Constructor(ports),
-            portType + " nativeWorldRebind",
+            portType + "nativeWorldRebind",
             "NativeWorldRebind = nativeWorldRebind",
             "throw new ArgumentNullException(nameof(nativeWorldRebind))");
         Require(runtimeFactory, "_ports.NativeWorldRebind");
@@ -167,7 +167,7 @@ internal static partial class ClientNativeWorldRebindContractTests
     {
         string create = Method(factory, "CreateReconnect");
         RequireOrdered(create,
-            "RequireAdmission(admission, P13AdmissionMode.Reconnect)",
+            "RequireAdmission(admission, AdmissionMode.Reconnect)",
             "if (snapshot == null)",
             "if (nativeWorldProof == null)",
             "throw new ArgumentNullException(nameof(nativeWorldProof))",
@@ -180,7 +180,7 @@ internal static partial class ClientNativeWorldRebindContractTests
     {
         string reconnect = Method(projection, "CreateReconnectRebindStart");
         RequireOrdered(reconnect,
-            "if (Admission.Mode != P13AdmissionMode.Reconnect)",
+            "if (Admission.Mode != AdmissionMode.Reconnect)",
             "ValidateSnapshotIdentity(snapshot)",
             ".CreateReconnect(Admission, snapshot, nativeWorldProof)",
             "checkpointStore.Read(",
@@ -224,7 +224,7 @@ internal static partial class ClientNativeWorldRebindContractTests
     {
         string validate = Method(factory, "ValidateLiveRebind");
         RequireOrdered(validate,
-            "plan.AdmissionMode != P13AdmissionMode.Reconnect",
+            "plan.AdmissionMode != AdmissionMode.Reconnect",
             "plan.SourceKind != ClientRestoreSourceKind.AppliedCheckpointStore",
             "plan.ExecutionKind != ClientRestoreExecutionKind.LiveNativeRebind",
             "checkpoint.Identity.ExactlyEquals(plan.ExpectedCheckpointIdentity)",

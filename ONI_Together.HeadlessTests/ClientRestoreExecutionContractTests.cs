@@ -61,7 +61,7 @@ internal static class ClientRestoreExecutionContractTests
             "if (plan == null) throw new ArgumentNullException(nameof(plan));",
             "if (start == null) throw new ArgumentNullException(nameof(start));",
             "if (runtimeFactory == null)",
-            "if (!Enum.IsDefined(typeof(P13AdmissionMode), plan.AdmissionMode))",
+            "if (!Enum.IsDefined(typeof(AdmissionMode), plan.AdmissionMode))",
             "ClientRestorePlan resolved = ResolveCheckpoint(plan, checkpointStore);");
         RequireOrdered(execute,
             "ClientAppliedCheckpoint checkpoint = resolved.InitialCheckpoint",
@@ -109,7 +109,7 @@ internal static class ClientRestoreExecutionContractTests
         string plan = Type(planSource, "ClientRestorePlan");
         string constructor = Constructor(plan, "nativeWorldProof");
         RequireOrdered(constructor,
-            "if (admissionMode == P13AdmissionMode.Fresh",
+            "if (admissionMode == AdmissionMode.Fresh",
             "sourceKind != ClientRestoreSourceKind.AdmissionSnapshot",
             "executionKind != ClientRestoreExecutionKind.ColdNativeSnapshot",
             "initialCheckpoint == null",
@@ -118,7 +118,7 @@ internal static class ClientRestoreExecutionContractTests
         string factory = Type(planSource, "ClientRestorePlanFactory");
         string fresh = Method(factory, "CreateFresh");
         RequireOrdered(fresh,
-            "RequireAdmission(admission, P13AdmissionMode.Fresh)",
+            "RequireAdmission(admission, AdmissionMode.Fresh)",
             "if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));",
             "ClientAppliedCheckpoint checkpoint = CreateAdmissionCheckpoint(admission);",
             "if (checkpoint.Revision != 0)",
@@ -149,7 +149,7 @@ internal static class ClientRestoreExecutionContractTests
         string factory = Type(source, "ClientRestorePlanFactory");
         string reconnect = Method(factory, "CreateReconnect");
         RequireOrdered(reconnect,
-            "RequireAdmission(admission, P13AdmissionMode.Reconnect)",
+            "RequireAdmission(admission, AdmissionMode.Reconnect)",
             "if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));",
             "if (nativeWorldProof == null)",
             "new ClientRestorePlan(");

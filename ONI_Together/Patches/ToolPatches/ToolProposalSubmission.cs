@@ -5,7 +5,7 @@ using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Build;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
 using ONI_Together.Multiplayer.GameBridge.Tools;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 
 namespace ONI_Together.Patches.ToolPatches
 {
@@ -181,7 +181,7 @@ namespace ONI_Together.Patches.ToolPatches
             if (!HasProposalRoute(ingress, proposalId))
                 throw new InvalidOperationException(
                     "Tool ingress uses a different proposal registration.");
-            return U59HarmonyBootstrap.ShouldRunOriginal(ingress, capture);
+            return NativeHarmonyBootstrap.ShouldRunOriginal(ingress, capture);
         }
 
         private static TProposal Capture<TProposal>(
@@ -192,7 +192,7 @@ namespace ONI_Together.Patches.ToolPatches
             if (capture == null)
                 throw new ArgumentNullException(nameof(capture));
             return capture() ?? throw new InvalidOperationException(
-                "Tool ingress did not produce a typed " + proposalKind + " proposal.");
+                "Tool ingress did not produce a typed " + proposalKind + "proposal.");
         }
 
         private static bool HasProposalRoute(
@@ -240,6 +240,6 @@ namespace ONI_Together.Patches.ToolPatches
         }
 
         private static bool TryGetBindings(out ToolHarmonyIngressBindings bindings)
-            => U59HarmonyBootstrap.TryGetToolIngressBindings(out bindings);
+            => NativeHarmonyBootstrap.TryGetToolIngressBindings(out bindings);
     }
 }

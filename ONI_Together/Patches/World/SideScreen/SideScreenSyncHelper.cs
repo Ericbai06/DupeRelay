@@ -1,7 +1,7 @@
 using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
 using ONI_Together.Multiplayer.Common.Protocol;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using ONI_Together.Networking;
 using Shared;
 using Shared.Profiling;
@@ -18,12 +18,12 @@ namespace ONI_Together.Patches.World.SideScreen
 		public static bool SyncSliderChange(GameObject target, float value, int sliderIndex = 0)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (target == null)
 				return false;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					target, CommandScope.Building, out SyncTargetId syncTarget))
 				return false;
 
@@ -49,12 +49,12 @@ namespace ONI_Together.Patches.World.SideScreen
 
 			ProductionLog.Log($"[SideScreenSyncHelper.SyncThresholdChange] Called for {target?.name ?? "null"}, value={value}");
 
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (target == null)
 				return false;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					target, CommandScope.Building, out SyncTargetId syncTarget))
 				return false;
 
@@ -76,12 +76,12 @@ namespace ONI_Together.Patches.World.SideScreen
 		public static bool SyncThresholdDirection(GameObject target, bool activateAbove)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (target == null)
 				return false;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					target, CommandScope.Building, out SyncTargetId syncTarget))
 				return false;
 
@@ -101,12 +101,12 @@ namespace ONI_Together.Patches.World.SideScreen
 		public static bool SyncCapacityChange(GameObject target, float value)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (target == null)
 				return false;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					target, CommandScope.Building, out SyncTargetId syncTarget))
 				return false;
 
@@ -126,11 +126,11 @@ namespace ONI_Together.Patches.World.SideScreen
         public static bool SyncQueueToggleable(GameObject target, int targetIndex, bool expectedQueue)
         {
 	        using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
             if (target == null) return false;
 
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					target, CommandScope.Building, out SyncTargetId syncTarget))
 				return false;
 

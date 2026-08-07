@@ -42,7 +42,7 @@ internal static class ClientSessionOwnerClosureContractTests
             "if (snapshot == null)",
             "if (snapshotGeneration.Value <= 0)",
             "ValidateSnapshot(snapshot);",
-            "P13SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;",
+            "SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;",
             "if (snapshotGeneration.Value != transfer.SnapshotGeneration.Value)",
             "return new AuthenticatedClientSessionPreload(");
         RequireOrdered(Method(preload, "CreateStart"),
@@ -51,10 +51,10 @@ internal static class ClientSessionOwnerClosureContractTests
             "worldLoadFence");
 
         string source = Source(
-            "Multiplayer/Integration/Runtime/P13SessionMaterializationSources.cs");
-        string preloadSource = Type(source, "P13ClientSessionStartSource");
+            "Multiplayer/Integration/Runtime/SessionMaterializationSources.cs");
+        string preloadSource = Type(source, "ClientSessionStartSource");
         string constructor = Constructor(preloadSource,
-            "P13SealedArtifactLifecycle");
+            "SealedArtifactLifecycle");
         Require(constructor, "IAuthenticatedClientSessionProjectionSource projections");
         RequireAbsent(constructor, "SnapshotLoadCoordinator");
         RequireAbsent(constructor, "ClientWorldLoadFence");
@@ -62,13 +62,13 @@ internal static class ClientSessionOwnerClosureContractTests
         RequireOrdered(Method(preloadSource, "TryReadAuthenticatedPreload"),
             "preload = null;",
             "currentness = null;",
-            "_artifacts.TryReadPublished(out P13SealedCanonicalArtifact artifact)",
+            "_artifacts.TryReadPublished(out SealedCanonicalArtifact artifact)",
             "AuthenticatedClientSessionProjection projection;",
             "projection = _projections.Capture();",
             "projection.CreatePreload(",
             "artifact.Snapshot,",
             "artifact.SnapshotGeneration",
-            "new P13ArtifactCurrentness(artifact)",
+            "new ArtifactCurrentness(artifact)",
             "return currentness.IsCurrent;");
 
         string bridge = Source(
@@ -84,27 +84,27 @@ internal static class ClientSessionOwnerClosureContractTests
     {
         string simulation = Source(
             "Multiplayer/Integration/Runtime/ProductionGenerationSimulationFactory.cs");
-        string material = Type(simulation, "P13ClientSnapshotAssemblyMaterial");
+        string material = Type(simulation, "ClientSnapshotAssemblyMaterial");
         Require(material, "AuthenticatedClientSessionPreload preload");
         Require(material, "CanonicalEpochGeneration CanonicalGeneration");
         RequireOrdered(Method(Type(simulation,
             "ProductionGenerationSimulationFactory"), "CreateClient"),
-            "P13ClientSnapshotAssemblyMaterial material",
+            "ClientSnapshotAssemblyMaterial material",
             "RequireCatalogs(",
             "material.Snapshot.DeterministicState.SchedulerState",
             "CreateClientState(",
             "material.CanonicalGeneration",
             "material.Snapshot.DeterministicState.RandomState");
         Require(Method(Type(simulation, "ProductionGenerationSimulationFactory"),
-            "CreateClientState"), "P13ClientSnapshotAssemblyMaterial material");
+            "CreateClientState"), "ClientSnapshotAssemblyMaterial material");
 
         string coordinator = Source(
-            "Multiplayer/Integration/Runtime/P13GenerationAssemblyCoordinator.cs");
-        string request = Type(coordinator, "P13ClientAssemblyRequest");
-        Require(request, "P13ClientSnapshotAssemblyMaterial material");
+            "Multiplayer/Integration/Runtime/GenerationAssemblyCoordinator.cs");
+        string request = Type(coordinator, "ClientAssemblyRequest");
+        Require(request, "ClientSnapshotAssemblyMaterial material");
         string client = Method(Type(coordinator,
-            "P13GenerationAssemblyCoordinator"), "AssembleClient",
-            "P13ClientAssemblyRequest", "IP13ClientSnapshotActivationFactory");
+            "GenerationAssemblyCoordinator"), "AssembleClient",
+            "ClientAssemblyRequest", "IClientSnapshotActivationFactory");
         RequireOrdered(client,
             "_simulations.CreateClient(request.Material)",
             "clientActivation.Create(request.Material, simulation)",
@@ -118,9 +118,9 @@ internal static class ClientSessionOwnerClosureContractTests
         RequireAbsent(client, "Fallback");
 
         string loaderFactory = Source(
-            "Multiplayer/Integration/Runtime/ProductionP13ClientSnapshotLoaderFactory.cs");
+            "Multiplayer/Integration/Runtime/ProductionClientSnapshotLoaderFactory.cs");
         string create = Method(Type(loaderFactory,
-            "ProductionP13ClientSnapshotLoaderFactory"), "Create");
+            "ProductionClientSnapshotLoaderFactory"), "Create");
         RequireOrdered(create,
             "if (inputs == null)",
             "inputs.State.DeterministicState",
@@ -133,18 +133,18 @@ internal static class ClientSessionOwnerClosureContractTests
         RequireAbsent(create, "Fallback");
 
         string activationFactory = Type(loaderFactory,
-            "ProductionP13ClientSnapshotActivationFactory");
+            "ProductionClientSnapshotActivationFactory");
         string activation = Method(activationFactory, "Create");
         RequireOrdered(activation,
             "if (material == null)",
             "if (simulation == null)",
             "simulation.CanonicalGeneration != material.CanonicalGeneration",
-            "ProductionP13ClientSnapshotLoaderFactory.Create(",
+            "ProductionClientSnapshotLoaderFactory.Create(",
             "simulation.DeterministicState",
             "new ClientWorldLoadFence(",
             "_worldLoads.BindClient(material.CanonicalGeneration, worldLoadFence)",
             "material.Preload.CreateStart(",
-            "new P13ClientSnapshotActivation(");
+            "new ClientSnapshotActivation(");
         RequireOrdered(activation,
             "catch",
             "_worldLoads.ClearClientExact(material.CanonicalGeneration)",
@@ -211,23 +211,23 @@ internal static class ClientSessionOwnerClosureContractTests
             "_clientFence = null;");
 
         string coordinator = Source(
-            "Multiplayer/Integration/Runtime/P13GenerationAssemblyCoordinator.cs");
+            "Multiplayer/Integration/Runtime/GenerationAssemblyCoordinator.cs");
         string client = Method(Type(coordinator,
-            "P13GenerationAssemblyCoordinator"), "AssembleClient",
-            "P13ClientAssemblyRequest", "IP13ClientSnapshotActivationFactory");
+            "GenerationAssemblyCoordinator"), "AssembleClient",
+            "ClientAssemblyRequest", "IClientSnapshotActivationFactory");
         RequireOrdered(client,
             "clientActivation.Create(request.Material, simulation)",
             "_sessionFactories.Install(factories)",
             "publication.Commit()");
         string rollback = Method(Type(coordinator,
-            "P13GenerationAssemblyCoordinator"), "RollBackUnpublished");
+            "GenerationAssemblyCoordinator"), "RollBackUnpublished");
         RequireOrdered(rollback,
             "rollback.Runtime.ClientActivation?.ClearExact();",
             "_loop.ClearExact(rollback.Generation)",
             "_sessionFactories.ClearExact(rollback.Generation)",
             "rollback.Runtime.Simulation?.Dispose();");
         string terminate = Method(Type(coordinator,
-            "P13GenerationAssemblyCoordinator"), "TerminateP13Session");
+            "GenerationAssemblyCoordinator"), "TerminateSession");
         RequireOrdered(terminate,
             "active.ClientActivation?.ClearExact();",
             "_loop.BeginTerminating(generation)",

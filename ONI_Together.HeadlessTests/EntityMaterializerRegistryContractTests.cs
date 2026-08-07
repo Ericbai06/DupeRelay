@@ -32,7 +32,7 @@ internal static class EntityMaterializerRegistryContractTests
             "Multiplayer/GameBridge/Entity/EntityCreationMaterialization.cs");
         RegistryDispatchIsTypedAndFailClosed(registry);
         CreationRollbackAndPoisonAreTerminal(creation);
-        U59BuildAndIncubationCallersUsePublicSeams();
+        NativeBuildAndIncubationCallersUsePublicSeams();
     }
 
     private static void RegistryDispatchIsTypedAndFailClosed(string source)
@@ -203,10 +203,10 @@ internal static class EntityMaterializerRegistryContractTests
             "SideEffectObserved = true;");
     }
 
-    private static void U59BuildAndIncubationCallersUsePublicSeams()
+    private static void NativeBuildAndIncubationCallersUsePublicSeams()
     {
         string nativeEvents = Source(
-            "Multiplayer/GameBridge/U59/World/U59NativeEventMaterializationPort.cs");
+            "Multiplayer/GameBridge/Native/World/NativeEventMaterializationPort.cs");
         string building = Source(
             "Multiplayer/GameBridge/Build/BuildingMaterializer.cs");
         string buildExecutor = Source(
@@ -214,23 +214,23 @@ internal static class EntityMaterializerRegistryContractTests
         string incubation = Source(
             "Multiplayer/GameBridge/World/NativeEventContracts.cs");
         string tools = Source(
-            "Multiplayer/GameBridge/U59/U59BuildToolProductionPorts.cs");
+            "Multiplayer/GameBridge/Native/NativeBuildToolProductionPorts.cs");
         string registration = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionRegistrationSources.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionRegistrationSources.cs");
         string composition = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59EntityMaterializationComposition.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeEntityMaterializationComposition.cs");
         string runtime = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionNativeRuntime.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionNativeRuntime.cs");
 
-        U59NativeSpawnDispatchIsClosed(nativeEvents);
-        U59IncubationMaterializationMarksSideEffect(nativeEvents);
+        NativeSpawnDispatchIsClosed(nativeEvents);
+        NativeIncubationMaterializationMarksSideEffect(nativeEvents);
         BuildMaterializationUsesCreationGate(building, buildExecutor);
         IncubationMaterializationUsesCreationGate(incubation);
-        U59CompositionWiresMaterializerFamilies(tools, registration, composition);
-        U59ProductionRuntimeOwnsEntityComposition(registration, composition, runtime);
+        NativeCompositionWiresMaterializerFamilies(tools, registration, composition);
+        NativeProductionRuntimeOwnsEntityComposition(registration, composition, runtime);
     }
 
-    private static void U59NativeSpawnDispatchIsClosed(string source)
+    private static void NativeSpawnDispatchIsClosed(string source)
     {
         string registry = Source(
             "Multiplayer/GameBridge/Entity/EntityMaterializerRegistry.cs");
@@ -246,16 +246,16 @@ internal static class EntityMaterializerRegistryContractTests
             "route => new ElementResourceEntityLifecycleMaterializer(",
             "route.Materializer));");
 
-        string port = Type(source, "U59NativeEventMaterializationPort");
+        string port = Type(source, "NativeEventMaterializationPort");
         Require(port, "IIncubationNativePort");
         RequireAbsent(port, "INativeSpawnMaterializationPort");
         RequireAbsent(port, "NativeSpawnCommit");
     }
 
-    private static void U59IncubationMaterializationMarksSideEffect(string source)
+    private static void NativeIncubationMaterializationMarksSideEffect(string source)
     {
         string materialize = Method(
-            Type(source, "U59NativeEventMaterializationPort"),
+            Type(source, "NativeEventMaterializationPort"),
             "MaterializeComplete");
         RequireOrdered(materialize,
             "if (commit == null || incubator == null)",
@@ -304,7 +304,7 @@ internal static class EntityMaterializerRegistryContractTests
             "observation => _nativePort.MaterializeComplete(");
     }
 
-    private static void U59CompositionWiresMaterializerFamilies(
+    private static void NativeCompositionWiresMaterializerFamilies(
         string tools, string registration, string composition)
     {
         RequireOrdered(tools,
@@ -312,7 +312,7 @@ internal static class EntityMaterializerRegistryContractTests
             "BuildExecutor = new BuildingCommandExecutor(BuildingMaterializer);");
 
         string entityComposition = Type(
-            composition, "U59EntityMaterializationComposition");
+            composition, "NativeEntityMaterializationComposition");
         Require(entityComposition,
             "internal EntityMaterializerRegistry Materializers { get; }");
         Require(entityComposition,
@@ -326,12 +326,12 @@ internal static class EntityMaterializerRegistryContractTests
         Require(entityComposition,
             "internal EntityLifecycleExecutionCatalog EntityLifecycles { get; }");
         RequireOrdered(Constructor(
-                entityComposition, "U59EntityMaterializationComposition"),
+                entityComposition, "NativeEntityMaterializationComposition"),
             "Materializers = new EntityMaterializerRegistry(",
             "GenericPrefab = Materializers.RegisterGenericPrefab(",
             "ElementResource = Materializers.RegisterElementResource(",
             "Building = Materializers.RegisterBuilding(",
-            "NativeEvents = new U59NativeEventMaterializationPort(",
+            "NativeEvents = new NativeEventMaterializationPort(",
             "Incubation = Materializers.RegisterIncubation(NativeEvents)",
             "EntityLifecycles = new EntityLifecycleExecutionCatalog(",
             "Materializers,",
@@ -339,45 +339,45 @@ internal static class EntityMaterializerRegistryContractTests
             "destruction);");
 
         string worldDependencies = Type(
-            registration, "U59WorldRegistrationDependencies");
+            registration, "NativeWorldRegistrationDependencies");
         Require(worldDependencies,
-            "U59EntityMaterializationComposition entities");
+            "NativeEntityMaterializationComposition entities");
         string worldExecution = Type(
-            registration, "U59WorldExecutionRegistrationSource");
+            registration, "NativeWorldExecutionRegistrationSource");
         Require(worldExecution,
-            "U59WorldRegistrationDependencies dependencies");
+            "NativeWorldRegistrationDependencies dependencies");
         RequireOrdered(worldExecution,
             "_catalog = new WorldExecutionCatalog(",
             "dependencies.Entities.NativeEvents",
             "dependencies.Entities.Incubation");
 
         string toolDependencies = Type(
-            registration, "U59ToolsRegistrationDependencies");
+            registration, "NativeToolsRegistrationDependencies");
         Require(toolDependencies,
-            "U59EntityMaterializationComposition entities");
+            "NativeEntityMaterializationComposition entities");
         RequireOrdered(toolDependencies,
-            "new U59BuildToolProductionDependencies(",
+            "new NativeBuildToolProductionDependencies(",
             "entities.Lifecycles,",
             "entities.Building,");
         string toolProposal = Type(
-            registration, "U59ToolsProposalRegistrationSource");
+            registration, "NativeToolsProposalRegistrationSource");
         string toolExecution = Type(
-            registration, "U59ToolsExecutionRegistrationSource");
+            registration, "NativeToolsExecutionRegistrationSource");
         string toolPlanner = Type(
-            registration, "U59ToolsPlannerRegistrationSource");
+            registration, "NativeToolsPlannerRegistrationSource");
         string lifecycleExecution = Type(
-            registration, "U59EntityLifecycleExecutionSource");
+            registration, "NativeEntityLifecycleExecutionSource");
         Require(toolProposal, ": IProductionProposalRegistrationSource");
         Require(toolExecution, ": IProductionExecutionRegistrationSource");
         Require(toolPlanner, ": IProductionPlannerRegistrationSource");
         RequireOrdered(toolExecution,
-            "U59ToolsRegistrationDependencies dependencies",
-            "_catalog = new U59ToolExecutionCatalog(",
+            "NativeToolsRegistrationDependencies dependencies",
+            "_catalog = new NativeToolExecutionCatalog(",
             "dependencies.Ports,",
             "dependencies.MutationGate);");
         RequireOrdered(toolPlanner,
-            "U59ToolsRegistrationDependencies dependencies",
-            "new U59ToolPlannerCatalog(",
+            "NativeToolsRegistrationDependencies dependencies",
+            "new NativeToolPlannerCatalog(",
             "dependencies", ".Ports");
         RequireOrdered(lifecycleExecution,
             "EntityLifecycleExecutionCatalog _catalog",
@@ -397,8 +397,8 @@ internal static class EntityMaterializerRegistryContractTests
         RequireAbsent(splitRegistration, "RegisterLifecycleMaterializers(");
         RequireAbsent(toolDependencies, "EntityLifecycles");
         RequireAbsent(toolExecution, "EntityLifecycleExecutionCatalog");
-        RequireAbsent(registration, "U59ToolsRegistrationSource");
-        RequireAbsent(registration, "U59WorldRegistrationSource");
+        RequireAbsent(registration, "NativeToolsRegistrationSource");
+        RequireAbsent(registration, "NativeWorldRegistrationSource");
 
         string release = Source(
             "Multiplayer/Integration/Runtime/ProductionPreRootComposition.cs");
@@ -407,7 +407,7 @@ internal static class EntityMaterializerRegistryContractTests
             "nativeRuntime?.RegistrationSources).Freeze(),");
     }
 
-    private static void U59ProductionRuntimeOwnsEntityComposition(
+    private static void NativeProductionRuntimeOwnsEntityComposition(
         string registration, string compositionSource, string runtimeSource)
     {
         string productionRoot = Path.Combine(
@@ -419,10 +419,10 @@ internal static class EntityMaterializerRegistryContractTests
             .ToArray();
         if (registryOwners.Length != 1
             || !Path.GetFileName(registryOwners[0]).Equals(
-                "U59EntityMaterializationComposition.cs", StringComparison.Ordinal))
+                "NativeEntityMaterializationComposition.cs", StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "U59EntityMaterializationComposition must be the unique entity materializer owner.");
+                "NativeEntityMaterializationComposition must be the unique entity materializer owner.");
         }
 
         string[] catalogOwners = Directory.GetFiles(
@@ -433,64 +433,64 @@ internal static class EntityMaterializerRegistryContractTests
             .ToArray();
         if (catalogOwners.Length != 1
             || !Path.GetFileName(catalogOwners[0]).Equals(
-                "U59EntityMaterializationComposition.cs", StringComparison.Ordinal))
+                "NativeEntityMaterializationComposition.cs", StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "U59EntityMaterializationComposition must be the unique entity lifecycle catalog owner.");
+                "NativeEntityMaterializationComposition must be the unique entity lifecycle catalog owner.");
         }
 
         string[] compositionOwners = Directory.GetFiles(
                 productionRoot, "*.cs", SearchOption.AllDirectories)
             .Where(path => File.ReadAllText(path).Contains(
-                "new U59EntityMaterializationComposition(",
+                "new NativeEntityMaterializationComposition(",
                 StringComparison.Ordinal))
             .ToArray();
         if (compositionOwners.Length != 1
             || !Path.GetFileName(compositionOwners[0]).Equals(
-                "U59ProductionNativeRuntime.cs", StringComparison.Ordinal))
+                "NativeProductionNativeRuntime.cs", StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "U59ProductionNativeRuntime must be the unique entity composition owner.");
+                "NativeProductionNativeRuntime must be the unique entity composition owner.");
         }
 
-        string runtime = Type(runtimeSource, "U59ProductionNativeRuntime");
-        RequireOrdered(Constructor(runtime, "U59ProductionNativeRuntime"),
-            "var entities = new U59EntityMaterializationComposition(",
-            "var worldSources = new Composition.U59WorldRegistrationDependencies(entities);",
-            "var toolSources = new Composition.U59ToolsRegistrationDependencies(",
+        string runtime = Type(runtimeSource, "NativeProductionNativeRuntime");
+        RequireOrdered(Constructor(runtime, "NativeProductionNativeRuntime"),
+            "var entities = new NativeEntityMaterializationComposition(",
+            "var worldSources = new Composition.NativeWorldRegistrationDependencies(entities);",
+            "var toolSources = new Composition.NativeToolsRegistrationDependencies(",
             "entities, _toolIngress);",
             "RegistrationSources = new ProductionRegistrationSourceBundle(",
             "new IProductionProposalRegistrationSource[]",
-            "new Composition.U59ToolsProposalRegistrationSource()",
+            "new Composition.NativeToolsProposalRegistrationSource()",
             "new IProductionExecutionRegistrationSource[]",
-            "new Composition.U59EntityLifecycleExecutionSource(",
+            "new Composition.NativeEntityLifecycleExecutionSource(",
             "entities.EntityLifecycles)",
-            "new Composition.U59WorldExecutionRegistrationSource(worldSources)",
-            "new Composition.U59ToolsExecutionRegistrationSource(toolSources)",
+            "new Composition.NativeWorldExecutionRegistrationSource(worldSources)",
+            "new Composition.NativeToolsExecutionRegistrationSource(toolSources)",
             "new IProductionPlannerRegistrationSource[]",
-            "new Composition.U59WorldPlannerRegistrationSource(worldSources)",
-            "new Composition.U59ToolsPlannerRegistrationSource(toolSources)");
+            "new Composition.NativeWorldPlannerRegistrationSource(worldSources)",
+            "new Composition.NativeToolsPlannerRegistrationSource(toolSources)");
         RequireAbsent(runtime, "new EntityMaterializerRegistry(");
         RequireAbsent(runtime, "new EntityLifecycleExecutionCatalog(");
 
         string composition = Type(
-            compositionSource, "U59EntityMaterializationComposition");
+            compositionSource, "NativeEntityMaterializationComposition");
         RequireOrdered(Constructor(
-                composition, "U59EntityMaterializationComposition"),
+                composition, "NativeEntityMaterializationComposition"),
             "Materializers = new EntityMaterializerRegistry(",
             "EntityLifecycles = new EntityLifecycleExecutionCatalog(");
 
         string splitSources = string.Concat(
-            Type(registration, "U59WorldRegistrationDependencies"),
-            Type(registration, "U59WorldExecutionRegistrationSource"),
-            Type(registration, "U59ToolsRegistrationDependencies"),
-            Type(registration, "U59ToolsProposalRegistrationSource"),
-            Type(registration, "U59ToolsExecutionRegistrationSource"),
-            Type(registration, "U59ToolsPlannerRegistrationSource"),
-            Type(registration, "U59EntityLifecycleExecutionSource"));
-        RequireAbsent(splitSources, "new U59EntityMaterializationComposition(");
-        RequireAbsent(registration, "U59ToolsRegistrationSource");
-        RequireAbsent(registration, "U59WorldRegistrationSource");
+            Type(registration, "NativeWorldRegistrationDependencies"),
+            Type(registration, "NativeWorldExecutionRegistrationSource"),
+            Type(registration, "NativeToolsRegistrationDependencies"),
+            Type(registration, "NativeToolsProposalRegistrationSource"),
+            Type(registration, "NativeToolsExecutionRegistrationSource"),
+            Type(registration, "NativeToolsPlannerRegistrationSource"),
+            Type(registration, "NativeEntityLifecycleExecutionSource"));
+        RequireAbsent(splitSources, "new NativeEntityMaterializationComposition(");
+        RequireAbsent(registration, "NativeToolsRegistrationSource");
+        RequireAbsent(registration, "NativeWorldRegistrationSource");
     }
 
     private static string Source(string relativePath)

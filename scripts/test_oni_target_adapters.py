@@ -41,7 +41,7 @@ def mods_json(*entries):
 
 def endpoint_facts(role):
     return {
-        "build": "U59-744825-S",
+        "build": "Native-744825-S",
         "dllHash": DLL_HASH,
         "protocol": "12",
         "dlcFingerprint": "sha256:" + "b" * 64,
@@ -109,7 +109,7 @@ class ModResolutionTests(unittest.TestCase):
 
         self.assertEqual(expected, actual)
 
-    def test_resolves_u59_dev_dll_from_enabled_for_dlc_and_setup_log(self):
+    def test_resolves_native_dev_dll_from_enabled_for_dlc_and_setup_log(self):
         root = Path("/Users/Test User/Library/Application Support/ONI/mods")
         expected = root / "dev" / "ONI_Together_dev" / "ONI_Together.dll"
         developer = mod_entry(4, "ONI_Together_dev")
@@ -136,6 +136,24 @@ class ModResolutionTests(unittest.TestCase):
 
 
 class PlatformAdapterTests(unittest.TestCase):
+    def test_macos_restart_opens_steam_game_url(self):
+        target = production_api("Target")("local")
+        with (
+            mock.patch.object(oni_target.subprocess, "run") as run,
+            mock.patch.object(target, "_wait_for_game_state") as wait,
+        ):
+            target.restart_game(timeout=7)
+
+        self.assertEqual(
+            [
+                "open",
+                "steam://rungameid/457140",
+            ],
+            run.call_args_list[1].args[0],
+        )
+        wait.assert_any_call(False, 7)
+        wait.assert_any_call(True, 7)
+
     def test_macos_process_detection_matches_exact_game_name(self):
         running = mock.Mock(returncode=0, stdout=b"123\n", stderr=b"")
         stopped = mock.Mock(returncode=1, stdout=b"", stderr=b"")
@@ -218,7 +236,7 @@ class PlatformAdapterTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
-    def test_accepts_matching_u59_hash_protocol_dlc_session_and_roles(self):
+    def test_accepts_matching_native_hash_protocol_dlc_session_and_roles(self):
         failures = production_api("validate_multiplayer_preflight")(
             endpoint_facts("host"), endpoint_facts("client"))
 

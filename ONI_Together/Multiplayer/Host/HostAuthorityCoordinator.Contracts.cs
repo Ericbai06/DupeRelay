@@ -194,14 +194,14 @@ namespace ONI_Together.Multiplayer.Host
         public HostCommandPlannerRegistry Planners { get; }
         public IHostNativeCapturePlanner NativeCapturePlanner { get; }
         public IHostNativeObservationPort NativeObservations { get; }
-        public P13SessionAdmissionPorts P13Session { get; }
+        public SessionAdmissionPorts Session { get; }
         public HostAdmissionPorts(
             ITrustedProposalValidator validator,
             IReconnectCredentialAuthority reconnectCredentials,
             HostCommandPlannerRegistry planners,
             IHostNativeCapturePlanner nativeCapturePlanner,
             IHostNativeObservationPort nativeObservations,
-            P13SessionAdmissionPorts p13Session)
+            SessionAdmissionPorts sessionAdmission)
         {
             Validator = validator ?? throw new ArgumentNullException(nameof(validator));
             ReconnectCredentials = reconnectCredentials
@@ -211,8 +211,8 @@ namespace ONI_Together.Multiplayer.Host
                 ?? throw new ArgumentNullException(nameof(nativeCapturePlanner));
             NativeObservations = nativeObservations
                 ?? throw new ArgumentNullException(nameof(nativeObservations));
-            P13Session = p13Session
-                ?? throw new ArgumentNullException(nameof(p13Session));
+            Session = sessionAdmission
+                ?? throw new ArgumentNullException(nameof(sessionAdmission));
         }
     }
 

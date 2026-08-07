@@ -1,5 +1,5 @@
 using HarmonyLib;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.World
@@ -11,7 +11,7 @@ namespace ONI_Together.Patches.World
 		{
 			using var _ = Profiler.Scope();
 
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			var targetTech = __instance.targetTech;
 			if (targetTech == null)

@@ -1,6 +1,7 @@
 #if DEBUG
 using System;
 using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.DebugTools
 {
@@ -9,6 +10,7 @@ namespace ONI_Together.DebugTools
 		private static readonly object Gate = new();
 		private static IIntentPort _intentPort;
 		private static IReadOnlyQueryPort _queryPort;
+		private static ISessionActivationPort _sessionActivation;
 
 		internal static void InstallIntentPort(IIntentPort intentPort)
 		{
@@ -36,6 +38,20 @@ namespace ONI_Together.DebugTools
 			}
 		}
 
+		internal static void InstallSessionActivation(
+			ISessionActivationPort sessionActivation)
+		{
+			if (sessionActivation == null)
+				throw new ArgumentNullException(nameof(sessionActivation));
+			lock (Gate)
+			{
+				if (_sessionActivation != null)
+					throw new InvalidOperationException(
+						"Debug session activation port is already installed.");
+				_sessionActivation = sessionActivation;
+			}
+		}
+
 		internal static bool TryGetQueryPort(out IReadOnlyQueryPort queryPort)
 		{
 			lock (Gate)
@@ -54,12 +70,23 @@ namespace ONI_Together.DebugTools
 			}
 		}
 
+		internal static bool TryGetSessionActivation(
+			out ISessionActivationPort sessionActivation)
+		{
+			lock (Gate)
+			{
+				sessionActivation = _sessionActivation;
+				return sessionActivation != null;
+			}
+		}
+
 		internal static void Reset()
 		{
 			lock (Gate)
 			{
 				_intentPort = null;
 				_queryPort = null;
+				_sessionActivation = null;
 			}
 		}
 	}

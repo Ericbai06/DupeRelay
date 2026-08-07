@@ -7,14 +7,14 @@ namespace ONI_Together.Multiplayer.Common.Control
 {
     public sealed class ReadyHandoffBinding : IEquatable<ReadyHandoffBinding>
     {
-        public P13LeaseBinding LeaseBinding { get; }
+        public LeaseBinding LeaseBinding { get; }
         public PeerLeaseRevision LeaseRevision { get; }
         public string CapabilityId { get; }
         public string BarrierOwnerId { get; }
         public string TailOwnerId { get; }
 
         public ReadyHandoffBinding(
-            P13LeaseBinding leaseBinding,
+            LeaseBinding leaseBinding,
             PeerLeaseRevision leaseRevision,
             string capabilityId,
             string barrierOwnerId,
@@ -419,7 +419,7 @@ namespace ONI_Together.Multiplayer.Common.Control
 
         private static void WriteBinding(BinaryWriter writer, ReadyHandoffBinding binding)
         {
-            P13LeaseBinding leaseBinding = binding.LeaseBinding;
+            LeaseBinding leaseBinding = binding.LeaseBinding;
             CanonicalControlCodec.WriteString(writer, leaseBinding.LeaseBindingId);
             writer.Write(leaseBinding.ConnectionGeneration.Value);
             writer.Write(binding.LeaseRevision.Value);
@@ -430,7 +430,7 @@ namespace ONI_Together.Multiplayer.Common.Control
 
         private static ReadyHandoffBinding ReadBinding(BinaryReader reader)
         {
-            var leaseBinding = new P13LeaseBinding(
+            var leaseBinding = new LeaseBinding(
                 CanonicalControlCodec.ReadString(reader),
                 new ConnectionGeneration(reader.ReadInt64()));
             return new ReadyHandoffBinding(

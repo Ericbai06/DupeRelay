@@ -166,7 +166,7 @@ internal static class SyncActualUnitTestExecutionRedTests
             };
             string scope = type?.Scope?.Name ?? "";
             return !scope.StartsWith("UnityEngine", StringComparison.Ordinal) &&
-                scope is not "Assembly-CSharp" and not "Assembly-CSharp-firstpass";
+                scope is not "Assembly-CSharp"and not "Assembly-CSharp-firstpass";
         });
     }
     private static RegisteredTest[] Discover(Assembly assembly)

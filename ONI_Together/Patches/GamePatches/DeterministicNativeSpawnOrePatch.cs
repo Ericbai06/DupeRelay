@@ -6,7 +6,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using ONI_Together.Multiplayer.GameBridge.Composition;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using ONI_Together.Multiplayer.GameBridge.World;
 using UnityEngine;
 
@@ -25,7 +25,7 @@ namespace ONI_Together.Patches.GamePatches
 			bool forceTemperature,
 			bool manualActivation)
 		{
-			return U59NativeObservationIngress.ResolveNativeSpawnDisposition() switch
+			return NativeObservationIngress.ResolveNativeSpawnDisposition() switch
 			{
 				ProductionNativeSpawnIngressDisposition
 						.NoInstalledSessionRunOriginal => substance.SpawnResource(
@@ -99,8 +99,8 @@ namespace ONI_Together.Patches.GamePatches
 				preventMerge,
 				forceTemperature,
 				manualActivation);
-			U59NativeObservationIngress.Capture(new HostNativeObservationCapture(
-				U59NativeObservationIngress.RequireNativeSpawnDescriptor(),
+			NativeObservationIngress.Capture(new HostNativeObservationCapture(
+				NativeObservationIngress.RequireNativeSpawnDescriptor(),
 				HostNativeReceiverClassification.ElementResourceSpawn,
 				HostNativeCaptureCodecs.EncodeSpawn(parameters),
 				new HostNativeWorldPrefabFacts(worldId, elementHash),
@@ -131,9 +131,9 @@ namespace ONI_Together.Patches.GamePatches
 
 	internal static class DeterministicNativeSpawnOrePatch
 	{
-		internal const int ExpectedU59CallCount = 42;
-		internal const int ExpectedU59DiscardedResultCallCount = 20;
-		internal const int ExpectedU59TargetMethodCount = 20;
+		internal const int ExpectedSpawnResourceCallCount = 42;
+		internal const int ExpectedSpawnResourceDiscardedResultCallCount = 20;
+		internal const int ExpectedSpawnResourceTargetMethodCount = 20;
 		private static MethodInfo _spawnResourceMethod;
 
 		internal static IEnumerable<MethodBase> TargetMethods(
@@ -141,16 +141,16 @@ namespace ONI_Together.Patches.GamePatches
 		{
 			ConfigureSpawnResourceMethod(spawnResourceMethod);
 			NativeSpawnOreCallsiteAudit audit = AuditCallsites(spawnResourceMethod);
-			if (audit.TotalCalls != ExpectedU59CallCount
+			if (audit.TotalCalls != ExpectedSpawnResourceCallCount
 			    || audit.DiscardedResultCalls
-			    != ExpectedU59DiscardedResultCallCount
-			    || audit.TargetMethods.Count != ExpectedU59TargetMethodCount)
+			    != ExpectedSpawnResourceDiscardedResultCallCount
+			    || audit.TargetMethods.Count != ExpectedSpawnResourceTargetMethodCount)
 				throw new InvalidOperationException(
-					$"U59 SpawnResource catalog drifted: total="
-					+ $"{audit.TotalCalls}/{ExpectedU59CallCount}, discarded="
+					$"Native SpawnResource catalog drifted: total="
+					+ $"{audit.TotalCalls}/{ExpectedSpawnResourceCallCount}, discarded="
 					+ $"{audit.DiscardedResultCalls}/"
-					+ $"{ExpectedU59DiscardedResultCallCount}, methods="
-					+ $"{audit.TargetMethods.Count}/{ExpectedU59TargetMethodCount}");
+					+ $"{ExpectedSpawnResourceDiscardedResultCallCount}, methods="
+					+ $"{audit.TargetMethods.Count}/{ExpectedSpawnResourceTargetMethodCount}");
 			return audit.TargetMethods;
 		}
 
@@ -162,7 +162,7 @@ namespace ONI_Together.Patches.GamePatches
 			if (_spawnResourceMethod != null
 				&& !Equals(_spawnResourceMethod, spawnResourceMethod))
 				throw new InvalidOperationException(
-					"U59 SpawnResource target changed after bootstrap binding.");
+					"Native SpawnResource target changed after bootstrap binding.");
 			_spawnResourceMethod = spawnResourceMethod;
 		}
 
@@ -171,7 +171,7 @@ namespace ONI_Together.Patches.GamePatches
 		{
 			if (spawnResourceMethod == null)
 				throw new MissingMethodException(
-					"U59 Substance.SpawnResource signature is unavailable");
+					"Native Substance.SpawnResource signature is unavailable");
 			int totalCalls = 0;
 			int discardedCalls = 0;
 			var targets = new List<MethodBase>();
@@ -218,7 +218,7 @@ namespace ONI_Together.Patches.GamePatches
 		internal static NativeSpawnOreCallsiteAudit AuditCallsites()
 			=> AuditCallsites(
 				_spawnResourceMethod
-				?? U59HarmonyTargetCatalog.Create().Get(
+				?? NativeHarmonyTargetCatalog.Create().Get(
 					"substance.spawn-resource"));
 
 		private static IEnumerable<MethodBase> CandidateMethods(
@@ -274,7 +274,7 @@ namespace ONI_Together.Patches.GamePatches
 		{
 			MethodInfo spawnResourceMethod = _spawnResourceMethod
 				?? throw new InvalidOperationException(
-					"U59 SpawnResource target was not bound by bootstrap.");
+					"Native SpawnResource target was not bound by bootstrap.");
 			MethodInfo replacement = AccessTools.Method(
 				typeof(DeterministicNativeSpawnOreBridge),
 				nameof(DeterministicNativeSpawnOreBridge.SpawnOrSchedule));

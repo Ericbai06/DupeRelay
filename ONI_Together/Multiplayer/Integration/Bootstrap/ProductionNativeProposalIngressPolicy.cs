@@ -82,7 +82,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             return status.IsRoleBound
                 && status.Role == role
                 && status.IsLive
-                ? ProductionNativeProposalIngressDisposition.ActiveP13SubmitAndSkip
+                ? ProductionNativeProposalIngressDisposition.ActiveSubmitAndSkip
                 : ProductionNativeProposalIngressDisposition.SkipOriginal;
         }
 

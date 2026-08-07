@@ -64,7 +64,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				return UnitTestResult.Skip("Requires a loaded colony");
 			foreach (string name in ForbiddenUiNames)
 				if (IsActiveUi(name))
-					return UnitTestResult.Fail(name + " is active during the host build test");
+					return UnitTestResult.Fail(name + "is active during the host build test");
 			Type executor = Required("AuthoritativeBuildExecutor");
 			MethodInfo execute = FindMethod(executor, "Execute", 4);
 			if (execute == null)
@@ -165,7 +165,7 @@ namespace ONI_Together.DebugTools.UnitTests
 
 		private static bool HasPlanningMethod(Type type)
 			=> type.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public |
-				BindingFlags.NonPublic).Any(method => method.Name is "Plan" or "TryPlan" or "TryPlace" or "Build");
+				BindingFlags.NonPublic).Any(method => method.Name is "Plan"or "TryPlan"or "TryPlace"or "Build");
 
 		private static Type Required(string name)
 			=> FindType(name) ?? throw new MissingMemberException(BuildNamespace + name);

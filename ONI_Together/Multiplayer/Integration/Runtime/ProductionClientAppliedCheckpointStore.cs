@@ -228,12 +228,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (!_codec.TryDecode(bytes, out ClientAppliedCheckpoint checkpoint, out string failure))
             {
                 throw new InvalidDataException(
-                    "Client checkpoint " + slot + " is invalid: " + failure);
+                    "Client checkpoint " + slot + "is invalid: " + failure);
             }
             if (!checkpoint.Identity.ExactlyEquals(identity))
             {
                 throw new ClientCheckpointIdentityMismatchException(
-                    "Client checkpoint " + slot + " identity does not match.");
+                    "Client checkpoint " + slot + "identity does not match.");
             }
             return checkpoint;
         }
@@ -249,11 +249,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 exception is IOException || exception is UnauthorizedAccessException)
             {
                 throw new IOException(
-                    "Client checkpoint " + slot + " could not be read.",
+                    "Client checkpoint " + slot + "could not be read.",
                     exception);
             }
             if (bytes.Length == 0)
-                throw new InvalidDataException("Client checkpoint " + slot + " is empty.");
+                throw new InvalidDataException("Client checkpoint " + slot + "is empty.");
             return new ImmutablePayload(bytes);
         }
 

@@ -1,0 +1,238 @@
+using System;
+using System.Globalization;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Session;
+
+namespace ONI_Together.Multiplayer.Integration.Transport
+{
+    public enum SessionControlIngressStatus
+    {
+        Not = 1,
+        Applied = 2,
+        Rejected = 3,
+        Terminal = 4
+    }
+
+    public interface ISessionControlIngress
+    {
+        SessionControlIngressStatus TryReceive(
+            ImmutablePayload canonicalBytes,
+            TrustedTransportIdentity source);
+
+        bool TryStartHello(ClientHello hello);
+        bool TryStartReconnect(ClientReconnect reconnect);
+        bool InvalidateClient(ConnectionGeneration connectionGeneration);
+        void TerminateClient();
+    }
+
+    public sealed class SessionControlCodecs
+    {
+        internal ClientHelloCodec Hello { get; }
+        internal ClientAdmissionCodec Admission { get; }
+        internal ClientReconnectCodec Reconnect { get; }
+
+        public SessionControlCodecs(
+            ClientHelloCodec hello,
+            ClientAdmissionCodec admission,
+            ClientReconnectCodec reconnect)
+        {
+            Hello = hello ?? throw new ArgumentNullException(nameof(hello));
+            Admission = admission ?? throw new ArgumentNullException(nameof(admission));
+            Reconnect = reconnect ?? throw new ArgumentNullException(nameof(reconnect));
+        }
+    }
+
+    public sealed class HostControlIngressPorts
+    {
+        internal ITrustedTransportBindingResolver Bindings { get; }
+        internal IAdmissionConnectionPromotion Promotions { get; }
+        internal IHostSessionAdmissionPort Admissions { get; }
+
+        public HostControlIngressPorts(
+            ITrustedTransportBindingResolver bindings,
+            IAdmissionConnectionPromotion promotions,
+            IHostSessionAdmissionPort admissions)
+        {
+            Bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
+            Promotions = promotions
+                ?? throw new ArgumentNullException(nameof(promotions));
+            Admissions = admissions
+                ?? throw new ArgumentNullException(nameof(admissions));
+        }
+    }
+
+    public sealed class ControlTransportDrivers
+    {
+        internal IHostSessionControlTransportPort Host { get; }
+        internal ClientHandshakeDriver Client { get; }
+
+        public ControlTransportDrivers(
+            IHostSessionControlTransportPort host,
+            ClientHandshakeDriver client)
+        {
+            Host = host ?? throw new ArgumentNullException(nameof(host));
+            Client = client ?? throw new ArgumentNullException(nameof(client));
+        }
+    }
+
+    public sealed class SessionControlIngress : ISessionControlIngress
+    {
+        private const int SessionControlMagic = 0x53503331;
+        private readonly ClientHelloCodec _helloCodec;
+        private readonly ClientAdmissionCodec _admissionCodec;
+        private readonly ClientReconnectCodec _reconnectCodec;
+        private readonly ITrustedTransportBindingResolver _bindings;
+        private readonly IAdmissionConnectionPromotion _promotions;
+        private readonly IHostSessionAdmissionPort _hostAdmissions;
+        private readonly IHostSessionControlTransportPort _hostTransport;
+        private readonly ClientHandshakeDriver _client;
+
+        public SessionControlIngress(
+            SessionControlCodecs codecs,
+            HostControlIngressPorts host,
+            ControlTransportDrivers drivers)
+        {
+            if (codecs == null) throw new ArgumentNullException(nameof(codecs));
+            if (host == null) throw new ArgumentNullException(nameof(host));
+            if (drivers == null) throw new ArgumentNullException(nameof(drivers));
+            _helloCodec = codecs.Hello;
+            _admissionCodec = codecs.Admission;
+            _reconnectCodec = codecs.Reconnect;
+            _bindings = host.Bindings;
+            _promotions = host.Promotions;
+            _hostAdmissions = host.Admissions;
+            _hostTransport = drivers.Host;
+            _client = drivers.Client;
+        }
+
+        public SessionControlIngressStatus TryReceive(
+            ImmutablePayload canonicalBytes,
+            TrustedTransportIdentity source)
+        {
+            if (canonicalBytes == null || source == null)
+                return SessionControlIngressStatus.Rejected;
+            if (!HasMagic(canonicalBytes))
+                return SessionControlIngressStatus.Not;
+            if (_helloCodec.TryDecode(canonicalBytes, out ClientHello hello, out _))
+                return HandleHello(hello, source);
+            if (_admissionCodec.TryDecode(
+                    canonicalBytes, out ClientAdmission admission, out _))
+                return Map(_client.TryAcceptAdmission(admission, source));
+            if (_reconnectCodec.TryDecode(
+                    canonicalBytes, out ClientReconnect reconnect, out _))
+                return HandleReconnect(reconnect, source);
+            return SessionControlIngressStatus.Terminal;
+        }
+
+        public bool TryStartHello(ClientHello hello)
+            => _client.TryStartHello(hello);
+
+        public bool TryStartReconnect(ClientReconnect reconnect)
+            => _client.TryStartReconnect(reconnect);
+
+        public bool InvalidateClient(ConnectionGeneration connectionGeneration)
+            => _client.Invalidate(connectionGeneration);
+
+        public void TerminateClient() => _client.Terminate();
+
+        private SessionControlIngressStatus HandleHello(
+            ClientHello hello,
+            TrustedTransportIdentity source)
+        {
+            if (source.SenderIsHost
+                || !_bindings.TryResolveHostPeer(source, out TrustedTransportBinding peer)
+                || peer == null)
+                return SessionControlIngressStatus.Rejected;
+            try
+            {
+                return PublishAdmission(_hostAdmissions.AdmitHello(hello, peer), peer);
+            }
+            catch (ArgumentException)
+            {
+                return SessionControlIngressStatus.Terminal;
+            }
+            catch (InvalidOperationException)
+            {
+                return SessionControlIngressStatus.Terminal;
+            }
+        }
+
+        private SessionControlIngressStatus HandleReconnect(
+            ClientReconnect reconnect,
+            TrustedTransportIdentity source)
+        {
+            if (source.SenderIsHost
+                || !_bindings.TryResolveHostPeer(source, out TrustedTransportBinding peer)
+                || peer == null)
+                return SessionControlIngressStatus.Rejected;
+            try
+            {
+                return PublishAdmission(_hostAdmissions.AdmitReconnect(reconnect, peer), peer);
+            }
+            catch (ArgumentException)
+            {
+                return SessionControlIngressStatus.Terminal;
+            }
+            catch (InvalidOperationException)
+            {
+                return SessionControlIngressStatus.Terminal;
+            }
+        }
+
+        private SessionControlIngressStatus PublishAdmission(
+            HostAdmissionResult result,
+            TrustedTransportBinding peer)
+        {
+            if (result == null)
+                return SessionControlIngressStatus.Terminal;
+            if (result.Disposition == SessionAdmissionDisposition.Rejected)
+                return SessionControlIngressStatus.Rejected;
+            if (result.Disposition != SessionAdmissionDisposition.Accepted
+                || result.Admission == null
+                || !string.Equals(
+                    result.Admission.Peer.Value,
+                    peer.Source.AuthenticatedSenderId.ToString(
+                        CultureInfo.InvariantCulture),
+                    StringComparison.Ordinal)
+                || !result.Admission.LeaseBinding.Equals(
+                    LeaseBinding.FromTrustedConnection(peer.Connection)))
+                return SessionControlIngressStatus.Terminal;
+            try
+            {
+                ImmutablePayload encoded = _admissionCodec.Encode(result.Admission);
+                if (!_hostTransport.TrySendAdmission(peer, encoded)
+                    || !_promotions.TryPromoteAcceptedHostPeer(
+                        peer, result.Admission))
+                {
+                    return SessionControlIngressStatus.Terminal;
+                }
+                return SessionControlIngressStatus.Applied;
+            }
+            catch (ArgumentException)
+            {
+                return SessionControlIngressStatus.Terminal;
+            }
+        }
+
+        private static bool HasMagic(ImmutablePayload canonicalBytes)
+        {
+            if (canonicalBytes.Length < sizeof(int))
+                return false;
+            byte[] bytes = canonicalBytes.ToArray();
+            return BitConverter.ToInt32(bytes, 0) == SessionControlMagic;
+        }
+
+        private static SessionControlIngressStatus Map(
+            ClientHandshakeDisposition disposition)
+        {
+            return disposition switch
+            {
+                ClientHandshakeDisposition.Applied =>
+                    SessionControlIngressStatus.Applied,
+                ClientHandshakeDisposition.Rejected =>
+                    SessionControlIngressStatus.Rejected,
+                _ => SessionControlIngressStatus.Terminal
+            };
+        }
+    }
+}

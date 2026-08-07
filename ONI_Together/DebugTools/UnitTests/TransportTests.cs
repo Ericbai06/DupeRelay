@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using ONI_Together.Networking;
@@ -9,6 +10,7 @@ using ONI_Together.Networking.States;
 using ONI_Together.Networking.Transport;
 using ONI_Together.Networking.Transport.Lan;
 using ONI_Together.Networking.Transport.Steam;
+using ONI_Together.Multiplayer.Integration.Transport.Native.Lan;
 using Riptide;
 using Riptide.Transports.Udp;
 using System.Runtime.Serialization;
@@ -352,15 +354,13 @@ namespace ONI_Together.DebugTools.UnitTests
 			}
 		}
 
-		[UnitTest(name: "Riptide timeout is 30000 ms", category: "Transport",
+		[UnitTest(name: "Riptide role timeout is configured", category: "Transport",
 			liveSafe: true,
 			headlessUnsupportedReason: "Requires active Riptide transport")]
 		public static UnitTestResult RiptideTimeoutCorrect()
 		{
 			if (!NetworkConfig.IsLanConfig())
 				return UnitTestResult.Skip("Requires Riptide/LAN transport");
-
-			const int ExpectedTimeoutMs = 30000;
 
 			Connection connection;
 			if (MultiplayerSession.IsTransportHost)
@@ -386,8 +386,13 @@ namespace ONI_Together.DebugTools.UnitTests
 				return UnitTestResult.Skip("Requires an active multiplayer session");
 			}
 
-			if (connection.TimeoutTime != ExpectedTimeoutMs)
-				return UnitTestResult.Fail($"Connection.TimeoutTime is {connection.TimeoutTime} ms, expected {ExpectedTimeoutMs} ms (might be set in seconds instead of ms)");
+			int expectedTimeoutMilliseconds = MultiplayerSession.IsClient
+				? checked((int)TimeSpan.FromSeconds(
+					RiptideTransportDefaults.ClientJoinHandshakeTimeoutSeconds).TotalMilliseconds)
+				: checked((int)TimeSpan.FromSeconds(
+					RiptideTransportDefaults.HostConnectionTimeoutSeconds).TotalMilliseconds);
+			if (connection.TimeoutTime != expectedTimeoutMilliseconds)
+				return UnitTestResult.Fail($"Connection.TimeoutTime is {connection.TimeoutTime} ms, expected {expectedTimeoutMilliseconds} ms");
 
 			string role = MultiplayerSession.IsTransportHost ? "Server" : "Client";
 			return UnitTestResult.Pass($"Riptide {role} timeout = {connection.TimeoutTime} ms");

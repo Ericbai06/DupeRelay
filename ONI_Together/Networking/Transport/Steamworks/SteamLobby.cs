@@ -4,7 +4,7 @@ using ONI_Together.Diagnostics;
 using ONI_Together.Misc;
 using Steamworks;
 
-namespace ONI_Together.Networking.Transport.Steamworks
+namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 {
     public static partial class SteamLobby
     {
@@ -12,7 +12,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
         private static Callback<LobbyCreated_t> _lobbyCreated;
         private static Callback<GameLobbyJoinRequested_t> _lobbyJoinRequested;
         private static Callback<LobbyChatUpdate_t> _lobbyChatUpdate;
-        private static IP13SteamLobbyFactSink _factSink;
+        private static ISteamLobbyFactSink _factSink;
         private static System.Action _onLobbyCreatedSuccess;
         private static System.Action<string> _onLobbyCreatedError;
         private static Func<bool> _canStartPendingLobby;
@@ -23,13 +23,20 @@ namespace ONI_Together.Networking.Transport.Steamworks
         private static ulong _activeLobbyHostId;
         private static LobbyJoinAttempt _pendingJoin;
         private static string _pendingPasswordHash = string.Empty;
+        private static bool _initialized;
+        private static Action<ulong> _lobbyReadyHandler;
 
         public static readonly List<CSteamID> LobbyMembers = new List<CSteamID>();
         public static CSteamID CurrentLobby { get; private set; } = CSteamID.Nil;
         public static bool InLobby => CurrentLobby.IsValid();
+        public static ulong CurrentHostPlatformId => _activeLobbyHostId;
         public static int MaxLobbySize { get; private set; }
 
         public static event System.Action<CSteamID> OnLobbyMembersRefreshed;
+        public static event System.Action<ulong> OnLobbyReadyForSession;
+
+        internal static void SetLobbyReadyHandler(Action<ulong> handler)
+            => _lobbyReadyHandler = handler;
 
         private sealed class LobbyJoinAttempt
         {
@@ -52,21 +59,22 @@ namespace ONI_Together.Networking.Transport.Steamworks
             }
         }
 
-        public static void BindP13LobbyFactSink(IP13SteamLobbyFactSink sink)
+        public static void BindLobbyFactSink(ISteamLobbyFactSink sink)
         {
             if (sink == null) throw new ArgumentNullException(nameof(sink));
             lock (FactGate)
             {
                 if (_factSink != null)
                     throw new InvalidOperationException(
-                        "The Steam P13 lobby-fact sink is already bound.");
+                        "The Steam  lobby-fact sink is already bound.");
                 _factSink = sink;
             }
         }
 
         public static void Initialize()
         {
-            if (!SteamManager.Initialized) return;
+            if (!SteamManager.Initialized || _initialized) return;
+            _initialized = true;
             _lobbyCreated = Callback<LobbyCreated_t>.Create(OnLobbyCreated);
             _lobbyJoinRequested = Callback<GameLobbyJoinRequested_t>.Create(OnLobbyJoinRequested);
             _lobbyChatUpdate = Callback<LobbyChatUpdate_t>.Create(OnLobbyChatUpdate);
@@ -110,7 +118,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
             CancelPendingJoin();
             ClearPendingLobbyCreation();
             PublishLobbyFact(
-                P13SteamLobbyFactKind.LobbyLeft,
+                SteamLobbyFactKind.LobbyLeft,
                 LobbyFactContext(
                     _activeLobbyGeneration, CurrentLobby, _activeLobbyHostId),
                 "leave request");
@@ -138,7 +146,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
             _activeLobbyHostId = SteamUser.GetSteamID().m_SteamID;
             WriteHostLobbyMetadata();
             PublishLobbyFact(
-                P13SteamLobbyFactKind.HostLobbyCreated,
+                SteamLobbyFactKind.HostLobbyCreated,
                 LobbyFactContext(
                     _activeLobbyGeneration, CurrentLobby, _activeLobbyHostId),
                 string.Empty);
@@ -181,7 +189,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
         private static void FailPendingLobbyCreation(string reason)
         {
             PublishLobbyFact(
-                P13SteamLobbyFactKind.LobbyOperationFailed,
+                SteamLobbyFactKind.LobbyOperationFailed,
                 LobbyFactContext(_pendingCreateGeneration, CurrentLobby, 0),
                 reason);
             System.Action<string> failure = _onLobbyCreatedError;
@@ -257,7 +265,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
             _activeLobbyGeneration = generation;
             _activeLobbyHostId = hostId;
             PublishLobbyFact(
-                P13SteamLobbyFactKind.ClientLobbyEntered,
+                SteamLobbyFactKind.ClientLobbyEntered,
                 LobbyFactContext(generation, lobbyId, hostId),
                 string.Empty);
             SteamRichPresence.SetLobbyInfo(CurrentLobby, "Multiplayer - In Lobby");
@@ -265,6 +273,8 @@ namespace ONI_Together.Networking.Transport.Steamworks
             System.Action<CSteamID> success = attempt.OnJoined;
             CompletePendingJoin(generation);
             success?.Invoke(CurrentLobby);
+            OnLobbyReadyForSession?.Invoke(hostId);
+            _lobbyReadyHandler?.Invoke(hostId);
         }
 
         private static bool Succeeded(bool ioFailure, LobbyEnter_t callback)
@@ -280,7 +290,7 @@ namespace ONI_Together.Networking.Transport.Steamworks
             if (attempt == null || attempt.Generation != generation) return;
             System.Action<string> failure = attempt.OnError;
             PublishLobbyFact(
-                P13SteamLobbyFactKind.LobbyOperationFailed,
+                SteamLobbyFactKind.LobbyOperationFailed,
                 LobbyFactContext(generation, lobbyId, 0),
                 reason);
             attempt.Result?.Cancel();
@@ -410,23 +420,23 @@ namespace ONI_Together.Networking.Transport.Steamworks
             => InLobby && SteamMatchmaking.GetLobbyOwner(CurrentLobby) == SteamUser.GetSteamID();
 
         private static void PublishLobbyFact(
-            P13SteamLobbyFactKind kind,
-            P13SteamLobbyFactContext context,
+            SteamLobbyFactKind kind,
+            SteamLobbyFactContext context,
             string reason)
         {
             if (context == null) return;
-            IP13SteamLobbyFactSink sink;
+            ISteamLobbyFactSink sink;
             lock (FactGate) sink = _factSink;
-            sink?.Publish(new P13SteamLobbyFact(
+            sink?.Publish(new SteamLobbyFact(
                 kind, context, reason));
         }
 
-        private static P13SteamLobbyFactContext LobbyFactContext(
+        private static SteamLobbyFactContext LobbyFactContext(
             long generation,
             CSteamID lobbyId,
             ulong hostId)
             => generation > 0
-                ? new P13SteamLobbyFactContext(generation, lobbyId, hostId)
+                ? new SteamLobbyFactContext(generation, lobbyId, hostId)
                 : null;
 
         private static void TryLeaveLobby(CSteamID lobby, string context)

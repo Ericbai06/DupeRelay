@@ -10,13 +10,13 @@ internal static class ReadyClaimSendLinearizationContractTests
         try
         {
             ExactAdmissionClaimValidationAndSendOrdering();
-            Console.WriteLine("PASS P13 Ready claim/send linearization contract");
+            Console.WriteLine("PASS  Ready claim/send linearization contract");
             return 0;
         }
         catch (Exception error)
         {
             Console.Error.WriteLine(
-                "FAIL P13 Ready claim/send linearization contract: " + error);
+                "FAIL  Ready claim/send linearization contract: " + error);
             return 1;
         }
     }
@@ -35,26 +35,26 @@ internal static class ReadyClaimSendLinearizationContractTests
     private static void AuthenticatedHostPeerPublisherLinearizesValidationAndSend()
     {
         string lifecycle = Source(
-            "Multiplayer/Integration/Transport/P13SessionTransportLifecycleContracts.cs");
+            "Multiplayer/Integration/Transport/SessionTransportLifecycleContracts.cs");
         string statuses = Enum(lifecycle,
-            "P13AuthenticatedHostPeerPublicationResult");
+            "AuthenticatedHostPeerPublicationResult");
         string publisher = Type(lifecycle,
-            "IP13AuthenticatedHostPeerPublisher");
+            "IAuthenticatedHostPeerPublisher");
 
         RequireOrdered(statuses,
             "Published = 1", "BindingStale = 2", "SendRejected = 3");
         Require(publisher,
-            "P13AuthenticatedHostPeerPublicationResult TryPublishHostPeer(");
+            "AuthenticatedHostPeerPublicationResult TryPublishHostPeer(");
         RequireOrdered(publisher,
             "LogicalPeerId peer", "ConnectionBinding binding",
-            "P13AuthenticatedTransportConnection expectedConnection",
-            "P13WirePayload payload",
-            "out P13AuthenticatedTransportConnection observedConnection");
+            "AuthenticatedTransportConnection expectedConnection",
+            "WirePayload payload",
+            "out AuthenticatedTransportConnection observedConnection");
 
         string directory = Source(
-            "Multiplayer/Integration/Runtime/P13TransportDirectories.cs");
+            "Multiplayer/Integration/Runtime/TransportDirectories.cs");
         string publish = Method(
-            Type(directory, "NetworkP13SessionTransportDirectory"),
+            Type(directory, "NetworkSessionTransportDirectory"),
             "TryPublishHostPeer");
         RequireOrdered(publish,
             "lock (_gate)",
@@ -62,16 +62,16 @@ internal static class ReadyClaimSendLinearizationContractTests
             "TryResolveMatchingHostPeer(",
             "peer,",
             "binding,",
-            "out P13AuthenticatedTransportConnection current)",
+            "out AuthenticatedTransportConnection current)",
             "ReferenceEquals(current, expectedConnection)",
             "observedConnection = current",
             "TryGetMatchingPeerCarrier(",
             "current,",
-            "out P13NativeTransportCarrier carrier)",
+            "out NativeTransportCarrier carrier)",
             "_publisher.TrySend(carrier, payload)");
-        Require(publish, "P13AuthenticatedHostPeerPublicationResult.BindingStale");
-        Require(publish, "P13AuthenticatedHostPeerPublicationResult.SendRejected");
-        Require(publish, "P13AuthenticatedHostPeerPublicationResult.Published");
+        Require(publish, "AuthenticatedHostPeerPublicationResult.BindingStale");
+        Require(publish, "AuthenticatedHostPeerPublicationResult.SendRejected");
+        Require(publish, "AuthenticatedHostPeerPublicationResult.Published");
 
         string slot = Source(
             "Multiplayer/Integration/Runtime/ProductionProcessTransportBindingSlot.cs");
@@ -79,25 +79,25 @@ internal static class ReadyClaimSendLinearizationContractTests
             Type(slot, "ProductionProcessTransportBindingSlot"),
             "TryPublishHostPeer");
         RequireOrdered(slotPublish,
-            "ProductionP13SessionControl active = Capture()",
+            "ProductionSessionControl active = Capture()",
             "active == null",
             "active.Connections.TryPublishHostPeer(",
             "out observedConnection");
 
         string factory = Source(
-            "Multiplayer/Integration/Transport/ProductionP13SessionFactory.cs");
+            "Multiplayer/Integration/Transport/ProductionSessionFactory.cs");
         string prepare = Method(
-            Type(factory, "ProductionP13SessionControlFactory"), "PrepareBootstrap");
+            Type(factory, "ProductionSessionControlFactory"), "PrepareBootstrap");
         RequireOrdered(prepare,
-            "P13AuthenticatedControlBootstrapInputs inputs",
-            "new P13AuthenticatedControlBootstrap(",
+            "AuthenticatedControlBootstrapInputs inputs",
+            "new AuthenticatedControlBootstrap(",
             "inputs ?? throw new ArgumentNullException(nameof(inputs))");
         string bootstrap = Source(
-            "Multiplayer/Integration/Transport/P13AuthenticatedControlBootstrap.cs");
+            "Multiplayer/Integration/Transport/AuthenticatedControlBootstrap.cs");
         RequireOrdered(bootstrap,
-            "internal P13AuthenticatedControlBootstrap(",
-            "Connections = new NetworkP13SessionTransportDirectory()",
-            "TransportLifecycle = new P13SessionTransportLifecycle(Connections)",
+            "internal AuthenticatedControlBootstrap(",
+            "Connections = new NetworkSessionTransportDirectory()",
+            "TransportLifecycle = new SessionTransportLifecycle(Connections)",
             "Connections.BindPublisher(TransportLifecycle)");
 
         string runtime = Source(
@@ -106,42 +106,42 @@ internal static class ReadyClaimSendLinearizationContractTests
             Type(runtime, "ProductionAuthorityRuntimePorts"),
             "PublishCommittedLocked");
         RequireOrdered(commit,
-            "P13WirePayload.TryCreate(",
+            "WirePayload.TryCreate(",
             "_publisher.TryPublishHostPeer(");
         RequireOrdered(commit,
-            "P13AuthenticatedHostPeerPublicationResult.BindingStale",
+            "AuthenticatedHostPeerPublicationResult.BindingStale",
             "AuthorityDeliveryStatus.BindingStale");
         RequireOrdered(commit,
-            "P13AuthenticatedHostPeerPublicationResult.SendRejected",
+            "AuthenticatedHostPeerPublicationResult.SendRejected",
             "AuthorityDeliveryStatus.SendRejected");
         RequireOrdered(commit,
-            "P13AuthenticatedHostPeerPublicationResult.Published",
+            "AuthenticatedHostPeerPublicationResult.Published",
             "AuthorityDeliveryStatus.Published");
         Require(commit, "reservation.Input.Connection");
         Require(commit, "request.Peer");
         Require(commit, "request.Binding");
-        Require(commit, "out P13AuthenticatedTransportConnection observed");
+        Require(commit, "out AuthenticatedTransportConnection observed");
         Require(commit, "ObservedGenerationOf(observed)");
         RequireAbsent(commit, "_connections.TryResolveHostPeer(");
-        RequireAbsent(commit, "P13AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(");
+        RequireAbsent(commit, "AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(");
         RequireAbsent(commit, "_sender.TrySend(");
 
         string runtimeRoot = Source(
             "Multiplayer/Integration/Runtime/ProductionAuthorityRuntimePorts.cs");
         Require(runtimeRoot,
-            "private readonly IP13AuthenticatedHostPeerPublisher _publisher;");
+            "private readonly IAuthenticatedHostPeerPublisher _publisher;");
         Require(runtimeRoot,
-            "IP13AuthenticatedHostPeerPublisher publisher");
+            "IAuthenticatedHostPeerPublisher publisher");
     }
 
     private static void AdmissionConstructsOnePeerAndBindingLineage()
     {
         string source = Source(
-            "Multiplayer/Host/Joining/P13SessionAdmissionService.cs");
+            "Multiplayer/Host/Joining/SessionAdmissionService.cs");
         string resolve = Method(
-            Type(source, "P13SessionAdmissionService"), "ResolveClientBinding");
+            Type(source, "SessionAdmissionService"), "ResolveClientBinding");
         string create = Method(
-            Type(source, "P13SessionAdmissionService"), "CreateAdmission");
+            Type(source, "SessionAdmissionService"), "CreateAdmission");
 
         RequireOrdered(resolve,
             "if (transport == null || transport.SenderIsHost)",
@@ -149,20 +149,20 @@ internal static class ReadyClaimSendLinearizationContractTests
             "binding == null",
             "binding.ConnectionGeneration.Value != transport.ConnectionGeneration");
         RequireOrdered(create,
-            "mode == P13AdmissionMode.Reconnect",
-            "new P13ClientRestoreDescriptor(",
-            "mode == P13AdmissionMode.Fresh",
-            "new P13ClientAdmission(",
+            "mode == AdmissionMode.Reconnect",
+            "new ClientRestoreDescriptor(",
+            "mode == AdmissionMode.Fresh",
+            "new ClientAdmission(",
             "material.Peer,",
-            "P13LeaseBinding.FromTrustedConnection(binding)");
+            "LeaseBinding.FromTrustedConnection(binding)");
     }
 
     private static void ReconnectClaimValidationIsExactBeforeRotation()
     {
         string service = Source(
-            "Multiplayer/Host/Joining/P13SessionAdmissionService.cs");
+            "Multiplayer/Host/Joining/SessionAdmissionService.cs");
         string validate = Method(
-            Type(service, "P13SessionAdmissionService"),
+            Type(service, "SessionAdmissionService"),
             "ValidateReconnectRequest");
         RequireOrdered(validate,
             "reconnect.Peer.Value",
@@ -170,7 +170,7 @@ internal static class ReadyClaimSendLinearizationContractTests
             "current.Peer.Value",
             "replacementBinding.AuthenticatedSenderId",
             "reconnect.PreviousLeaseBinding.Equals(",
-            "P13LeaseBinding.FromTrustedConnection(current.Binding)",
+            "LeaseBinding.FromTrustedConnection(current.Binding)",
             "reconnect.CredentialLineage.Equals(current.CredentialLineage)");
 
         string ledger = Source(
@@ -195,7 +195,7 @@ internal static class ReadyClaimSendLinearizationContractTests
         string source = Source(
             "Multiplayer/Integration/Transport/NetworkTransportPorts.cs");
         string transport = Method(
-            Type(source, "NetworkP13HostSessionControlTransportPort"),
+            Type(source, "NetworkHostSessionControlTransportPort"),
             "TrySendAdmission");
 
         RequireOrdered(transport,
@@ -203,10 +203,10 @@ internal static class ReadyClaimSendLinearizationContractTests
             "_admissionCodec.TryDecode(",
             "admission.Peer.Value",
             "peer.Source.AuthenticatedSenderId.ToString(",
-            "admission.LeaseBinding.Equals(",
-            "P13LeaseBinding.FromTrustedConnection(peer.Connection)",
+            "admission.LeaseBinding.Equals(peer.LeaseBinding)",
+            "peer.LeaseBinding)",
             "_carriers.TryResolveHostPeerCarrier(",
-            "P13WirePayloadCategory.SessionControl",
+            "WirePayloadCategory.SessionControl",
             "return _sender.TrySend(carrier, payload);");
     }
 
@@ -238,12 +238,12 @@ internal static class ReadyClaimSendLinearizationContractTests
     private static void HostAdmissionSendsBeforePromotion()
     {
         string source = Source(
-            "Multiplayer/Integration/Transport/P13SessionControlIngress.cs");
+            "Multiplayer/Integration/Transport/SessionControlIngress.cs");
         string publish = Method(
-            Type(source, "P13SessionControlIngress"), "PublishAdmission");
+            Type(source, "SessionControlIngress"), "PublishAdmission");
 
         RequireOrdered(publish,
-            "result.Disposition != P13SessionAdmissionDisposition.Accepted",
+            "result.Disposition != SessionAdmissionDisposition.Accepted",
             "result.Admission == null",
             "result.Admission.Peer.Value",
             "peer.Source.AuthenticatedSenderId.ToString(",
@@ -251,45 +251,48 @@ internal static class ReadyClaimSendLinearizationContractTests
             "ImmutablePayload encoded = _admissionCodec.Encode(result.Admission)",
             "_hostTransport.TrySendAdmission(peer, encoded)",
             "_promotions.TryPromoteAcceptedHostPeer(",
-            "return P13SessionControlIngressStatus.Applied;");
+            "return SessionControlIngressStatus.Applied;");
     }
 
     private static void ClientHandshakeLinearizesPendingStateAroundSend()
     {
         string source = Source(
-            "Multiplayer/Integration/Transport/P13ClientHandshakeDriver.cs");
+            "Multiplayer/Integration/Transport/ClientHandshakeDriver.cs");
         string hello = Method(
-            Type(source, "P13ClientHandshakeDriver"), "TryStartHello");
+            Type(source, "ClientHandshakeDriver"), "TryStartHello");
         string reconnect = Method(
-            Type(source, "P13ClientHandshakeDriver"), "TryStartReconnect");
+            Type(source, "ClientHandshakeDriver"), "TryStartReconnect");
         string accept = Method(
-            Type(source, "P13ClientHandshakeDriver"), "TryAcceptAdmissionLocked");
+            Type(source, "ClientHandshakeDriver"), "TryAcceptAdmissionLocked");
         string install = Method(
-            Type(source, "P13ClientHandshakeDriver"), "TryInstallProjectionLocked");
+            Type(source, "ClientHandshakeDriver"), "TryInstallProjectionLocked");
 
         RequireOrdered(hello,
-            "if (_state != P13ClientHandshakeState.Unbound)",
-            "_state = P13ClientHandshakeState.HelloPending",
+            "if (_state != ClientHandshakeState.Unbound)",
+            "_state = ClientHandshakeState.HelloPending",
             "_transport.TrySendHello(encoded)",
-            "_state = P13ClientHandshakeState.Unbound");
+            "_state = ClientHandshakeState.Unbound");
         RequireOrdered(reconnect,
-            "if (_state != P13ClientHandshakeState.Unbound)",
-            "_state = P13ClientHandshakeState.ReconnectPending",
+            "if (_state != ClientHandshakeState.Unbound)",
+            "_state = ClientHandshakeState.ReconnectPending",
             "_transport.TrySendReconnect(encoded)",
-            "_state = P13ClientHandshakeState.Unbound");
+            "_state = ClientHandshakeState.Unbound");
         RequireOrdered(accept,
             "admission.Mode != pendingMode",
             "admission.RestoreDescriptor.Mode != pendingMode",
             "!source.SenderIsHost",
-            "_bindings.TryResolveClientHost(source, out P13TrustedTransportBinding host)",
-            "admission.LeaseBinding.Equals(",
-            "P13LeaseBinding.FromTrustedConnection(host.Connection)",
-            "TryInstallProjectionLocked(admission, host)");
+            "_bindings.TryResolveClientHost(source, out TrustedTransportBinding host)",
+            "_adoptedLeaseBinding.Equals(admission.L",
+            "easeBinding))",
+            "_adoptedLeaseBinding = admission.LeaseBinding",
+            "new TrustedTransportBinding(",
+            "_adoptedLeaseBinding)",
+            "TryInstallProjectionLocked(admission, adoptedHost)");
         RequireOrdered(install,
             "_materializer.TryMaterialize(admission, host,",
             "_projections.TryBind(admission, host, projection)",
             "_promotions.TryPromoteAcceptedClientHost(host, admission)",
-            "_state = P13ClientHandshakeState.AdmissionInstalled");
+            "_state = ClientHandshakeState.AdmissionInstalled");
     }
 
     private static string Source(string relativePath)
@@ -297,7 +300,7 @@ internal static class ReadyClaimSendLinearizationContractTests
         string path = Path.Combine(FindRepositoryRoot(), "ONI_Together", relativePath);
         if (!File.Exists(path))
             throw new InvalidOperationException(
-                "P13 Ready claim/send source is missing: " + path);
+                "Ready claim/send source is missing: " + path);
         return File.ReadAllText(path);
     }
 
@@ -324,7 +327,7 @@ internal static class ReadyClaimSendLinearizationContractTests
             int next = source.IndexOf(fragment, cursor + 1, StringComparison.Ordinal);
             if (next < 0)
                 throw new InvalidOperationException(
-                    "Missing or reordered P13 Ready claim/send contract: " + fragment);
+                    "Missing or reordered  Ready claim/send contract: " + fragment);
             cursor = next;
         }
     }
@@ -333,14 +336,14 @@ internal static class ReadyClaimSendLinearizationContractTests
     {
         if (!source.Contains(expected, StringComparison.Ordinal))
             throw new InvalidOperationException(
-                "Missing P13 Ready claim/send contract: " + expected);
+                "Missing  Ready claim/send contract: " + expected);
     }
 
     private static void RequireAbsent(string source, string forbidden)
     {
         if (source.Contains(forbidden, StringComparison.Ordinal))
             throw new InvalidOperationException(
-                "Unexpected split P13 Ready claim/send boundary: " + forbidden);
+                "Unexpected split  Ready claim/send boundary: " + forbidden);
     }
 
     private static string FindRepositoryRoot()

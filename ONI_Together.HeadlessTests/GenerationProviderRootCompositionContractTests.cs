@@ -197,21 +197,25 @@ internal static class GenerationProviderRootWireTerminationContractTests
 
     private static void RootWireFallbackAndTerminationOwnerAreSourceBacked()
     {
-        string control = Source("Multiplayer/Integration/Transport/P13GenerationControl.cs");
+        string control = Source("Multiplayer/Integration/Transport/GenerationControl.cs");
         string preRoot = Source("Multiplayer/Integration/Runtime/ProductionPreRootComposition.cs");
         string persistent = Source("Multiplayer/Integration/Runtime/ProductionPersistentRootComposition.cs");
-        string sessionFactory = Source("Multiplayer/Integration/Transport/ProductionP13SessionFactory.cs");
+        string sessionFactory = Source("Multiplayer/Integration/Transport/ProductionSessionFactory.cs");
+        string bootstrap = Source(
+            "Multiplayer/Integration/Transport/AuthenticatedControlBootstrap.cs");
+        string bootstrapGeneration = Source(
+            "Multiplayer/Integration/Transport/AuthenticatedControlBootstrap.Generation.cs");
         string gate = Source("Multiplayer/Integration/Bootstrap/WorldLoadDispatchGate.cs");
         string root = Source("Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs");
-        string wire = Type(control, "P13CanonicalWireIngressSlot");
-        Require(wire.Contains(": IP13CanonicalWireIngress", StringComparison.Ordinal),
+        string wire = Type(control, "CanonicalWireIngressSlot");
+        Require(wire.Contains(": ICanonicalWireIngress", StringComparison.Ordinal),
             "wire slot must own the canonical ingress interface");
         RequireOrdered(Method(wire, "Receive"),
             "sessionControl.TryReceive(canonicalBytes, source)",
-            "case P13SessionControlIngressStatus.Applied:",
-            "case P13SessionControlIngressStatus.NotP13:",
+            "case SessionControlIngressStatus.Applied:",
+            "case SessionControlIngressStatus.Not:",
             "root?.Receive(canonicalBytes, source)",
-            "P13CanonicalWireIngressResult.Terminal");
+            "CanonicalWireIngressResult.Terminal");
         RequireOrdered(Method(wire, "BindRoot"),
             "if (root == null)",
             "ReferenceEquals(this, root)",
@@ -219,45 +223,63 @@ internal static class GenerationProviderRootWireTerminationContractTests
             "_root = root;");
         string generationSlots = Type(preRoot, "ProductionGenerationSlots");
         Require(generationSlots.Contains(
-                "P13CanonicalWireIngressSlot CanonicalWire { get; } = new();",
+                "CanonicalWireIngressSlot CanonicalWire { get; } = new();",
                 StringComparison.Ordinal),
             "generation slots must own one canonical wire ingress slot");
         Require(generationSlots.Contains(
-                "P13SessionTerminationSlot Termination { get; } = new();",
+                "SessionTerminationSlot Termination { get; } = new();",
                 StringComparison.Ordinal),
             "generation slots must own one session termination slot");
-        RequireOrdered(Method(Type(preRoot, "ProductionPreRootComposition"), "Compose"),
+        RequireOrdered(Method(Type(preRoot, "ProductionPreRootComposition"), "ComposeCore"),
             "var generation = new ProductionGenerationSlots();",
             "generation.CanonicalWire.BindSessionControl(generation.Control);",
             "ProductionGenerationRootComposition.Compose(");
         RequireOrdered(Method(Type(persistent, "ProductionPersistentRootComposition"), "BindRoot"),
             "preRoot.Generation.CanonicalWire.BindRoot(root);",
             "owners.WorldActivation.Bind(root.WorldLoadDispatchGate);");
-        string dependencies = Type(sessionFactory, "P13CanonicalGenerationInputs");
+        string dependencies = Type(sessionFactory, "CanonicalGenerationInputs");
         RequireOrdered(dependencies,
             "WireIngress = dependencies.Boundary.WireIngress;",
             "DispatchTermination = dependencies.Boundary.DispatchTermination;");
-        string controlFactory = Type(sessionFactory, "ProductionP13SessionControlFactory");
-        RequireOrdered(Method(controlFactory, "Create"),
-            "new P13NativeIngress(inputs.WireIngress)",
-            "return new ProductionP13SessionControl(inputs, _termination, components);");
-        string termination = Type(control, "P13SessionTerminationSlot");
+        RequireOrdered(
+            Constructor(Type(bootstrap, "AuthenticatedControlBootstrap"),
+                "AuthenticatedControlBootstrap"),
+            "var nativeIngress = new NativeIngress(inputs.WireIngress);",
+            "TransportActivation = new NativeTransportActivationPort(");
+        string controlFactory = Type(sessionFactory, "ProductionSessionControlFactory");
+        RequireOrdered(Method(controlFactory, "ActivateGeneration"),
+            "var components = new GenerationControlComponents",
+            "var control = new ProductionSessionControl(",
+            "inputs, _termination, components);",
+            "bootstrap.CompleteGenerationActivation(",
+            "return control;");
+        string termination = Type(control, "SessionTerminationSlot");
         RequireOrdered(Method(termination, "Bind"),
             "if (target == null)",
             "if (_target != null)",
             "_target = target;");
-        string sessionControl = Type(control, "ProductionP13SessionControl");
+        string sessionControl = Type(control, "ProductionSessionControl");
         RequireOrdered(Method(sessionControl, "Terminate"),
             "_dispatch.TerminateDispatch();",
-            "TransportLifecycle.TryStop()",
-            "_termination.TerminateP13Session();");
-        Require(gate.Contains("IP13SessionDispatchTerminationPort", StringComparison.Ordinal),
+            "Bootstrap.ReleaseGeneration(CanonicalGeneration, this);",
+            "_termination.TerminateSession();");
+        Require(!sessionControl.Contains("TransportLifecycle.TryStop()",
+                StringComparison.Ordinal),
+            "session control must delegate transport stop to its bootstrap owner");
+        RequireOrdered(
+            Method(Type(bootstrapGeneration, "AuthenticatedControlBootstrap"),
+                "ReleaseGeneration"),
+            "ClientActivation.Terminate();",
+            "ClientProjections.Terminate();",
+            "if (TransportLifecycle.TryStop() == TransportStopResult.Faulted)",
+            "throw new InvalidOperationException(");
+        Require(gate.Contains("ISessionDispatchTerminationPort", StringComparison.Ordinal),
             "world dispatch gate must own the dispatch termination interface");
         RequireOrdered(Method(Type(gate, "WorldLoadDispatchGate"), "TerminateDispatch"),
             "=> FailClosed();");
         RequireOrdered(Method(Type(gate, "WorldLoadDispatchGate"), "FailClosed"),
             "lock (_gate)", "_phase = WorldLoadDispatchPhase.Terminal;");
-        Require(root.Contains("IP13CanonicalWireIngress", StringComparison.Ordinal),
+        Require(root.Contains("ICanonicalWireIngress", StringComparison.Ordinal),
             "persistent root must be the post-construction wire ingress owner");
     }
     private static string Source(string relativePath)
@@ -269,8 +291,28 @@ internal static class GenerationProviderRootWireTerminationContractTests
         => Parse(source).DescendantNodes().OfType<TypeDeclarationSyntax>()
             .Single(type => type.Identifier.ValueText == typeName).ToFullString();
     private static string Method(string type, string methodName)
-        => Parse(type).DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method.Identifier.ValueText == methodName).ToFullString();
+    {
+        MethodDeclarationSyntax[] candidates = Parse(type).DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Where(method => method.Identifier.ValueText == methodName
+                && method.Ancestors().OfType<TypeDeclarationSyntax>().Count() == 1)
+            .ToArray();
+        if (candidates.Length != 1)
+            throw Failure($"expected one direct {methodName} method, found {candidates.Length}");
+        return candidates[0].ToFullString();
+    }
+
+    private static string Constructor(string type, string typeName)
+    {
+        ConstructorDeclarationSyntax[] candidates = Parse(type).DescendantNodes()
+            .OfType<ConstructorDeclarationSyntax>()
+            .Where(constructor => constructor.Identifier.ValueText == typeName
+                && constructor.Ancestors().OfType<TypeDeclarationSyntax>().Count() == 1)
+            .ToArray();
+        if (candidates.Length != 1)
+            throw Failure($"expected one direct {typeName} constructor, found {candidates.Length}");
+        return candidates[0].ToFullString();
+    }
 
     private static CompilationUnitSyntax Parse(string source)
         => CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();

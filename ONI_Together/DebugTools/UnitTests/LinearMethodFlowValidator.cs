@@ -111,11 +111,11 @@ namespace ONI_Together.DebugTools.UnitTests
 				if (failure != null) return failure;
 			}
 			if (!inputs.SequenceEqual(expected.Inputs, StringComparer.Ordinal))
-				return "stage " + called.Name + " consumed the wrong artifact instance";
+				return "stage " + called.Name + "consumed the wrong artifact instance";
 			if (called.ReturnType != typeof(void))
 				stack.Add(expected.Output ?? "unknown:" + called.Name);
 			else if (expected.Output != null)
-				return "void stage " + called.Name + " cannot produce an artifact";
+				return "void stage " + called.Name + "cannot produce an artifact";
 			callIndex++;
 			return null;
 		}

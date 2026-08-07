@@ -1,0 +1,437 @@
+using System;
+using System.Collections.Generic;
+using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Integration.Transport;
+using ONI_Together.Multiplayer.Integration.Transport.Native.Lan;
+using Steamworks;
+
+namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
+{
+    public sealed class SteamworksHostTransportConfiguration
+        : INativeHostTransportConfiguration
+    {
+        private const int MaximumMessagesPerPump = 1024;
+        public int VirtualPort { get; }
+        public TimeSpan ConnectionTimeout { get; }
+        public int MaxMessagesPerPump { get; }
+        public long SessionEpoch { get; }
+
+        public SteamworksHostTransportConfiguration(
+            int virtualPort,
+            TimeSpan connectionTimeout,
+            int maxMessagesPerPump,
+            long sessionEpoch)
+        {
+            Validate(virtualPort, connectionTimeout, maxMessagesPerPump, sessionEpoch);
+            VirtualPort = virtualPort;
+            ConnectionTimeout = connectionTimeout;
+            MaxMessagesPerPump = maxMessagesPerPump;
+            SessionEpoch = sessionEpoch;
+        }
+
+        internal int TimeoutMilliseconds
+            => checked((int)Math.Ceiling(ConnectionTimeout.TotalMilliseconds));
+
+        private static void Validate(
+            int virtualPort,
+            TimeSpan connectionTimeout,
+            int maxMessagesPerPump,
+            long sessionEpoch)
+        {
+            if (virtualPort < 0) throw new ArgumentOutOfRangeException(nameof(virtualPort));
+            if (connectionTimeout <= TimeSpan.Zero
+                || connectionTimeout.TotalMilliseconds > int.MaxValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(connectionTimeout));
+            }
+            if (maxMessagesPerPump <= 0
+                || maxMessagesPerPump > MaximumMessagesPerPump)
+                throw new ArgumentOutOfRangeException(nameof(maxMessagesPerPump));
+            if (sessionEpoch < 0)
+                throw new ArgumentOutOfRangeException(nameof(sessionEpoch));
+        }
+    }
+
+    public sealed class SteamworksClientTransportConfiguration
+        : INativeClientTransportConfiguration
+    {
+        private const int MaximumMessagesPerPump = 1024;
+        public ulong HostPlatformId { get; }
+        public int VirtualPort { get; }
+        public TimeSpan ConnectionTimeout { get; }
+        public int MaxMessagesPerPump { get; }
+        public long SessionEpoch { get; }
+
+        public SteamworksClientTransportConfiguration(
+            ulong hostPlatformId,
+            int virtualPort,
+            TimeSpan connectionTimeout,
+            int maxMessagesPerPump,
+            long sessionEpoch)
+        {
+            if (hostPlatformId == 0)
+                throw new ArgumentOutOfRangeException(nameof(hostPlatformId));
+            if (virtualPort < 0)
+                throw new ArgumentOutOfRangeException(nameof(virtualPort));
+            if (connectionTimeout <= TimeSpan.Zero
+                || connectionTimeout.TotalMilliseconds > int.MaxValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(connectionTimeout));
+            }
+            if (maxMessagesPerPump <= 0
+                || maxMessagesPerPump > MaximumMessagesPerPump)
+                throw new ArgumentOutOfRangeException(nameof(maxMessagesPerPump));
+            if (sessionEpoch < 0)
+                throw new ArgumentOutOfRangeException(nameof(sessionEpoch));
+            HostPlatformId = hostPlatformId;
+            VirtualPort = virtualPort;
+            ConnectionTimeout = connectionTimeout;
+            MaxMessagesPerPump = maxMessagesPerPump;
+            SessionEpoch = sessionEpoch;
+        }
+
+        internal int TimeoutMilliseconds
+            => checked((int)Math.Ceiling(ConnectionTimeout.TotalMilliseconds));
+    }
+
+    internal sealed partial class SteamworksNativeTransportLifecycle
+        : INativeTransportLifecycle
+    {
+        private static readonly object ActiveGate = new object();
+        private static SteamworksNativeTransportLifecycle _active;
+
+        private readonly object _gate = new object();
+        private readonly NativeIngress _ingress;
+        private readonly NativeConnectionGenerationAllocator _connectionGenerations;
+        private readonly Dictionary<uint, NativeTransportCarrier> _hostCarriers
+            = new Dictionary<uint, NativeTransportCarrier>();
+        private Callback<SteamNetConnectionStatusChangedCallback_t> _statusCallback;
+        private INativeCarrierEventSink _carrierEvents;
+        private HSteamListenSocket _listenSocket;
+        private HSteamNetPollGroup _pollGroup;
+        private HSteamNetConnection? _clientConnection;
+        private NativeTransportCarrier _clientHostCarrier;
+        private SteamworksHostTransportConfiguration _hostConfiguration;
+        private SteamworksClientTransportConfiguration _clientConfiguration;
+        private bool _terminalObserved;
+
+        internal SteamworksNativeTransportLifecycle(
+            NativeIngress ingress,
+            NativeConnectionGenerationAllocator connectionGenerations)
+        {
+            _ingress = ingress ?? throw new ArgumentNullException(nameof(ingress));
+            _connectionGenerations = connectionGenerations
+                ?? throw new ArgumentNullException(nameof(connectionGenerations));
+        }
+
+        bool INativeTransportLifecycle.TryStartHost(
+            INativeHostTransportConfiguration configuration,
+            INativeCarrierEventSink carriers)
+            => TryStartHost(configuration, carriers);
+
+        bool INativeTransportLifecycle.TryStartClient(
+            INativeClientTransportConfiguration configuration,
+            INativeCarrierEventSink carriers)
+            => TryStartClient(configuration, carriers);
+
+        void INativeTransportLifecycle.Pump() => PumpNative();
+
+        void INativeTransportLifecycle.Stop() => StopNative();
+
+        bool INativeTransportSender.TrySend(
+            NativeTransportCarrier carrier,
+            WirePayload payload)
+            => TrySend(carrier, payload);
+
+        private bool TryStartHost(
+            INativeHostTransportConfiguration configuration,
+            INativeCarrierEventSink carriers)
+        {
+            if (configuration is not SteamworksHostTransportConfiguration host
+                || !SteamManager.Initialized
+                || !TryClaim(carriers))
+            {
+                return false;
+            }
+            try
+            {
+                SteamNetworkingConfigValue_t[] options = TimeoutOptions(
+                    host.TimeoutMilliseconds);
+                HSteamListenSocket listen = SteamNetworkingSockets.CreateListenSocketP2P(
+                    host.VirtualPort, options.Length, options);
+                if (listen.m_HSteamListenSocket == 0)
+                    throw new InvalidOperationException("Steam listen socket creation failed.");
+                lock (_gate) _listenSocket = listen;
+                HSteamNetPollGroup poll = SteamNetworkingSockets.CreatePollGroup();
+                if (poll.m_HSteamNetPollGroup == 0)
+                    throw new InvalidOperationException("Steam poll-group creation failed.");
+                lock (_gate)
+                {
+                    _pollGroup = poll;
+                    _hostConfiguration = host;
+                    _statusCallback = Callback<SteamNetConnectionStatusChangedCallback_t>.Create(
+                        OnConnectionStatusChanged);
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                AbortStart();
+                ProductionLog.LogError(
+                    "[/Steam] Failed to start the native host carrier: "
+                    + exception.GetBaseException().Message);
+                return false;
+            }
+        }
+
+        private bool TryStartClient(
+            INativeClientTransportConfiguration configuration,
+            INativeCarrierEventSink carriers)
+        {
+            if (configuration is not SteamworksClientTransportConfiguration client
+                || !SteamManager.Initialized
+                || !TryClaim(carriers))
+            {
+                return false;
+            }
+            try
+            {
+                var identity = new SteamNetworkingIdentity();
+                identity.SetSteamID64(client.HostPlatformId);
+                SteamNetworkingConfigValue_t[] options = TimeoutOptions(
+                    client.TimeoutMilliseconds);
+                HSteamNetConnection connection = SteamNetworkingSockets.ConnectP2P(
+                    ref identity, client.VirtualPort, options.Length, options);
+                if (connection.m_HSteamNetConnection == 0)
+                    throw new InvalidOperationException("Steam P2P connection creation failed.");
+                lock (_gate)
+                {
+                    _clientConnection = connection;
+                    _clientConfiguration = client;
+                    _statusCallback = Callback<SteamNetConnectionStatusChangedCallback_t>.Create(
+                        OnConnectionStatusChanged);
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                AbortStart();
+                ProductionLog.LogError(
+                    "[/Steam] Failed to start the native client carrier: "
+                    + exception.GetBaseException().Message);
+                return false;
+            }
+        }
+
+        private void PumpNative()
+        {
+            lock (_gate)
+            {
+                if (_terminalObserved)
+                    throw new InvalidOperationException(
+                        "The  Steam lifecycle observed a terminal callback.");
+            }
+            try
+            {
+                SteamNetworkingSockets.RunCallbacks();
+                HSteamNetPollGroup poll;
+                HSteamNetConnection? client;
+                int budget;
+                lock (_gate)
+                {
+                    poll = _pollGroup;
+                    client = _clientConnection;
+                    budget = _hostConfiguration?.MaxMessagesPerPump
+                        ?? _clientConfiguration?.MaxMessagesPerPump ?? 0;
+                }
+                if (budget != 0 && poll.m_HSteamNetPollGroup != 0)
+                    DrainPollGroup(poll, budget);
+                else if (budget != 0 && client.HasValue)
+                    DrainClientConnection(client.Value, budget);
+                lock (_gate)
+                {
+                    if (_terminalObserved)
+                        throw new InvalidOperationException(
+                            "The  Steam lifecycle observed a terminal callback.");
+                }
+            }
+            catch (Exception)
+            {
+                ReportTerminal();
+                throw;
+            }
+        }
+
+        private void StopNative()
+        {
+            INativeCarrierEventSink carriers;
+            HSteamListenSocket listen;
+            HSteamNetPollGroup poll;
+            HSteamNetConnection? client;
+            NativeTransportCarrier clientCarrier;
+            List<NativeTransportCarrier> hostCarriers;
+            lock (_gate)
+            {
+                carriers = _carrierEvents;
+                listen = _listenSocket;
+                poll = _pollGroup;
+                client = _clientConnection;
+                clientCarrier = _clientHostCarrier;
+                hostCarriers = new List<NativeTransportCarrier>(_hostCarriers.Values);
+                _carrierEvents = null;
+                _listenSocket = default;
+                _pollGroup = default;
+                _clientConnection = null;
+                _clientHostCarrier = null;
+                _hostConfiguration = null;
+                _clientConfiguration = null;
+                _terminalObserved = false;
+                _statusCallback = null;
+                _hostCarriers.Clear();
+            }
+            try
+            {
+                if (client.HasValue)
+                    SteamNetworkingSockets.CloseConnection(
+                        client.Value, 0, "transport stopped", false);
+                if (poll.m_HSteamNetPollGroup != 0)
+                    SteamNetworkingSockets.DestroyPollGroup(poll);
+                if (listen.m_HSteamListenSocket != 0)
+                    SteamNetworkingSockets.CloseListenSocket(listen);
+                if (clientCarrier != null) carriers?.TryRemoveCarrier(clientCarrier.Identity);
+                foreach (NativeTransportCarrier carrier in hostCarriers)
+                    carriers?.TryRemoveCarrier(carrier.Identity);
+            }
+            finally
+            {
+                Release();
+            }
+        }
+
+        private bool TrySend(
+            NativeTransportCarrier carrier,
+            WirePayload payload)
+        {
+            if (carrier?.Connection is not HSteamNetConnection connection
+                || payload == null
+                || !IsWireCategory(payload.Category)
+                || !IsExactCarrier(carrier, connection))
+            {
+                return false;
+            }
+            return NativeIngress.TryEncode(payload, out byte[] nativeWire)
+                && SendCanonical(connection, nativeWire);
+        }
+
+        private void AbortStart()
+        {
+            try { StopNative(); }
+            catch (Exception exception)
+            {
+                ProductionLog.LogWarning(
+                    "[/Steam] Native start cleanup failed: "
+                    + exception.GetBaseException().Message);
+            }
+            finally { Release(); }
+        }
+
+        private static SteamNetworkingConfigValue_t[] TimeoutOptions(int milliseconds)
+        {
+            var options = new SteamNetworkingConfigValue_t[2];
+            options[0].m_eValue = ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutInitial;
+            options[0].m_eDataType = ESteamNetworkingConfigDataType.k_ESteamNetworkingConfig_Int32;
+            options[0].m_val.m_int32 = milliseconds;
+            options[1].m_eValue = ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutConnected;
+            options[1].m_eDataType = ESteamNetworkingConfigDataType.k_ESteamNetworkingConfig_Int32;
+            options[1].m_val.m_int32 = milliseconds;
+            return options;
+        }
+
+        private bool TryClaim(INativeCarrierEventSink carriers)
+        {
+            if (carriers == null) return false;
+            lock (_gate)
+            {
+                if (_carrierEvents != null) return false;
+                lock (ActiveGate)
+                {
+                    if (_active != null) return false;
+                    _active = this;
+                }
+                _carrierEvents = carriers;
+                return true;
+            }
+        }
+
+        private void Release()
+        {
+            lock (ActiveGate)
+            {
+                if (ReferenceEquals(_active, this)) _active = null;
+            }
+        }
+
+        private void OnConnectionStatusChanged(
+            SteamNetConnectionStatusChangedCallback_t data)
+            => HandleConnectionStatus(data);
+
+        private void HandleConnectionStatus(
+            SteamNetConnectionStatusChangedCallback_t data)
+        {
+            ESteamNetworkingConnectionState state = data.m_info.m_eState;
+            if (IsHostMode())
+            {
+                if (state == ESteamNetworkingConnectionState
+                    .k_ESteamNetworkingConnectionState_Connecting)
+                {
+                    AcceptHostConnection(data.m_hConn);
+                    return;
+                }
+                if (state == ESteamNetworkingConnectionState
+                    .k_ESteamNetworkingConnectionState_Connected)
+                {
+                    RegisterHostCarrier(data.m_hConn, RemoteId(data));
+                    return;
+                }
+                if (ShouldRemoveCarrier(state))
+                    RemoveHostCarrier(data.m_hConn);
+                return;
+            }
+            if (!IsCurrentClientConnection(data.m_hConn)) return;
+            if (state == ESteamNetworkingConnectionState
+                .k_ESteamNetworkingConnectionState_Connected)
+            {
+                RegisterClientHostCarrier(data.m_hConn, RemoteId(data));
+            }
+            else if (ShouldRemoveCarrier(state))
+            {
+                ReportTerminal();
+            }
+        }
+
+        private bool IsHostMode()
+        {
+            lock (_gate) return _listenSocket.m_HSteamListenSocket != 0;
+        }
+
+        private void AcceptHostConnection(HSteamNetConnection connection)
+        {
+            HSteamNetPollGroup poll;
+            lock (_gate) poll = _pollGroup;
+            if (poll.m_HSteamNetPollGroup == 0
+                || SteamNetworkingSockets.AcceptConnection(connection)
+                    != EResult.k_EResultOK
+                || !SteamNetworkingSockets.SetConnectionPollGroup(connection, poll))
+            {
+                SteamNetworkingSockets.CloseConnection(
+                    connection, 0, "native carrier admission failed", false);
+            }
+        }
+
+        private void ReportTerminal()
+        {
+            lock (_gate) _terminalObserved = true;
+        }
+
+    }
+}

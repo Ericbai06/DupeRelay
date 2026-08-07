@@ -304,8 +304,8 @@ internal static class HostNativeAuthorityContractTests
             "RegisterRoute(new ElementResourceRoute(materializer));");
 
         string native = Source(
-            "Multiplayer/GameBridge/U59/World/U59NativeEventMaterializationPort.cs");
-        Require(Type(native, "U59NativeEventMaterializationPort"),
+            "Multiplayer/GameBridge/Native/World/NativeEventMaterializationPort.cs");
+        Require(Type(native, "NativeEventMaterializationPort"),
             "IIncubationNativePort");
         RequireAbsent(native, "INativeSpawnMaterializationPort");
         RequireAbsent(native, "NativeSpawnCommit");
@@ -354,7 +354,7 @@ internal static class HostNativeAuthorityContractTests
             "Multiplayer/GameBridge/World/HostNativeObservation.cs",
             "Multiplayer/Host/HostNativeAuthorityGateway.cs",
             "Multiplayer/GameBridge/World/WorldExecutionCatalog.cs",
-            "Multiplayer/GameBridge/U59/World/U59NativeEventMaterializationPort.cs",
+            "Multiplayer/GameBridge/Native/World/NativeEventMaterializationPort.cs",
             "Multiplayer/GameBridge/Entity/EntityMaterializerRegistry.cs"
         ];
         foreach (string path in paths)

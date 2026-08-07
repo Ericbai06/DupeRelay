@@ -1,7 +1,7 @@
 using HarmonyLib;
 using ONI_Together.Multiplayer.Common.Protocol;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using ONI_Together.Multiplayer.GameBridge.World;
 using ONI_Together.Multiplayer.Integration.Modules.World;
 using ONI_Together.Patches.World;
@@ -21,9 +21,9 @@ namespace ONI_Together.Patches.World.SideScreen
 			using var profiler = Profiler.Scope();
 
 			if (!ShouldOrderUnseal(__instance)) return false;
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out _))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out _))
 				return true;
-			if (!U59WorldProposalTargetCapture.TryCapture(
+			if (!NativeWorldProposalTargetCapture.TryCapture(
 					__instance.gameObject,
 					CommandScope.Building,
 					out SyncTargetId target))

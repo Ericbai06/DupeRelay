@@ -12,7 +12,7 @@ namespace ONI_Together.Multiplayer.Host.Genesis
     public sealed class FreshHostGenesisOrigin
     {
         internal NativeWorldLoadCompletion NativeCompletion { get; }
-        internal HostBootstrapWorldLoadCompletion HostCompletion { get; }
+        internal IHostWorldLoadCompletion HostCompletion { get; }
         internal CanonicalEpochGeneration CanonicalGeneration { get; }
         internal long CutTick { get; }
         internal SnapshotGeneration SnapshotGeneration { get; }
@@ -26,7 +26,7 @@ namespace ONI_Together.Multiplayer.Host.Genesis
 
         private FreshHostGenesisOrigin(
             BootstrapWorldLifecycleEventSink.FreshHostWorldRandomClaim claim,
-            HostBootstrapWorldLoadCompletion hostCompletion,
+            IHostWorldLoadCompletion hostCompletion,
             FreshHostGenesisOriginFacts facts)
         {
             if (claim == null) throw new ArgumentNullException(nameof(claim));
@@ -49,20 +49,37 @@ namespace ONI_Together.Multiplayer.Host.Genesis
 
         internal static FreshHostGenesisOrigin Create(
             BootstrapWorldLifecycleEventSink.FreshHostWorldRandomClaim claim,
-            HostBootstrapWorldLoadCompletion hostCompletion,
+            IHostWorldLoadCompletion hostCompletion,
             FreshHostGenesisOriginFacts facts)
             => new FreshHostGenesisOrigin(claim, hostCompletion, facts);
 
         private void ValidateLineage()
         {
             WorldLoadCapability native = NativeCompletion.Capability;
-            if (native.Role != WorldLoadLifecycleRole.HostBootstrap
-                || NativeCompletion.Request.Kind
-                    != NativeWorldLoadKind.GeneratedWorld
-                || native.SnapshotGeneration.HasValue
-                || !ReferenceEquals(
-                    HostCompletion.Capability,
-                    NativeCompletion.Capability)
+            bool validShape = HostGenesisOriginRoles.IsHostGenesisOrigin(
+                native.Role);
+            if (validShape)
+            {
+                try
+                {
+                    HostGenesisOriginRoles.RequireConsistentNativeShape(
+                        native.Role,
+                        NativeCompletion.Request.Kind,
+                        native.SnapshotGeneration.HasValue);
+                }
+                catch (ArgumentException)
+                {
+                    validShape = false;
+                }
+            }
+            if (!validShape
+                || HostCompletion.Role != native.Role
+                || HostCompletion.OperationGeneration
+                    != NativeCompletion.OperationGeneration
+                || !HostCompletion.IsSameOperationAs(native)
+                || (HostGenesisOriginRoles.RequiresSnapshotGeneration(
+                        native.Role)
+                    && native.SnapshotGeneration != SnapshotGeneration)
                 || InitialJournalCommitment.CanonicalGeneration
                     != CanonicalGeneration
                 || InitialJournalCommitment.FrameOrdinal < 0
@@ -78,14 +95,14 @@ namespace ONI_Together.Multiplayer.Host.Genesis
     {
         FreshHostGenesisOrigin Create(
             BootstrapWorldLifecycleEventSink.FreshHostWorldRandomClaim claim,
-            HostBootstrapWorldLoadCompletion hostCompletion);
+            IHostWorldLoadCompletion hostCompletion);
     }
 
     public interface IFreshHostGenesisOriginFactsSource
     {
         FreshHostGenesisOriginFacts Capture(
             BootstrapWorldLifecycleEventSink.FreshHostWorldRandomClaim claim,
-            HostBootstrapWorldLoadCompletion hostCompletion);
+            IHostWorldLoadCompletion hostCompletion);
     }
 
     public sealed class FreshHostGenesisOriginFacts
@@ -216,7 +233,7 @@ namespace ONI_Together.Multiplayer.Host.Genesis
 
         public FreshHostGenesisOrigin Create(
             BootstrapWorldLifecycleEventSink.FreshHostWorldRandomClaim claim,
-            HostBootstrapWorldLoadCompletion hostCompletion)
+            IHostWorldLoadCompletion hostCompletion)
             => FreshHostGenesisOrigin.Create(
                 claim,
                 hostCompletion,
@@ -238,12 +255,12 @@ namespace ONI_Together.Multiplayer.Host.Genesis
     public sealed class FreshHostGenesisResult
     {
         public HostAuthoritySeed Seed { get; }
-        public P13FreshHostGenerationMaterial GenerationMaterial { get; }
-        public P13SealedHostGenerationEntropy Entropy { get; }
+        public FreshHostGenerationMaterial GenerationMaterial { get; }
+        public SealedHostGenerationEntropy Entropy { get; }
         public ImmutableDigest PreGenesisStateHash { get; }
         public ImmutableDigest SnapshotCutStateHash { get; }
-        public P13SnapshotTransferIdentity SnapshotTransfer { get; }
-        public P13SealedCanonicalArtifact PublishedArtifact { get; }
+        public SnapshotTransferIdentity SnapshotTransfer { get; }
+        public SealedCanonicalArtifact PublishedArtifact { get; }
         public CanonicalTailRestoreState RetainedTail => Seed.PostCutTail;
         public TickStartFrame TickStart { get; }
         public ImmutablePayload TickStartEnvelopeBytes { get; }
@@ -252,7 +269,7 @@ namespace ONI_Together.Multiplayer.Host.Genesis
 
         internal FreshHostGenesisResult(
             HostAuthoritySeed seed,
-            P13FreshHostGenerationMaterial generationMaterial,
+            FreshHostGenerationMaterial generationMaterial,
             FreshGenesisTickResult tick,
             ImmutableDigest preGenesisStateHash)
         {
@@ -313,6 +330,6 @@ namespace ONI_Together.Multiplayer.Host.Genesis
 
     public interface IFreshHostGenerationEntropySource
     {
-        P13SealedHostGenerationEntropy Create();
+        SealedHostGenerationEntropy Create();
     }
 }

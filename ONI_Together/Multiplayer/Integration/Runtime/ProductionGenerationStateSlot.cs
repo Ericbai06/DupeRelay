@@ -142,7 +142,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
 
         public ICanonicalDeterministicStatePort CreateClient(
-            P13ClientSnapshotAssemblyMaterial material,
+            ClientSnapshotAssemblyMaterial material,
             GenerationCanonicalStateInputs inputs)
         {
             if (material == null) throw new ArgumentNullException(nameof(material));

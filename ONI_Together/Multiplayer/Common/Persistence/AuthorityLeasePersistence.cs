@@ -69,7 +69,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
             ReadyHandoffBinding readyBinding)
         {
             if (!readyBinding.LeaseBinding.Equals(
-                    P13LeaseBinding.FromTrustedConnection(binding))
+                    LeaseBinding.FromTrustedConnection(binding))
                 || readyBinding.LeaseRevision != leaseRevision)
                 throw new ArgumentException(
                     "Ready binding does not retain the exact trusted lease identity.",

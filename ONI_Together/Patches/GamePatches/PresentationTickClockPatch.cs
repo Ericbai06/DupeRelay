@@ -5,7 +5,7 @@ namespace ONI_Together.Patches.GamePatches
 {
 	internal static class PresentationTickClockPatch
 	{
-		internal static void OnU59SimSubTickPostfix()
+		internal static void OnNativeSimSubTickPostfix()
 		{
 			PresentationTickClock.AdvanceLocalTick();
 			DeterministicSaveState.ObserveSimulationSubTick();

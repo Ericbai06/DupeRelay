@@ -2,7 +2,7 @@ using HarmonyLib;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Social;
 using UnityEngine;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.Social
@@ -17,7 +17,7 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+				if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 						out SocialHarmonyIngressBindings bindings))
 					return true;
 				if (!TryGetSchedule(__instance, out _, out int index))
@@ -49,7 +49,7 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance, int sourceTimetableIdx)
 			{
 				using var _ = Profiler.Scope();
-				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+				if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 						out SocialHarmonyIngressBindings bindings))
 					return true;
 				if (!TryGetSchedule(__instance, out _, out int index) ||
@@ -70,7 +70,7 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance, GameObject row)
 			{
 				using var _ = Profiler.Scope();
-				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+				if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 						out SocialHarmonyIngressBindings bindings))
 					return true;
 				if (!TryGetSchedule(__instance, out _, out int index))
@@ -93,7 +93,7 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance, string newName)
 			{
 				using var _ = Profiler.Scope();
-				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+				if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 						out SocialHarmonyIngressBindings bindings))
 					return true;
 				if (!TryGetSchedule(__instance, out _, out int index) ||
@@ -114,7 +114,7 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+				if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 						out SocialHarmonyIngressBindings bindings))
 					return true;
 				if (!TryGetSchedule(__instance, out Schedule schedule, out int index))
@@ -140,7 +140,7 @@ namespace ONI_Together.Patches.Social
 				ref bool __result)
 			{
 				using var _ = Profiler.Scope();
-				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+				if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 						out SocialHarmonyIngressBindings bindings))
 					return true;
 				if (!TryGetPaintProposal(
@@ -166,7 +166,7 @@ namespace ONI_Together.Patches.Social
 			public static bool Prefix(ScheduleScreenEntry __instance)
 			{
 				using var _ = Profiler.Scope();
-				if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+				if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 						out SocialHarmonyIngressBindings bindings))
 					return true;
 				if (!TryGetSchedule(__instance, out _, out int index))
@@ -184,7 +184,7 @@ namespace ONI_Together.Patches.Social
 			bool fromDeleteClick)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+			if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 					out SocialHarmonyIngressBindings bindings))
 				return true;
 			if (!TryGetSchedule(entry, out _, out int index))

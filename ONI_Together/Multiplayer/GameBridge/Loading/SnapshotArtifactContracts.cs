@@ -48,6 +48,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
     public interface ISnapshotArtifactPort
     {
         string ActiveArtifactId { get; }
+        bool TryDescribeActiveArtifact(out string artifactId);
         string ResolveDownloadedArtifactPath(string fileName);
         SnapshotArtifact Capture(SnapshotCaptureRequest request);
     }

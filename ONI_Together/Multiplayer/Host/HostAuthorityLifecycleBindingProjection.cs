@@ -20,7 +20,7 @@ namespace ONI_Together.Multiplayer.Host
 
         public HostAuthorityLifecycleBinding BindFreshGenesis(
             HostAuthoritySeed seed,
-            HostBootstrapWorldLoadCompletion completion)
+            IHostWorldLoadCompletion completion)
         {
             ValidateFreshGenesis(seed, completion);
             lock (_gate)
@@ -35,7 +35,7 @@ namespace ONI_Together.Multiplayer.Host
 
         public void CommitFreshGenesis(
             HostAuthorityLifecycleBinding binding,
-            HostBootstrapWorldLoadCompletion completion)
+            IHostWorldLoadCompletion completion)
         {
             if (binding == null) throw new ArgumentNullException(nameof(binding));
             if (completion == null) throw new ArgumentNullException(nameof(completion));
@@ -46,7 +46,7 @@ namespace ONI_Together.Multiplayer.Host
                     throw new InvalidOperationException(
                         "Only the pending fresh-genesis lifecycle binding may commit.");
                 }
-                completion.ConsumeForFreshGenesis();
+                completion.ConsumeForGenesis();
             }
         }
 
@@ -84,13 +84,13 @@ namespace ONI_Together.Multiplayer.Host
 
         private static void ValidateFreshGenesis(
             HostAuthoritySeed seed,
-            HostBootstrapWorldLoadCompletion completion)
+            IHostWorldLoadCompletion completion)
         {
             if (seed == null) throw new ArgumentNullException(nameof(seed));
             if (completion == null) throw new ArgumentNullException(nameof(completion));
+            HostGenesisOriginRoles.RequireHostGenesisRole(completion.Role);
             CommandPrefixAnchor anchor = seed.Snapshot.Manifest.PrefixAnchor;
-            if (completion.Capability.Role != WorldLoadLifecycleRole.HostBootstrap
-                || anchor.CanonicalGeneration != seed.Position.CanonicalGeneration
+            if (anchor.CanonicalGeneration != seed.Position.CanonicalGeneration
                 || seed.JournalPrefix.CanonicalGeneration
                     != seed.Position.CanonicalGeneration
                 || !seed.CausallyCovers(
@@ -104,7 +104,7 @@ namespace ONI_Together.Multiplayer.Host
 
         private static HostAuthorityLifecycleBinding DeriveBinding(
             HostAuthoritySeed seed,
-            HostBootstrapWorldLoadCompletion completion)
+            IHostWorldLoadCompletion completion)
         {
             string id = string.Concat(
                 "p13-host-genesis::",

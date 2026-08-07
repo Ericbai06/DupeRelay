@@ -1,0 +1,305 @@
+using System;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Common.Protocol;
+
+namespace ONI_Together.Multiplayer.Integration.Transport
+{
+    public interface IGenerationNativeStepPlanPort
+    {
+        void Arm(
+            CanonicalEpochGeneration generation,
+            CanonicalNativeStepPlan plan);
+    }
+
+    public enum WirePayloadCategory
+    {
+        SessionControl = 1,
+        Authority = 2,
+        ClientIntent = 3,
+        Ready = 4
+    }
+
+    public sealed class WirePayload
+    {
+        public const int MaximumPayloadBytes = 16 * 1024 * 1024;
+
+        public WirePayloadCategory Category { get; }
+        public ImmutablePayload CanonicalBytes { get; }
+
+        public WirePayload(
+            WirePayloadCategory category,
+            ImmutablePayload canonicalBytes)
+        {
+            if (!IsDefined(category))
+                throw new ArgumentOutOfRangeException(nameof(category));
+            if (canonicalBytes == null || canonicalBytes.Length == 0
+                || canonicalBytes.Length > MaximumPayloadBytes)
+            {
+                throw new ArgumentException(
+                    "A bounded canonical  wire payload is required.",
+                    nameof(canonicalBytes));
+            }
+            Category = category;
+            CanonicalBytes = new ImmutablePayload(canonicalBytes.ToArray());
+        }
+
+        public static bool TryCreate(
+            WirePayloadCategory category,
+            ImmutablePayload canonicalBytes,
+            out WirePayload payload)
+        {
+            payload = null;
+            try
+            {
+                payload = new WirePayload(category, canonicalBytes);
+                return true;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        private static bool IsDefined(WirePayloadCategory category)
+            => category is WirePayloadCategory.SessionControl
+                or WirePayloadCategory.Authority
+                or WirePayloadCategory.ClientIntent
+                or WirePayloadCategory.Ready;
+    }
+
+    public interface INativeTransportSender
+    {
+        bool TrySend(
+            NativeTransportCarrier carrier,
+            WirePayload payload);
+    }
+
+    public enum AuthenticatedHostPeerPublicationResult
+    {
+        Published = 1,
+        BindingStale = 2,
+        SendRejected = 3
+    }
+
+    public interface IAuthenticatedHostPeerPublisher
+    {
+        AuthenticatedHostPeerPublicationResult TryPublishHostPeer(
+            LogicalPeerId peer,
+            ConnectionBinding binding,
+            AuthenticatedTransportConnection expectedConnection,
+            WirePayload payload,
+            out AuthenticatedTransportConnection observedConnection);
+    }
+
+    public interface INativeHostTransportConfiguration
+    {
+    }
+
+    public interface INativeClientTransportConfiguration
+    {
+    }
+
+    public interface INativeTransportLifecycle : INativeTransportSender
+    {
+        bool TryStartHost(
+            INativeHostTransportConfiguration configuration,
+            INativeCarrierEventSink carriers);
+
+        bool TryStartClient(
+            INativeClientTransportConfiguration configuration,
+            INativeCarrierEventSink carriers);
+
+        void Pump();
+        void Stop();
+    }
+
+    public interface INativeTransportFactory
+    {
+        bool TryCreateHost(
+            NativeIngress ingress,
+            INativeHostTransportConfiguration configuration,
+            out INativeTransportLifecycle lifecycle);
+
+        bool TryCreateClient(
+            NativeIngress ingress,
+            INativeClientTransportConfiguration configuration,
+            out INativeTransportLifecycle lifecycle);
+    }
+
+    public sealed class NativeTransportCarrier
+    {
+        public TrustedTransportIdentity Identity { get; }
+        public object Connection { get; }
+
+        public NativeTransportCarrier(
+            TrustedTransportIdentity identity,
+            object connection)
+        {
+            Identity = identity ?? throw new ArgumentNullException(nameof(identity));
+            Connection = connection ?? throw new ArgumentNullException(nameof(connection));
+        }
+    }
+
+    public interface INativeCarrierEventSink
+    {
+        bool TryRegisterCarrier(NativeTransportCarrier carrier);
+        bool TryRemoveCarrier(TrustedTransportIdentity identity);
+    }
+
+    public interface INativeCarrierDirectory
+    {
+        bool TryResolveClientHostCarrier(
+            out NativeTransportCarrier carrier);
+
+        bool TryResolveHostPeerCarrier(
+            TrustedTransportIdentity source,
+            out NativeTransportCarrier carrier);
+    }
+
+    public interface INativeCarrierRegistry
+        : INativeCarrierEventSink, INativeCarrierDirectory
+    {
+        void Clear();
+    }
+
+    public interface IAdmissionConnectionPromotion
+    {
+        bool TryPromoteAcceptedClientHost(
+            TrustedTransportBinding host,
+            ClientAdmission admission);
+
+        bool TryPromoteAcceptedHostPeer(
+            TrustedTransportBinding peer,
+            ClientAdmission admission);
+
+        bool InvalidateAccepted(TrustedTransportIdentity identity);
+    }
+
+    public enum TransportPumpResult
+    {
+        Unbound = 1,
+        Pumped = 2,
+        Faulted = 3
+    }
+
+    public enum TransportStopResult
+    {
+        Unbound = 1,
+        Stopped = 2,
+        Faulted = 3
+    }
+
+    internal sealed class SessionTransportLifecycle : INativeTransportSender
+    {
+        private readonly object _gate = new object();
+        private readonly INativeCarrierRegistry _carriers;
+        private INativeTransportLifecycle _native;
+        private bool _bindingConsumed;
+
+        internal bool IsBound
+        {
+            get { lock (_gate) return _native != null; }
+        }
+
+        public SessionTransportLifecycle(INativeCarrierRegistry carriers)
+        {
+            _carriers = carriers ?? throw new ArgumentNullException(nameof(carriers));
+        }
+
+        internal INativeCarrierEventSink CarrierEvents => _carriers;
+
+        internal void Bind(INativeTransportLifecycle native)
+        {
+            if (native == null) throw new ArgumentNullException(nameof(native));
+            lock (_gate)
+            {
+                if (_bindingConsumed)
+                    throw new InvalidOperationException(
+                        "native transport lifecycle binding is already consumed.");
+                _native = native;
+                _bindingConsumed = true;
+            }
+        }
+
+        internal bool TryStartHost(INativeHostTransportConfiguration configuration)
+            => RequireNative().TryStartHost(
+                configuration ?? throw new ArgumentNullException(nameof(configuration)),
+                _carriers);
+
+        internal bool TryStartClient(INativeClientTransportConfiguration configuration)
+            => RequireNative().TryStartClient(
+                configuration ?? throw new ArgumentNullException(nameof(configuration)),
+                _carriers);
+
+        internal TransportPumpResult TryPump()
+        {
+            INativeTransportLifecycle native = CaptureNative();
+            if (native == null) return TransportPumpResult.Unbound;
+            try
+            {
+                native.Pump();
+                return TransportPumpResult.Pumped;
+            }
+            catch (Exception)
+            {
+                return TransportPumpResult.Faulted;
+            }
+        }
+
+        internal TransportStopResult TryStop()
+        {
+            INativeTransportLifecycle native;
+            lock (_gate)
+            {
+                native = _native;
+                _native = null;
+            }
+            if (native == null) return TransportStopResult.Unbound;
+            try
+            {
+                native.Stop();
+                return TransportStopResult.Stopped;
+            }
+            catch (Exception)
+            {
+                return TransportStopResult.Faulted;
+            }
+            finally
+            {
+                _carriers.Clear();
+            }
+        }
+
+        bool INativeTransportSender.TrySend(
+            NativeTransportCarrier carrier,
+            WirePayload payload)
+        {
+            if (carrier == null || payload == null)
+                return false;
+            INativeTransportLifecycle native = CaptureNative();
+            if (native == null) return false;
+            try
+            {
+                return native.TrySend(carrier, payload);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private INativeTransportLifecycle CaptureNative()
+        {
+            lock (_gate) return _native;
+        }
+
+        private INativeTransportLifecycle RequireNative()
+        {
+            lock (_gate)
+            {
+                return _native ?? throw new InvalidOperationException(
+                    "native transport lifecycle is not bound.");
+            }
+        }
+    }
+}

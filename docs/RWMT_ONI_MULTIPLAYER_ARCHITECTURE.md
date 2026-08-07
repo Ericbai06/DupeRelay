@@ -33,7 +33,7 @@ The architecture must support:
 - Debug-only external automation through AgentBridge;
 - a Release assembly and Workshop package containing no AgentBridge or other
   debug control surface;
-- target Protocol 13 compatibility for ONI build `U59-744825-S` (`744825`); Protocol 12 remains a legacy binary contract and is rejected once the one-way command-plane cutover occurs;
+- target Protocol 13 compatibility for ONI build `Native-744825-S` (`744825`); Protocol 12 remains a legacy binary contract and is rejected once the one-way command-plane cutover occurs;
 - a versioned, reproducible, repo-external release-candidate chain.
 
 Release `GO` requires live two-machine evidence. Compiles, unit tests, headless
@@ -130,7 +130,7 @@ orchestrator or mutate its state indirectly.
 | L2 Wire and dispatch | Bounded serialization, packet registry, state-qualified ingress and egress | `Packets/Architecture/*`, packet catalog |
 | L3 Session lifecycle | Host/client role, logical peer identity, connection binding, session reset | `MultiplayerSession`, `GameServer`, `GameClient`, `SessionStateReset` |
 | L4 Authority transaction | One total order for accepted command/tick-frame publication and journal append | `Multiplayer/Host/Authority`, `Host/Scheduling`, `AuthoritativeCommandJournal` |
-| L5 Deterministic simulation | Typed command execution, frozen tick buckets, RNG/baseline state, desync freeze | `Multiplayer/Common/Syncing`, `Host/Scheduling`, `Client/Simulation`, `GameBridge/U59` |
+| L5 Deterministic simulation | Typed command execution, frozen tick buckets, RNG/baseline state, desync freeze | `Multiplayer/Common/Syncing`, `Host/Scheduling`, `Client/Simulation`, `GameBridge/Native` |
 | L6 Canonical persistence | Global cut, save artifact, journal, immutable seals, subscription | `Multiplayer/Host/Joining`, `Common/Persistence`, `GameBridge/Loading` |
 | L7 Replay and Ready | Flow control, semantic receipts, Prepared/Committed handoff | `Multiplayer/Host/Joining`, `Client/Joining`, `Client/Receiving`, `Client/Simulation` |
 | L8 Presentation/resync | Cursor, chat, animation, viewport and derived state reconstruction | `Networking/Components/*`, non-authority packets |
@@ -290,7 +290,7 @@ reserve a sequence, journal an entry, or partially mutate the world.
 
 Each deterministic action has one production executor and one lifecycle path.
 Legacy parallel publishers/executors are forbidden. Harmony patches intercept
-the exact U59 method signature and either:
+the exact Native method signature and either:
 
 - convert local host/player intent into a proposal; or
 - execute an already-admitted deterministic command under replay/execution
@@ -735,7 +735,7 @@ Exit proof:
 Deliver:
 
 - one executor/lifecycle per command;
-- exact U59 Harmony signatures;
+- exact Native Harmony signatures;
 - monotonic command/tick/frame identities;
 - baseline/RNG/scheduler persistence;
 - fail-closed lifecycle and entity registration.

@@ -53,9 +53,9 @@
 		<PrehistoricRelease>674504</PrehistoricRelease>
 		<QOL2025NovBeta>699556</QOL2025NovBeta>
 		<QOL2025NovRelease>700386</QOL2025NovRelease>
-		<U59Release>744825</U59Release>
+		<NativeRelease>744825</NativeRelease>
 		<!--Latest-->
-		<TargetGameVersion>$(U59Release)</TargetGameVersion>
+		<TargetGameVersion>$(NativeRelease)</TargetGameVersion>
 	</PropertyGroup>
 
 

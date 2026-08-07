@@ -76,7 +76,7 @@ namespace ONI_Together.Patches
 			{
 				using var _ = Profiler.Scope();
 
-				if (HasP13SessionRole()) return;
+				if (HasSessionRole()) return;
 				inst.Pause(playSound, isCrash);
 			}
 
@@ -84,11 +84,11 @@ namespace ONI_Together.Patches
             {
 	            using var _ = Profiler.Scope();
 
-				if (HasP13SessionRole()) return;
+				if (HasSessionRole()) return;
 				inst.Unpause(playSound);
             }
 
-			private static bool HasP13SessionRole()
+			private static bool HasSessionRole()
 				=> MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
 					out RuntimeSessionStatus status) && status.IsRoleBound;
         }

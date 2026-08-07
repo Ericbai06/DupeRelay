@@ -94,12 +94,14 @@ namespace ONI_Together.Multiplayer.Host.Joining
     }
 
     public sealed class HostBootstrapWorldLoadCompletion
+        : IHostWorldLoadCompletion
     {
         private readonly object _gate = new object();
         private readonly HostBootstrapWorldLoadFence _owner;
         private bool _consumed;
 
         internal WorldLoadCapability Capability { get; }
+        public WorldLoadLifecycleRole Role => Capability.Role;
         public WorldLoadOperationGeneration OperationGeneration
             => Capability.OperationGeneration;
 
@@ -115,13 +117,16 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     nameof(capability));
         }
 
-        internal void ConsumeForFreshGenesis()
+        public bool IsSameOperationAs(WorldLoadCapability nativeCapability)
+            => nativeCapability != null && ReferenceEquals(Capability, nativeCapability);
+
+        public void ConsumeForGenesis()
         {
             lock (_gate)
             {
                 if (_consumed)
                     throw new InvalidOperationException(
-                        "Host bootstrap completion was already consumed by a genesis bind.");
+                    "Host bootstrap completion was already consumed by a genesis bind.");
                 _owner.ConsumeCompletion(this);
                 _consumed = true;
             }

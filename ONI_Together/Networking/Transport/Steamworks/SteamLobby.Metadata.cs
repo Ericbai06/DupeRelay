@@ -1,10 +1,9 @@
 using ONI_Together.Diagnostics;
 using ONI_Together.Misc;
-using ONI_Together.UI;
 using Steamworks;
 using System;
 
-namespace ONI_Together.Networking.Transport.Steamworks
+namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 {
 	public static partial class SteamLobby
 	{
@@ -64,9 +63,12 @@ namespace ONI_Together.Networking.Transport.Steamworks
 			}
 
 			if (requiresPassword)
-				UnityPasswordInputDialogueUI.ShowPasswordDialogueFor(lobbyId.m_SteamID);
-			else
-				JoinLobby(lobbyId);
+			{
+				ProductionLog.LogWarning(
+					"[SteamLobby] Invite requires a password; explicit lobby join is required.");
+				return;
+			}
+			JoinLobby(lobbyId);
 		}
 
 		internal static bool TryGetLobbyPasswordRequirement(

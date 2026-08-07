@@ -4,7 +4,7 @@ using ONI_Together.Networking;
 using ONI_Together.Networking.Packets.DLC.Cosmetics;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Social;
-using ONI_Together.Multiplayer.GameBridge.U59;
+using ONI_Together.Multiplayer.GameBridge.Native;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Patches.Social;
 using NetworkOutfitTemplateMutationKind =

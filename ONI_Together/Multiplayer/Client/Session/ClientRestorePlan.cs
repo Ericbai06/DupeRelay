@@ -13,8 +13,8 @@ namespace ONI_Together.Multiplayer.Client.Session
 
     public sealed class ClientRestorePlan
     {
-        public P13ClientAdmission Admission { get; }
-        public P13AdmissionMode AdmissionMode { get; }
+        public ClientAdmission Admission { get; }
+        public AdmissionMode AdmissionMode { get; }
         public ClientRestoreSourceKind SourceKind { get; }
         public ClientRestoreExecutionKind ExecutionKind { get; }
         public ClientAppliedCheckpointIdentity ExpectedCheckpointIdentity { get; }
@@ -25,8 +25,8 @@ namespace ONI_Together.Multiplayer.Client.Session
         public IClientNativeWorldRebindProof NativeWorldProof { get; }
 
         internal ClientRestorePlan(
-            P13ClientAdmission admission,
-            P13AdmissionMode admissionMode,
+            ClientAdmission admission,
+            AdmissionMode admissionMode,
             ClientRestoreSourceKind sourceKind,
             ClientRestoreExecutionKind executionKind,
             ClientAppliedCheckpointIdentity expectedCheckpointIdentity,
@@ -48,7 +48,7 @@ namespace ONI_Together.Multiplayer.Client.Session
             ReconnectCredentialLineage = reconnectCredentialLineage;
             Snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
             NativeWorldProof = nativeWorldProof;
-            if (!Enum.IsDefined(typeof(P13AdmissionMode), admissionMode)
+            if (!Enum.IsDefined(typeof(AdmissionMode), admissionMode)
                 || !Enum.IsDefined(typeof(ClientRestoreSourceKind), sourceKind)
                 || !Enum.IsDefined(typeof(ClientRestoreExecutionKind), executionKind))
                 throw new ArgumentOutOfRangeException(nameof(admissionMode));
@@ -62,7 +62,7 @@ namespace ONI_Together.Multiplayer.Client.Session
                 throw new ArgumentException(
                     "Restore plan must retain one canonical generation.",
                     nameof(tailReplayTarget));
-            if (admissionMode == P13AdmissionMode.Fresh
+            if (admissionMode == AdmissionMode.Fresh
                 && (sourceKind != ClientRestoreSourceKind.AdmissionSnapshot
                     || executionKind != ClientRestoreExecutionKind.ColdNativeSnapshot
                     || initialCheckpoint == null
@@ -70,7 +70,7 @@ namespace ONI_Together.Multiplayer.Client.Session
                 throw new ArgumentException(
                     "Fresh restore requires an admission snapshot and a revision-zero checkpoint.",
                     nameof(sourceKind));
-            if (admissionMode == P13AdmissionMode.Reconnect
+            if (admissionMode == AdmissionMode.Reconnect
                 && reconnectCredentialLineage == null)
                 throw new ArgumentNullException(nameof(reconnectCredentialLineage));
             if (executionKind == ClientRestoreExecutionKind.LiveNativeRebind
@@ -102,11 +102,11 @@ namespace ONI_Together.Multiplayer.Client.Session
     public interface IClientRestorePlanFactory
     {
         ClientRestorePlan CreateFresh(
-            P13ClientAdmission admission,
+            ClientAdmission admission,
             CanonicalSnapshot snapshot);
 
         ClientRestorePlan CreateReconnect(
-            P13ClientAdmission admission,
+            ClientAdmission admission,
             CanonicalSnapshot snapshot,
             IClientNativeWorldRebindProof nativeWorldProof);
     }
@@ -114,12 +114,12 @@ namespace ONI_Together.Multiplayer.Client.Session
     public sealed class ClientRestorePlanFactory : IClientRestorePlanFactory
     {
         public ClientRestorePlan CreateFresh(
-            P13ClientAdmission admission,
+            ClientAdmission admission,
             CanonicalSnapshot snapshot)
         {
-            RequireAdmission(admission, P13AdmissionMode.Fresh);
+            RequireAdmission(admission, AdmissionMode.Fresh);
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            P13ClientRestoreDescriptor descriptor = admission.RestoreDescriptor;
+            ClientRestoreDescriptor descriptor = admission.RestoreDescriptor;
             ClientAppliedCheckpoint checkpoint = CreateAdmissionCheckpoint(admission);
             if (checkpoint.Revision != 0)
                 throw new InvalidOperationException(
@@ -138,15 +138,15 @@ namespace ONI_Together.Multiplayer.Client.Session
         }
 
         public ClientRestorePlan CreateReconnect(
-            P13ClientAdmission admission,
+            ClientAdmission admission,
             CanonicalSnapshot snapshot,
             IClientNativeWorldRebindProof nativeWorldProof)
         {
-            RequireAdmission(admission, P13AdmissionMode.Reconnect);
+            RequireAdmission(admission, AdmissionMode.Reconnect);
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             if (nativeWorldProof == null)
                 throw new ArgumentNullException(nameof(nativeWorldProof));
-            P13ClientRestoreDescriptor descriptor = admission.RestoreDescriptor;
+            ClientRestoreDescriptor descriptor = admission.RestoreDescriptor;
             return new ClientRestorePlan(
                 admission,
                 admission.Mode,
@@ -161,8 +161,8 @@ namespace ONI_Together.Multiplayer.Client.Session
         }
 
         private static void RequireAdmission(
-            P13ClientAdmission admission,
-            P13AdmissionMode expectedMode)
+            ClientAdmission admission,
+            AdmissionMode expectedMode)
         {
             if (admission == null) throw new ArgumentNullException(nameof(admission));
             if (admission.Mode != expectedMode
@@ -172,9 +172,9 @@ namespace ONI_Together.Multiplayer.Client.Session
         }
 
         private static ClientAppliedCheckpoint CreateAdmissionCheckpoint(
-            P13ClientAdmission admission)
+            ClientAdmission admission)
         {
-            P13SnapshotManifestIdentity manifest = admission.SnapshotTransfer.Manifest;
+            SnapshotManifestIdentity manifest = admission.SnapshotTransfer.Manifest;
             var identity = new ClientAppliedCheckpointIdentity(
                 admission.Peer,
                 manifest.CanonicalGeneration,

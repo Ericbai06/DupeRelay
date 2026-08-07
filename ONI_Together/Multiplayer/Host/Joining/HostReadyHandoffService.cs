@@ -172,7 +172,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
             AppliedSimulationReceipt actual = proof.AppliedReceipt;
             if (!lease.ReadyBinding.Equals(proof.Binding)
                 || !proof.Binding.LeaseBinding.Equals(
-                    P13LeaseBinding.FromTrustedConnection(lease.Binding))
+                    LeaseBinding.FromTrustedConnection(lease.Binding))
                 || !proof.JournalCommitment.Equals(
                     lease.TailAccepted.Commitment)
                 || !proof.JournalCommitment.Equals(authorityJournalHead)

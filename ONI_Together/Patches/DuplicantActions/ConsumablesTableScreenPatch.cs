@@ -1,7 +1,7 @@
 using HarmonyLib;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Social;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using ONI_Together.Patches.Social;
 using Shared.Profiling;
 using UnityEngine;
@@ -15,7 +15,7 @@ namespace ONI_Together.Patches.DuplicantActions
         {
             using var _ = Profiler.Scope();
 
-            if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+            if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
                     out SocialHarmonyIngressBindings bindings))
                 return true;
 

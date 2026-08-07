@@ -277,7 +277,7 @@ class AgentBridgeControlTests(unittest.TestCase):
             with self.subTest(response=type(response).__name__):
                 result = oni_integration._control_call(
                     TargetStub(),
-                    "session.exit",
+                    "action.session.terminate",
                     {},
                     client_factory=ClientStub,
                 )
@@ -354,34 +354,28 @@ class AgentBridgeControlTests(unittest.TestCase):
         def control_call(target, operation, arguments, timeout=5.0):
             calls.append((target, operation, arguments, timeout))
             if operation == "capabilities":
-                return {"sessions": ["session.exit", "session.join"]}
-            if operation == "session.exit":
+                    return {"actions": [
+                        "action.session.terminate", "action.session.join"]}
+            if operation == "action.session.terminate":
                 return {"state": "frontend-requested"}
-            if operation == "session.join":
+            if operation == "action.session.join":
                 return {"state": "join-requested"}
             session_reads = sum(
                 1 for _, name, _, _ in calls if name == "query.session")
             if session_reads == 1:
-                return {"connectionGeneration": 1}
+                return {"connectionGeneration": 1, "state": "ClientLive"}
             if session_reads == 2:
                 return {
                     "connectionGeneration": 0,
                     "inSession": False,
-                    "scene": "frontend",
-                    "transportConnected": False,
-                    "clientState": "Disconnected",
-                    "serverState": "Stopped",
-                    "teardownComplete": True,
+                    "state": "Terminated",
                 }
             return {
                 "connectionGeneration": 2,
-                "scene": "backend",
                 "inSession": True,
-                "transportConnected": True,
                 "transport": "lan",
                 "role": "client",
-                "state": "InGame",
-                "readyState": "ReadyCommitted",
+                "state": "ClientLive",
             }
 
         with mock.patch.object(
@@ -392,8 +386,8 @@ class AgentBridgeControlTests(unittest.TestCase):
         self.assertTrue(result["passed"])
         client.restart_game.assert_not_called()
         self.assertEqual(
-            ["capabilities", "query.session", "session.exit",
-             "query.session", "session.join", "query.session"],
+            ["capabilities", "query.session", "action.session.terminate",
+             "query.session", "action.session.join", "query.session"],
             [operation for _, operation, _, _ in calls],
         )
 
@@ -409,10 +403,11 @@ class AgentBridgeControlTests(unittest.TestCase):
         def control_call(target, operation, arguments, timeout=5.0):
             calls.append(operation)
             if operation == "capabilities":
-                return {"sessions": ["session.exit", "session.join"]}
-            if operation == "session.exit":
+                return {"actions": [
+                    "action.session.terminate", "action.session.join"]}
+            if operation == "action.session.terminate":
                 return {"state": "frontend-requested"}
-            if operation == "session.join":
+            if operation == "action.session.join":
                 return {"state": "join-requested"}
             session_reads = calls.count("query.session")
             if session_reads == 1:
@@ -420,25 +415,22 @@ class AgentBridgeControlTests(unittest.TestCase):
             if session_reads == 2:
                 return {
                     "connectionGeneration": 2,
-                    "scene": "frontend",
-                    "transportConnected": False,
-                    "teardownComplete": True,
+                    "state": "Terminated",
                 }
             return {
                 "connectionGeneration": 3,
-                "scene": "backend",
                 "inSession": True,
-                "transportConnected": True,
                 "clientState": "Connected",
-                "canonicalState": "Failed",
-                "canonicalFailureDetail": "journal overflow",
+                "state": "Terminated",
+                "failed": True,
+                "detail": "client activation rejected: journal overflow",
             }
 
         with mock.patch.object(
                 oni_integration, "_control_call", side_effect=control_call):
             with self.assertRaisesRegex(
                     RuntimeError,
-                    "canonical join point failed: journal overflow"):
+                    "client activation rejected: journal overflow"):
                 oni_integration._execute_control_action(
                     args, host, client)
 

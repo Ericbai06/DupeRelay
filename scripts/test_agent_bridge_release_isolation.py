@@ -76,13 +76,13 @@ class DebugToolsReleaseIsolationTests(unittest.TestCase):
         self.assertIn("StartsWith('DebugTools/')", source)
 
         production_group = re.search(
-            r'<ItemGroup\s+Label="P13 production source ownership">'
+            r'<ItemGroup\s+Label="session production source ownership">'
             r".*?</ItemGroup>",
             source,
             re.DOTALL,
         )
         if production_group is None:
-            raise AssertionError("missing P13 production source group")
+            raise AssertionError("missing session production source group")
         self.assertNotIn("DebugTools/", production_group.group(0))
 
     def test_source_and_artifact_gates_are_distinct_and_fail_closed(self) -> None:
@@ -157,7 +157,7 @@ class DebugToolsReleaseIsolationTests(unittest.TestCase):
         package = PACKAGER.read_text(encoding="utf-8-sig")
         exact_keys = re.search(
             r"exact_keys\(\[(?P<body>.*?)\]\)\s*"
-            r"and \.schemaVersion == 3",
+            r"and \.schemaVersion == 4",
             package,
             re.DOTALL,
         )
@@ -168,7 +168,7 @@ class DebugToolsReleaseIsolationTests(unittest.TestCase):
         self.assertEqual(fixture_keys, package_keys)
 
         audit = RELEASE_AUDIT.read_text(encoding="utf-8-sig")
-        self.assertIn("ResultSchemaVersion = 3", audit)
+        self.assertIn("ResultSchemaVersion = 4", audit)
         self.assertIn("RequiredProtocolVersion = 13", audit)
         self.assertIn("forbiddenMarkerSetSha256", audit)
 

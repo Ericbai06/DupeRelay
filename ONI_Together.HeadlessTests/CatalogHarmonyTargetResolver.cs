@@ -175,7 +175,7 @@ internal static partial class CatalogHarmonyTargetResolver
         if (method is null)
             return CatalogHarmonyTarget.Empty;
         if (method.Name == "Get" &&
-            method.ContainingType.Name == "U59HarmonyTargetCatalog")
+            method.ContainingType.Name == "NativeHarmonyTargetCatalog")
             return ResolveCatalogTarget(model, invocation);
         if (method.ContainingType.Name == "AccessTools")
             return ResolveAccessTools(model, invocation, method.Name);
@@ -209,7 +209,7 @@ internal static partial class CatalogHarmonyTargetResolver
         {
             "PropertyGetter" => HarmonyMemberKind.Getter,
             "PropertySetter" => HarmonyMemberKind.Setter,
-            "Constructor" or "DeclaredConstructor" => HarmonyMemberKind.Constructor,
+            "Constructor"or "DeclaredConstructor" => HarmonyMemberKind.Constructor,
             _ => HarmonyMemberKind.Method
         };
         return ResolveMember(type, name, kind, Array.Empty<ITypeSymbol>());

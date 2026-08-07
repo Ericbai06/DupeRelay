@@ -105,44 +105,44 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             AuthenticatedAuthorityTransportRequest request,
             AuthorityDeliveryCorrelation correlation)
         {
-            if (!P13WirePayload.TryCreate(
-                    P13WirePayloadCategory.Authority,
+            if (!WirePayload.TryCreate(
+                    WirePayloadCategory.Authority,
                     request.CanonicalMessage,
-                    out P13WirePayload payload))
+                    out WirePayload payload))
                 return RecordDeliveryLocked(
                     correlation,
                     null,
                     AuthorityDeliveryStatus.PayloadRejected,
-                    "Committed authority message could not become a P13 wire payload.");
-            P13AuthenticatedHostPeerPublicationResult result =
+                    "Committed authority message could not become a  wire payload.");
+            AuthenticatedHostPeerPublicationResult result =
                 _publisher.TryPublishHostPeer(
                     request.Peer,
                     request.Binding,
                     reservation.Input.Connection,
                     payload,
-                    out P13AuthenticatedTransportConnection observed);
+                    out AuthenticatedTransportConnection observed);
             ConnectionGeneration? observedGeneration = ObservedGenerationOf(observed);
-            if (result == P13AuthenticatedHostPeerPublicationResult.BindingStale)
+            if (result == AuthenticatedHostPeerPublicationResult.BindingStale)
                 return RecordDeliveryLocked(
                     correlation,
                     observedGeneration,
                     AuthorityDeliveryStatus.BindingStale,
-                    "Committed P13 authority transport binding is no longer current.");
-            if (result == P13AuthenticatedHostPeerPublicationResult.SendRejected)
+                    "Committed  authority transport binding is no longer current.");
+            if (result == AuthenticatedHostPeerPublicationResult.SendRejected)
                 return RecordDeliveryLocked(
                     correlation,
                     observedGeneration,
                     AuthorityDeliveryStatus.SendRejected,
-                    "Committed P13 authority transport publication failed.");
-            if (result != P13AuthenticatedHostPeerPublicationResult.Published)
+                    "Committed  authority transport publication failed.");
+            if (result != AuthenticatedHostPeerPublicationResult.Published)
                 throw new InvalidOperationException(
-                    "Unknown P13 authenticated host peer publication result.");
+                    "Unknown  authenticated host peer publication result.");
             _committed.Remove(key);
             return RecordDeliveryLocked(
                 correlation,
                 observedGeneration,
                 AuthorityDeliveryStatus.Published,
-                "Committed P13 authority transport publication succeeded.");
+                "Committed  authority transport publication succeeded.");
         }
     }
 }

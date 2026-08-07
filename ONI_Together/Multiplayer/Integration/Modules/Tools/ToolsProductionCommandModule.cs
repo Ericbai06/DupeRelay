@@ -6,8 +6,8 @@ using ONI_Together.Multiplayer.GameBridge.Build;
 using ONI_Together.Multiplayer.GameBridge.Entity;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.GameBridge.Tools;
-using ONI_Together.Multiplayer.GameBridge.U59;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using ONI_Together.Multiplayer.Host.Admission;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 
@@ -21,7 +21,7 @@ namespace ONI_Together.Multiplayer.Integration.Modules.Tools
         public string ModuleId => "tools.production";
 
         private ToolsProductionCommandModule(
-            U59BuildToolProductionPorts ports,
+            NativeBuildToolProductionPorts ports,
             NativeMutationGate mutationGate)
         {
             if (ports == null) throw new ArgumentNullException(nameof(ports));
@@ -29,18 +29,18 @@ namespace ONI_Together.Multiplayer.Integration.Modules.Tools
             _planners = new ToolsPlannerCatalog(ports);
         }
 
-        public static ToolsProductionCommandModule CreateU59(
-            U59NativeTargetHandlePort nativeTargets,
-            U59BuildToolProductionDependencies dependencies)
+        public static ToolsProductionCommandModule CreateNative(
+            NativeTargetHandlePort nativeTargets,
+            NativeBuildToolProductionDependencies dependencies)
         {
-            U59BuildToolProductionPorts ports = U59BuildToolProductionPorts.Create(
+            NativeBuildToolProductionPorts ports = NativeBuildToolProductionPorts.Create(
                 nativeTargets ?? throw new ArgumentNullException(nameof(nativeTargets)),
                 dependencies ?? throw new ArgumentNullException(nameof(dependencies)));
             return new ToolsProductionCommandModule(ports, dependencies.MutationGate);
         }
 
-        public static ToolHarmonyIngressBindings BindU59Ingress(
-            U59HarmonyTargetCatalog catalog)
+        public static ToolHarmonyIngressBindings BindNativeIngress(
+            NativeHarmonyTargetCatalog catalog)
             => ToolsHarmonyIngressCatalog.Bind(
                 catalog ?? throw new ArgumentNullException(nameof(catalog)));
 

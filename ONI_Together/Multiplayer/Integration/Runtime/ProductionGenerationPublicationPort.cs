@@ -8,26 +8,26 @@ using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
 {
-    internal sealed class ProductionP13GenerationPublicationPort
-        : IP13GenerationPublicationPort
+    internal sealed class ProductionGenerationPublicationPort
+        : IGenerationPublicationPort
     {
         private readonly object _gate = new object();
-        private readonly P13SealedArtifactLifecycle _artifacts;
+        private readonly SealedArtifactLifecycle _artifacts;
         private readonly ProductionProcessTransportBindingSlot _transport;
-        private readonly P13LocalAuthorityIdentitySlot _localAuthority;
+        private readonly LocalAuthorityIdentitySlot _localAuthority;
         private readonly HostAuthorityLifecycleBindingSlot _hostLifecycle;
-        private readonly P13HostGenerationAdmissionFactsSlot _hostAdmissionFacts;
+        private readonly HostGenerationAdmissionFactsSlot _hostAdmissionFacts;
         private readonly HostAuthoritySessionSlot _hostSession;
         private readonly ProductionHostSessionRuntimePublicationSlot _hostPublication;
         private PublicationReservation _reservation;
         private PublicationBinding _active;
         private bool _terminal;
-        internal ProductionP13GenerationPublicationPort(
-            P13SealedArtifactLifecycle artifacts,
+        internal ProductionGenerationPublicationPort(
+            SealedArtifactLifecycle artifacts,
             ProductionProcessTransportBindingSlot transport,
-            P13LocalAuthorityIdentitySlot localAuthority,
+            LocalAuthorityIdentitySlot localAuthority,
             HostAuthorityLifecycleBindingSlot hostLifecycle,
-            P13HostGenerationAdmissionFactsSlot hostAdmissionFacts,
+            HostGenerationAdmissionFactsSlot hostAdmissionFacts,
             HostAuthoritySessionSlot hostSession,
             ProductionHostSessionRuntimePublicationSlot hostPublication)
         {
@@ -44,8 +44,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             _hostPublication = hostPublication
                 ?? throw new ArgumentNullException(nameof(hostPublication));
         }
-        public IP13GenerationPublicationReservation PrepareFreshHost(
-            P13FreshGenerationPublication publication)
+        public IGenerationPublicationReservation PrepareFreshHost(
+            FreshGenerationPublication publication)
         {
             if (publication == null) throw new ArgumentNullException(nameof(publication));
             FreshHostGenesisResult result = publication.Genesis.Result;
@@ -75,7 +75,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 || publication.Genesis.GenesisClaim.NativeTickFactsClaim.Facts.CutTick
                     != publication.Genesis.Origin.CutTick
                 || publication.Genesis.GenesisClaim.State
-                    != P13FreshHostGenesisClaimState.Pending)
+                    != FreshHostGenesisClaimState.Pending)
             {
                 throw new ArgumentException(
                     "Fresh publication identity does not match its genesis result.",
@@ -86,11 +86,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 publication.LocalAuthority, publication.Runtime,
                 publication.Genesis));
         }
-        public IP13GenerationPublicationReservation PrepareClient(
-            P13ClientGenerationPublication publication)
+        public IGenerationPublicationReservation PrepareClient(
+            ClientGenerationPublication publication)
         {
             if (publication == null) throw new ArgumentNullException(nameof(publication));
-            P13VerifiedClientGenerationMaterial material = publication.Material;
+            VerifiedClientGenerationMaterial material = publication.Material;
             if (material?.AuthenticatedStart?.Epoch?.Snapshot?.Manifest?.PrefixAnchor
                 == null)
             {
@@ -108,7 +108,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     "Client publication identity does not match its authenticated start.",
                     nameof(publication));
             }
-            if (!_artifacts.TryReadPublished(out P13SealedCanonicalArtifact artifact))
+            if (!_artifacts.TryReadPublished(out SealedCanonicalArtifact artifact))
             {
                 throw new InvalidOperationException(
                     "Client publication requires a current sealed artifact.");
@@ -125,7 +125,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     || _active.Generation != generation)
                 {
                     throw new InvalidOperationException(
-                        "Only the exact active P13 generation may clear publication.");
+                        "Only the exact active  generation may clear publication.");
                 }
                 try
                 {
@@ -146,7 +146,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 }
             }
         }
-        private IP13GenerationPublicationReservation Reserve(
+        private IGenerationPublicationReservation Reserve(
             PublicationBinding binding)
         {
             lock (_gate)
@@ -156,7 +156,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_reservation != null || _active != null)
                 {
                     throw new InvalidOperationException(
-                        "A P13 generation publication is already reserved or active.");
+                        "A  generation publication is already reserved or active.");
                 }
                 _reservation = new PublicationReservation(this, binding);
                 return _reservation;
@@ -170,7 +170,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (!ReferenceEquals(_reservation, reservation))
                 {
                     throw new InvalidOperationException(
-                        "P13 publication reservation is stale or already consumed.");
+                        "publication reservation is stale or already consumed.");
                 }
                 Validate(reservation.Binding);
                 PublicationBinding binding = reservation.Binding;
@@ -297,19 +297,19 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     != binding.Generation
                 || !binding.Artifact.IsCurrent()
                 || !_artifacts.TryReadPublished(
-                    out P13SealedCanonicalArtifact current)
+                    out SealedCanonicalArtifact current)
                 || !ReferenceEquals(current.Snapshot, binding.Artifact.Snapshot)
                 || current.SnapshotGeneration != binding.Artifact.SnapshotGeneration)
             {
                 throw new InvalidOperationException(
-                    "P13 publication requires one exact current artifact and generation.");
+                    "publication requires one exact current artifact and generation.");
             }
         }
         private void RequireLive()
         {
             if (_terminal)
                 throw new InvalidOperationException(
-                    "P13 generation publication port is terminal.");
+                    "generation publication port is terminal.");
         }
 
         private void ClearHostPublication(PublicationBinding binding)
@@ -324,11 +324,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         private static void CommitNativeTickFacts(PublicationBinding binding)
         {
-            P13FreshHostGenesisClaimLease claim =
+            FreshHostGenesisClaimLease claim =
                 binding.FreshGenesis?.GenesisClaim;
             if (claim == null)
                 return;
-            if (claim.State != P13FreshHostGenesisClaimState.Pending)
+            if (claim.State != FreshHostGenesisClaimState.Pending)
                 throw new InvalidOperationException(
                     "Fresh publication requires a pending native timing claim.");
             claim.CommitPublished();
@@ -337,9 +337,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private static void ReleasePendingNativeTickFacts(
             PublicationBinding binding)
         {
-            P13FreshHostGenesisClaimLease claim =
+            FreshHostGenesisClaimLease claim =
                 binding.FreshGenesis?.GenesisClaim;
-            if (claim?.State == P13FreshHostGenesisClaimState.Pending)
+            if (claim?.State == FreshHostGenesisClaimState.Pending)
                 claim.ReleaseUnpublished();
         }
 
@@ -347,11 +347,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             PublicationBinding binding,
             CanonicalEpochGeneration generation)
         {
-            P13FreshHostGenesisClaimLease claim =
+            FreshHostGenesisClaimLease claim =
                 binding.FreshGenesis?.GenesisClaim;
             if (claim == null)
                 return;
-            if (claim.State != P13FreshHostGenesisClaimState.Published)
+            if (claim.State != FreshHostGenesisClaimState.Published)
                 throw new InvalidOperationException(
                     "Fresh publication lost its published native timing claim.");
             claim.ReleasePublished(generation);
@@ -360,17 +360,17 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private sealed class PublicationBinding
         {
             internal CanonicalEpochGeneration Generation { get; }
-            internal P13SealedCanonicalArtifact Artifact { get; }
+            internal SealedCanonicalArtifact Artifact { get; }
             internal TrustedProposalIdentity LocalAuthority { get; }
-            internal P13GenerationPublicationRuntime Runtime { get; }
-            internal P13FreshGenesisPublicationMaterial FreshGenesis { get; }
+            internal GenerationPublicationRuntime Runtime { get; }
+            internal FreshGenesisPublicationMaterial FreshGenesis { get; }
             internal HostAuthorityLifecycleBinding HostLifecycle { get; set; }
             internal PublicationBinding(
                 CanonicalEpochGeneration generation,
-                P13SealedCanonicalArtifact artifact,
+                SealedCanonicalArtifact artifact,
                 TrustedProposalIdentity localAuthority,
-                P13GenerationPublicationRuntime runtime,
-                P13FreshGenesisPublicationMaterial freshGenesis = null)
+                GenerationPublicationRuntime runtime,
+                FreshGenesisPublicationMaterial freshGenesis = null)
             {
                 Generation = generation;
                 Artifact = artifact ?? throw new ArgumentNullException(nameof(artifact));
@@ -381,15 +381,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
 
         private sealed class PublicationReservation
-            : IP13GenerationPublicationReservation
+            : IGenerationPublicationReservation
         {
-            private readonly ProductionP13GenerationPublicationPort _owner;
+            private readonly ProductionGenerationPublicationPort _owner;
             private bool _committed;
 
             internal PublicationBinding Binding { get; }
 
             internal PublicationReservation(
-                ProductionP13GenerationPublicationPort owner,
+                ProductionGenerationPublicationPort owner,
                 PublicationBinding binding)
             {
                 _owner = owner ?? throw new ArgumentNullException(nameof(owner));
@@ -400,7 +400,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 if (_committed)
                     throw new InvalidOperationException(
-                        "P13 publication reservation is already committed.");
+                        "publication reservation is already committed.");
                 _owner.Commit(this);
                 _committed = true;
             }

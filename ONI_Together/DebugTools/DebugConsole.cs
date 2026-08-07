@@ -61,7 +61,7 @@ namespace ONI_Together.DebugTools
 					out RuntimeSessionStatus status))
 			{
 				LogWarning(
-					"[ConnectionTrace] Typed P13 runtime status is unavailable; trace was not started.");
+					"[ConnectionTrace] Typed  runtime status is unavailable; trace was not started.");
 				return;
 			}
 
@@ -70,21 +70,21 @@ namespace ONI_Together.DebugTools
 				["machine_name"] = Environment.MachineName,
 				["player_log"] = GetUnityLogPath(),
 				["requested_role"] = role ?? string.Empty,
-				["p13_role"] = status.Role?.ToString() ?? "unbound",
-				["p13_live"] = status.IsLive.ToString().ToLowerInvariant(),
-				["p13_world_load"] = status.WorldLoad.Phase.ToString(),
-				["p13_world_generation"] = DescribeGeneration(
+				["session_role"] = status.Role?.ToString() ?? "unbound",
+				["session_live"] = status.IsLive.ToString().ToLowerInvariant(),
+				["session_world_load"] = status.WorldLoad.Phase.ToString(),
+				["session_world_generation"] = DescribeGeneration(
 					status.WorldLoad.CanonicalGeneration),
-				["p13_client_bound"] = status.IsClientBound.ToString().ToLowerInvariant(),
-				["p13_client_generation"] = DescribeGeneration(
+				["session_client_bound"] = status.IsClientBound.ToString().ToLowerInvariant(),
+				["session_client_generation"] = DescribeGeneration(
 					status.ClientCanonicalGeneration),
-				["p13_client_terminal"] = status.IsClientTerminal.ToString().ToLowerInvariant(),
+				["session_client_terminal"] = status.IsClientTerminal.ToString().ToLowerInvariant(),
 			};
 			string tracePath = ConnectionTraceLog.Begin(new ConnectionTraceContext
 			{
 				DirectoryPath = Path.Combine(Application.persistentDataPath, "ONI_Together", "ConnectionLogs"),
 				Role = status.Role?.ToString() ?? "unbound",
-				Transport = "p13-runtime-status",
+				Transport = "session-runtime-status",
 				Target = target,
 				Metadata = metadata,
 			});

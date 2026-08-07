@@ -91,7 +91,7 @@ namespace ONI_Together.DebugTools
             if (!TryReadLiveSession(out bool liveSession))
             {
                 DebugConsole.LogError(
-                    "[UnitTests] Typed P13 runtime status is unavailable.", false);
+                    "[UnitTests] Typed  runtime status is unavailable.", false);
                 return false;
             }
             foreach (var test in _tests)
@@ -105,7 +105,7 @@ namespace ONI_Together.DebugTools
             if (!TryReadLiveSession(out bool liveSession))
             {
                 DebugConsole.LogError(
-                    "[UnitTests] Typed P13 runtime status is unavailable.", false);
+                    "[UnitTests] Typed  runtime status is unavailable.", false);
                 return false;
             }
             foreach (var test in _tests)
@@ -122,7 +122,7 @@ namespace ONI_Together.DebugTools
             if (!TryReadLiveSession(out bool liveSession))
             {
                 throw new InvalidOperationException(
-                    "Typed P13 runtime status is unavailable.");
+                    "Typed  runtime status is unavailable.");
             }
             foreach (UnitTest test in tests)
                 RunIsolated(test, liveSession);

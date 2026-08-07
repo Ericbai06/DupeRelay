@@ -9,7 +9,7 @@ internal static partial class ClientNativeWorldRebindContractTests
         string activationSource = Source(
             "Multiplayer/Integration/Runtime/ProductionClientReconnectActivation.cs");
         string controlSource = Source(
-            "Multiplayer/Integration/Transport/P13GenerationControl.cs");
+            "Multiplayer/Integration/Transport/GenerationControl.cs");
         string bridgeSource = Source(
             "Multiplayer/Integration/Runtime/ProductionSessionLifecycleBridge.cs");
 
@@ -91,7 +91,7 @@ internal static partial class ClientNativeWorldRebindContractTests
 
     private static void RequireControlCloseOrder(string source)
     {
-        string control = Type(source, "ProductionP13SessionControl");
+        string control = Type(source, "ProductionSessionControl");
         Require(control,
             "private readonly IClientReconnectActivation "
                 + "_reconnectActivationInstance;");
@@ -99,12 +99,12 @@ internal static partial class ClientNativeWorldRebindContractTests
         string pump = Method(control, "TryPump");
         RequireOrdered(pump,
             "try",
-            "P13TransportPumpResult result = TransportLifecycle.TryPump();",
+            "TransportPumpResult result = TransportLifecycle.TryPump();",
             "AdvanceClientAfterPump()",
             "catch (Exception)",
             "Terminate();",
-            "return P13TransportPumpResult.Faulted;");
-        Require(pump, "Terminate();\n            return P13TransportPumpResult.Faulted;");
+            "return TransportPumpResult.Faulted;");
+        Require(pump, "Terminate();\n            return TransportPumpResult.Faulted;");
 
         string terminate = Method(control, "Terminate");
         RequireOrdered(terminate,
@@ -114,8 +114,8 @@ internal static partial class ClientNativeWorldRebindContractTests
             "TryCloseClientActivation(ref failure);",
             "try { _dispatch.TerminateDispatch(); }",
             "TransportLifecycle.TryStop()",
-            "_termination.TerminateP13Session();",
-            "P13 generation termination failed closed.");
+            "_termination.TerminateSession();",
+            "generation termination failed closed.");
         Require(Count(terminate, "_reconnectActivationInstance.Close();") == 1,
             "Terminate must close exactly the exact reconnect instance once");
         RequireAbsent(terminate, "_reconnectActivation.Close();");
@@ -130,7 +130,7 @@ internal static partial class ClientNativeWorldRebindContractTests
             "TransportLifecycle.TryStop()",
             "owner.ReleaseExact(this, this);",
             "_reconnectActivation.ClearExact(_reconnectActivationInstance);",
-            "P13 generation control release failed closed.");
+            "generation control release failed closed.");
         Require(Count(release, "_reconnectActivationInstance.Close();") == 1,
             "Release must close exactly the exact reconnect instance once");
         RequireAbsent(release, "_reconnectActivation.Close();");
@@ -172,8 +172,8 @@ internal static partial class ClientNativeWorldRebindContractTests
             "try",
             "if (_clientReconnect.TryActivate())",
             "catch (Exception)",
-            "_coordinator.TerminateP13Session();",
-            "return P13RuntimeSessionActivationResult.Rejected;",
+            "_coordinator.TerminateSession();",
+            "return RuntimeSessionActivationResult.Rejected;",
             "_clientPreloads.TryReadAuthenticatedPreload(");
         RequireAbsent(activate, "fallback");
         RequireAbsent(activate, "Fallback");

@@ -428,3 +428,7 @@ build_install.sh
 CLAUDE.md
 .claude/
 /ClassLibrary1/Networking/Packets/Tools/Build/BuildCompletePacket.cs
+
+# LoopX 私有目标状态与注册表（不入库）
+.loopx/
+.codex/goals/

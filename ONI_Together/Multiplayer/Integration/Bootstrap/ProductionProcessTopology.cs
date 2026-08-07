@@ -191,8 +191,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 {
                     throw ProductionCompositionTerminal.Create(
                         ProductionCompositionTerminalCode.NativeRuntimeUnavailable,
-                        "game-bridge.u59.runtime",
-                        "u59_production_native_runtime_unavailable",
+                        "game-bridge.native.runtime",
+                        "native_production_native_runtime_unavailable",
                         exception);
                 }
             }
@@ -204,8 +204,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 {
                     throw ProductionCompositionTerminal.Create(
                         ProductionCompositionTerminalCode.NativeLayoutProviderUnavailable,
-                        "u59.native-layout.manifest-provider",
-                        "canonical_u59_bucket_cursor_provider_missing");
+                        "native.native-layout.manifest-provider",
+                        "canonical_native_bucket_cursor_provider_missing");
                 }
             }
 

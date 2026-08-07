@@ -10,7 +10,7 @@ namespace ONI_Together.HeadlessTests;
 /// abstract overload (token 0x060092f1, rva 0) next to a concrete one
 /// (token 0x060092fb), and the catalog resolved the abstract declaration.
 ///
-/// The ABI manifest reported 117/117 exact resolves, so the resolve count was a
+/// The ABI manifest reported 116/116 exact resolves, so the resolve count was a
 /// false green for the ingress subset: reflection resolves abstract, interface and
 /// internal-call declarations exactly as readily as ordinary methods, while Harmony
 /// needs IL to rewrite.
@@ -21,17 +21,17 @@ namespace ONI_Together.HeadlessTests;
 /// </summary>
 internal static partial class GenerationOperationalOwnerRuntimeTests
 {
-    private static void EveryU59TargetCanCarryAHarmonyPatch()
+    private static void EveryNativeTargetCanCarryAHarmonyPatch()
     {
         EnsureRealGameAssembliesLoaded();
         Type catalogType = ProductionType(
-            "ONI_Together.Multiplayer.GameBridge.U59.Harmony.U59HarmonyTargetCatalog");
+            "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeHarmonyTargetCatalog");
         object catalog = InvokeStatic(catalogType, "Create")
-            ?? throw new InvalidOperationException("U59 target catalog was not created");
+            ?? throw new InvalidOperationException("Native target catalog was not created");
         var targets = (IDictionary)Read(
             Read(catalog, "AbiManifest")
                 ?? throw new InvalidOperationException(
-                    "U59 ABI manifest was not resolved"),
+                    "Native ABI manifest was not resolved"),
             "Targets")!;
 
         var unpatchable = new List<string>();
@@ -46,14 +46,14 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         unpatchable.Sort(StringComparer.Ordinal);
 
         Console.WriteLine(
-            $"U59_PATCHABILITY inspected={targets.Count} "
+            $"Native_PATCHABILITY inspected={targets.Count} "
             + $"unpatchable={unpatchable.Count}");
         foreach (string violation in unpatchable)
-            Console.WriteLine("U59_UNPATCHABLE " + violation);
+            Console.WriteLine("Native_UNPATCHABLE " + violation);
 
         Require(
             unpatchable.Count == 0,
-            $"{unpatchable.Count} U59 target(s) cannot carry a Harmony patch: "
+            $"{unpatchable.Count} Native target(s) cannot carry a Harmony patch: "
             + string.Join("; ", unpatchable));
     }
 
@@ -62,6 +62,6 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
             + string.Join(
                 ", ", method.GetParameters().Select(p => p.ParameterType.Name))
             + $") -> {method.ReturnType.Name}"
-            + $" token=0x{method.MetadataToken:x8}"
-            + $" declaringAssembly={method.DeclaringType?.Assembly.GetName().Name}";
+            + $"token=0x{method.MetadataToken:x8}"
+            + $"declaringAssembly={method.DeclaringType?.Assembly.GetName().Name}";
 }

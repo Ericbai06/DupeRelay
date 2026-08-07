@@ -8,7 +8,7 @@ namespace ONI_Together.Menus
 {
     /// <summary>
     /// Main multiplayer screen with all lobby options.
-    /// Accessed from the main menu via a single "Multiplayer" button.
+    /// Accessed from the main menu via a single "Multiplayer"button.
     /// </summary>
     public class MultiplayerScreen : MonoBehaviour
     {

@@ -50,7 +50,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 request.CanonicalMessage.Digest);
 
         private static ConnectionGeneration? ObservedGenerationOf(
-            P13AuthenticatedTransportConnection connection)
+            AuthenticatedTransportConnection connection)
             => connection == null
                 ? (ConnectionGeneration?)null
                 : new ConnectionGeneration(connection.Identity.ConnectionGeneration);

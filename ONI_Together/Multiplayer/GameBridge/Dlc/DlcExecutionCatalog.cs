@@ -91,7 +91,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Dlc
             string schemaId = "dlc.command.canonical-json.v1/" + typeof(TPayload).Name
                 + "/dlc.target.v1/dlc.executor.v1";
             var descriptor = new SyncCommandDescriptor(
-                handlerId, schemaId, "u59.2025.759664/" + handlerId);
+                handlerId, schemaId, "native.2025.759664/" + handlerId);
             var binding = new SyncHandlerBinding<TPayload, ResolvedEntityTarget>(
                 authorityPolicy,
                 new SyncPayloadBinding<TPayload>(new SyncCodecBinding<TPayload>(

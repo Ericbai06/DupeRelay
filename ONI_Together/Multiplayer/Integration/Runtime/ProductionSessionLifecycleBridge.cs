@@ -14,9 +14,9 @@ using ONI_Together.Multiplayer.GameBridge.Simulation;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
 {
-    public interface IP13BootstrapActivationReservation : IDisposable
+    public interface IBootstrapActivationReservation : IDisposable
     {
-        P13AuthenticatedControlBootstrap Bootstrap { get; }
+        AuthenticatedControlBootstrap Bootstrap { get; }
         CanonicalEpochGeneration Generation { get; }
         MultiplayerRuntimeRole Role { get; }
         void CommitActive();
@@ -26,48 +26,53 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     {
         bool TryReadPersistedSeed(
             out HostAuthoritySeed seed,
-            out IP13ArtifactCurrentness currentness);
+            out IArtifactCurrentness currentness);
     }
 
     public interface IClientSessionPreloadSource
     {
         bool TryReadAuthenticatedPreload(
             out AuthenticatedClientSessionPreload preload,
-            out IP13ArtifactCurrentness currentness);
+            out IArtifactCurrentness currentness);
     }
 
-    public interface IP13AuthenticatedClientPreloadSource
+    public interface IAuthenticatedClientPreloadSource
         : IClientSessionPreloadSource
     {
         bool HasActiveSession { get; }
         MultiplayerRuntimeRole? ActiveRole { get; }
-        P13AuthenticatedControlBootstrap PrepareBootstrap();
-        IP13BootstrapActivationReservation PrepareActive(
-            P13AuthenticatedControlBootstrap bootstrap,
+        AuthenticatedControlBootstrap PrepareBootstrap();
+        IBootstrapActivationReservation PrepareActive(
+            AuthenticatedControlBootstrap bootstrap,
             CanonicalEpochGeneration generation,
             MultiplayerRuntimeRole role);
-        void ReleaseAttempt(P13AuthenticatedControlBootstrap bootstrap);
+        void ReleaseAttempt(AuthenticatedControlBootstrap bootstrap);
         void ReleaseActive(
-            P13AuthenticatedControlBootstrap bootstrap,
+            AuthenticatedControlBootstrap bootstrap,
             CanonicalEpochGeneration generation);
     }
 
-    public interface IP13FreshHostGenesisActivationSource
+    public interface IFreshHostGenesisActivationSource
         : IFreshHostGenesisOriginSource
     {
         FreshHostGenesisOrigin CreateWithNativeFacts(
             BootstrapWorldLifecycleEventSink.FreshHostWorldRandomClaim claim,
-            HostBootstrapWorldLoadCompletion hostCompletion,
-            out P13FreshHostGenesisClaimLease genesisClaim);
+            IHostWorldLoadCompletion hostCompletion,
+            out FreshHostGenesisClaimLease genesisClaim);
     }
 
-    public interface IP13ClientControlInputsSource
+    public interface IClientControlInputsSource
     {
-        P13CanonicalGenerationInputs Create(
+        CanonicalGenerationInputs Create(
             AuthenticatedClientSessionPreload preload);
     }
 
-    public enum P13RuntimeSessionActivationResult
+    public interface IClientHelloSource
+    {
+        ClientHello Create();
+    }
+
+    public enum RuntimeSessionActivationResult
     {
         Applied = 1,
         AlreadyActive = 2,
@@ -75,17 +80,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         Rejected = 4
     }
 
-    public sealed class P13FreshHostSessionActivation
+    public sealed class FreshHostSessionActivation
     {
+        public CanonicalEpochGeneration CanonicalGeneration { get; }
         public NativeWorldLoadCompletion NativeCompletion { get; }
-        public HostBootstrapWorldLoadCompletion HostCompletion { get; }
+        public IHostWorldLoadCompletion HostCompletion { get; }
         public TrustedProposalIdentity LocalAuthority { get; }
 
-        public P13FreshHostSessionActivation(
+        public FreshHostSessionActivation(
+            CanonicalEpochGeneration canonicalGeneration,
             NativeWorldLoadCompletion nativeCompletion,
-            HostBootstrapWorldLoadCompletion hostCompletion,
+            IHostWorldLoadCompletion hostCompletion,
             TrustedProposalIdentity localAuthority)
         {
+            if (canonicalGeneration.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(canonicalGeneration));
+            CanonicalGeneration = canonicalGeneration;
             NativeCompletion = nativeCompletion
                 ?? throw new ArgumentNullException(nameof(nativeCompletion));
             HostCompletion = hostCompletion
@@ -97,11 +107,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
     public sealed class FreshHostActivationPorts
     {
-        internal IP13FreshHostGenesisActivationSource Origins { get; }
+        internal IFreshHostGenesisActivationSource Origins { get; }
         public IFreshHostWorldRandomFactSource RandomFacts { get; }
 
         public FreshHostActivationPorts(
-            IP13FreshHostGenesisActivationSource origins,
+            IFreshHostGenesisActivationSource origins,
             IFreshHostWorldRandomFactSource randomFacts)
         {
             Origins = origins ?? throw new ArgumentNullException(nameof(origins));
@@ -110,18 +120,20 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
     }
 
-    public sealed class P13SessionActivationSources
+    public sealed class SessionActivationSources
     {
-        internal IP13FreshHostControlInputsFactory HostControls { get; }
-        internal IP13AuthenticatedClientPreloadSource ClientPreloads { get; }
-        internal IP13ClientControlInputsSource ClientControls { get; }
-        internal IP13ClientSnapshotActivationFactory ClientActivation { get; }
+        internal IFreshHostControlInputsFactory HostControls { get; }
+        internal IAuthenticatedClientPreloadSource ClientPreloads { get; }
+        internal IClientControlInputsSource ClientControls { get; }
+        internal IClientSnapshotActivationFactory ClientActivation { get; }
+        internal IClientHelloSource ClientHello { get; }
 
-        public P13SessionActivationSources(
-            IP13FreshHostControlInputsFactory hostControls,
-            IP13AuthenticatedClientPreloadSource clientPreloads,
-            IP13ClientControlInputsSource clientControls,
-            IP13ClientSnapshotActivationFactory clientActivation)
+        public SessionActivationSources(
+            IFreshHostControlInputsFactory hostControls,
+            IAuthenticatedClientPreloadSource clientPreloads,
+            IClientControlInputsSource clientControls,
+            IClientSnapshotActivationFactory clientActivation,
+            IClientHelloSource clientHello)
         {
             HostControls = hostControls
                 ?? throw new ArgumentNullException(nameof(hostControls));
@@ -131,6 +143,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? throw new ArgumentNullException(nameof(clientControls));
             ClientActivation = clientActivation
                 ?? throw new ArgumentNullException(nameof(clientActivation));
+            ClientHello = clientHello
+                ?? throw new ArgumentNullException(nameof(clientHello));
         }
     }
 
@@ -138,19 +152,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         : IPreGenerationNativeTickActivationPump
     {
         private readonly object _gate = new object();
-        private readonly IP13FreshHostGenesisActivationSource _hostOrigins;
+        private readonly IFreshHostGenesisActivationSource _hostOrigins;
         private readonly IFreshHostWorldRandomFactSource _freshHostFacts;
-        private readonly P13GenerationAssemblyCoordinator _coordinator;
-        private readonly IP13FreshHostControlInputsFactory _hostControls;
-        private readonly IP13AuthenticatedClientPreloadSource _clientPreloads;
-        private readonly IP13ClientControlInputsSource _clientControls;
-        private readonly IP13ClientSnapshotActivationFactory _clientActivation;
-        private P13FreshHostSessionActivation _pendingFreshHost;
+        private readonly GenerationAssemblyCoordinator _coordinator;
+        private readonly IFreshHostControlInputsFactory _hostControls;
+        private readonly IAuthenticatedClientPreloadSource _clientPreloads;
+        private readonly IClientControlInputsSource _clientControls;
+        private readonly IClientSnapshotActivationFactory _clientActivation;
+        private readonly IClientHelloSource _clientHello;
+        private FreshHostSessionActivation _pendingFreshHost;
+        private AuthenticatedControlBootstrap _pendingClientBootstrap;
+        private GenerationRuntime _activeRuntime;
+        private System.Action _hostActivationCommitted;
+        private System.Action<TrustedProposalIdentity> _clientAdmissionInstalled;
 
         public ProductionSessionLifecycleBridge(
             FreshHostActivationPorts freshHost,
-            P13GenerationAssemblyCoordinator coordinator,
-            P13SessionActivationSources sources)
+            GenerationAssemblyCoordinator coordinator,
+            SessionActivationSources sources)
         {
             if (freshHost == null) throw new ArgumentNullException(nameof(freshHost));
             if (sources == null) throw new ArgumentNullException(nameof(sources));
@@ -162,29 +181,49 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             _clientPreloads = sources.ClientPreloads;
             _clientControls = sources.ClientControls;
             _clientActivation = sources.ClientActivation;
+            _clientHello = sources.ClientHello;
         }
 
-        public P13RuntimeSessionActivationResult TryActivateFreshHost(
-            P13FreshHostSessionActivation activation)
+        public RuntimeSessionActivationResult TryActivateFreshHost(
+            FreshHostSessionActivation activation)
         {
             if (!IsHostActivation(activation))
-                return P13RuntimeSessionActivationResult.Rejected;
+                return RuntimeSessionActivationResult.Rejected;
+            PrepareFreshHostLayout(activation.CanonicalGeneration);
+            AuthenticatedControlBootstrap bootstrap =
+                _clientPreloads.PrepareBootstrap();
+            return TryActivateFreshHost(activation, bootstrap);
+        }
+
+        internal RuntimeSessionActivationResult TryActivateFreshHost(
+            FreshHostSessionActivation activation,
+            AuthenticatedControlBootstrap bootstrap)
+        {
+            if (!IsHostActivation(activation))
+            {
+                UnityEngine.Debug.LogError(
+                    "[U8-probe] Fresh-host activation rejected before claim: "
+                    + DescribeHostActivation(activation));
+                return RuntimeSessionActivationResult.Rejected;
+            }
+            if (bootstrap == null)
+                throw new ArgumentNullException(nameof(bootstrap));
             lock (_gate)
             {
                 if (_clientPreloads.HasActiveSession)
-                    return P13RuntimeSessionActivationResult.AlreadyActive;
-                P13AuthenticatedControlBootstrap bootstrap =
-                    _clientPreloads.PrepareBootstrap();
+                    return RuntimeSessionActivationResult.AlreadyActive;
                 if (!_freshHostFacts.TryClaimExact(
                         activation.NativeCompletion,
                         out BootstrapWorldLifecycleEventSink.FreshHostWorldRandomClaim claim))
                 {
+                    UnityEngine.Debug.LogError(
+                        "[U8-probe] Fresh-host activation rejected: exact random fact claim failed.");
                     _clientPreloads.ReleaseAttempt(bootstrap);
-                    return P13RuntimeSessionActivationResult.Rejected;
+                    return RuntimeSessionActivationResult.Rejected;
                 }
                 using (claim)
                 {
-                    P13FreshHostGenesisClaimLease genesisClaim = null;
+                    FreshHostGenesisClaimLease genesisClaim = null;
                     bool handedToCoordinator = false;
                     try
                     {
@@ -193,91 +232,152 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                                 claim,
                                 activation.HostCompletion,
                                 out genesisClaim);
-                        var request = new P13FreshHostAssemblyRequest(
+                        var request = new FreshHostAssemblyRequest(
                             origin,
                             genesisClaim,
                             activation.LocalAuthority,
                             _hostControls,
                             bootstrap);
                         handedToCoordinator = true;
-                        _coordinator.AssembleFreshHost(request);
+                        _activeRuntime = _coordinator.AssembleFreshHost(request);
                         claim.Commit();
-                        return P13RuntimeSessionActivationResult.Applied;
+                        UnityEngine.Debug.Log(
+                            "[U8-probe] Fresh-host activation assembled and claimed.");
+                        return RuntimeSessionActivationResult.Applied;
                     }
-                    catch (ArgumentException)
+                    catch (ArgumentException error)
                     {
+                        UnityEngine.Debug.LogError(
+                            "[U8-probe] Fresh-host activation rejected during assembly: "
+                            + error);
                         ReleaseUnhandedFreshAttempt(
                             bootstrap, genesisClaim, handedToCoordinator);
-                        return P13RuntimeSessionActivationResult.Rejected;
+                        return RuntimeSessionActivationResult.Rejected;
                     }
-                    catch (InvalidOperationException)
+                    catch (InvalidOperationException error)
                     {
+                        UnityEngine.Debug.LogError(
+                            "[U8-probe] Fresh-host activation rejected during assembly: "
+                            + error);
                         ReleaseUnhandedFreshAttempt(
                             bootstrap, genesisClaim, handedToCoordinator);
-                        return P13RuntimeSessionActivationResult.Rejected;
+                        return RuntimeSessionActivationResult.Rejected;
                     }
                 }
             }
         }
 
-        internal P13AuthenticatedControlBootstrap PrepareAuthenticatedBootstrap()
+        internal AuthenticatedControlBootstrap PrepareAuthenticatedBootstrap()
             => _clientPreloads.PrepareBootstrap();
 
-        public P13RuntimeSessionActivationResult TryActivateClient(
+        internal AuthenticatedControlBootstrap PrepareClientBootstrap()
+        {
+            lock (_gate)
+            {
+                if (_pendingClientBootstrap != null)
+                    throw new InvalidOperationException(
+                        "A client bootstrap attempt is already prepared.");
+                _pendingClientBootstrap = _clientPreloads.PrepareBootstrap();
+                return _pendingClientBootstrap;
+            }
+        }
+
+        internal ClientHello CreateClientHello()
+            => _clientHello.Create();
+
+        internal void BindClientAdmissionInstalled(
+            System.Action<TrustedProposalIdentity> callback)
+        {
+            if (callback == null) throw new ArgumentNullException(nameof(callback));
+            lock (_gate)
+            {
+                if (_clientAdmissionInstalled != null)
+                    throw new InvalidOperationException(
+                        "Client admission callback is already bound.");
+                _clientAdmissionInstalled = callback;
+            }
+        }
+
+        internal GenerationRuntime ActiveRuntime
+        {
+            get { lock (_gate) return _activeRuntime; }
+        }
+
+        internal void BindHostActivationCommitted(System.Action callback)
+        {
+            if (callback == null) throw new ArgumentNullException(nameof(callback));
+            lock (_gate)
+            {
+                if (_hostActivationCommitted != null)
+                    throw new InvalidOperationException(
+                        "Host activation completion is already bound.");
+                _hostActivationCommitted = callback;
+            }
+        }
+
+        public RuntimeSessionActivationResult TryActivateClient(
             TrustedProposalIdentity localAuthority)
         {
             if (!IsClientIdentity(localAuthority))
-                return P13RuntimeSessionActivationResult.Rejected;
+                return RuntimeSessionActivationResult.Rejected;
             lock (_gate)
             {
                 if (_clientPreloads.HasActiveSession)
-                    return P13RuntimeSessionActivationResult.AlreadyActive;
-                P13AuthenticatedControlBootstrap bootstrap =
-                    _clientPreloads.PrepareBootstrap();
+                    return RuntimeSessionActivationResult.AlreadyActive;
+                AuthenticatedControlBootstrap bootstrap = _pendingClientBootstrap
+                    ?? _clientPreloads.PrepareBootstrap();
                 if (!_clientPreloads.TryReadAuthenticatedPreload(
                         out AuthenticatedClientSessionPreload preload,
-                        out IP13ArtifactCurrentness currentness)
+                        out IArtifactCurrentness currentness)
                     || preload == null
                     || currentness?.IsCurrent != true)
-                    return P13RuntimeSessionActivationResult.AwaitingClientMaterial;
+                    return RuntimeSessionActivationResult.AwaitingClientMaterial;
                 bool handedToCoordinator = false;
                 try
                 {
-                    var material = new P13ClientSnapshotAssemblyMaterial(
+                    var material = new ClientSnapshotAssemblyMaterial(
                         preload);
-                    P13CanonicalGenerationInputs controlInputs =
+                    CanonicalGenerationInputs controlInputs =
                         _clientControls.Create(preload);
-                    var request = new P13ClientAssemblyRequest(
+                    var request = new ClientAssemblyRequest(
                         material, controlInputs, localAuthority, bootstrap);
                     handedToCoordinator = true;
-                    _coordinator.AssembleClient(request, _clientActivation);
-                    return P13RuntimeSessionActivationResult.Applied;
+                    _activeRuntime = _coordinator.AssembleClient(
+                        request, _clientActivation);
+                    _pendingClientBootstrap = null;
+                    return RuntimeSessionActivationResult.Applied;
                 }
                 catch (ArgumentException)
                 {
                     if (!handedToCoordinator)
                         _clientPreloads.ReleaseAttempt(bootstrap);
-                    return P13RuntimeSessionActivationResult.Rejected;
+                    return RuntimeSessionActivationResult.Rejected;
                 }
                 catch (InvalidOperationException)
                 {
                     if (!handedToCoordinator)
                         _clientPreloads.ReleaseAttempt(bootstrap);
-                    return P13RuntimeSessionActivationResult.Rejected;
+                    return RuntimeSessionActivationResult.Rejected;
                 }
             }
         }
 
-        public void TerminateP13Session()
+        internal void PrepareFreshHostLayout(
+            CanonicalEpochGeneration generation)
+            => _coordinator.PrepareFreshHostLayout(generation);
+
+        public void TerminateSession()
         {
             lock (_gate)
             {
-                _coordinator.TerminateP13Session();
+                _coordinator.TerminateSession();
+                _activeRuntime = null;
+                _pendingClientBootstrap = null;
             }
         }
 
         public void PrepareFreshHostActivation(
-            P13FreshHostSessionActivation activation)
+            FreshHostSessionActivation activation)
         {
             if (!IsHostActivation(activation))
                 throw new ArgumentException(
@@ -287,38 +387,81 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 if (_clientPreloads.HasActiveSession || _pendingFreshHost != null)
                     throw new InvalidOperationException(
-                        "A P13 session or pending fresh-host activation already exists.");
+                        "A  session or pending fresh-host activation already exists.");
                 _pendingFreshHost = activation;
             }
         }
 
         public void PumpAfterNativeTickCapture()
         {
-            P13FreshHostSessionActivation activation;
+            FreshHostSessionActivation activation;
+            AuthenticatedControlBootstrap clientBootstrap;
             lock (_gate)
             {
-                activation = _pendingFreshHost
-                    ?? throw new InvalidOperationException(
-                        "The native-tick pump has no exact pending activation.");
-                _pendingFreshHost = null;
+                activation = _pendingFreshHost;
+                if (activation != null)
+                {
+                    _pendingFreshHost = null;
+                    clientBootstrap = null;
+                }
+                else
+                {
+                    clientBootstrap = _pendingClientBootstrap;
+                }
             }
-            P13RuntimeSessionActivationResult result =
+            if (activation == null)
+            {
+                PumpClientHandshake(clientBootstrap);
+                return;
+            }
+            RuntimeSessionActivationResult result =
                 TryActivateFreshHost(activation);
-            if (result != P13RuntimeSessionActivationResult.Applied)
+            if (result != RuntimeSessionActivationResult.Applied)
                 throw new InvalidOperationException(
                     "The exact post-native-tick fresh-host activation failed closed.");
+            System.Action committed;
+            lock (_gate) committed = _hostActivationCommitted;
+            if (committed != null)
+                committed();
+        }
+
+        private void PumpClientHandshake(
+            AuthenticatedControlBootstrap bootstrap)
+        {
+            if (bootstrap == null)
+                return;
+            TransportPumpResult result = bootstrap.TryPump();
+            if (result == TransportPumpResult.Faulted)
+            {
+                throw new InvalidOperationException(
+                    "The client handshake transport pump failed closed.");
+            }
+            if (bootstrap.ClientHandshake.State
+                != ClientHandshakeState.AdmissionInstalled)
+            {
+                return;
+            }
+            if (!bootstrap.ClientHandshake.TryCaptureAcceptedAuthority(
+                    out TrustedProposalIdentity authority))
+            {
+                throw new InvalidOperationException(
+                    "Client admission installed without an accepted authority identity.");
+            }
+            System.Action<TrustedProposalIdentity> committed;
+            lock (_gate) committed = _clientAdmissionInstalled;
+            committed?.Invoke(authority);
         }
 
         private void ReleaseUnhandedFreshAttempt(
-            P13AuthenticatedControlBootstrap bootstrap,
-            P13FreshHostGenesisClaimLease genesisClaim,
+            AuthenticatedControlBootstrap bootstrap,
+            FreshHostGenesisClaimLease genesisClaim,
             bool handedToCoordinator)
         {
             if (handedToCoordinator)
                 return;
             try
             {
-                if (genesisClaim?.State == P13FreshHostGenesisClaimState.Pending)
+                if (genesisClaim?.State == FreshHostGenesisClaimState.Pending)
                     genesisClaim.ReleaseUnpublished();
             }
             finally
@@ -327,10 +470,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
-        private static bool IsHostActivation(P13FreshHostSessionActivation activation)
+        private static bool IsHostActivation(FreshHostSessionActivation activation)
             => activation != null
-                && IsIdentity(activation.LocalAuthority)
-                && activation.LocalAuthority.SourcePeer.Equals(LogicalPeerId.HostSystem)
+                && activation.CanonicalGeneration.Value > 0
+                && IsHostIdentity(activation.LocalAuthority)
                 && activation.NativeCompletion.OperationGeneration
                     == activation.HostCompletion.OperationGeneration;
 
@@ -346,5 +489,51 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     identity.Binding.AuthenticatedSenderId,
                     StringComparison.Ordinal)
                 && identity.Binding.ConnectionGeneration.Value > 0;
+
+        private static bool IsHostIdentity(TrustedProposalIdentity identity)
+            => identity?.SourcePeer != null
+                && identity.SourcePeer.Equals(LogicalPeerId.HostSystem)
+                && identity.Binding != null
+                && !string.IsNullOrWhiteSpace(
+                    identity.Binding.AuthenticatedSenderId)
+               && identity.Binding.ConnectionGeneration.Value > 0;
+
+        private static string DescribeHostActivation(
+            FreshHostSessionActivation activation)
+        {
+            if (activation == null)
+                return "activation=null";
+            return string.Concat(
+                "native=", DescribeCompletion(activation.NativeCompletion),
+                ";host=", DescribeHostCompletion(activation.HostCompletion),
+                ";authority=", DescribeHostIdentity(activation.LocalAuthority));
+        }
+
+        private static string DescribeCompletion(
+            NativeWorldLoadCompletion completion)
+            => completion == null
+                ? "null"
+                : string.Concat(
+                    completion.OperationGeneration.Value,
+                    "/", completion.Capability.Role,
+                    "/", completion.Request.Kind);
+
+        private static string DescribeHostCompletion(
+            IHostWorldLoadCompletion completion)
+            => completion == null
+                ? "null"
+                : string.Concat(
+                    completion.OperationGeneration.Value,
+                    "/", completion.Role);
+
+        private static string DescribeHostIdentity(
+            TrustedProposalIdentity identity)
+            => identity == null
+                ? "null"
+                : string.Concat(
+                    identity.SourcePeer?.Value ?? "<null>",
+                    "/sender=", identity.Binding?.AuthenticatedSenderId ?? "<null>",
+                    "/connection=", identity.Binding?.ConnectionGeneration.Value.ToString()
+                        ?? "<null>");
     }
 }

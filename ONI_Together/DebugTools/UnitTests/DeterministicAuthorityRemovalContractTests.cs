@@ -55,7 +55,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool methodTarget = methods.Any(method =>
 				method.GetCustomAttributes(typeof(HarmonyPatch), false).Length != 0);
 			bool dynamicTarget = methods.Any(method =>
-				method.Name is "TargetMethod" or "TargetMethods"
+				method.Name is "TargetMethod"or "TargetMethods"
 				|| method.GetCustomAttributes(false).Any(attribute =>
 					attribute is HarmonyTargetMethod || attribute is HarmonyTargetMethods));
 			bool reverseOnly = reverse != null

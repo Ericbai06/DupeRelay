@@ -3,14 +3,14 @@ using System.Collections.Generic;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
 using ONI_Together.Multiplayer.GameBridge.Tools;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 
 namespace ONI_Together.Multiplayer.Integration.Modules.Tools
 {
     internal static class ToolsHarmonyIngressCatalog
     {
         internal static ToolHarmonyIngressBindings Bind(
-            U59HarmonyTargetCatalog catalog)
+            NativeHarmonyTargetCatalog catalog)
         {
             if (catalog == null) throw new ArgumentNullException(nameof(catalog));
             var routes = new[]

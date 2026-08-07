@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 using Shared.Profiling;
 using UnityEngine;
 using ProductionLog = ONI_Together.Diagnostics.ProductionLog;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 
 namespace ONI_Together.Patches.World.SideScreen
 {
@@ -29,7 +29,7 @@ namespace ONI_Together.Patches.World.SideScreen
 		{
 			using var _ = Profiler.Scope();
 
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (!Targets.TryGetValue(__instance, out SideScreenTarget target))
 				return false;
@@ -119,7 +119,7 @@ namespace ONI_Together.Patches.World.SideScreen
 	{
 		public static bool Prefix(SingleCheckboxSideScreen __instance, bool value)
 		{
-			if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+			if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 				return true;
 			if (!SingleCheckboxSideScreen_SetTarget_Patch.TryGetTarget(
 				    __instance, out _))

@@ -30,7 +30,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
 
     public sealed class WorldLoadDispatchGate :
         IHostWorldLifecycleActivationPort,
-        IP13SessionDispatchTerminationPort
+        ISessionDispatchTerminationPort
     {
         private readonly object _gate = new object();
         private readonly HostAuthoritySessionSlot _host;
@@ -41,6 +41,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private WorldLoadDispatchPhase _phase = WorldLoadDispatchPhase.Quarantined;
         private CanonicalEpochGeneration? _generation;
         private bool _hostActivationReserved;
+        private bool _worldAvailable;
 
         public WorldLoadDispatchGate(
             MultiplayerCommandPlanes planes,
@@ -61,6 +62,20 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public WorldLoadDispatchPhase Phase
         {
             get { lock (_gate) return _phase; }
+        }
+
+        internal bool HasLoadedWorld
+        {
+            get { lock (_gate) return _worldAvailable; }
+        }
+
+        internal void MarkWorldAvailable()
+        {
+            lock (_gate)
+            {
+                if (_phase != WorldLoadDispatchPhase.Terminal)
+                    _worldAvailable = true;
+            }
         }
 
         internal WorldLoadDispatchStatus CaptureStatus()
@@ -191,6 +206,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 _phase = WorldLoadDispatchPhase.Quarantined;
                 _generation = null;
                 _hostActivationReserved = false;
+                _worldAvailable = false;
             }
         }
 

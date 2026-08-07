@@ -108,7 +108,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     out IClientLiveRebindFactory runtimeFactory))
                     return false;
                 if (projection == null
-                    || projection.Admission.Mode != P13AdmissionMode.Reconnect)
+                    || projection.Admission.Mode != AdmissionMode.Reconnect)
                     return false;
                 ClientSessionStart start = projection.CreateReconnectRebindStart(
                     snapshot,
@@ -249,7 +249,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     public sealed class ProductionClientReconnectActivationInputsFactory
         : IClientReconnectActivationInputsFactory
     {
-        private readonly P13SealedArtifactLifecycle _artifacts;
+        private readonly SealedArtifactLifecycle _artifacts;
         private readonly IProductionNativeRuntime _nativeRuntime;
         private readonly LifecycleRegistry _lifecycles;
         private readonly ICanonicalDeterministicStatePort _deterministicState;
@@ -257,16 +257,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly ProposalRegistry _proposals;
         private readonly IClientNativeWorldRebindProof _nativeWorldProof;
         private readonly IClientAppliedCheckpointStore _checkpointStore;
+        private readonly WorldLoadLifecycleStateMachine _worldLoadLifecycle;
 
         public ProductionClientReconnectActivationInputsFactory(
-            P13SealedArtifactLifecycle artifacts,
+            SealedArtifactLifecycle artifacts,
             IProductionNativeRuntime nativeRuntime,
             LifecycleRegistry lifecycles,
             ICanonicalDeterministicStatePort deterministicState,
             SyncRegistry executions,
             ProposalRegistry proposals,
             IClientNativeWorldRebindProof nativeWorldProof,
-            IClientAppliedCheckpointStore checkpointStore)
+            IClientAppliedCheckpointStore checkpointStore,
+            WorldLoadLifecycleStateMachine worldLoadLifecycle)
         {
             _artifacts = artifacts
                 ?? throw new ArgumentNullException(nameof(artifacts));
@@ -284,6 +286,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? throw new ArgumentNullException(nameof(nativeWorldProof));
             _checkpointStore = checkpointStore
                 ?? throw new ArgumentNullException(nameof(checkpointStore));
+            _worldLoadLifecycle = worldLoadLifecycle
+                ?? throw new ArgumentNullException(nameof(worldLoadLifecycle));
         }
 
         public IClientReconnectActivationInputs Create(
@@ -300,7 +304,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _proposals,
                 _nativeWorldProof,
                 _checkpointStore,
-                runtimeFactory);
+                runtimeFactory,
+                _worldLoadLifecycle);
         }
     }
 
@@ -308,15 +313,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         : IClientReconnectActivationInputs
     {
         private readonly AuthenticatedClientSessionProjectionSlot _projections;
-        private readonly P13SealedArtifactLifecycle _artifacts;
-        private readonly ProductionP13ClientSnapshotLoaderInputs _loaderInputs;
+        private readonly SealedArtifactLifecycle _artifacts;
+        private readonly ProductionClientSnapshotLoaderInputs _loaderInputs;
         private readonly IClientNativeWorldRebindProof _nativeWorldProof;
         private readonly IClientAppliedCheckpointStore _checkpointStore;
         private readonly IClientLiveRebindFactory _runtimeFactory;
+        private readonly WorldLoadLifecycleStateMachine _worldLoadLifecycle;
 
         public ProductionClientReconnectActivationInputs(
             AuthenticatedClientSessionProjectionSlot projections,
-            P13SealedArtifactLifecycle artifacts,
+            SealedArtifactLifecycle artifacts,
             IProductionNativeRuntime nativeRuntime,
             LifecycleRegistry lifecycles,
             ICanonicalDeterministicStatePort deterministicState,
@@ -324,24 +330,27 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ProposalRegistry proposals,
             IClientNativeWorldRebindProof nativeWorldProof,
             IClientAppliedCheckpointStore checkpointStore,
-            IClientLiveRebindFactory runtimeFactory)
+            IClientLiveRebindFactory runtimeFactory,
+            WorldLoadLifecycleStateMachine worldLoadLifecycle)
         {
             _projections = projections
                 ?? throw new ArgumentNullException(nameof(projections));
             _artifacts = artifacts
                 ?? throw new ArgumentNullException(nameof(artifacts));
-            _loaderInputs = new ProductionP13ClientSnapshotLoaderInputs(
-                new ProductionP13ClientSnapshotStatePorts(
+            _loaderInputs = new ProductionClientSnapshotLoaderInputs(
+                new ProductionClientSnapshotStatePorts(
                     nativeRuntime,
                     deterministicState,
                     lifecycles),
-                new ProductionP13FrozenRegistries(executions, proposals));
+                new ProductionFrozenRegistries(executions, proposals));
             _nativeWorldProof = nativeWorldProof
                 ?? throw new ArgumentNullException(nameof(nativeWorldProof));
             _checkpointStore = checkpointStore
                 ?? throw new ArgumentNullException(nameof(checkpointStore));
             _runtimeFactory = runtimeFactory
                 ?? throw new ArgumentNullException(nameof(runtimeFactory));
+            _worldLoadLifecycle = worldLoadLifecycle
+                ?? throw new ArgumentNullException(nameof(worldLoadLifecycle));
         }
 
         public bool TryRead(
@@ -361,18 +370,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             checkpointStore = null;
             runtimeFactory = null;
             if (!_projections.TryCapture(out projection)
-                || projection.Admission.Mode != P13AdmissionMode.Reconnect
+                || projection.Admission.Mode != AdmissionMode.Reconnect
                 || !_artifacts.TryReadPublished(
-                    out P13SealedCanonicalArtifact artifact)
+                    out SealedCanonicalArtifact artifact)
                 || !artifact.IsCurrent())
             {
                 projection = null;
                 return false;
             }
             snapshot = artifact.Snapshot;
-            loader = ProductionP13ClientSnapshotLoaderFactory.Create(_loaderInputs);
+            loader = ProductionClientSnapshotLoaderFactory.Create(_loaderInputs);
             worldLoadFence = new ClientWorldLoadFence(
-                new WorldLoadLifecycleStateMachine());
+                _worldLoadLifecycle);
             nativeWorldProof = _nativeWorldProof;
             checkpointStore = _checkpointStore;
             runtimeFactory = _runtimeFactory;

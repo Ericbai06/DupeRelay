@@ -193,12 +193,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     _lastOperationGeneration = operation;
                     _freshHostFact = null;
                 }
-                if (completion.Request.Kind != NativeWorldLoadKind.GeneratedWorld
-                    || completion.Capability.Role
-                        != WorldLoadLifecycleRole.HostBootstrap)
+                if (!HostGenesisOriginRoles.IsHostGenesisOrigin(
+                        completion.Capability.Role))
                 {
                     return null;
                 }
+                HostGenesisOriginRoles.RequireConsistentNativeShape(
+                    completion.Capability.Role,
+                    completion.Request.Kind,
+                    completion.Capability.SnapshotGeneration.HasValue);
                 return _freshHostRandom ?? throw new InvalidOperationException(
                     "Fresh-host random source is not bound to the native lifecycle.");
             }

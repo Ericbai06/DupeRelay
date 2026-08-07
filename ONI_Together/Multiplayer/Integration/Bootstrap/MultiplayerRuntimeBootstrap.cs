@@ -3,6 +3,8 @@ using ONI_Together.Multiplayer.Integration.Transport;
 using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.Host;
 using ONI_Together.Multiplayer.Client;
+using ONI_Together.Multiplayer.Integration.Runtime;
+using ONI_Together.Multiplayer.GameBridge.Loading;
 
 namespace ONI_Together.Multiplayer.Integration.Bootstrap
 {
@@ -36,7 +38,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     ?? throw new InvalidOperationException(
                         "Typed multiplayer bootstrap configuration was not supplied.");
                 _root = configuration.Install();
-                InstallOptionalRuntimeDiagnostics(_root.IntentPort);
+                InstallOptionalRuntimeDiagnostics(
+                    _root.IntentPort,
+                    _root.SessionActivation);
             }
         }
 
@@ -47,6 +51,52 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             {
                 status = _root?.Read();
                 return status != null;
+            }
+        }
+
+        public static bool TryReadSessionActivation(
+            out ISessionActivationPort activation)
+        {
+            lock (Gate)
+            {
+                activation = _root?.SessionActivation;
+                return activation != null;
+            }
+        }
+
+        public static bool TryReadSaveArtifactCatalog(
+            out ISaveArtifactCatalogPort catalog)
+        {
+            lock (Gate)
+            {
+                catalog = _root?.SaveArtifactCatalog;
+                return catalog != null;
+            }
+        }
+
+        internal static bool TryReadHostSaveLoadPort(
+            out IHostSaveLoadPort hostSaveLoad)
+        {
+            lock (Gate)
+            {
+                hostSaveLoad = _root?.SessionActivation as IHostSaveLoadPort;
+                return hostSaveLoad != null;
+            }
+        }
+
+        internal static bool TryLoadHostSave(
+            string artifactId,
+            HostActivationRequest request,
+            out SessionActivationOutcome outcome)
+        {
+            if (request == null)
+                throw new ArgumentNullException(nameof(request));
+            lock (Gate)
+            {
+                IHostSaveLoadPort hostSaveLoad =
+                    _root?.SessionActivation as IHostSaveLoadPort;
+                outcome = hostSaveLoad?.TryLoadHostSave(artifactId, request);
+                return outcome != null;
             }
         }
 
@@ -143,7 +193,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         }
 
         static partial void InstallOptionalRuntimeDiagnostics(
-            IIntentPort intentPort);
+            IIntentPort intentPort,
+            ISessionActivationPort sessionActivation);
 
         static partial void ResetOptionalRuntimeDiagnostics();
     }

@@ -34,14 +34,14 @@ namespace ONI_Together.Multiplayer.Client
                     intent.CausalKey,
                     IntentSubmissionDisposition.Queued,
                     IntentSubmissionFailureCode.None,
-                    "Canonical P13 client intent was queued for transport.");
+                    "Canonical  client intent was queued for transport.");
             }
             return new IntentSubmissionOutcome(
                 intent.ProposalId,
                 intent.CausalKey,
                 IntentSubmissionDisposition.Unavailable,
                 IntentSubmissionFailureCode.TransportUnavailable,
-                "Canonical P13 client proposal transport is unavailable.");
+                "Canonical  client proposal transport is unavailable.");
         }
     }
 }

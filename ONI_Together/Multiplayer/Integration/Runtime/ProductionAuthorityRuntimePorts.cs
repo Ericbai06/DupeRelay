@@ -23,9 +23,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         IHostAuthorityTerminalPort
     {
         private readonly object _gate = new object();
-        private readonly IP13AuthenticatedTransportDirectory _connections;
-        private readonly IP13AuthenticatedHostPeerPublisher _publisher;
-        private readonly IP13AuthorityAdmissionMaterialIssuer _issuer;
+        private readonly IAuthenticatedTransportDirectory _connections;
+        private readonly IAuthenticatedHostPeerPublisher _publisher;
+        private readonly IAuthorityAdmissionMaterialIssuer _issuer;
         private readonly HashSet<string> _reserved =
             new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, DispatchReservation> _committed =
@@ -33,9 +33,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private bool _terminal;
 
         public ProductionAuthorityRuntimePorts(
-            IP13AuthenticatedTransportDirectory connections,
-            IP13AuthenticatedHostPeerPublisher publisher,
-            IP13AuthorityAdmissionMaterialIssuer issuer)
+            IAuthenticatedTransportDirectory connections,
+            IAuthenticatedHostPeerPublisher publisher,
+            IAuthorityAdmissionMaterialIssuer issuer)
         {
             _connections = connections
                 ?? throw new ArgumentNullException(nameof(connections));
@@ -70,7 +70,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         "Terminal authority cannot issue a Ready commit token.");
                 return _issuer.Issue(proof, revision)
                     ?? throw new InvalidOperationException(
-                        "P13 authority issuer returned no Ready commit token.");
+                        "authority issuer returned no Ready commit token.");
             }
         }
 
@@ -100,7 +100,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 if (_terminal
-                    || !TryResolveCurrent(request, out P13AuthenticatedTransportConnection current))
+                    || !TryResolveCurrent(request, out AuthenticatedTransportConnection current))
                     return false;
                 string key = DispatchKey(request);
                 if (!_reserved.Add(key) || _committed.ContainsKey(key))
@@ -217,7 +217,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         private bool TryResolveCurrent(
             AuthenticatedAuthorityTransportRequest request,
-            out P13AuthenticatedTransportConnection connection)
+            out AuthenticatedTransportConnection connection)
             => _connections.TryResolveHostPeer(
                 request.Peer,
                 request.Binding,

@@ -53,7 +53,7 @@ namespace ONI_Together.Networking.Packets.Core
             using var _ = Profiler.Scope();
             Validate();
             throw new InvalidDataException(
-                "Dedicated relay wrappers are not admitted P13 ingress.");
+                "Dedicated relay wrappers are not admitted  ingress.");
         }
 
         private void Validate()

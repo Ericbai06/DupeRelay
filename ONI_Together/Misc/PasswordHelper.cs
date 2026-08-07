@@ -1,7 +1,6 @@
 using System;
 using System.Security.Cryptography;
 using System.Text;
-using Shared.Profiling;
 
 namespace ONI_Together.Misc
 {
@@ -19,8 +18,6 @@ namespace ONI_Together.Misc
         /// </summary>
         public static string HashPassword(string password)
         {
-            using var _ = Profiler.Scope();
-
             if (string.IsNullOrEmpty(password))
                 return string.Empty;
 
@@ -37,8 +34,6 @@ namespace ONI_Together.Misc
         /// </summary>
         public static bool VerifyPassword(string password, string storedHash)
         {
-            using var _ = Profiler.Scope();
-
             if (string.IsNullOrEmpty(password) && string.IsNullOrEmpty(storedHash))
                 return true;
 
@@ -102,8 +97,6 @@ namespace ONI_Together.Misc
         /// </summary>
         public static bool IsValidPassword(string password)
         {
-            using var _ = Profiler.Scope();
-
             // Allow empty passwords (no password protection)
             if (string.IsNullOrEmpty(password))
                 return true;
@@ -117,8 +110,6 @@ namespace ONI_Together.Misc
         /// </summary>
         public static bool HasPassword(string hash)
         {
-            using var _ = Profiler.Scope();
-
             return !string.IsNullOrEmpty(hash);
         }
     }

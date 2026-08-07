@@ -591,8 +591,8 @@ test "$(wc -c < "$STAGING_PREVIEW")" -lt 1048576 ||
 
 # The verifier above validates its canonical JSON and tool identity; these
 # snapshot checks bind it again to the exact source tree and staged DLL bytes.
-test "$(manifest_value '.schemaVersion')" = 3 ||
-	fail "Candidate build manifest is not schema v3"
+test "$(manifest_value '.schemaVersion')" = 4 ||
+	fail "Candidate build manifest is not schema v4"
 test "$(manifest_value \
 	'.sourceEvidence | keys | sort | join(",")')" = \
 	"archive,manifest,manifestDigest" ||
@@ -628,17 +628,21 @@ test "$(manifest_value '.releaseAudit.tool.entrypoint')" = \
 			"forbiddenStringArtifacts",
 			"kind",
 			"legacyPacketTypes",
-			"missingP13ManifestTypes",
+			"missingManifestTypes",
 			"nonEmbeddedResources",
-			"p13ManifestTypes",
+			"matchedManifestTypes",
 			"protocolVersion",
-			"requiredP13ManifestTypes",
+			"requiredManifestTypes",
 			"requiredProtocolVersion",
 		"resources",
 		"schemaVersion",
-		"success"
+		"success",
+		"dependencyAssemblies",
+		"dependencySetDigest",
+		"mergedDependencyAssemblies",
+		"mergedDependencyClosureDigest"
 	])
-	and .schemaVersion == 3
+	and .schemaVersion == 4
 	and .kind == "oni-together-release-assembly-audit-result"
 	and .success == true
 	and .protocolVersion == 13
@@ -646,8 +650,8 @@ test "$(manifest_value '.releaseAudit.tool.entrypoint')" = \
 	and (.forbiddenMarkerSetSha256 | test("^sha256:[0-9a-f]{64}$"))
 	and (.assemblyVersion | type) == "string"
 	and (.assemblyVersion | length) > 0
-	and .requiredP13ManifestTypes == .p13ManifestTypes
-	and .missingP13ManifestTypes == []
+	and .requiredManifestTypes == .matchedManifestTypes
+	and .missingManifestTypes == []
 	and .legacyPacketTypes == []
 	and (.resources | type) == "array"
 	and .nonEmbeddedResources == []

@@ -171,7 +171,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         {
             int count = reader.ReadInt32();
             if (count < 0 || count > MaximumEntries)
-                throw new InvalidDataException(field + " count is invalid.");
+                throw new InvalidDataException(field + "count is invalid.");
             return count;
         }
 
@@ -200,7 +200,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         {
             if (reader.BaseStream.Position != reader.BaseStream.Length)
                 throw new InvalidDataException(
-                    section + " snapshot has trailing bytes.");
+                    section + "snapshot has trailing bytes.");
         }
     }
 }

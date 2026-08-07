@@ -11,9 +11,9 @@ namespace ONI_Together.DebugTools.UnitTests
 	public static class MinionLifecycleRepairContractTests
 	{
 		[UnitTest(
-			name: "Minion lifecycle metadata matches installed U59 graph",
+			name: "Minion lifecycle metadata matches installed Native graph",
 			category: "Determinism")]
-		public static UnitTestResult InstalledLifecycleMetadataMatchesU59()
+		public static UnitTestResult InstalledLifecycleMetadataMatchesNative()
 		{
 			bool available =
 				AccessTools.Field(typeof(ChoreConsumer), "choreProvider")
@@ -42,7 +42,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				&& AccessTools.Field(typeof(Brain), "suspend") != null;
 			return available
 				? UnitTestResult.Pass(
-					"Installed U59 exposes every native field required by the fail-closed lifecycle contract")
+					"Installed Native exposes every native field required by the fail-closed lifecycle contract")
 				: UnitTestResult.Fail(
 					"Installed lifecycle metadata drifted; Minion readiness must fail closed until the new native graph is audited");
 		}

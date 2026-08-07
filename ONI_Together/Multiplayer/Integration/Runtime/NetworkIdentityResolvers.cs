@@ -18,12 +18,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     public sealed class NetworkProposalIdentityResolver
         : ITrustedProposalIdentityResolver, ILocalProposalIdentitySource
     {
-        private readonly IP13AuthenticatedTransportDirectory _connections;
-        private readonly P13LocalAuthorityIdentitySlot _localAuthority;
+        private readonly IAuthenticatedTransportDirectory _connections;
+        private readonly LocalAuthorityIdentitySlot _localAuthority;
 
         public NetworkProposalIdentityResolver(
-            IP13AuthenticatedTransportDirectory connections,
-            P13LocalAuthorityIdentitySlot localAuthority)
+            IAuthenticatedTransportDirectory connections,
+            LocalAuthorityIdentitySlot localAuthority)
         {
             _connections = connections
                 ?? throw new ArgumentNullException(nameof(connections));
@@ -41,7 +41,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 return false;
             if (!_connections.TryResolveHostPeer(
                     source,
-                    out P13AuthenticatedTransportConnection peer))
+                    out AuthenticatedTransportConnection peer))
                 return false;
             identity = Create(peer.Binding);
             return true;
@@ -60,11 +60,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         : ITrustedAuthorityBindingResolver, IClientLeaseBindingSink
     {
         private readonly object _gate = new object();
-        private readonly IP13AuthenticatedTransportDirectory _connections;
+        private readonly IAuthenticatedTransportDirectory _connections;
         private ClientSessionStart _start;
 
         public NetworkAuthorityBindingResolver(
-            IP13AuthenticatedTransportDirectory connections)
+            IAuthenticatedTransportDirectory connections)
         {
             _connections = connections
                 ?? throw new ArgumentNullException(nameof(connections));
@@ -96,7 +96,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_start == null || source == null || envelope == null
                     || !source.SenderIsHost
                     || !_connections.TryResolveClientHost(
-                        out P13AuthenticatedTransportConnection host))
+                        out AuthenticatedTransportConnection host))
                     return false;
                 var lease = _start.Epoch.Lease;
                 if (!Matches(source, host.Identity)
@@ -120,7 +120,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 binding = null;
                 if (_start == null || source == null || !source.SenderIsHost
                     || !_connections.TryResolveClientHost(
-                        out P13AuthenticatedTransportConnection host))
+                        out AuthenticatedTransportConnection host))
                     return false;
                 var lease = _start.Epoch.Lease;
                 if (!Matches(source, host.Identity)
@@ -148,7 +148,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
     }
 
-    public sealed class P13LocalAuthorityIdentitySlot
+    public sealed class LocalAuthorityIdentitySlot
         : ILocalProposalIdentitySource
     {
         private readonly object _gate = new object();
@@ -161,7 +161,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 if (_identity != null)
                     throw new InvalidOperationException(
-                        "A local P13 authority identity is already bound.");
+                        "A local  authority identity is already bound.");
                 _identity = identity;
             }
         }
@@ -176,7 +176,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 return _identity ?? throw new InvalidOperationException(
-                    "No local P13 authority identity is bound.");
+                    "No local  authority identity is bound.");
             }
         }
     }

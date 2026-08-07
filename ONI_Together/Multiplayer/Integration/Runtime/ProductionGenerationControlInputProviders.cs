@@ -7,19 +7,19 @@ using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
 {
-    public sealed class P13FreshHostControlInputsFactory
-        : IP13FreshHostControlInputsFactory
+    public sealed class FreshHostControlInputsFactory
+        : IFreshHostControlInputsFactory
     {
-        private readonly P13GenerationDependencies _dependencies;
+        private readonly GenerationDependencies _dependencies;
 
-        public P13FreshHostControlInputsFactory(
-            P13GenerationDependencies dependencies)
+        public FreshHostControlInputsFactory(
+            GenerationDependencies dependencies)
         {
             _dependencies = dependencies
                 ?? throw new ArgumentNullException(nameof(dependencies));
         }
 
-        public P13CanonicalGenerationInputs Create(FreshHostGenesisResult result)
+        public CanonicalGenerationInputs Create(FreshHostGenesisResult result)
         {
             if (result?.Seed?.Position == null
                 || result.PublishedArtifact?.Manifest?.PrefixAnchor == null
@@ -49,22 +49,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     "Fresh control inputs have mismatched canonical generation identity.",
                     nameof(result));
             }
-            return new P13CanonicalGenerationInputs(generation, _dependencies);
+            return new CanonicalGenerationInputs(generation, _dependencies);
         }
     }
 
-    public sealed class P13ClientControlInputsSource
-        : IP13ClientControlInputsSource
+    public sealed class ClientControlInputsSource
+        : IClientControlInputsSource
     {
-        private readonly P13GenerationDependencies _dependencies;
+        private readonly GenerationDependencies _dependencies;
 
-        public P13ClientControlInputsSource(P13GenerationDependencies dependencies)
+        public ClientControlInputsSource(GenerationDependencies dependencies)
         {
             _dependencies = dependencies
                 ?? throw new ArgumentNullException(nameof(dependencies));
         }
 
-        public P13CanonicalGenerationInputs Create(
+        public CanonicalGenerationInputs Create(
             AuthenticatedClientSessionPreload preload)
         {
             if (preload?.Snapshot?.Manifest?.PrefixAnchor == null
@@ -88,7 +88,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     "Client control inputs have mismatched canonical generation identity.",
                     nameof(preload));
             }
-            return new P13CanonicalGenerationInputs(generation, _dependencies);
+            return new CanonicalGenerationInputs(generation, _dependencies);
         }
     }
 }

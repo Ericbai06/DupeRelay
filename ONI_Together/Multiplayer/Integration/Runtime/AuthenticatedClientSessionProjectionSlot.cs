@@ -8,8 +8,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     public interface IAuthenticatedClientSessionProjectionMaterializer
     {
         bool TryMaterialize(
-            P13ClientAdmission admission,
-            P13TrustedTransportBinding trustedHost,
+            ClientAdmission admission,
+            TrustedTransportBinding trustedHost,
             out AuthenticatedClientSessionProjection projection);
     }
 
@@ -22,8 +22,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private bool _terminal;
 
         public bool TryBind(
-            P13ClientAdmission admission,
-            P13TrustedTransportBinding trustedHost,
+            ClientAdmission admission,
+            TrustedTransportBinding trustedHost,
             AuthenticatedClientSessionProjection projection)
         {
             if (admission == null || trustedHost == null || projection == null)
@@ -37,9 +37,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     || !ReferenceEquals(projection.Admission, admission)
                     || !projection.Lease.Connection.Equals(trustedHost.Connection)
                     || !admission.LeaseBinding.Equals(
-                        P13LeaseBinding.FromTrustedConnection(trustedHost.Connection))
-                    || admission.LeaseBinding.ConnectionGeneration.Value
-                        != trustedHost.Source.ConnectionGeneration)
+                        trustedHost.LeaseBinding))
                 {
                     return false;
                 }
@@ -53,7 +51,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 return _projection ?? throw new InvalidOperationException(
-                    "No authenticated P13 client projection is currently bound.");
+                    "No authenticated  client projection is currently bound.");
             }
         }
 

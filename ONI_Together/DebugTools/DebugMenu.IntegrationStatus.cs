@@ -12,7 +12,7 @@ namespace ONI_Together.DebugTools
 					out RuntimeSessionStatus status))
 			{
 				return DebugCommandOutcome.Fail(
-					"status", "p13-runtime-status-unavailable");
+					"status", "runtime-status-unavailable");
 			}
 
 			string reason = "role=" + DescribeRole(status.Role)

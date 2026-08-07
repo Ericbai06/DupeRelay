@@ -33,7 +33,7 @@ namespace ONI_Together.Multiplayer.Client.Session
 
     public sealed class AuthenticatedClientSessionProjection
     {
-        public P13ClientAdmission Admission { get; }
+        public ClientAdmission Admission { get; }
         public ClientEpochLease Lease { get; }
         public ClientAppliedCheckpoint InitialCheckpoint { get; }
         public JournalPrefixCommitment TailReplayTarget { get; }
@@ -41,7 +41,7 @@ namespace ONI_Together.Multiplayer.Client.Session
         public ReadyCommitToken ExpectedReadyToken { get; }
 
         public AuthenticatedClientSessionProjection(
-            P13ClientAdmission admission,
+            ClientAdmission admission,
             ClientEpochLease lease,
             ClientAppliedCheckpoint initialCheckpoint,
             JournalPrefixCommitment tailReplayTarget,
@@ -50,7 +50,7 @@ namespace ONI_Together.Multiplayer.Client.Session
         {
             Admission = admission ?? throw new ArgumentNullException(nameof(admission));
             Lease = lease ?? throw new ArgumentNullException(nameof(lease));
-            if (initialCheckpoint == null && admission?.Mode != P13AdmissionMode.Reconnect)
+            if (initialCheckpoint == null && admission?.Mode != AdmissionMode.Reconnect)
                 throw new ArgumentNullException(nameof(initialCheckpoint));
             InitialCheckpoint = initialCheckpoint;
             TailReplayTarget = tailReplayTarget
@@ -63,7 +63,7 @@ namespace ONI_Together.Multiplayer.Client.Session
         }
 
         public AuthenticatedClientSessionProjection(
-            P13ClientAdmission admission,
+            ClientAdmission admission,
             ClientEpochLease lease,
             ClientSessionCapacities capacities,
             ReadyCommitToken expectedReadyToken)
@@ -77,7 +77,7 @@ namespace ONI_Together.Multiplayer.Client.Session
         {
             if (admission == null)
                 throw new ArgumentNullException(nameof(admission));
-            if (admission.Mode != P13AdmissionMode.Reconnect)
+            if (admission.Mode != AdmissionMode.Reconnect)
                 throw new ArgumentException(
                     "Checkpoint-free projection construction is only valid for reconnect.",
                     nameof(admission));
@@ -91,11 +91,11 @@ namespace ONI_Together.Multiplayer.Client.Session
                 throw new ArgumentNullException(nameof(snapshot));
             if (snapshotGeneration.Value <= 0)
                 throw new ArgumentOutOfRangeException(nameof(snapshotGeneration));
-            if (Admission.Mode != P13AdmissionMode.Fresh)
+            if (Admission.Mode != AdmissionMode.Fresh)
                 throw new InvalidOperationException(
                     "Reconnect admission cannot create a cold snapshot preload.");
             ValidateSnapshot(snapshot);
-            P13SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
+            SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
             if (snapshotGeneration.Value != transfer.SnapshotGeneration.Value)
                 throw new InvalidOperationException(
                     "Authenticated snapshot generation does not match admission.");
@@ -112,13 +112,13 @@ namespace ONI_Together.Multiplayer.Client.Session
             if (loader == null) throw new ArgumentNullException(nameof(loader));
             if (worldLoadFence == null)
                 throw new ArgumentNullException(nameof(worldLoadFence));
-            if (Admission.Mode != P13AdmissionMode.Fresh)
+            if (Admission.Mode != AdmissionMode.Fresh)
                 throw new InvalidOperationException(
                     "Reconnect admission requires an explicit restore plan.");
             ValidateSnapshot(snapshot);
             ClientRestorePlan plan = new ClientRestorePlanFactory()
                 .CreateFresh(Admission, snapshot);
-            P13SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
+            SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
             return new ClientSessionStart(
                 new ClientEpochStart(
                     Lease,
@@ -147,7 +147,7 @@ namespace ONI_Together.Multiplayer.Client.Session
                 throw new ArgumentNullException(nameof(worldLoadFence));
             if (checkpointStore == null)
                 throw new ArgumentNullException(nameof(checkpointStore));
-            if (Admission.Mode != P13AdmissionMode.Reconnect)
+            if (Admission.Mode != AdmissionMode.Reconnect)
                 throw new InvalidOperationException(
                     "Fresh admission cannot use a reconnect restore plan.");
             ValidateSnapshotIdentity(snapshot);
@@ -188,7 +188,7 @@ namespace ONI_Together.Multiplayer.Client.Session
         private void ValidateSnapshotIdentity(CanonicalSnapshot snapshot)
         {
             CanonicalSnapshotManifest manifest = snapshot.Manifest;
-            P13SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
+            SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
             if (manifest.SnapshotId != transfer.SnapshotId
                 || manifest.GameBuildId != transfer.GameBuildId
                 || manifest.PrefixAnchor.CanonicalGeneration
@@ -211,7 +211,7 @@ namespace ONI_Together.Multiplayer.Client.Session
         {
             CanonicalSnapshotManifest manifest = snapshot.Manifest;
             CommandPrefixAnchor anchor = manifest.PrefixAnchor;
-            P13SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
+            SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
             if (manifest.SnapshotId != transfer.SnapshotId
                 || anchor.CanonicalGeneration != transfer.CanonicalGeneration
                 || !Lease.ProposalRegistryFingerprint.Equals(
@@ -247,7 +247,7 @@ namespace ONI_Together.Multiplayer.Client.Session
 
         private void ValidateAdmission()
         {
-            P13SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
+            SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
             if (!Lease.LeaseBinding.Equals(Admission.LeaseBinding)
                 || Lease.LeaseRevision != Admission.LeaseRevision
                 || !string.Equals(
@@ -273,10 +273,10 @@ namespace ONI_Together.Multiplayer.Client.Session
                 || !ExpectedReadyToken.Equals(Admission.ReadyToken))
             {
                 throw new ArgumentException(
-                    "Authenticated client projection does not retain the exact P13 admission.",
+                    "Authenticated client projection does not retain the exact  admission.",
                     nameof(Admission));
             }
-            if (Admission.Mode == P13AdmissionMode.Fresh
+            if (Admission.Mode == AdmissionMode.Fresh
                 && (InitialCheckpoint == null
                     || !ReceiptsEqual(
                     InitialCheckpoint.AppliedReceipt,

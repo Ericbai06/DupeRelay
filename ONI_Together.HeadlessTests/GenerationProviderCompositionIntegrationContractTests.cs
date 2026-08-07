@@ -25,14 +25,14 @@ internal static class GenerationProviderCompositionIntegrationContractTests
             "generation tick and state-hash owners",
             "fresh_origin_generation_owners_unavailable"),
         ("ProductionGenerationAssemblyProviderIds.FreshHostControlInputs",
-            "P13GenerationDependencies",
-            "p13_generation_dependencies_unavailable"),
+            "GenerationDependencies",
+            "generation_dependencies_unavailable"),
         ("ProductionGenerationAssemblyProviderIds.ClientSessionStart",
             "generation projection and root load owners",
             "client_start_generation_owners_unavailable"),
         ("ProductionGenerationAssemblyProviderIds.ClientControlInputs",
-            "P13GenerationDependencies",
-            "p13_generation_dependencies_unavailable")
+            "GenerationDependencies",
+            "generation_dependencies_unavailable")
     ];
 
     private static readonly (string Id, string Owner, string Detail)[] OptionalBlockers =
@@ -47,7 +47,7 @@ internal static class GenerationProviderCompositionIntegrationContractTests
         "SimulationFactory", "SessionControlFactory", "CommandPlaneFactory",
         "Publication", "GenesisExecutor", "NativeLayout", "FreshHostOrigins",
         "FreshHostRandomFacts", "FreshHostControlInputs", "ClientSessionPreload",
-        "ClientControlInputs", "ClientActivation"
+        "ClientControlInputs", "ClientActivation", "ClientHello"
     ];
 
     internal static int RunCli()
@@ -84,7 +84,7 @@ internal static class GenerationProviderCompositionIntegrationContractTests
         string lifecycle = Source(
             "Multiplayer/Integration/Runtime/ProductionSessionLifecycleBridge.cs");
         string coordinator = Source(
-            "Multiplayer/Integration/Runtime/P13GenerationAssemblyCoordinator.cs");
+            "Multiplayer/Integration/Runtime/GenerationAssemblyCoordinator.cs");
         string binding = Source(
             "Multiplayer/Integration/Runtime/ProductionGenerationAssemblyProviders.cs");
         string composition = Source(
@@ -143,7 +143,7 @@ internal static class GenerationProviderCompositionIntegrationContractTests
             Require(requirement.Owner == expected.Owner
                     && requirement.Detail == expected.Detail,
                 "requirement " + requirement.Id
-                    + " must name its exact owner and detail");
+                    + "must name its exact owner and detail");
             Require(requirement.NativeLayoutMaySatisfy
                     == (requirement.Id
                         == "ProductionGenerationAssemblyProviderIds.NativeLayout"),
@@ -156,7 +156,7 @@ internal static class GenerationProviderCompositionIntegrationContractTests
         RequireOrdered(compose,
             "foreach (ProductionGenerationProviderRequirement requirement",
             "in ProductionGenerationProviderRequirements.All)",
-            "if (!requirement.IsSatisfied(evidence))",
+            "if (!requirement.IsSatisfiedByEvidence(evidence))",
             "Blocked(",
             "requirement.ProviderId",
             "requirement.RequiredOwnerType",
@@ -217,15 +217,15 @@ internal static class GenerationProviderCompositionIntegrationContractTests
             "if (!_installed)", "_nativeRuntime.Teardown();", "_installed = false;");
 
         string terminate = Method(Type(lifecycle, "ProductionSessionLifecycleBridge"),
-            "TerminateP13Session");
+            "TerminateSession");
         RequireOrdered(terminate,
-            "lock (_gate)", "_coordinator.TerminateP13Session();");
+            "lock (_gate)", "_coordinator.TerminateSession();");
         Require(!Type(lifecycle, "ProductionSessionLifecycleBridge")
                 .Contains("_activeRole", StringComparison.Ordinal),
             "only the generation coordinator may own active role state");
         string coordinatorTerminate = Method(
-            Type(coordinator, "P13GenerationAssemblyCoordinator"),
-            "TerminateP13Session");
+            Type(coordinator, "GenerationAssemblyCoordinator"),
+            "TerminateSession");
         RequireOrdered(coordinatorTerminate,
             "lock (_gate)", "_loop.BeginTerminating(generation);",
             "_loop.ClearExact(generation);", "_publication.ClearExact(generation);",
@@ -268,11 +268,21 @@ internal static class GenerationProviderCompositionIntegrationContractTests
             "composer owner uniqueness must use reference identity");
 
         string processCompose = Method(Type(topologySource, "ProcessCompositionGraph"), "Compose");
-        RequireOrdered(processCompose, "ComposePreRoot(harmony)",
-            "RequireNativeLayout(preRoot)", "PrepareOwners(preRoot)",
-            "ProductionGenerationProviderComposition.Compose(",
-            "RequireGenerationComposition(preRoot)",
-            "ProductionPersistentRootComposition.Compose(");
+        InvocationExpressionSyntax[] processInvocations = Parse(processCompose)
+            .DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
+        RequireOrderedInvocations(processInvocations,
+            "ComposePreRoot", "RequireNativeLayout",
+            "ProductionPersistentRootComposition.PrepareOwners",
+            "ProductionGenerationProviderComposition.Compose",
+            "RequireGenerationComposition",
+            "ProductionPersistentRootComposition.Compose");
+        InvocationExpressionSyntax prepareOwners = processInvocations.Single(
+            invocation => invocation.Expression.ToString()
+                == "ProductionPersistentRootComposition.PrepareOwners");
+        Require(prepareOwners.ArgumentList.Arguments.Select(argument =>
+                    argument.Expression.ToString()).SequenceEqual(
+                    new[] { "preRoot", "durableStorage" }, StringComparer.Ordinal),
+            "owner preparation must consume pre-root and durable storage");
         Require(!processCompose.Contains("ProductionPersistentRootComposition.Compose(preRoot)",
                 StringComparison.Ordinal),
             "persistent root must consume the root-owned owner bundle");
@@ -298,8 +308,15 @@ internal static class GenerationProviderCompositionIntegrationContractTests
             "ProductionGenerationProviderComposition"), "Compose");
         string providerGraph = Type(compositionSource, "ProviderGraph");
         string create = Method(providerGraph, "Create");
-        RequireOrdered(compose, "ProductionGenerationRootComposition.Compose(",
-            "ProviderGraph graph = ProviderGraph.Create(",
+        RequireOrdered(compose,
+            "ProductionGenerationRootComposition.Compose(",
+            "if (!evidenceResult.CanBindAtomically)",
+            "throw new ProductionGenerationRootCompositionException(evidenceResult);",
+            "ProviderGraph graph;", "try", "graph = ProviderGraph.Create(",
+            "catch (ArgumentNullException exception)",
+            "ProductionGenerationProviderRequirements.TryResolve(",
+            "throw new ProductionGenerationRootCompositionException(",
+            "ProductionGenerationRootComposition.FromAbsentProvider(",
             "new ProductionGenerationProviderComposer(", ".Compose(");
         Require(create.Contains("new ProductionGenerationProviderInputs(",
                 StringComparison.Ordinal),
@@ -308,7 +325,7 @@ internal static class GenerationProviderCompositionIntegrationContractTests
                 StringComparison.Ordinal),
             "operational composition cannot retain the unconditional terminal");
         Require(ProductionGenerationProviderOperationalOwnerContractTests.RunCli() == 0,
-            "operational composition must satisfy the typed 12-owner source contract");
+            "operational composition must satisfy the typed 13-owner source contract");
     }
 
     private static CompositionFacts ReadCompositionFacts(IEnumerable<string> sources)
@@ -360,8 +377,10 @@ internal static class GenerationProviderCompositionIntegrationContractTests
     private static RequirementFact[] ReadRequirementFacts(string source)
     {
         string registry = Type(source, "ProductionGenerationProviderRequirements");
+        string create = Method(registry, "Create");
+        CompilationUnitSyntax createRoot = Parse(create);
         var facts = new List<(int Position, RequirementFact Fact)>();
-        foreach (InvocationExpressionSyntax invocation in Parse(registry)
+        foreach (InvocationExpressionSyntax invocation in createRoot
                      .DescendantNodes().OfType<InvocationExpressionSyntax>()
                      .Where(item => item.Expression.ToString() == "Required"))
         {
@@ -375,7 +394,7 @@ internal static class GenerationProviderCompositionIntegrationContractTests
                 Literal(arguments[2].Expression),
                 false)));
         }
-        foreach (ObjectCreationExpressionSyntax creation in Parse(registry)
+        foreach (ObjectCreationExpressionSyntax creation in createRoot
                      .DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
                      .Where(item => item.Type.ToString()
                          == "ProductionGenerationProviderRequirement"
@@ -386,10 +405,10 @@ internal static class GenerationProviderCompositionIntegrationContractTests
                 ?? throw Failure("typed root requirement has no argument list");
             Require(arguments.Count == 4,
                 "conditional root requirement must carry id, owner, detail, and gate");
-            bool nativeLayout = arguments.Any(argument =>
-                argument.NameColon?.Name.Identifier.ValueText
-                    == "nativeLayoutMaySatisfy"
-                && argument.Expression.ToString() == "true");
+            bool nativeLayout = arguments[3].Expression.ToString()
+                == "ProductionGenerationProviderProof.Evidence";
+            Require(nativeLayout,
+                "direct root requirement must use the evidence proof gate");
             facts.Add((creation.SpanStart, new RequirementFact(
                 arguments[0].Expression.ToString(),
                 Literal(arguments[1].Expression),
@@ -418,7 +437,7 @@ internal static class GenerationProviderCompositionIntegrationContractTests
         string[] left = actual.ToArray();
         string[] right = expected.ToArray();
         Require(left.SequenceEqual(right, StringComparer.Ordinal),
-            label + " changed: [" + string.Join(", ", left) + "]");
+            label + "changed: [" + string.Join(", ", left) + "]");
     }
 
     private sealed record RequirementFact(
@@ -480,6 +499,27 @@ internal static class GenerationProviderCompositionIntegrationContractTests
             previous = current;
         }
     }
+
+    private static void RequireOrderedInvocations(
+        IReadOnlyList<InvocationExpressionSyntax> invocations,
+        params string[] expected)
+    {
+        int previous = -1;
+        foreach (string name in expected)
+        {
+            int current = Enumerable.Range(previous + 1,
+                    invocations.Count - previous - 1)
+                .FirstOrDefault(index => InvocationMatches(
+                    invocations[index].Expression.ToString(), name), -1);
+            Require(current >= 0,
+                "missing or out-of-order composition invocation: " + name);
+            previous = current;
+        }
+    }
+
+    private static bool InvocationMatches(string actual, string expected)
+        => actual == expected
+            || actual.EndsWith("." + expected, StringComparison.Ordinal);
 
     private static void Require(bool condition, string message)
     {

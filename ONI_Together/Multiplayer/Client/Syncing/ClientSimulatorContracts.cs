@@ -52,14 +52,14 @@ namespace ONI_Together.Multiplayer.Client.Syncing
         public ClientPendingTickLedger PendingTicks { get; }
         public IClientStateHashPort StateHash { get; }
         public IZeroCommandTickRandomPort ZeroCommandRandom { get; }
-        public IP13GenerationNativeStepPlanPort NativeStepPlans { get; }
+        public IGenerationNativeStepPlanPort NativeStepPlans { get; }
 
         public ClientSimulatorRuntime(
             SimulationApplyCursor applyCursor,
             ClientPendingTickLedger pendingTicks,
             IClientStateHashPort stateHash,
             IZeroCommandTickRandomPort zeroCommandRandom,
-            IP13GenerationNativeStepPlanPort nativeStepPlans)
+            IGenerationNativeStepPlanPort nativeStepPlans)
         {
             ApplyCursor = applyCursor
                 ?? throw new ArgumentNullException(nameof(applyCursor));

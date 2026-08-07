@@ -6,6 +6,9 @@ namespace ONI_Together.HeadlessTests;
 
 internal static class CatalogInvocationExtractor
 {
+    private const string LocalFuiNamespace =
+        "ONI_Together.Multiplayer.Integration.Presentation.Lib.Fui";
+
     private static readonly HashSet<string> StateMethods =
     [
         "StartSM",
@@ -21,6 +24,9 @@ internal static class CatalogInvocationExtractor
         CatalogExtractionContext context,
         SyntaxTree tree)
     {
+        if (context.SourceStatus != SyncEntryStatus.Active)
+            return;
+
         SyntaxNode root = tree.GetRoot();
         foreach (AssignmentExpressionSyntax assignment in root.DescendantNodes()
                      .OfType<AssignmentExpressionSyntax>())
@@ -81,6 +87,8 @@ internal static class CatalogInvocationExtractor
             return;
         if (context.Model.GetSymbolInfo(assignment.Left).Symbol is not IEventSymbol eventSymbol)
             return;
+        if (IsLocalUiControlEvent(eventSymbol))
+            return;
         IMethodSymbol? handler = context.Model.GetSymbolInfo(assignment.Right).Symbol
             as IMethodSymbol;
         string operation = assignment.IsKind(SyntaxKind.AddAssignmentExpression)
@@ -97,6 +105,18 @@ internal static class CatalogInvocationExtractor
             $"{operation} {eventName} -> {handlerName}",
             $"{eventName} {(operation == "add" ? "+=" : "-=")} {handlerName}",
             assignment);
+    }
+
+    private static bool IsLocalUiControlEvent(IEventSymbol eventSymbol)
+    {
+        INamedTypeSymbol declaringType = eventSymbol.ContainingType;
+        if (declaringType.Name == "KButton" &&
+            declaringType.ContainingNamespace.IsGlobalNamespace)
+            return true;
+
+        string declarationNamespace = declaringType.ContainingNamespace.ToDisplayString();
+        return declarationNamespace == LocalFuiNamespace ||
+            declarationNamespace.StartsWith(LocalFuiNamespace + ".", StringComparison.Ordinal);
     }
 
     private static bool IsDynamicHarmony(IMethodSymbol method)
@@ -165,7 +185,7 @@ internal static class CatalogInvocationExtractor
             return method.ContainingType.Name == "PacketRegistry";
         if (method.Name == "AutoRegisterPackets")
             return method.ContainingType.Name == "PacketRegistrationHelper";
-        if (method.Name is not ("Register" or "TryRegister"))
+        if (method.Name is not ("Register"or "TryRegister"))
             return false;
         return method.ContainingType.Name.Contains("Packet", StringComparison.Ordinal) ||
             method.TypeArguments.Any(CatalogSymbolHelpers.IsPacketType) ||

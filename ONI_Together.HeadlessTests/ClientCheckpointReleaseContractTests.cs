@@ -254,6 +254,6 @@ internal static class ClientCheckpointReleaseContractTests
         if (count != expected)
             throw new InvalidOperationException(
                 "client checkpoint release contract requires " + expected
-                + " occurrence(s) of " + token + ", found " + count + ".");
+                + "occurrence(s) of " + token + ", found " + count + ".");
     }
 }

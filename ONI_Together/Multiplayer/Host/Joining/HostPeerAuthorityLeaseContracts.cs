@@ -51,7 +51,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 || !peer.Equals(appliedReceipt.Peer)
                 || !leaseRevision.Equals(tailAccepted.LeaseRevision)
                 || !readyBinding.LeaseBinding.Equals(
-                    P13LeaseBinding.FromTrustedConnection(binding))
+                    LeaseBinding.FromTrustedConnection(binding))
                 || !leaseRevision.Equals(readyBinding.LeaseRevision)
                 || !leaseRevision.Equals(credentialLineage.LeaseRevision)
                 || credentialLineage.CanonicalGeneration

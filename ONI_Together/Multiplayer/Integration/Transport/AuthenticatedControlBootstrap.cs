@@ -1,0 +1,186 @@
+using System;
+using ONI_Together.Multiplayer.Client.Joining;
+using ONI_Together.Multiplayer.Client.Session;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Integration.Runtime;
+
+namespace ONI_Together.Multiplayer.Integration.Transport
+{
+    public sealed partial class AuthenticatedControlBootstrap
+    {
+        private readonly object _gate = new object();
+        private readonly AuthenticatedControlBootstrapInputs _inputs;
+        private AuthenticatedControlBootstrapState _state;
+        private CanonicalEpochGeneration? _generation;
+        private IGenerationNativeStepPlanPort _nativeStepPlans;
+
+        public ControlBootstrapIncarnation Incarnation { get; }
+        public CanonicalEpochGeneration? CanonicalGeneration
+        {
+            get { lock (_gate) return _generation; }
+        }
+
+        public IAuthenticatedTransportDirectory AuthenticatedTransportDirectory
+            => Connections;
+
+        public IAuthenticatedHostPeerPublisher AuthenticatedHostPeerPublisher
+            => Connections;
+
+        public NetworkTrustedTransportBindingResolver TrustedBindings { get; }
+        public AuthenticatedClientSessionProjectionSlot ClientProjections { get; }
+        public HostSessionAdmissionSlot HostAdmissions { get; }
+        public ClientTailBuffer ClientTailBuffer { get; }
+
+        internal NetworkSessionTransportDirectory Connections { get; }
+        internal SessionTransportLifecycle TransportLifecycle { get; }
+        internal NativeTransportActivationPort TransportActivation { get; }
+        internal NetworkSessionHandshakeTransportPort ClientHandshakeTransport { get; }
+        internal NetworkHostSessionControlTransportPort HostAdmissionTransport { get; }
+        internal ClientHandshakeDriver ClientHandshake { get; }
+        internal SessionControlIngress Ingress { get; }
+        internal ClientSessionActivationSlot ClientActivation { get; }
+
+        internal AuthenticatedControlBootstrap(
+            AuthenticatedControlBootstrapInputs inputs,
+            INativeTransportFactory nativeTransports)
+        {
+            _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
+            if (nativeTransports == null)
+                throw new ArgumentNullException(nameof(nativeTransports));
+            Incarnation = new ControlBootstrapIncarnation(Guid.NewGuid());
+            Connections = new NetworkSessionTransportDirectory();
+            TransportLifecycle = new SessionTransportLifecycle(Connections);
+            Connections.BindPublisher(TransportLifecycle);
+            var nativeIngress = new NativeIngress(inputs.WireIngress);
+            TransportActivation = new NativeTransportActivationPort(
+                TransportLifecycle, nativeIngress, nativeTransports);
+            TrustedBindings = new NetworkTrustedTransportBindingResolver(
+                Connections);
+            var helloCodec = new ClientHelloCodec(
+                SessionControlProtocol.CurrentSchemaVersion,
+                SessionControlProtocol.MaximumMessageBytes);
+            var admissionCodec = new ClientAdmissionCodec(
+                SessionControlProtocol.CurrentSchemaVersion,
+                SessionControlProtocol.MaximumMessageBytes);
+            var reconnectCodec = new ClientReconnectCodec(
+                SessionControlProtocol.CurrentSchemaVersion,
+                SessionControlProtocol.MaximumMessageBytes);
+            ClientHandshakeTransport = new NetworkSessionHandshakeTransportPort(
+                helloCodec, reconnectCodec, Connections, TransportLifecycle);
+            HostAdmissionTransport = new NetworkHostSessionControlTransportPort(
+                admissionCodec, Connections, TransportLifecycle);
+            ClientProjections = new AuthenticatedClientSessionProjectionSlot();
+            HostAdmissions = new HostSessionAdmissionSlot();
+            ClientTailBuffer = new ClientTailBuffer(
+                inputs.ClientCapacities.JournalFrames);
+            ClientHandshake = new ClientHandshakeDriver(
+                helloCodec,
+                reconnectCodec,
+                ClientHandshakeTransport,
+                TrustedBindings,
+                Connections,
+                new AuthenticatedClientSessionProjectionMaterializer(
+                    inputs.ClientCapacities),
+                ClientProjections);
+            Ingress = new SessionControlIngress(
+                new SessionControlCodecs(
+                    helloCodec, admissionCodec, reconnectCodec),
+                new HostControlIngressPorts(
+                    TrustedBindings, Connections, HostAdmissions),
+                new ControlTransportDrivers(
+                    HostAdmissionTransport, ClientHandshake));
+            ClientActivation = new ClientSessionActivationSlot(
+                Connections, Ingress);
+            _state = AuthenticatedControlBootstrapState.Prepared;
+        }
+
+        public NativeTransportActivationResult TryActivateHost(
+            INativeHostTransportConfiguration configuration)
+        {
+            RequirePreGenerationTransportPhase();
+            return TransportActivation.TryActivateHost(configuration);
+        }
+
+        public NativeTransportActivationResult TryActivateClient(
+            ClientSessionActivationRequest request)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            RequirePreGenerationTransportPhase();
+            NativeTransportActivationResult result =
+                TransportActivation.TryActivateClient(request.NativeConfiguration);
+            if (result != NativeTransportActivationResult.Started
+                || !ClientActivation.TryArm(request))
+            {
+                TerminateAttempt();
+                return result == NativeTransportActivationResult.Started
+                    ? NativeTransportActivationResult.StartRejected
+                    : result;
+            }
+            return result;
+        }
+
+        public TransportPumpResult TryPump()
+        {
+            RequirePreGenerationTransportPhase();
+            TransportPumpResult result = TransportLifecycle.TryPump();
+            if (result != TransportPumpResult.Pumped)
+                return result;
+            ClientSessionActivationAdvanceResult activation =
+                ClientActivation.Advance();
+            return activation == ClientSessionActivationAdvanceResult.Terminal
+                ? TransportPumpResult.Faulted
+                : result;
+        }
+
+        public bool InvalidateClient(ConnectionGeneration connectionGeneration)
+        {
+            RequireLive();
+            return Ingress.InvalidateClient(connectionGeneration);
+        }
+
+        public void TerminateAttempt()
+        {
+            CanonicalEpochGeneration? preparedGeneration;
+            lock (_gate)
+            {
+                if (_state == AuthenticatedControlBootstrapState.Terminal)
+                    return;
+                if (_state == AuthenticatedControlBootstrapState.GenerationActive)
+                {
+                    throw new InvalidOperationException(
+                        "An active  generation must release through its exact control.");
+                }
+                preparedGeneration = _generation;
+                _state = AuthenticatedControlBootstrapState.Terminal;
+            }
+            if (preparedGeneration.HasValue)
+                HostAdmissions.ReleaseGeneration(preparedGeneration.Value);
+            ClientActivation.Terminate();
+            ClientProjections.Terminate();
+            TransportLifecycle.TryStop();
+        }
+
+        private void RequireLive()
+        {
+            lock (_gate)
+            {
+                if (_state == AuthenticatedControlBootstrapState.Terminal)
+                    throw new InvalidOperationException(
+                        "The  authenticated control bootstrap is terminal.");
+            }
+        }
+
+        private void RequirePreGenerationTransportPhase()
+        {
+            lock (_gate)
+            {
+                if (_state is AuthenticatedControlBootstrapState.GenerationActive
+                    or AuthenticatedControlBootstrapState.Terminal)
+                {
+                    throw new InvalidOperationException(
+                        "Bootstrap transport setup is closed after generation activation.");
+                }
+            }
+        }
+    }
+}

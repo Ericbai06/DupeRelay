@@ -476,7 +476,7 @@ internal static class DeterministicBucketOwnershipContractTests
                 && !restoreAdmission.Contains(
                     "IsRunning()",
                     StringComparison.Ordinal),
-            "state-machine Restore does not transactionally require the U59 bool result and original execution");
+            "state-machine Restore does not transactionally require the Native bool result and original execution");
         Require(lifecycleRecovery.Contains(
                     "controller.RemoveStateMachineInstance(instance)",
                     StringComparison.Ordinal)

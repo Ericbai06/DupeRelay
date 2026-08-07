@@ -15,12 +15,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private bool _released;
 
         internal CanonicalEpochGeneration CanonicalGeneration { get; }
-        internal P13HostSessionAdmissionSlot Admissions { get; }
+        internal HostSessionAdmissionSlot Admissions { get; }
 
         internal HostAuthorityGenerationReservation(
             HostAuthoritySessionSlot owner,
             CanonicalEpochGeneration generation,
-            P13HostSessionAdmissionSlot admissions)
+            HostSessionAdmissionSlot admissions)
         {
             _owner = owner ?? throw new ArgumentNullException(nameof(owner));
             CanonicalGeneration = generation.Value > 0
@@ -56,7 +56,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
 
         internal HostAuthorityGenerationReservation PrepareGeneration(
             CanonicalEpochGeneration generation,
-            P13HostSessionAdmissionSlot admissions)
+            HostSessionAdmissionSlot admissions)
         {
             if (admissions == null)
                 throw new ArgumentNullException(nameof(admissions));

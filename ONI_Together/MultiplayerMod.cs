@@ -4,6 +4,8 @@ using HarmonyLib;
 using KMod;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
+using ONI_Together.Multiplayer.Integration.Presentation;
+using PeterHan.PLib.Database;
 using PeterHan.PLib.Core;
 using PeterHan.PLib.Options;
 using UnityEngine;
@@ -24,6 +26,9 @@ namespace ONI_Together
         {
             Harmony = harmony;
             PUtil.InitLibrary(false);
+            Localization.RegisterForTranslation(typeof(STRINGS));
+            LocString.CreateLocStringKeys(typeof(STRINGS), null);
+            new PLocalization().Register(typeof(MultiplayerMod).Assembly);
             new POptions().RegisterOptions(this, typeof(Configuration));
             base.OnLoad(harmony);
 
@@ -34,6 +39,12 @@ namespace ONI_Together
                         Application.persistentDataPath));
             MultiplayerRuntimeBootstrap.Configure(configuration);
             MultiplayerRuntimeBootstrap.Install();
+
+#if DEBUG
+            Debug.Log("[U8-probe] MultiplayerMod.OnLoad before runtime diagnostics.");
+            RuntimeDiagnosticsBootstrap.Initialize();
+            Debug.Log("[U8-probe] MultiplayerMod.OnLoad after runtime diagnostics.");
+#endif
         }
 
         public override void OnAllModsLoaded(

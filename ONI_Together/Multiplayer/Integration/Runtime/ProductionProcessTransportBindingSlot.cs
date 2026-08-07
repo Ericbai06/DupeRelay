@@ -7,16 +7,16 @@ using ONI_Together.Multiplayer.Integration.Transport;
 namespace ONI_Together.Multiplayer.Integration.Runtime
 {
     internal sealed class ProductionProcessTransportBindingSlot :
-        IP13AuthenticatedTransportDirectory,
-        IP13NativeCarrierDirectory,
-        IP13NativeTransportSender,
-        IP13AuthenticatedHostPeerPublisher
+        IAuthenticatedTransportDirectory,
+        INativeCarrierDirectory,
+        INativeTransportSender,
+        IAuthenticatedHostPeerPublisher
     {
         private readonly object _gate = new object();
-        private ProductionP13SessionControl _active;
+        private ProductionSessionControl _active;
         private CanonicalEpochGeneration _lastGeneration;
 
-        internal void Bind(ProductionP13SessionControl control)
+        internal void Bind(ProductionSessionControl control)
         {
             if (control == null) throw new ArgumentNullException(nameof(control));
             lock (_gate)
@@ -34,7 +34,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         internal void ClearExact(
             CanonicalEpochGeneration generation,
-            ProductionP13SessionControl control)
+            ProductionSessionControl control)
         {
             if (control == null) throw new ArgumentNullException(nameof(control));
             lock (_gate)
@@ -50,9 +50,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
 
         public bool TryResolveClientHost(
-            out P13AuthenticatedTransportConnection host)
+            out AuthenticatedTransportConnection host)
         {
-            ProductionP13SessionControl active = Capture();
+            ProductionSessionControl active = Capture();
             if (active == null)
             {
                 host = null;
@@ -63,9 +63,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         public bool TryResolveHostPeer(
             TrustedTransportIdentity source,
-            out P13AuthenticatedTransportConnection peer)
+            out AuthenticatedTransportConnection peer)
         {
-            ProductionP13SessionControl active = Capture();
+            ProductionSessionControl active = Capture();
             if (active == null)
             {
                 peer = null;
@@ -77,9 +77,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public bool TryResolveHostPeer(
             LogicalPeerId peer,
             ConnectionBinding binding,
-            out P13AuthenticatedTransportConnection connection)
+            out AuthenticatedTransportConnection connection)
         {
-            ProductionP13SessionControl active = Capture();
+            ProductionSessionControl active = Capture();
             if (active == null)
             {
                 connection = null;
@@ -91,9 +91,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         public bool TryResolveHostPeer(
             AuthorityPeerTarget target,
-            out P13AuthenticatedTransportConnection connection)
+            out AuthenticatedTransportConnection connection)
         {
-            ProductionP13SessionControl active = Capture();
+            ProductionSessionControl active = Capture();
             if (active == null)
             {
                 connection = null;
@@ -103,9 +103,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
 
         public bool TryResolveClientHostCarrier(
-            out P13NativeTransportCarrier carrier)
+            out NativeTransportCarrier carrier)
         {
-            ProductionP13SessionControl active = Capture();
+            ProductionSessionControl active = Capture();
             if (active == null)
             {
                 carrier = null;
@@ -116,9 +116,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         public bool TryResolveHostPeerCarrier(
             TrustedTransportIdentity source,
-            out P13NativeTransportCarrier carrier)
+            out NativeTransportCarrier carrier)
         {
-            ProductionP13SessionControl active = Capture();
+            ProductionSessionControl active = Capture();
             if (active == null)
             {
                 carrier = null;
@@ -127,18 +127,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             return active.Connections.TryResolveHostPeerCarrier(source, out carrier);
         }
 
-        public P13AuthenticatedHostPeerPublicationResult TryPublishHostPeer(
+        public AuthenticatedHostPeerPublicationResult TryPublishHostPeer(
             LogicalPeerId peer,
             ConnectionBinding binding,
-            P13AuthenticatedTransportConnection expectedConnection,
-            P13WirePayload payload,
-            out P13AuthenticatedTransportConnection observedConnection)
+            AuthenticatedTransportConnection expectedConnection,
+            WirePayload payload,
+            out AuthenticatedTransportConnection observedConnection)
         {
-            ProductionP13SessionControl active = Capture();
+            ProductionSessionControl active = Capture();
             if (active == null)
             {
                 observedConnection = null;
-                return P13AuthenticatedHostPeerPublicationResult.BindingStale;
+                return AuthenticatedHostPeerPublicationResult.BindingStale;
             }
             return active.Connections.TryPublishHostPeer(
                 peer,
@@ -149,16 +149,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
 
         public bool TrySend(
-            P13NativeTransportCarrier carrier,
-            P13WirePayload payload)
+            NativeTransportCarrier carrier,
+            WirePayload payload)
         {
-            ProductionP13SessionControl active = Capture();
+            ProductionSessionControl active = Capture();
             return active != null
-                && ((IP13NativeTransportSender)active.TransportLifecycle)
+                && ((INativeTransportSender)active.TransportLifecycle)
                     .TrySend(carrier, payload);
         }
 
-        private ProductionP13SessionControl Capture()
+        private ProductionSessionControl Capture()
         {
             lock (_gate) return _active;
         }

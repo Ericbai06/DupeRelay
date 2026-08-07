@@ -67,7 +67,7 @@ namespace ONI_Together.Networking.Packets.Core
 			using var _ = Profiler.Scope();
 			ValidateEnvelope();
 			throw new InvalidDataException(
-				"Host-broadcast relay wrappers are not admitted P13 ingress.");
+				"Host-broadcast relay wrappers are not admitted  ingress.");
 		}
 
 		private void ValidateEnvelope()

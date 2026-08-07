@@ -33,29 +33,27 @@ ONI_Together/AgentBridge/v1/
 `artifacts/`，response 只返回相对路径。
 
 请求和响应使用非对称边界：外部输入请求始终限制为 64 KiB；结构化响应限制为
-1 MiB，并在 CLI 读取正文前先检查文件大小。这样 `test.All` 的逐用例状态、
-错误和耗时可以完整返回，同时不会把无界结果读入内存。实体、生命周期和库存等
-可增长查询仍必须使用各自的 `cursor`/`limit` 分页，二进制内容仍只走
-`artifacts/`。
+1 MiB，并在 CLI 读取正文前先检查文件大小。二进制内容只走 `artifacts/`，response
+只返回相对路径。当前 AgentBridge 没有注册通用实体、库存或测试运行器查询；新增
+查询必须先进入运行时 capability catalog，再更新本文档。
 
 ## 最短使用路径
 
 从仓库根目录执行：
 
 ```bash
-python -m scripts.oni_control --target host capabilities
-python -m scripts.oni_control --target both query entities --args @query.json
-python -m scripts.oni_control --target client action tool.dig --args @action.json
-python -m scripts.oni_control --target host screenshot
-python -m scripts.oni_control --target host test --name BuildAuthority
-python -m scripts.oni_control --target host test --name run \
-  --args '{"name":"Release UI embedded resources use loadable manifest names"}'
+python -m scripts.oni_control --target host --timeout 5 capabilities
+python -m scripts.oni_control --target host --timeout 5 query integration_status
+python -m scripts.oni_control --target host --timeout 5 query save_artifacts
+python -m scripts.oni_control --target host --timeout 5 query session
+python -m scripts.oni_control --target host --timeout 5 query replay
+python -m scripts.oni_control --target host --timeout 5 screenshot
 ```
 
 参数也可直接写 JSON：
 
 ```bash
-python -m scripts.oni_control --target host query cell --args '{"cell":94290}'
+python -m scripts.oni_control --target host --timeout 5 query session --args '{}'
 ```
 
 默认端点是本机 Mac mini host（`--host local`）和 MacBook client
@@ -63,51 +61,86 @@ python -m scripts.oni_control --target host query cell --args '{"cell":94290}'
 `--host-platform`、`--client-platform` 或对应 `ONI_CONTROL_*` 环境变量覆盖。
 `--timeout` 同时限制 mailbox response 和动作回执等待时间。
 
-`--target both` 只允许 `capabilities` 与 `query`。action、screenshot、test
+`--target both` 只允许 `capabilities` 与 `query`。action、screenshot
 必须明确选择一个发起端。
 
-## 会话控制
+## CLI 命令
 
-CLI 在提交 `session.*` 后持续查询 `query.session`，直到联机完成或超时。
-Debug 双端 LAN 的最短路径：
+`session` 命令把会话请求转换为 `action.session.*`，并持续查询
+`query.session`，直到目标状态成立或失败。LAN 和 Steam 的参数形状不同：
 
 ```bash
+# 从存档目录选择一个 host 存档，等待 HostLive
 python -m scripts.oni_control --target host session host \
-  --transport lan --address 100.90.102.77 --port 7777
+  --transport lan --address 0.0.0.0 --port 8080 --artifact-id <artifact-id>
+
+# 在已经加载的世界上启动 LAN host，等待 HostLive
+python -m scripts.oni_control --target host session host \
+  --transport lan --address 0.0.0.0 --port 8080
+
+# Steam host 通过 lobby callback 后加载指定存档；--artifact-id 是必需的
+python -m scripts.oni_control --target host session host \
+  --transport steam --artifact-id <artifact-id>
+
+# LAN client 等待 ClientLive
 python -m scripts.oni_control --target client session join \
-  --transport lan --address 100.90.102.77 --port 7777
-python -m scripts.oni_control --target both query session
+  --transport lan --address <host-address> --port 8080
+
+# Steam client 等待 lobby callback 和 ClientLive
+python -m scripts.oni_control --target client session join \
+  --transport steam --lobby-code <lobby-id>
+
+python -m scripts.oni_control --target host session terminate
 ```
 
-Steam 建房、加入和退出：
+`query save_artifacts` 返回当前 host 可加载的 `artifactId`、显示名、cycle、
+UTC 写入时间和 DLC 标记。Steam lobby 的创建和加入是异步操作；CLI 会先收到
+`AwaitingSteamLobby`，随后根据 `query.session` 的 `HostLive` 或 `ClientLive`
+完成结果。`session terminate` 在 `Terminated` 或 `Idle` 时完成。
+
+端点参数仍使用 `--host`、`--client`、`--host-platform`、`--client-platform`
+和对应的 `ONI_CONTROL_*` 环境变量。`--timeout` 限制 mailbox response、host
+激活等待和 terminate 等待；client join 使用自己的连接、世界加载、同步停滞和总时长门禁。
+
+`process` 命令直接通过 target adapter 控制游戏进程，不进入 AgentBridge mailbox：
 
 ```bash
-python -m scripts.oni_control --target host session host --transport steam
-python -m scripts.oni_control --target client session join \
-  --transport steam --lobby-code <code>
-python -m scripts.oni_control --target client session leave
+python -m scripts.oni_control --target host process status
+python -m scripts.oni_control --target host process quit
+python -m scripts.oni_control --target host process restart
 ```
 
-调试内循环优先复用现有进程：
+它支持本机 macOS、SSH macOS 和 Windows target。`process quit` 结束游戏进程，
+`session terminate` 结束游戏内会话；两者不会互相替代。
+
+## 会话控制边界
+
+当前 Debug AgentBridge 的 capability catalog 由运行时 Debug DLL 返回。源码注册了
+`capabilities`、`screenshot`、`query.integration_status`、`query.replay`、
+`query.session`、`action.tool.build`、`action.session.host`、
+`action.session.join`、`action.session.terminate`。`capabilities` 返回某个 action，
+只表示 Debug 入口已编译；执行 session action 还要求 `ISessionActivationPort` 已由
+production root 安装。端口未安装时会返回 `runtime_unavailable` 或
+`precondition_failed`，不能把 capabilities PASS 当成联机已启动。
+
+当前公开的 session 子命令只有 `host`、`join`、`terminate`。旧的 `leave`、`exit`、
+`quit` 入口已经移除。调试时以 capabilities 返回的 action schema 为准，先对单端使用
+`--timeout 5` 做 smoke；无响应先查 Debug DLL 和 AgentBridge，再进入联机因果分析。
+CLI 层不能直接构造 `WorldLoadCapability`、`TrustedProposalIdentity`、snapshot 或
+legacy transport 调用。
+
+两端都确认运行 Debug DLL 且单端 mailbox smoke 有响应后，才执行双端只读检查：
 
 ```bash
-# 正常断开并返回主菜单；游戏进程继续运行，可直接再次 host/join
-python -m scripts.oni_control --target client session exit
-
-# 只有替换 DLL 等确需重载程序集时，才正常退出游戏进程
-python -m scripts.oni_control --target client session quit
+python -m scripts.oni_control --target both \
+  --host mm --client eric@100.87.209.104 --timeout 5 query integration_status
+python -m scripts.oni_control --target both \
+  --host mm --client eric@100.87.209.104 --timeout 5 capabilities
 ```
 
-`session quit` 会先持久化成功 response，再调用游戏的正常退出路径；CLI 会等待
-进程停止。不要用固定的 kill/restart 作为常规 reconnect 流程。
-
-`query.session` 返回 transport、lobbyCode、connectionGeneration、role、
-连接状态、远端人数和协议版本。会话操作都不是 replay-safe，不能复用旧请求 id。
-
-`query.simulation` 的 `syncDiagnosticHistory` 和 `unityRandomTraceHistory`
-按 `epoch` 保留跨重连的有界历史。`unityRandomObserved` 仅用于定位引擎/展示层
-对进程级 Unity RNG 的消费，`unityRandomIncludedInOpinion=false` 明确表示它不属于
-可由 deterministic baseline 持久化的协议状态。
+联机 activation 的正确实现顺序必须由 production root 统一拥有：菜单期 arm fresh host、同一 capability 进入 native load slot、
+spawn 后完成 host fence、首个 native tick capture 后组装 session generation、再启动 typed host/client transport。未闭合这条链以前，
+`query.session` 返回 `runtime_unavailable` 或 `unbound` 是正确的 fail-closed 结果，不是允许改成旧文本命令的理由。
 
 ## 协议
 
@@ -132,49 +165,64 @@ CLI 只在顶层 `ok=true` 时返回退出码 0。`--target both` 返回
 
 ## 查询与选择器
 
-先执行 `capabilities` 获取当前 Debug 构建实际支持的 queries、actions、tests
-以及每个 action 的参数 schema。实体查询使用稳定选择器，不依赖对象名或 UI：
+先执行 `capabilities` 获取当前 Debug 构建实际支持的 queries、actions 以及每个
+action 的参数 schema。当前只读 query 不接受参数。
 
-- `netId`
-- `worldId`
-- `cell`
-- `prefab`
-- `tag`
+`integration_status` 返回运行时集成状态。
 
-列表查询使用 `cursor` 和 `limit`，单页最多 200 条。
+`save_artifacts` 直接读取 production root 的 host 存档目录；不可读取时返回
+`runtime_unavailable`。
+
+`session` 直接读取 activation owner 和 runtime status，返回
+`availability`、`activationState`、`state`、`inSession`、`role`、`transport`、
+`worldLoadPhase`、`canonicalGeneration`、`clientCanonicalGeneration`、
+`connectionGeneration`、`clientEpochState`、`clientTerminal`、`isLive`、
+`pending`、`pendingDetail`、`failed`、`lastError`、`teardownComplete` 和 `detail`。
+`connectionGeneration` 用于 client join 和 reconnect 的进度判断；值缺失时返回
+JSON null。
+
+`replay` 需要已安装的 `IReadOnlyQueryPort`。当前 production composition 没有安装
+该端口，因此会 fail-closed 返回 `runtime_unavailable`；CLI 不生成伪造的 replay
+状态。端口安装后，查询才会返回 canonical generation、last applied tick、last
+executed sequence、state hash 和 detail。
 
 ## 动作成功条件
 
-action response 首先返回生产 packet 的 `packetHash` 和 `scheduled` 状态。CLI
-随后在 host 与 client 查询 `query.action_receipt`。只有两端都报告相同的：
+`action.tool.build` 当前只提交一个 typed building proposal，成功 response 返回
+`correlation`、`proposalId`、`state=queued` 和 `scope=intent_port`。`queued` 只代表
+proposal 已进入 intent ingress，不代表游戏内已经执行；执行结果需要通过后续只读
+状态和 Player.log 观察。`action.session.host`、`action.session.join` 和
+`action.session.terminate` 返回 `code`、`state`、`detail`；若 activation port 不可用，
+返回 `runtime_unavailable`，参数或运行时前置条件不满足时返回 `invalid_args` 或
+`precondition_failed`。这条边界保持所有状态修改经过现有 typed ingress。
 
-- `packetHash`
-- `sequence`
-- `scheduledTick`
-- `executedTick`
-- `afterHash`
+`session.host` 的 LAN 参数为 `bindAddress`、`port`、`transport`，可以增加
+`artifactId` 触发 production root 的存档加载。Steam host 使用固定的本地绑定参数
+`127.0.0.1:7777`，并且必须提供 `artifactId`。`session.join` 的 LAN 参数为
+`hostAddress`、`port`、`transport`；Steam 参数为 `lobbyCode`、`transport`。
 
-且两端状态都为 `executed`，CLI 才返回 `state=verified` 和退出码 0。这条路径
-复用游戏当前的 packet、host 调度和 deterministic dispatch，不建立第二套状态
-修改接口。
+session action 的 response 只表示请求被 typed activation owner 接收。CLI 随后读取
+`query.session`：host 必须达到 `HostLive` 且 role 为 `host`，join 必须达到
+`ClientLive` 且 role 为 `client`，terminate 必须达到 `Terminated` 或 `Idle`。
+`AwaitingSteamLobby`、`AwaitingNativeSpawn` 和 `AwaitingClientMaterial` 都属于
+等待状态，不能作为 CLI 完成结果。
 
-`capabilities.actionCatalog` 会明确报告每个已发现的用户动作 packet：
-`available=true` 才能调用；无法从稳定语义参数安全构造的动作会返回
-`available=false` 和具体原因，不接受 raw packet、类型名、反射方法或任意 payload。
+`capabilities.actionCatalog` 会明确报告 typed action 的名称、提交类型、参数 schema
+和可用性。只有 `available=true` 的 action 才能调用；入口不接受 raw packet、类型名、
+反射方法或任意 payload。
 
 ## 故障语义
 
 主要错误码：
 
 - `invalid_request` / `invalid_arguments` / `invalid_args`
-- `invalid_operation` / `unsupported_operation`
-- `invalid_selector` / `precondition_failed`
-- `schedule_failed` / `execution_failed` / `verification_failed`
-- `test_failed`
-- `game_not_running` / `response_timeout`
-- `request_id_conflict` / `interrupted_unknown_outcome`
+- `invalid_operation` / `unsupported_operation` / `unsupported_query` / `unsupported_action`
+- `invalid_selector` / `runtime_unavailable` / `precondition_failed` / `action_unavailable`
+- `screenshot_unavailable` / `execution_failed`
+- `response_timeout` / `interrupted_unknown_outcome` / `session_failed` / `session_timeout`
+- `game_not_running` / `target_not_allowed`
 
-如果游戏在 claim action 后、写 response 前退出，结果是
+如果游戏在 claim action 后、写 response 前退出，CLI 可能报告
 `interrupted_unknown_outcome`。不要盲目重放 mutation；先用新的只读 query 检查
 实际状态，再决定是否发起新 action。每个新请求必须使用新 id，现有 request 和
 response 不会被覆盖。

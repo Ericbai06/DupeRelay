@@ -1,4 +1,4 @@
-# ONI Together 事件与生命周期审查（U59 / v1.0.4）
+# ONI Together 事件与生命周期审查（Native / v1.0.4）
 
 审查结论：当前日志能证明两类崩溃级问题，二者都来自生命周期所有权混乱，不应在 `PrimaryElement`、`Constructable`、`Deconstructable` 等组件里逐个加空值保护。
 
@@ -10,7 +10,7 @@
 ## 审查范围与证据边界
 
 - 比较基线：`v1.0.2`（`338bb40a294e0b493fd0b203ad2edb687007747c`）到当前工作区。
-- 游戏版本：`Build U59-744825-S`。
+- 游戏版本：`Build Native-744825-S`。
 - 主机日志：`/Users/eric/Library/Logs/Klei/Oxygen Not Included/Player.log`。
 - Windows 客户端日志：`C:\Users\ALIENWARE\AppData\LocalLow\Klei\Oxygen Not Included\Player.log`。
 - 当前游戏程序集：
@@ -63,7 +63,7 @@ Ladder、Tile、Wire 和 TilePOI 具有同一顺序。Ladder 在 cell `88415` �
 
 ### 确定调用链
 
-1. host 的 `Constructable.FinishConstruction` 调用 U59 `BuildingDef.Build`，创建并激活合法的 `BuildingComplete`。
+1. host 的 `Constructable.FinishConstruction` 调用 Native `BuildingDef.Build`，创建并激活合法的 `BuildingComplete`。
 2. `BuildingComplete.OnPrefabInit` patch 给所有完成建筑声明 `NetworkIdentity`。
 3. `NetworkIdentity.OnSpawn` 注册身份并自动发送通用 `SpawnPrefabPacket`。
 4. 同一 `FinishConstruction` patch 还发送专用 `BuildCompletePacket`。
@@ -71,7 +71,7 @@ Ladder、Tile、Wire 和 TilePOI 具有同一顺序。Ladder 在 cell `88415` �
 6. 客户端通用 `SpawnPrefabPacket` 对非元素 prefab 使用 `Util.KInstantiate(prefab, position)` 并激活。它没有执行 `BuildingDef.Create/Build` 的材料初始化。
 7. 两条 packet 路径均可创建完成建筑。Unity 的 `Object.Destroy` 实际销毁推迟到当前 Update 结束，所以短时间内两个对象并存，确定产生同 NetId collision。
 
-U59 反编译进一步确认：
+Native 反编译进一步确认：
 
 - `PrimaryElement.OnSpawn` 会枚举 `Element.attributeModifiers`；日志偏移 `0x10` 对应 `Element` 未初始化。
 - `SimTemperatureTransfer.OnSpawn` 和 `SimRegister` 同样读取 `PrimaryElement.Element`、`Mass` 等字段。
@@ -149,7 +149,7 @@ at LogicBuildingCleanupRegistrationPatch.Postfix(Building)
 
 ## Finding 3：BuildComplete 结果曾在 host 原操作成功前发送（已修复的确定风险）
 
-旧 Prefix 先构造并发送 `BuildCompletePacket`，随后才进入 U59 原始 `Constructable.FinishConstruction`。如果原方法抛异常或被其他 Harmony patch 跳过，client 已经收到并执行完成建筑，而 host 没有完成建筑。Finalizer 只能恢复 suppression depth，不能撤回已经发出的可靠 packet。
+旧 Prefix 先构造并发送 `BuildCompletePacket`，随后才进入 Native 原始 `Constructable.FinishConstruction`。如果原方法抛异常或被其他 Harmony patch 跳过，client 已经收到并执行完成建筑，而 host 没有完成建筑。Finalizer 只能恢复 suppression depth，不能撤回已经发出的可靠 packet。
 
 这是确定的事件顺序缺陷，但当前日志没有显示它触发过，也不是 `PrimaryElement.OnSpawn` 的成因。v1.0.4 已把发送移到成功 Postfix，并保持顺序：
 

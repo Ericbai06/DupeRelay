@@ -75,9 +75,15 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         void Abort(SimulationTickLease lease, Exception error);
     }
 
+    internal interface INativeExecutionCompletionPort
+    {
+        void CompleteNativeExecution(SimulationTickLease lease);
+    }
+
     public interface ICanonicalNativeStepPlanPort
     {
         void Arm(CanonicalNativeStepPlan plan);
+        void Clear();
     }
 
     public interface ICanonicalNativeSimulationExecutionPort

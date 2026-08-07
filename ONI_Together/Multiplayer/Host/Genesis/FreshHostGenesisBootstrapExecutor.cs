@@ -12,7 +12,7 @@ namespace ONI_Together.Multiplayer.Host.Genesis
 {
     public interface IFreshHostGenesisArtifactPort
     {
-        P13SealedCanonicalArtifact CaptureAndPublish(
+        SealedCanonicalArtifact CaptureAndPublish(
             CanonicalSnapshotCaptureRequest request,
             SnapshotGeneration snapshotGeneration);
     }
@@ -21,7 +21,7 @@ namespace ONI_Together.Multiplayer.Host.Genesis
     {
         public CanonicalControlExecutionSlot ControlSlot { get; }
         public IFreshHostGenesisArtifactPort Artifacts { get; }
-        public IP13SnapshotTransferIdentitySource SnapshotTransfers { get; }
+        public ISnapshotTransferIdentitySource SnapshotTransfers { get; }
         public IFreshHostGenerationEntropySource Entropy { get; }
 
         public FreshHostGenesisExecutionPorts(
@@ -41,12 +41,12 @@ namespace ONI_Together.Multiplayer.Host.Genesis
     public sealed class FreshHostGenesisArtifactPorts
     {
         public IFreshHostGenesisArtifactPort Artifacts { get; }
-        public IP13SnapshotTransferIdentitySource SnapshotTransfers { get; }
+        public ISnapshotTransferIdentitySource SnapshotTransfers { get; }
         public IFreshHostGenerationEntropySource Entropy { get; }
 
         public FreshHostGenesisArtifactPorts(
             IFreshHostGenesisArtifactPort artifacts,
-            IP13SnapshotTransferIdentitySource snapshotTransfers,
+            ISnapshotTransferIdentitySource snapshotTransfers,
             IFreshHostGenerationEntropySource entropy)
         {
             Artifacts = artifacts ?? throw new ArgumentNullException(nameof(artifacts));
@@ -146,7 +146,7 @@ namespace ONI_Together.Multiplayer.Host.Genesis
             FreshHostGenesisOrigin origin,
             FreshGenesisTickResult tick)
         {
-            P13SealedCanonicalArtifact artifact = _ports.Artifacts.CaptureAndPublish(
+            SealedCanonicalArtifact artifact = _ports.Artifacts.CaptureAndPublish(
                 new CanonicalSnapshotCaptureRequest(
                     origin.SnapshotId,
                     origin.GameBuildId,
@@ -161,12 +161,12 @@ namespace ONI_Together.Multiplayer.Host.Genesis
                 tick.Position,
                 tick.CompletionHead,
                 tick.CreateReplaySeed());
-            P13SnapshotTransferIdentity transfer = _ports.SnapshotTransfers
+            SnapshotTransferIdentity transfer = _ports.SnapshotTransfers
                 .CreateExactTransfer(artifact);
-            var material = new P13FreshHostGenerationMaterial(
+            var material = new FreshHostGenerationMaterial(
                 _ports.Entropy.Create(),
                 tick.TickCompletion.StateHash,
-                new P13FreshHostArtifactMaterial(
+                new FreshHostArtifactMaterial(
                     artifact,
                     transfer,
                     _ports.SnapshotTransfers));

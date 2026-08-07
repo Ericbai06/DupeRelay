@@ -1,11 +1,8 @@
 using System;
 using System.Collections.Generic;
-using ONI_Together.Misc;
-using ONI_Together.UI;
-using Shared.Profiling;
 using Steamworks;
 
-namespace ONI_Together.Networking.Transport.Steamworks
+namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 {
     public static partial class SteamLobby
     {
@@ -108,7 +105,16 @@ namespace ONI_Together.Networking.Transport.Steamworks
             if (friend) return SteamFriends.GetFriendPersonaName(host);
             string hostName = SteamMatchmaking.GetLobbyData(lobby, "hostname");
             return string.IsNullOrWhiteSpace(hostName)
-                ? "Unknown Host" : Utils.TrucateName(hostName);
+                ? "Unknown Host" : TruncateHostName(hostName);
+        }
+
+        private static string TruncateHostName(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "Unknown Host";
+            const int maximumCharacters = 24;
+            return value.Length <= maximumCharacters
+                ? value
+                : value.Substring(0, maximumCharacters);
         }
     }
 }

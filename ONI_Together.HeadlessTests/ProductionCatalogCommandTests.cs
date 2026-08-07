@@ -227,7 +227,7 @@ internal static class ProductionCatalogCommandTests
 
         SyncCatalogScan catalog = SyncSurfaceScanner.ScanCatalogVariants(inputs);
         True(catalog.Entries.Count > 0, "actual ONI catalog has no entries");
-        Equal(9, catalog.Entries.Count(entry =>
+        Equal(8, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch));
         Equal(1, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.EventPublish));
@@ -239,9 +239,20 @@ internal static class ProductionCatalogCommandTests
             .Select(variant => variant.Key).Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal).ToArray();
         EqualSequence(expectedVariants, actualVariants);
-        True(!catalog.Errors.Any(error => error.Code is "catalog_compilation_error" or
-            "catalog_metadata_reference_missing" or "catalog_metadata_reference_invalid"),
+        True(!catalog.Errors.Any(error => error.Code is "catalog_compilation_error"or
+            "catalog_metadata_reference_missing"or "catalog_metadata_reference_invalid"),
             "actual ONI catalog has compilation or metadata reference errors");
+        string[] unresolvedHarmony = catalog.Entries
+            .Where(entry => entry.Status == SyncEntryStatus.Active
+                && entry.Kind == SyncEntryKind.HarmonyPatch
+                && string.IsNullOrWhiteSpace(entry.ResolvedTargetSignature))
+            .Select(entry => entry.Id + "=" + entry.FullyQualifiedSymbol
+                + "via " + entry.Bootstrap)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        True(unresolvedHarmony.Length == 0,
+            "actual ONI catalog has unresolved active Harmony targets: "
+            + string.Join(", ", unresolvedHarmony));
         True(!catalog.Entries.Any(entry =>
             entry.Status == SyncEntryStatus.Active &&
             entry.Kind == SyncEntryKind.HarmonyPatch &&

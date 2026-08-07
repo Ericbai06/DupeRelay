@@ -6,6 +6,10 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <DoNotBuildAsMod>true</DoNotBuildAsMod>
+    <!-- Shared is already consumed through ONI_Together.  Do not let the SDK
+         re-add it as an unbound transitive ProjectReference and rebuild the
+         legacy Shared graph without the production boundary metadata. -->
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,11 +17,21 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The Headless process loads ONI_Together.dll directly.  Keep its
+         Steamworks runtime dependency beside the test executable even when
+         the exercised factory branch is Loopback. -->
+    <Reference Include="com.rlabrecque.steamworks.net">
+      <HintPath>$(GameLibsFolder)/com.rlabrecque.steamworks.net.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- DoNotBuildAsMod does not flow across a ProjectReference on its own, so the
          referenced mod project would otherwise run CopyModsToDevFolder and deploy an
          unfrozen Debug DLL into the live dev mod folder on every test build. -->
     <ProjectReference Include="..\ONI_Together\ONI_Together.csproj">
-      <AdditionalProperties>DoNotBuildAsMod=true</AdditionalProperties>
+      <AdditionalProperties>DoNotBuildAsMod=true;ProductionSharedCompileBoundary=true</AdditionalProperties>
     </ProjectReference>
   </ItemGroup>
 

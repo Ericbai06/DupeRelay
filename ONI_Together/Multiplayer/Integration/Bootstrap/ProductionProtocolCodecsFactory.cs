@@ -6,12 +6,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
     {
         public static ProductionProtocolCodecs Create()
             => new ProductionProtocolCodecs(
-                P13CanonicalWireProtocol.CreateCommandCodec(),
-                P13CanonicalWireProtocol.CreateTickStartCodec(),
-                P13CanonicalWireProtocol.CreateTickCompletionCodec(),
-                P13CanonicalWireProtocol.CreateAuthorityEnvelopeCodec(),
-                P13CanonicalWireProtocol.CreateClientIntentEnvelopeCodec(),
-                P13CanonicalWireProtocol.CreateReadyPreparedCodec(),
-                P13CanonicalWireProtocol.CreateReadyCommittedCodec());
+                CanonicalWireProtocol.CreateCommandCodec(),
+                CanonicalWireProtocol.CreateTickStartCodec(),
+                CanonicalWireProtocol.CreateTickCompletionCodec(),
+                CanonicalWireProtocol.CreateAuthorityEnvelopeCodec(),
+                CanonicalWireProtocol.CreateClientIntentEnvelopeCodec(),
+                CanonicalWireProtocol.CreateReadyPreparedCodec(),
+                CanonicalWireProtocol.CreateReadyCommittedCodec());
     }
 }

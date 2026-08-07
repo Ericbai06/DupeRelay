@@ -58,7 +58,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				M("Restore"), M("Compensate"));
 
 		private static UnitTestResult Accept(string failure, string name)
-			=> failure == null ? UnitTestResult.Pass(name + " accepted")
+			=> failure == null ? UnitTestResult.Pass(name + "accepted")
 				: UnitTestResult.Fail(failure);
 
 		private static UnitTestResult Reject(string failure, string expected)

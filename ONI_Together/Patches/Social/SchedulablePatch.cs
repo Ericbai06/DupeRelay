@@ -1,7 +1,7 @@
 using HarmonyLib;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Social;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using Shared.Profiling;
 
 namespace ONI_Together.Patches.Social
@@ -12,7 +12,7 @@ namespace ONI_Together.Patches.Social
 		public static bool Prefix(Schedule targetSchedule, Schedulable schedulable)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+			if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 					out SocialHarmonyIngressBindings bindings))
 				return true;
 			if (targetSchedule == null || schedulable == null || targetSchedule.IsAssigned(schedulable))
@@ -36,7 +36,7 @@ namespace ONI_Together.Patches.Social
 		public static bool Prefix(Schedule __instance, bool up, int timetableToShiftIdx)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+			if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 					out SocialHarmonyIngressBindings bindings))
 				return true;
 
@@ -60,7 +60,7 @@ namespace ONI_Together.Patches.Social
 		public static bool Prefix(Schedule __instance, bool directionLeft, int timetableToRotateIdx)
 		{
 			using var _ = Profiler.Scope();
-			if (!U59HarmonyBootstrap.TryGetSocialIngressBindings(
+			if (!NativeHarmonyBootstrap.TryGetSocialIngressBindings(
 					out SocialHarmonyIngressBindings bindings))
 				return true;
 

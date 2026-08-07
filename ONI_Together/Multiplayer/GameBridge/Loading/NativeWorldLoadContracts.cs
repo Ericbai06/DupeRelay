@@ -138,4 +138,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
     {
         void OnWorldSpawned(NativeWorldLoadCompletion completion);
     }
+
+    public interface IUnclaimedWorldLoadCompletionSink
+    {
+        void OnUnclaimedWorldSpawned();
+    }
+
+    public interface IOriginalWorldLoadPort
+    {
+        bool TryLoad(SaveArtifactIdentity artifact);
+    }
 }

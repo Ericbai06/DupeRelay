@@ -136,7 +136,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             string section)
             => payload == null || payload.Length == 0
                 ? throw new InvalidOperationException(
-                    "Canonical snapshot " + section + " source returned no bytes.")
+                    "Canonical snapshot " + section + "source returned no bytes.")
                 : payload;
 
         private sealed class RestorePoint

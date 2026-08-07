@@ -9,8 +9,8 @@ internal static class LifecycleCleanupContractTests
     {
         RegistryTransitionsBoundEntitiesExactlyOnce();
         SnapshotRestoreCannotRetireUnboundEntities();
-        U59CleanupUsesExactTwoPhaseLifecycle();
-        U59CleanupRejectsStaleIdentityAndInstallsAllPhases();
+        NativeCleanupUsesExactTwoPhaseLifecycle();
+        NativeCleanupRejectsStaleIdentityAndInstallsAllPhases();
         ExplicitDestructionUsesTheSameLifecycleSeam();
         TombstonesCloseLookupAndContributeToCanonicalState();
     }
@@ -55,22 +55,22 @@ internal static class LifecycleCleanupContractTests
         RequireAbsent(begin, "RequiresNativeRestoreBinding = false");
     }
 
-    private static void U59CleanupUsesExactTwoPhaseLifecycle()
+    private static void NativeCleanupUsesExactTwoPhaseLifecycle()
     {
         string adapter = Source(
-            "Multiplayer/GameBridge/U59/U59LifecyclePatchAdapter.cs");
+            "Multiplayer/GameBridge/Native/NativeLifecyclePatchAdapter.cs");
         string prefix = Method(
-            adapter, "U59LifecyclePatchAdapter", "OnCleanUpPrefix");
+            adapter, "NativeLifecyclePatchAdapter", "OnCleanUpPrefix");
         string postfix = Method(
-            adapter, "U59LifecyclePatchAdapter", "OnCleanUpPostfix");
+            adapter, "NativeLifecyclePatchAdapter", "OnCleanUpPostfix");
         string finalizer = Method(
-            adapter, "U59LifecyclePatchAdapter", "OnCleanUpFinalizer");
+            adapter, "NativeLifecyclePatchAdapter", "OnCleanUpFinalizer");
         string start = Method(
-            adapter, "U59LifecyclePatchAdapter", "ObserveCleanupStart");
+            adapter, "NativeLifecyclePatchAdapter", "ObserveCleanupStart");
         string observe = Method(
-            adapter, "U59LifecyclePatchAdapter", "Observe");
+            adapter, "NativeLifecyclePatchAdapter", "Observe");
         string complete = Method(
-            adapter, "U59LifecyclePatchAdapter", "CompleteCleanup");
+            adapter, "NativeLifecyclePatchAdapter", "CompleteCleanup");
 
         Require(prefix, "out NativeCleanupLease __state");
         Require(prefix, "ObserveCleanupStart(");
@@ -90,14 +90,14 @@ internal static class LifecycleCleanupContractTests
         Require(complete, "_lifecycles.CompleteNativeCleanup(");
     }
 
-    private static void U59CleanupRejectsStaleIdentityAndInstallsAllPhases()
+    private static void NativeCleanupRejectsStaleIdentityAndInstallsAllPhases()
     {
         string adapter = Source(
-            "Multiplayer/GameBridge/U59/U59LifecyclePatchAdapter.cs");
+            "Multiplayer/GameBridge/Native/NativeLifecyclePatchAdapter.cs");
         string bootstrap = Source(
-            "Multiplayer/GameBridge/U59/Harmony/U59HarmonyBootstrap.cs");
+            "Multiplayer/GameBridge/Native/Harmony/NativeHarmonyBootstrap.cs");
         string exactIdentity = Method(
-            adapter, "U59LifecyclePatchAdapter", "TryGetExactIdentity");
+            adapter, "NativeLifecyclePatchAdapter", "TryGetExactIdentity");
 
         RequireOrdered(exactIdentity,
             "TryGetBindingExpectation(",
@@ -105,9 +105,9 @@ internal static class LifecycleCleanupContractTests
             "expected.WorldId != worldId",
             "expected.PrefabHash != prefabHash",
             "throw new InvalidOperationException");
-        Require(bootstrap, "nameof(U59LifecyclePatchAdapter.OnCleanUpPrefix)");
-        Require(bootstrap, "nameof(U59LifecyclePatchAdapter.OnCleanUpPostfix)");
-        Require(bootstrap, "nameof(U59LifecyclePatchAdapter.OnCleanUpFinalizer)");
+        Require(bootstrap, "nameof(NativeLifecyclePatchAdapter.OnCleanUpPrefix)");
+        Require(bootstrap, "nameof(NativeLifecyclePatchAdapter.OnCleanUpPostfix)");
+        Require(bootstrap, "nameof(NativeLifecyclePatchAdapter.OnCleanUpFinalizer)");
     }
 
     private static void ExplicitDestructionUsesTheSameLifecycleSeam()
@@ -133,7 +133,7 @@ internal static class LifecycleCleanupContractTests
         string hash = Source(
             "Multiplayer/GameBridge/Simulation/LifecycleStateHashContributor.cs");
         string runtime = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionNativeRuntime.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionNativeRuntime.cs");
 
         Require(registry, "Tombstoned = 4");
         RequireOrdered(lookup,

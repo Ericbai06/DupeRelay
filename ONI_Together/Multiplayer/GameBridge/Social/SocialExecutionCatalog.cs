@@ -62,7 +62,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Social
             string schemaId = "social.command.canonical-json.v1/" + typeof(TPayload).Name
                 + "/social.global-target.v1/social.schedule-executor.v1";
             var descriptor = new SyncCommandDescriptor(
-                handlerId, schemaId, "u59.2025.759664/" + handlerId);
+                handlerId, schemaId, "native.2025.759664/" + handlerId);
             var binding = new SyncHandlerBinding<TPayload, ResolvedSocialGlobalTarget>(
                 AuthorityPolicy.AnyReadyPeer,
                 new SyncPayloadBinding<TPayload>(new SyncCodecBinding<TPayload>(
@@ -87,7 +87,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Social
             var descriptor = new SyncCommandDescriptor(
                 handlerId,
                 "social.command.canonical-json.v1/ScheduleAssignmentCommit/social.entity-target.v1/social.schedule-executor.v1",
-                "u59.2025.759664/" + handlerId);
+                "native.2025.759664/" + handlerId);
             var binding = new SyncHandlerBinding<ScheduleAssignmentCommit, ResolvedEntityTarget>(
                 AuthorityPolicy.AnyReadyPeer,
                 new SyncPayloadBinding<ScheduleAssignmentCommit>(

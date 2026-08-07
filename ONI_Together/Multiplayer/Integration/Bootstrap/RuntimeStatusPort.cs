@@ -50,6 +50,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public bool IsClientBound { get; }
         public ClientEpochState? ClientEpoch { get; }
         public long? ClientCanonicalGeneration { get; }
+        public long? ClientConnectionGeneration { get; }
         public bool IsClientTerminal { get; }
         public NativeMutationContextKind? NativeMutationContext { get; }
 
@@ -85,6 +86,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             ClientEpoch = client.IsBound ? client.EpochState : null;
             ClientCanonicalGeneration = client.IsBound
                 ? client.CanonicalGeneration.Value.Value
+                : null;
+            ClientConnectionGeneration = client.ConnectionGeneration.HasValue
+                ? client.ConnectionGeneration.Value.Value
                 : null;
             IsClientTerminal = client.IsTerminal;
             NativeMutationContext = nativeMutationContext;

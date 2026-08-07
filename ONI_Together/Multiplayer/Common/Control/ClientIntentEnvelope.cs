@@ -48,11 +48,11 @@ namespace ONI_Together.Multiplayer.Common.Control
             if (schemaVersion <= 0) throw new ArgumentOutOfRangeException(nameof(schemaVersion));
             if (maximumProposalBytes <= 0
                 || maximumProposalBytes
-                    > P13CanonicalWireProtocol.MaximumClientProposalBytes)
+                    > CanonicalWireProtocol.MaximumClientProposalBytes)
                 throw new ArgumentOutOfRangeException(nameof(maximumProposalBytes));
             if (maximumEnvelopeBytes <= maximumProposalBytes
                 || maximumEnvelopeBytes
-                    > P13CanonicalWireProtocol.MaximumRegularEnvelopeBytes)
+                    > CanonicalWireProtocol.MaximumRegularEnvelopeBytes)
                 throw new ArgumentOutOfRangeException(nameof(maximumEnvelopeBytes));
             SchemaVersion = schemaVersion;
             MaximumProposalBytes = maximumProposalBytes;
@@ -105,15 +105,15 @@ namespace ONI_Together.Multiplayer.Common.Control
                         throw new InvalidDataException("Client intent schema is unsupported.");
                     string proposalId = ReadString(
                         reader,
-                        P13CanonicalWireProtocol
+                        CanonicalWireProtocol
                             .MaximumProposalRegistryIdCharacters,
-                        P13CanonicalWireProtocol
+                        CanonicalWireProtocol
                             .MaximumProposalRegistryIdUtf8Bytes);
                     string causalKey = ReadString(
                         reader,
-                        P13CanonicalWireProtocol
+                        CanonicalWireProtocol
                             .MaximumClientIntentCausalKeyCharacters,
-                        P13CanonicalWireProtocol
+                        CanonicalWireProtocol
                             .MaximumClientIntentCausalKeyUtf8Bytes);
                     byte[] proposal = ReadBytes(reader, MaximumProposalBytes, "proposal");
                     if (stream.Position != stream.Length)
@@ -155,9 +155,9 @@ namespace ONI_Together.Multiplayer.Common.Control
             int length = reader.ReadInt32();
             long remaining = reader.BaseStream.Length - reader.BaseStream.Position;
             if (length <= 0 || length > maximumBytes || length > remaining)
-                throw new InvalidDataException("Client intent " + field + " length is invalid.");
+                throw new InvalidDataException("Client intent " + field + "length is invalid.");
             byte[] bytes = reader.ReadBytes(length);
-            if (bytes.Length != length) throw new EndOfStreamException("Client intent " + field + " is truncated.");
+            if (bytes.Length != length) throw new EndOfStreamException("Client intent " + field + "is truncated.");
             return bytes;
         }
     }

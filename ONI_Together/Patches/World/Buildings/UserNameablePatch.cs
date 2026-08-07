@@ -1,5 +1,5 @@
 ﻿using HarmonyLib;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -45,7 +45,7 @@ namespace ONI_Together.Patches.World.Buildings
 			{
 				using var _ = Profiler.Scope();
 
-				if (!U59HarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
+				if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(out var ignoredBindings))
 					return true;
 				return WorldProposalSubmission.SubmitEntityName(
 					__instance.gameObject, name);

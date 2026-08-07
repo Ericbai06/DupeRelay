@@ -121,8 +121,8 @@ internal static class GenerationProviderAssemblyCompositionContractTests
         RequireOrdered(compose,
             "ProductionGenerationRootComposition.Compose(",
             "new ProductionGenerationRootEvidence(",
-            "if (!result.CanBindAtomically)",
-            "throw new ProductionGenerationRootCompositionException(result);");
+            "if (!evidenceResult.CanBindAtomically)",
+            "throw new ProductionGenerationRootCompositionException(evidenceResult);");
         Require(result.Contains("CanBindAtomically => Blockers.Count == 0",
                 StringComparison.Ordinal),
             "provider blockers must be the sole atomic-bind predicate");
@@ -139,21 +139,18 @@ internal static class GenerationProviderAssemblyCompositionContractTests
     private static void BlockedAssemblyHasNoPartialProviderConstruction(
         string assembly)
     {
-        CompilationUnitSyntax root = Parse(assembly);
-        string[] forbiddenTypes =
-        [
-            "ProductionGenerationProviderInputs",
-            "ProductionGenerationProviderComposer"
-        ];
-
-        foreach (string type in forbiddenTypes)
-            Require(!root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
-                    .Any(creation => creation.Type.ToString() == type),
-                "blocked provider assembly cannot partially construct " + type);
-        Require(!root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Any(invocation => InvocationEndsWith(
-                    InvocationName(invocation), "BindOperationalAssembly")),
-            "blocked provider assembly cannot partially bind operational assembly");
+        string compose = Method(Type(assembly,
+            "ProductionGenerationProviderComposition"), "Compose");
+        RequireOrdered(compose,
+            "ProductionGenerationRootComposition.Compose(",
+            "if (!evidenceResult.CanBindAtomically)",
+            "throw new ProductionGenerationRootCompositionException(evidenceResult);",
+            "ProviderGraph graph;", "try", "graph = ProviderGraph.Create(",
+            "catch (ArgumentNullException exception)",
+            "ProductionGenerationProviderRequirements.TryResolve(",
+            "throw new ProductionGenerationRootCompositionException(",
+            "ProductionGenerationRootComposition.FromAbsentProvider(",
+            "new ProductionGenerationProviderComposer(", ".Compose(graph.Inputs)");
     }
 
     private static void OwnerGraphHasOneConstructionRoot(
@@ -298,29 +295,31 @@ internal static class ProductionGenerationProviderOperationalOwnerContractTests
 {
     private static readonly (string Property, string Marker, string Concrete)[] Owners =
     [
-        ("SimulationFactory", "ProductionGenerationSimulationFactory",
+        ("SimulationFactory", "simulationFactory",
             "ProductionGenerationSimulationFactory"),
-        ("SessionControlFactory", "ProductionP13SessionControlFactory",
-            "ProductionP13SessionControlFactory"),
-        ("CommandPlaneFactory", "ProductionGenerationCommandPlaneFactory",
+        ("SessionControlFactory", "owners.SessionControlFactory",
+            "ProductionSessionControlFactory"),
+        ("CommandPlaneFactory", "commandPlanes",
             "ProductionGenerationCommandPlaneFactory"),
-        ("Publication", "ProductionP13GenerationPublicationPort",
-            "ProductionP13GenerationPublicationPort"),
-        ("GenesisExecutor", "FreshHostGenesisBootstrapExecutor",
+        ("Publication", "publication",
+            "ProductionGenerationPublicationPort"),
+        ("GenesisExecutor", "genesis",
             "FreshHostGenesisBootstrapExecutor"),
-        ("NativeLayout", "NativeLayout", string.Empty),
-        ("FreshHostOrigins", "FreshHostGenesisOriginSource",
-            "FreshHostGenesisOriginSource"),
-        ("FreshHostRandomFacts", "WorldEvents",
+        ("NativeLayout", "preRoot.Protocol.NativeLayout", string.Empty),
+        ("FreshHostOrigins", "originFacts",
+            "FreshHostGenesisOriginFactsSource"),
+        ("FreshHostRandomFacts", "preRoot.Identities.WorldEvents",
             "BootstrapWorldLifecycleEventSink"),
-        ("FreshHostControlInputs", "P13FreshHostControlInputsFactory",
-            "P13FreshHostControlInputsFactory"),
-        ("ClientSessionPreload", "P13ClientSessionStartSource",
-            "P13ClientSessionStartSource"),
-        ("ClientControlInputs", "P13ClientControlInputsSource",
-            "P13ClientControlInputsSource"),
-        ("ClientActivation", "ProductionP13ClientSnapshotActivationFactory",
-            "ProductionP13ClientSnapshotActivationFactory")
+        ("FreshHostControlInputs", "FreshHostControlInputsFactory",
+            "FreshHostControlInputsFactory"),
+        ("ClientSessionPreload", "clientPreload",
+            "AuthenticatedClientPreloadSource"),
+        ("ClientControlInputs", "ClientControlInputsSource",
+            "ClientControlInputsSource"),
+        ("ClientActivation", "clientActivation",
+            "ProductionClientSnapshotActivationFactory"),
+        ("ClientHello", "ProductionClientHelloSource",
+            "ProductionClientHelloSource")
     ];
 
     internal static int RunCli()
@@ -363,7 +362,7 @@ internal static class ProductionGenerationProviderOperationalOwnerContractTests
             .OfType<TypeDeclarationSyntax>().ToArray();
         Require(owners.Length > 0,
             "provider input construction has no owner type");
-        Require(caller.Identifier.ValueText is "Compose" or "Create" or "Prepare",
+        Require(caller.Identifier.ValueText is "Compose"or "Create"or "Prepare",
             "provider input caller must be a composition/owner method");
         Require(owners.Any(owner => owner.Identifier.ValueText
                     == "ProductionGenerationProviderComposition"),
@@ -372,18 +371,19 @@ internal static class ProductionGenerationProviderOperationalOwnerContractTests
         SeparatedSyntaxList<ArgumentSyntax> arguments = input.ArgumentList?.Arguments
             ?? throw Failure("provider input construction has no argument list");
         Require(arguments.Count == Owners.Length,
-            "provider input construction must carry all 12 typed owners");
+            "provider input construction must carry all 13 typed owners");
         foreach (int index in Enumerable.Range(0, Owners.Length))
         {
             string expression = arguments[index].Expression.ToString();
             Require(!string.IsNullOrWhiteSpace(expression)
                     && expression != "null" && expression != "default",
                 "provider owner " + Owners[index].Property
-                    + " cannot be null/default at the production caller");
-            Require(expression.Contains(Owners[index].Marker,
-                    StringComparison.Ordinal),
+                    + "cannot be null/default at the production caller");
+            Require(expression == Owners[index].Marker
+                    || expression.Contains("new " + Owners[index].Marker + "(",
+                        StringComparison.Ordinal),
                 "provider owner " + Owners[index].Property
-                    + " must be source-backed by " + Owners[index].Marker);
+                    + "must be source-backed by " + Owners[index].Marker);
         }
 
         string composition = Source(
@@ -403,19 +403,19 @@ internal static class ProductionGenerationProviderOperationalOwnerContractTests
         ObjectCreationExpressionSyntax[] dependencies = sources
             .SelectMany(source => Parse(source.Text).DescendantNodes()
                 .OfType<ObjectCreationExpressionSyntax>())
-            .Where(node => node.Type.ToString() == "P13GenerationDependencies")
+            .Where(node => node.Type.ToString() == "GenerationDependencies")
             .ToArray();
         Require(dependencies.Length == 1,
-            "exactly one production caller must construct P13GenerationDependencies");
+            "exactly one production caller must construct GenerationDependencies");
         SeparatedSyntaxList<ArgumentSyntax> dependencyArguments =
             dependencies[0].ArgumentList?.Arguments
-            ?? throw Failure("P13GenerationDependencies has no argument list");
+            ?? throw Failure("GenerationDependencies has no argument list");
         Require(dependencyArguments.Count == 3,
-            "P13GenerationDependencies must bind host/client/boundary inputs");
+            "GenerationDependencies must bind host/client/boundary inputs");
         Require(dependencyArguments.All(argument =>
                 argument.Expression.ToString().Contains("new ", StringComparison.Ordinal)
                 || argument.Expression.ToString().Contains("Inputs", StringComparison.Ordinal)),
-            "P13GenerationDependencies arguments must be source-backed input owners");
+            "GenerationDependencies arguments must be source-backed input owners");
 
         foreach ((string _, string _, string concrete) in Owners)
         {
@@ -424,7 +424,7 @@ internal static class ProductionGenerationProviderOperationalOwnerContractTests
                     .DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
                 .Count(node => node.Type.ToString() == concrete);
             Require(count == 1,
-                concrete + " must have exactly one production construction owner");
+                concrete + "must have exactly one production construction owner");
         }
     }
 

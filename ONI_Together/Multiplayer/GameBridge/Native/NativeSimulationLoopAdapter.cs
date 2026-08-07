@@ -1,0 +1,157 @@
+using System;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
+
+namespace ONI_Together.Multiplayer.GameBridge.Native
+{
+    public sealed class NativeSimulationLoopAdapter
+    {
+        private readonly object _sync = new();
+        private readonly ISimulationLoopSink _sink;
+        private readonly ICanonicalNativeSimulationStatePort _nativeState;
+        private ISimulationLoopSink _activeSink;
+        private SimulationTickLease _activeLease;
+
+        public NativeSimulationLoopAdapter(
+            ISimulationLoopSink sink,
+            ICanonicalNativeSimulationStatePort nativeState)
+        {
+            _sink = sink ?? throw new ArgumentNullException(nameof(sink));
+            _nativeState = nativeState
+                ?? throw new ArgumentNullException(nameof(nativeState));
+        }
+
+        internal NativeCanonicalSimulationStatePort NativeState
+            => _nativeState as NativeCanonicalSimulationStatePort
+                ?? throw new InvalidOperationException(
+                    "Native SimEveryTick diagnostics require the canonical Native state port.");
+
+        public SimulationTickStart BeginSimEveryTick(ref float deltaTime)
+        {
+            if (float.IsNaN(deltaTime) || float.IsInfinity(deltaTime)
+                || deltaTime < 0f)
+                throw new ArgumentOutOfRangeException(nameof(deltaTime));
+            lock (_sync)
+            {
+                if (_activeLease != null)
+                    throw new InvalidOperationException(
+                        "Simulation loop already has an active lease.");
+                ISimulationLoopSink sink = _sink;
+                NativeSimulationInvocation invocation =
+                    _nativeState.CreateInvocation();
+                SimulationTickStart start = sink.Begin(invocation)
+                    ?? throw new InvalidOperationException(
+                        "Simulation loop sink returned no start decision.");
+                if (start is SimulationTickStart.Execute execute)
+                {
+                    try
+                    {
+                        _nativeState.BeginExecution(execute.Lease, ref deltaTime);
+                        _activeSink = sink;
+                        _activeLease = execute.Lease;
+                    }
+                    catch (Exception error)
+                    {
+                        sink.Abort(execute.Lease, error);
+                        throw;
+                    }
+                }
+                else if (invocation is NativeSimulationInvocation.ArmedCanonicalPlan
+                    && start is SimulationTickStart.PassThrough)
+                    throw new InvalidOperationException(
+                        "An armed canonical native plan cannot pass through locally.");
+                return start;
+            }
+        }
+
+        public void CompleteSimEveryTick(SimulationTickLease lease)
+        {
+            ISimulationLoopSink sink = RequireActive(lease);
+            sink.Complete(lease);
+            _nativeState.CompleteExecution(lease);
+            if (sink is INativeExecutionCompletionPort completion)
+                completion.CompleteNativeExecution(lease);
+            ClearActive(lease);
+        }
+
+        public void AbortSimEveryTick(
+            SimulationTickLease lease,
+            Exception error)
+        {
+            ISimulationLoopSink sink = RequireActive(lease);
+            sink.Abort(
+                lease,
+                error ?? throw new ArgumentNullException(nameof(error)));
+            _nativeState.AbortExecution(lease);
+            ClearActive(lease);
+        }
+
+        public void ExecuteArmedCanonicalInvocation(
+            CanonicalEpochGeneration generation,
+            CanonicalNativeStepPlan plan)
+        {
+            if (generation.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(generation));
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
+            NativeSimulationInvocation invocation = _nativeState.CreateInvocation();
+            var armed = invocation as NativeSimulationInvocation.ArmedCanonicalPlan
+                ?? throw new InvalidOperationException(
+                    "Catch-up native execution requires an already armed canonical plan.");
+            if (!ReferenceEquals(armed.Plan, plan))
+                throw new InvalidOperationException(
+                    "Canonical native execution plan does not match the armed plan.");
+            float deltaTime = armed.Plan.DeltaTime;
+            SimulationTickStart start = BeginSimEveryTick(ref deltaTime);
+            if (start is SimulationTickStart.Skip)
+                return;
+            var execute = start as SimulationTickStart.Execute
+                ?? throw new InvalidOperationException(
+                    "Armed catch-up native execution did not produce a lease.");
+            if (execute.Lease.CanonicalGeneration != generation
+                || !ReferenceEquals(execute.Lease.NativeStepPlan, plan))
+            {
+                var mismatch = new InvalidOperationException(
+                    "Canonical native execution lease identity does not match the request.");
+                AbortSimEveryTick(execute.Lease, mismatch);
+                throw mismatch;
+            }
+            try
+            {
+                Harmony.NativeHarmonyBootstrap.InvokeOriginalSimEveryTick(deltaTime);
+                CompleteSimEveryTick(execute.Lease);
+            }
+            catch (Exception error)
+            {
+                AbortSimEveryTick(execute.Lease, error);
+                throw;
+            }
+        }
+
+        private ISimulationLoopSink RequireActive(SimulationTickLease lease)
+        {
+            if (lease == null)
+                throw new ArgumentNullException(nameof(lease));
+            lock (_sync)
+            {
+                if (!ReferenceEquals(_activeLease, lease) || _activeSink == null)
+                    throw new InvalidOperationException(
+                        "Simulation tick lease is not active on this adapter.");
+                return _activeSink;
+            }
+        }
+
+        private void ClearActive(SimulationTickLease lease)
+        {
+            lock (_sync)
+            {
+                if (!ReferenceEquals(_activeLease, lease))
+                    throw new InvalidOperationException(
+                        "Simulation tick lease changed during completion.");
+                _activeLease = null;
+                _activeSink = null;
+            }
+        }
+    }
+}

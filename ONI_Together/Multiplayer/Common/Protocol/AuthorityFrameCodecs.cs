@@ -199,7 +199,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
                 using (MemoryStream stream = CanonicalCodecInput.Open(canonicalBytes.ToArray()))
                 using (BinaryReader reader = new BinaryReader(stream, Encoding.UTF8, true))
                 {
-                    CanonicalCodecInput.ReadP13Header(
+                    CanonicalCodecInput.ReadHeader(
                         reader, Magic, ProtocolCompatibility.Current, SchemaVersion);
                     var generation = new CanonicalEpochGeneration(reader.ReadInt64());
                     long ordinal = reader.ReadInt64();
@@ -321,7 +321,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
                 using (MemoryStream stream = CanonicalCodecInput.Open(canonicalBytes.ToArray()))
                 using (BinaryReader reader = new BinaryReader(stream, Encoding.UTF8, true))
                 {
-                    CanonicalCodecInput.ReadP13Header(
+                    CanonicalCodecInput.ReadHeader(
                         reader, Magic, ProtocolCompatibility.Current, SchemaVersion);
                     frame = new TickStartFrame(
                         new CanonicalEpochGeneration(reader.ReadInt64()),
@@ -395,7 +395,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
                 using (MemoryStream stream = CanonicalCodecInput.Open(canonicalBytes.ToArray()))
                 using (BinaryReader reader = new BinaryReader(stream, Encoding.UTF8, true))
                 {
-                    CanonicalCodecInput.ReadP13Header(
+                    CanonicalCodecInput.ReadHeader(
                         reader, Magic, ProtocolCompatibility.Current, SchemaVersion);
                     var generation = new CanonicalEpochGeneration(reader.ReadInt64());
                     long tick = reader.ReadInt64();
@@ -439,7 +439,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
                 throw new InvalidDataException("Frame schema is unsupported.");
         }
 
-        internal static void ReadP13Header(
+        internal static void ReadHeader(
             BinaryReader reader,
             uint magic,
             int protocolVersion,

@@ -129,7 +129,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
             var descriptor = new SyncCommandDescriptor(
                 handlerId,
                 executionSchemaId,
-                "world.binding.v1/" + handlerId + "/u59.2025.759664");
+                "world.binding.v1/" + handlerId + "/native.2025.759664");
             var bindings = new SyncHandlerBinding<TPayload, TTarget>(
                 authorityPolicy,
                 new SyncPayloadBinding<TPayload>(new SyncCodecBinding<TPayload>(

@@ -4,17 +4,17 @@ using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Build;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.GameBridge.Tools;
-using ONI_Together.Multiplayer.GameBridge.U59;
+using ONI_Together.Multiplayer.GameBridge.Native;
 
 namespace ONI_Together.Multiplayer.Integration.Modules.Tools
 {
     internal sealed class ToolsExecutionCatalog
     {
-        private readonly U59BuildToolProductionPorts _ports;
+        private readonly NativeBuildToolProductionPorts _ports;
         private readonly NativeMutationGate _mutationGate;
 
         internal ToolsExecutionCatalog(
-            U59BuildToolProductionPorts ports,
+            NativeBuildToolProductionPorts ports,
             NativeMutationGate mutationGate)
         {
             _ports = ports ?? throw new ArgumentNullException(nameof(ports));

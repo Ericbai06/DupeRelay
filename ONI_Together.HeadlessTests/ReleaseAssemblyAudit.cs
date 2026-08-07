@@ -24,17 +24,17 @@ internal static class ReleaseAssemblyAudit
         "Assembly-CSharp-firstpass.dll",
     ];
 
-    private static readonly string[] RequiredP13ManifestTypes =
+    private static readonly string[] RequiredManifestTypes =
     [
-        "ONI_Together.Multiplayer.Common.Session.P13FrozenManifest",
+        "ONI_Together.Multiplayer.Common.Session.FrozenManifest",
         "ONI_Together.Multiplayer.Common.Syncing.ProposalRegistry",
         "ONI_Together.Multiplayer.Common.Syncing.SyncRegistry",
         "ONI_Together.Multiplayer.Integration.Bootstrap.FrozenProductionCommandCatalog",
-        "ONI_Together.Multiplayer.Integration.Transport.P13WirePayload",
+        "ONI_Together.Multiplayer.Integration.Transport.WirePayload",
     ];
 
-    internal static string[] CopyRequiredP13ManifestTypesForFixture()
-        => RequiredP13ManifestTypes.ToArray();
+    internal static string[] CopyRequiredManifestTypesForFixture()
+        => RequiredManifestTypes.ToArray();
 
     internal static int RunCli(
         IReadOnlyList<string> args,
@@ -131,12 +131,12 @@ internal static class ReleaseAssemblyAudit
         {
         TypeDefinition[] types = AllTypes(assembly.MainModule.Types).ToArray();
         int? protocolVersion = ReadProtocolVersion(types);
-        string[] p13ManifestTypes = RequiredP13ManifestTypes
+        string[] matchedManifestTypes = RequiredManifestTypes
             .Where(required => types.Any(type => type.FullName == required))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        string[] missingP13ManifestTypes = RequiredP13ManifestTypes
-            .Except(p13ManifestTypes, StringComparer.Ordinal)
+        string[] missingManifestTypes = RequiredManifestTypes
+            .Except(matchedManifestTypes, StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
         string[] legacyPacketTypes = types
@@ -167,7 +167,7 @@ internal static class ReleaseAssemblyAudit
 
         bool success = dependencySet.Digest == args[8] &&
                        protocolVersion == RequiredProtocolVersion &&
-                       missingP13ManifestTypes.Length == 0 &&
+                       missingManifestTypes.Length == 0 &&
                        legacyPacketTypes.Length == 0 &&
                        nonEmbeddedResources.Length == 0 &&
                        forbiddenReleaseTypes.Length == 0 &&
@@ -182,9 +182,9 @@ internal static class ReleaseAssemblyAudit
             requiredProtocolVersion = RequiredProtocolVersion,
             assemblyVersion = assembly.Name.Version?.ToString() ?? string.Empty,
             forbiddenMarkerSetSha256 = markers.Sha256,
-            requiredP13ManifestTypes = RequiredP13ManifestTypes,
-            p13ManifestTypes,
-            missingP13ManifestTypes,
+            requiredManifestTypes = RequiredManifestTypes,
+            matchedManifestTypes,
+            missingManifestTypes,
             legacyPacketTypes,
             resources,
             nonEmbeddedResources,

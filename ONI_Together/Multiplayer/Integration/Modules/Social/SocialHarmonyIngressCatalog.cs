@@ -3,13 +3,13 @@ using System.Collections.Generic;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
 using ONI_Together.Multiplayer.GameBridge.Social;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 
 namespace ONI_Together.Multiplayer.Integration.Modules.Social
 {
     internal static class SocialHarmonyIngressCatalog
     {
-        internal static SocialHarmonyIngressBindings Bind(U59HarmonyTargetCatalog catalog)
+        internal static SocialHarmonyIngressBindings Bind(NativeHarmonyTargetCatalog catalog)
         {
             if (catalog == null) throw new ArgumentNullException(nameof(catalog));
             var routes = new[]

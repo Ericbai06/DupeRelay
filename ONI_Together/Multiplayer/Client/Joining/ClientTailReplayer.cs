@@ -61,7 +61,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
         }
     }
 
-    public sealed class P13TailReplayCheckpoint
+    public sealed class TailReplayCheckpoint
     {
         public ClientEpochBinding Binding { get; }
         public JournalPrefixCommitment ReceivedCommitment { get; }
@@ -69,7 +69,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
         public JournalPrefixCommitment TailReplayTarget { get; }
         public bool TargetReached { get; }
 
-        internal P13TailReplayCheckpoint(
+        internal TailReplayCheckpoint(
             ClientEpochBinding binding,
             JournalPrefixCommitment receivedCommitment,
             AppliedSimulationReceipt appliedReceipt,
@@ -89,14 +89,14 @@ namespace ONI_Together.Multiplayer.Client.Joining
                 || Binding.CanonicalGeneration != TailReplayTarget.CanonicalGeneration)
             {
                 throw new ArgumentException(
-                    "P13 tail checkpoint identities must bind one canonical generation.");
+                    "tail checkpoint identities must bind one canonical generation.");
             }
             if (TargetReached && !JournalReceiveCursor.CommitmentsEqual(
                     ReceivedCommitment,
                     TailReplayTarget))
             {
                 throw new ArgumentException(
-                    "A final P13 tail checkpoint must equal its immutable target.");
+                    "A final  tail checkpoint must equal its immutable target.");
             }
         }
     }
@@ -110,7 +110,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
         private readonly ClientSimulatorEngine _simulator;
         private readonly JournalPrefixCommitment _tailReplayTarget;
         private ClientStepResult _terminal;
-        private P13TailReplayCheckpoint _checkpoint;
+        private TailReplayCheckpoint _checkpoint;
         private bool _targetReached;
 
         public JournalPrefixCommitment TailReplayTarget => _tailReplayTarget;
@@ -198,7 +198,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
         }
 
         public ClientStepResult TryCaptureFinalCheckpoint(
-            out P13TailReplayCheckpoint checkpoint)
+            out TailReplayCheckpoint checkpoint)
         {
             using (_stateGate.EnterRestore())
             {
@@ -208,7 +208,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
                 {
                     return ClientStepResult.Terminal(
                         ClientFailureCode.TailPageMismatch,
-                        "P13 Ready preparation requires the exact immutable tail target.");
+                        "Ready preparation requires the exact immutable tail target.");
                 }
                 checkpoint = _checkpoint;
                 return ClientStepResult.Of(ClientStepStatus.Accepted);
@@ -223,7 +223,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
                 _terminal = ClientStepResult.Terminal(
                     ClientFailureCode.TailPageMismatch,
                     string.IsNullOrWhiteSpace(detail)
-                        ? "P13 tail replay terminated."
+                        ? "tail replay terminated."
                         : detail);
                 if (_epoch.State != ClientEpochState.Terminal)
                     _epoch.Transition(
@@ -263,8 +263,8 @@ namespace ONI_Together.Multiplayer.Client.Joining
             return ClientStepResult.Of(ClientStepStatus.Accepted);
         }
 
-        private P13TailReplayCheckpoint CreateCheckpoint()
-            => new P13TailReplayCheckpoint(
+        private TailReplayCheckpoint CreateCheckpoint()
+            => new TailReplayCheckpoint(
                 _binding,
                 _receiver.Commitment,
                 _simulator.AppliedReceipt,
@@ -308,18 +308,18 @@ namespace ONI_Together.Multiplayer.Client.Joining
         }
     }
 
-    public sealed class P13ClientTailBuffer
+    public sealed class ClientTailBuffer
     {
         private readonly object _gate = new object();
         private readonly int _capacity;
-        private readonly Queue<P13BufferedAuthorityEnvelope> _pending = new();
+        private readonly Queue<BufferedAuthorityEnvelope> _pending = new();
         private ClientTailReplayer _tail;
         private AuthorityFrameDecoder _decoder;
         private ClientCommandPlane _plane;
         private bool _readyReleased;
         private bool _terminal;
 
-        public P13ClientTailBuffer(int capacity)
+        public ClientTailBuffer(int capacity)
         {
             if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
             _capacity = capacity;
@@ -355,7 +355,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
             lock (_gate)
             {
                 if (_terminal) return false;
-                var item = new P13BufferedAuthorityEnvelope(
+                var item = new BufferedAuthorityEnvelope(
                     envelope, exactEnvelopeBytes, binding);
                 if (_tail == null || !_tail.TargetReached || !_readyReleased)
                     return EnqueueOrReplayLocked(item);
@@ -372,12 +372,12 @@ namespace ONI_Together.Multiplayer.Client.Joining
                     return false;
                 while (_pending.Count > 0)
                 {
-                    P13BufferedAuthorityEnvelope item = _pending.Dequeue();
+                    BufferedAuthorityEnvelope item = _pending.Dequeue();
                     if (!_plane.TryReceiveAuthorityEnvelope(
                             item.Envelope, item.ExactEnvelopeBytes, item.Binding))
                     {
                         return FailLocked(
-                            "P13 post-tail authority frame was rejected.");
+                            "post-tail authority frame was rejected.");
                     }
                 }
                 _readyReleased = true;
@@ -389,16 +389,16 @@ namespace ONI_Together.Multiplayer.Client.Joining
         {
             lock (_gate)
                 FailLocked(string.IsNullOrWhiteSpace(detail)
-                    ? "P13 tail buffer terminated."
+                    ? "tail buffer terminated."
                     : detail);
         }
 
-        private bool EnqueueOrReplayLocked(P13BufferedAuthorityEnvelope item)
+        private bool EnqueueOrReplayLocked(BufferedAuthorityEnvelope item)
         {
             if (_tail != null && !_tail.TargetReached)
                 return ReplayTailLocked(item);
             if (_pending.Count >= _capacity)
-                return FailLocked("P13 tail/post-tail buffer capacity was exceeded.");
+                return FailLocked("tail/post-tail buffer capacity was exceeded.");
             _pending.Enqueue(item);
             return true;
         }
@@ -407,24 +407,24 @@ namespace ONI_Together.Multiplayer.Client.Joining
         {
             while (!_tail.TargetReached && _pending.Count > 0)
             {
-                P13BufferedAuthorityEnvelope item = _pending.Dequeue();
+                BufferedAuthorityEnvelope item = _pending.Dequeue();
                 if (!ReplayTailLocked(item)) return false;
             }
             return !_terminal;
         }
 
-        private bool ReplayTailLocked(P13BufferedAuthorityEnvelope item)
+        private bool ReplayTailLocked(BufferedAuthorityEnvelope item)
         {
             ClientStepResult decoded = _decoder.Decode(
                 item.Envelope,
                 item.ExactEnvelopeBytes,
                 out ReceivedAuthorityFrame frame);
             if (decoded.IsFailure)
-                return FailLocked("P13 tail authority frame decoding failed.");
+                return FailLocked("tail authority frame decoding failed.");
             ClientTailReplayResult replay = _tail.ReplayFrame(
                 new AuthorityReceiveEnvelope(item.Binding, frame));
             if (replay.Step.IsFailure)
-                return FailLocked("P13 tail authority frame was rejected.");
+                return FailLocked("tail authority frame was rejected.");
             return true;
         }
 
@@ -438,13 +438,13 @@ namespace ONI_Together.Multiplayer.Client.Joining
             return false;
         }
 
-        private sealed class P13BufferedAuthorityEnvelope
+        private sealed class BufferedAuthorityEnvelope
         {
             internal CanonicalAuthorityEnvelope Envelope { get; }
             internal ImmutablePayload ExactEnvelopeBytes { get; }
             internal AuthorityReceiveBinding Binding { get; }
 
-            internal P13BufferedAuthorityEnvelope(
+            internal BufferedAuthorityEnvelope(
                 CanonicalAuthorityEnvelope envelope,
                 ImmutablePayload exactEnvelopeBytes,
                 AuthorityReceiveBinding binding)

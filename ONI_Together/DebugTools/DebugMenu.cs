@@ -1,3 +1,4 @@
+using System.Collections;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -26,7 +27,7 @@ namespace ONI_Together.DebugTools
 		internal string ToLogLine()
 		{
 			string prefix = $"[DebugCommand][{(Success ? "OK" : "FAIL")}] command={Command}";
-			return prefix + " reason=" + Reason.Replace('\r', ' ').Replace('\n', ' ');
+			return prefix + "reason=" + Reason.Replace('\r', ' ').Replace('\n', ' ');
 		}
 	}
 #endif
@@ -44,21 +45,32 @@ namespace ONI_Together.DebugTools
 #endif
 		private Vector2 scrollPosition = Vector2.zero;
 
+		internal static bool TryStartPersistentCoroutine(IEnumerator routine)
+		{
+			if (routine == null || _instance == null)
+				return false;
+			_instance.StartCoroutine(routine);
+			return true;
+		}
+
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 		public static void Init()
 		{
 			using var _ = Profiler.Scope();
+			Debug.Log("[U8-probe] DebugMenu.Init entered.");
 			if (_instance != null)
 				return;
 
 			GameObject gameObject = new GameObject("ONI_Together_DebugMenu");
 			DontDestroyOnLoad(gameObject);
 			_instance = gameObject.AddComponent<DebugMenu>();
+			Debug.Log("[U8-probe] DebugMenu.Init created component.");
 		}
 
 		private void Awake()
 		{
 			using var _ = Profiler.Scope();
+			Debug.Log("[U8-probe] DebugMenu.Awake entered.");
 			gameObject.AddComponent<HierarchyViewer>();
 		}
 
@@ -117,11 +129,11 @@ namespace ONI_Together.DebugTools
 				GUILayout.Height(windowRect.height - 40));
 #if DEBUG
 			DebugCommandOutcome status = GetIntegrationStatus();
-			GUILayout.Label("P13 Runtime", GUI.skin.box);
+			GUILayout.Label("Runtime", GUI.skin.box);
 			GUILayout.Label(status.ToLogLine());
 			GUILayout.Label(
-				"AgentBridge exposes typed query/action ingress only; "
-				+ "legacy host, join, leave, and transport controls are unavailable.");
+				"AgentBridge exposes typed query/action ingress; "
+				+ "CLI session host/join/terminate and process controls are available.");
 #else
 			GUILayout.Label("Debug controls are disabled in this build.");
 #endif

@@ -1,7 +1,7 @@
 using HarmonyLib;
 using System;
 using ONI_Together.Multiplayer.GameBridge.Composition;
-using ONI_Together.Multiplayer.GameBridge.U59.Harmony;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using Shared.Profiling;
 using UnityEngine;
 
@@ -33,7 +33,7 @@ namespace ONI_Together.Patches.World.SideScreen
 
 		private static bool ShouldInvokeOriginalClick()
 		{
-			if (!U59NativeObservationIngress.TryResolveIncubationDisposition(
+			if (!NativeObservationIngress.TryResolveIncubationDisposition(
 					out ProductionNativeIncubationIngressDisposition disposition))
 				return true;
 			return disposition switch
@@ -47,7 +47,7 @@ namespace ONI_Together.Patches.World.SideScreen
 				ProductionNativeIncubationIngressDisposition
 					.SkipOriginal => false,
 				_ => throw new InvalidOperationException(
-					"U59 incubation ingress policy returned an unknown disposition.")
+					"Native incubation ingress policy returned an unknown disposition.")
 			};
 		}
 	}

@@ -79,7 +79,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
                     return Fail(
                         ClientFailureCode.PayloadDecodeFailed,
                         string.IsNullOrWhiteSpace(failure)
-                            ? "P13 ReadyCommitted decoding failed."
+                            ? "ReadyCommitted decoding failed."
                             : failure);
                 ClientStepResult result = _handoff.AdmitCommitted(
                     message,

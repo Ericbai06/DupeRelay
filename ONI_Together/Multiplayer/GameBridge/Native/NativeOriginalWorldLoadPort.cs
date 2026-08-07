@@ -1,0 +1,35 @@
+using System;
+using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.GameBridge.Loading;
+using UnityEngine;
+
+namespace ONI_Together.Multiplayer.GameBridge.Native
+{
+    public sealed class NativeOriginalWorldLoadPort : IOriginalWorldLoadPort
+    {
+        public bool TryLoad(SaveArtifactIdentity artifact)
+        {
+            if (artifact == null || string.IsNullOrWhiteSpace(artifact.SourcePath))
+                return false;
+            try
+            {
+                SaveLoader.SetActiveSaveFilePath(artifact.SourcePath);
+                LoadingOverlay.Load(LoadOriginalWorld);
+                return true;
+            }
+            catch (Exception error)
+            {
+                ProductionLog.LogError(
+                    "Original save load failed closed: "
+                    + error.GetBaseException().Message);
+                return false;
+            }
+        }
+
+        private static void LoadOriginalWorld()
+        {
+            Time.timeScale = 0f;
+            SaveLoader.LoadScene();
+        }
+    }
+}

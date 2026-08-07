@@ -196,7 +196,7 @@ namespace ONI_Together.Multiplayer.Common.Syncing
                     registration, handlerIds, bindingFingerprints, contractFingerprints);
                 if (!result.IsValid)
                     throw new InvalidOperationException(
-                        "Registration " + registration?.Id + " failed validation: "
+                        "Registration " + registration?.Id + "failed validation: "
                         + result.FailureDetail);
             }
         }

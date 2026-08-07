@@ -15,7 +15,7 @@ namespace ONI_Together.Misc
 			if (absolutePath == absoluteRoot || absolutePath.StartsWith(EnsureEndsWithSeparator(absoluteRoot)))
 				return absolutePath;
 
-			throw new IOException($"Unable to access \"{relativePath}\" as it's outside of \"{absoluteRoot}\"");
+			throw new IOException($"Unable to access \"{relativePath}\"as it's outside of \"{absoluteRoot}\"");
 		}
 
 		private static string EnsureEndsWithSeparator(string value) =>

@@ -1,7 +1,7 @@
 using HarmonyLib;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Tools;
-using ONI_Together.Multiplayer.GameBridge.U59.World;
+using ONI_Together.Multiplayer.GameBridge.Native.World;
 using ONI_Together.Patches.ToolPatches;
 using UnityEngine;
 
@@ -21,7 +21,7 @@ namespace ONI_Together.Patches.World
 					.Field("selected").GetValue<GameObject>();
 				Prioritizable prioritizable = selected?.GetComponent<Prioritizable>();
 				if (prioritizable == null || !prioritizable.IsPrioritizable()
-					|| !U59WorldProposalTargetCapture.TryCapture(
+					|| !NativeWorldProposalTargetCapture.TryCapture(
 						selected, CommandScope.Entity, out SyncTargetId target))
 					return null;
 

@@ -13,6 +13,23 @@ internal static partial class Program
                 StringComparison.OrdinalIgnoreCase))
             return SyncCatalogCli.Run(args, Console.Out, Console.Error);
 
+        if (args.Length > 0 && string.Equals(args[0],
+                "actual-oni-catalog-audit-red",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                ProductionCatalogCommandTests.ActualOniProjectCatalogAudit();
+                Console.WriteLine("PASS actual ONI catalog audit");
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine("FAIL actual ONI catalog audit: " + error);
+                return 1;
+            }
+        }
+
         if (args.Length > 0 && string.Equals(args[0], "execution-probe-red",
                 StringComparison.OrdinalIgnoreCase))
             return SyncExecutionProbeRedSuite.Run();
@@ -79,11 +96,11 @@ internal static partial class Program
 
         if (args.Length > 0 && string.Equals(args[0], "tick-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return P13TickLifecycleContractTests.RunCli();
+            return TickLifecycleContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0], "journal-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return P13JournalContractTests.RunCli();
+            return JournalContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(
                 args[0], "client-snapshot-tail-contract-red",
@@ -96,9 +113,9 @@ internal static partial class Program
             return ClientSessionOwnerClosureContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(
-                args[0], "p13-client-session-activation-contract-red",
+                args[0], "client-session-activation-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return P13ClientSessionActivationContractTests.RunCli();
+            return ClientSessionActivationContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(
                 args[0], "client-applied-checkpoint-contract-red",
@@ -121,14 +138,14 @@ internal static partial class Program
             return ClientNativeWorldRebindContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(
-                args[0], "p13-admission-mode-restore-plan-contract-red",
+                args[0], "admission-mode-restore-plan-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return D22AdmissionRestoreContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
                 "generation-assembly-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return P13GenerationAssemblyCompositionContractTests.RunCli();
+            return GenerationAssemblyCompositionContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
                 "generation-command-plane-transport-contract-red",
@@ -136,19 +153,45 @@ internal static partial class Program
             return GenerationCommandPlaneTransportContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "host-genesis-completion-migration-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return HostGenesisCompletionMigrationContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "unique-world-load-lifecycle-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return UniqueWorldLoadLifecycleContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "session-activation-owner-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return SessionActivationOwnerContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "debug-session-action-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return DebugSessionActionContractTests.RunCli();
+
+
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "generation-publication-input-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return P13GenerationPublicationInputContractTests.RunCli();
+            return GenerationPublicationInputContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
-                "u59-native-layout-producer-contract-red",
+                "native-native-layout-live-graph-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return U59NativeLayoutProducerContractTests.RunCli();
+            return NativeLayoutLiveGraphContractTests.RunCli();
+        if (args.Length > 0 && string.Equals(args[0],
+                "native-sim-every-tick-debug-probe-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return NativeSimEveryTickDebugProbeContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
-                "u59-native-layout-producer-runtime-regression-red",
+                "native-native-layout-runtime-regression-red",
                 StringComparison.OrdinalIgnoreCase))
-            return U59NativeLayoutProducerRuntimeRegressionTests.RunCli();
+            return NativeLayoutRuntimeRegressionTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
                 "generation-provider-closure-contract-red",
@@ -216,19 +259,19 @@ internal static partial class Program
             return GenerationOperationalOwnerCoordinatorRuntimeContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
-                "u59-native-producer-runtime-ingress-contract-red",
+                "native-native-layout-runtime-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return U59NativeProducerRuntimeIngressContractTests.RunCli();
+            return NativeLayoutRuntimeContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
-                "u59-native-ingress-patch-contract-red",
+                "native-native-ingress-patch-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return U59NativeIngressPatchContractTests.RunCli();
+            return NativeIngressPatchContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
-                "u59-building-lifecycle-ingress-contract-red",
+                "native-building-lifecycle-ingress-contract-red",
                 StringComparison.OrdinalIgnoreCase))
-            return U59BuildingLifecycleIngressContractTests.RunCli();
+            return NativeBuildingLifecycleIngressContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
                 "authority-delivery-receipt-contract-red",
@@ -285,6 +328,31 @@ internal static partial class Program
             return BuildAuthorityArchitectureContractTests.RunCli(
                 Console.Out, Console.Error);
 
+        if (args.Length > 0 && string.Equals(args[0],
+                "tmp-conversion-regression-red",
+                StringComparison.OrdinalIgnoreCase))
+            return TmpConversionRegressionTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "multiplayer-localization-registration-red",
+                StringComparison.OrdinalIgnoreCase))
+            return MultiplayerLocalizationRegistrationTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "multiplayer-english-copy-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return MultiplayerEnglishCopyContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "finputfield-editable-wiring-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return FInputFieldEditableWiringContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "finputfield-converted-visual-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return FInputFieldConvertedVisualContractTests.RunCli();
+
         (string Name, Action Test)[] tests =
         [
             ("packet discovery follows runtime registration", PacketDiscoveryFollowsRuntime),
@@ -295,12 +363,23 @@ internal static partial class Program
             ("Personality precedes MinionIdentity.OnSpawn", PersonalityPrecedesOnSpawn),
             ("Flatulence runs on every peer except printing-pod previews", FlatulenceRunsOnEveryPeerExceptPreview),
             ("controller precedes SetMinion", ControllerPrecedesSetMinion),
-            ("P13 tick scheduler and client lifecycle ordering is fail closed", P13TickLifecycleContractTests.SchedulerAndClientLifecycleOrderingIsFailClosed),
-            ("P13 journal ordering and cut-tail boundary is fail closed", P13JournalContractTests.JournalPreviewRestoreAndPublicationAreFailClosed),
+            ("save artifact catalog and presentation boundary are fail closed",
+                SaveArtifactCatalogContractTests
+                    .CatalogAndPresentationBoundaryAreFailClosed),
+            ("MainMenu and PauseScreen presentation entries are exact and fail closed",
+                PresentationEntryContractTests
+                    .MainMenuAndPauseEntriesAreExactAndFailClosed),
+            ("TMP conversion regression preserves the captured owner after destroy",
+                TmpConversionRegressionTests.RunDefault),
+            ("multiplayer localization uses whole-assembly PLib registration",
+                MultiplayerLocalizationRegistrationTests
+                    .MultiplayerLocalizationUsesAssemblyRegistrationLifecycle),
+            ("tick scheduler and client lifecycle ordering is fail closed", TickLifecycleContractTests.SchedulerAndClientLifecycleOrderingIsFailClosed),
+            ("journal ordering and cut-tail boundary is fail closed", JournalContractTests.JournalPreviewRestoreAndPublicationAreFailClosed),
             ("client snapshot/tail pipeline is fail closed", ClientSnapshotTailContractTests.ClientSnapshotTailIsFailClosed),
-            ("P13 admission mode and restore plan are fail closed", D22AdmissionRestoreContractTests.AdmissionModeAndRestorePlanContractsAreFailClosed),
+            ("admission mode and restore plan are fail closed", D22AdmissionRestoreContractTests.AdmissionModeAndRestorePlanContractsAreFailClosed),
             ("client restore execution is fail closed", ClientRestoreExecutionContractTests.ClientRestoreExecutionIsFailClosed),
-            ("P13 Ready claim validation and send linearization are fail closed", ReadyClaimSendLinearizationContractTests.ExactAdmissionClaimValidationAndSendOrdering),
+            ("Ready claim validation and send linearization are fail closed", ReadyClaimSendLinearizationContractTests.ExactAdmissionClaimValidationAndSendOrdering),
             ("Release excludes fault injection surface", FaultDebugOnlyAssemblyTests.ReleaseAssemblyExcludesFaultSurface),
             ("Debug excludes removed fault injection surface", FaultDebugOnlyAssemblyTests.DebugAssemblyExcludesFaultSurface),
             ("catalog finds method Harmony and dynamic patch", SyncCatalogTests.CatalogFindsMethodHarmonyAndDynamicPatch),
@@ -373,7 +452,7 @@ internal static partial class Program
             ("runtime artifact rejects hash root and manual observe", SyncCoverageAdversarialTests.RuntimeArtifactRejectsHashRootAndManualObserve),
             ("build authority architecture contracts", BuildAuthorityArchitectureContractTests.Run),
             ("Common/Syncing registries freeze and validate typed contracts",
-                P13ProductionContractTests.CommonSyncRegistryFreezeAndTypedValidation),
+                ProductionContractTests.CommonSyncRegistryFreezeAndTypedValidation),
             ("production registration sources are role-typed and provenance-bound",
                 ProductionRegistrationSourceContractTests
                     .TypedSourcesFreezeWithProvenanceAndLifecycleSeparation),
@@ -393,7 +472,7 @@ internal static partial class Program
                 }),
             ("entity reservations publish through lifecycle admission",
                 EntityReservationLifecycleContractTests.ReservationsAreObservedByTheLifecycleRegistry),
-            ("U59 Harmony proposal ingress is bound to the frozen patch registry",
+            ("Native Harmony proposal ingress is bound to the frozen patch registry",
                 () =>
                 {
                     if (!SyncPatchRegistryIntegrationContractTests
@@ -404,21 +483,21 @@ internal static partial class Program
                         throw new InvalidOperationException(failure);
                     }
                 }),
-            ("U59 native layout contracts fail closed across schema and transitions",
-                P13ProductionContractTests.U59NativeLayoutManifestTransitionAndSchemaFailClosed),
+            ("native layout contracts fail closed across schema and transitions",
+                ProductionContractTests.NativeLayoutManifestTransitionAndSchemaFailClosed),
             ("production topology exposes structured terminal one-shot guards",
-                P13ProductionContractTests.ProductionTopologyUsesStructuredTerminalOneShotGuards),
-            ("P13 generation assembly composition is typed and fail closed",
-                P13GenerationAssemblyCompositionContractTests.GenerationAssemblyContractsAreFailClosed),
-            ("P13 generation command-plane and native transport contracts are fail closed",
+                ProductionContractTests.ProductionTopologyUsesStructuredTerminalOneShotGuards),
+            ("generation assembly composition is typed and fail closed",
+                GenerationAssemblyCompositionContractTests.GenerationAssemblyContractsAreFailClosed),
+            ("generation command-plane and native transport contracts are fail closed",
                 GenerationCommandPlaneTransportContractTests.GenerationCommandPlaneAndNativeTransportContractsAreFailClosed),
-            ("P13 generation publication and input seams are source-backed and fail closed",
-                P13GenerationPublicationInputContractTests.GenerationPublicationInputContractsAreFailClosed),
-            ("U59 native layout producer/session contracts are fail closed",
-                U59NativeLayoutProducerContractTests.U59NativeLayoutProducerAndSessionContractsAreFailClosed),
-            ("U59 native layout duplicate registration preserves exact layout slots",
-                U59NativeLayoutProducerRuntimeRegressionTests
-                    .U59NativeLayoutDuplicateRegistrationRegressionIsFailClosed),
+            ("generation publication and input seams are source-backed and fail closed",
+                GenerationPublicationInputContractTests.GenerationPublicationInputContractsAreFailClosed),
+            ("native live-graph layout contracts are fail closed",
+                NativeLayoutLiveGraphContractTests.LiveGraphLayoutContractsAreFailClosed),
+            ("native live-graph identity preserves mutable cursor separation",
+                NativeLayoutRuntimeRegressionTests
+                    .LiveGraphIdentityPreservesCursorSeparation),
             ("generation provider closure is typed and fail closed",
                 ProductionGenerationProviderClosureContractTests.GenerationProviderClosureIsFailClosed),
             ("generation operational owners execute against production and installed ABI",
@@ -431,24 +510,24 @@ internal static partial class Program
             ("root composition blocks partial native generation provider assembly",
                 GenerationProviderRootCompositionContractTests
                     .RootCompositionBlockersAreTypedAndFailClosed),
-            ("U59 native producer runtime ingress is typed and fail closed",
-                U59NativeProducerRuntimeIngressContractTests
-                    .U59NativeProducerRuntimeIngressIsFailClosed),
-            ("U59 native ingress patches use exact catalog targets",
-                U59NativeIngressPatchContractTests.NativeIngressPatchWiringIsExact),
-            ("U59 building lifecycle ingress is exact and fail closed",
-                U59BuildingLifecycleIngressContractTests
-                    .U59BuildingLifecycleIngressIsFailClosed),
+            ("native layout runtime is canonical and fail closed",
+                NativeLayoutRuntimeContractTests
+                    .RuntimeLayoutWiringIsCanonicalAndOneShot),
+            ("native ingress patches use exact catalog targets",
+                NativeIngressPatchContractTests.NativeIngressPatchWiringIsExact),
+            ("Native building lifecycle ingress is exact and fail closed",
+                NativeBuildingLifecycleIngressContractTests
+                    .NativeBuildingLifecycleIngressIsFailClosed),
             ("world/entity execution and lifecycle restore are fail closed",
                 WorldEntityExecutionLifecycleContractTests.WorldEntityExecutionLifecycleIsFailClosed),
-            ("P14 requires operational generation assembly before root publication",
-                P14ClassMigrationContractTests.ProductionTopologyRequiresOperationalGenerationAssemblyBeforeRootPublication),
-            ("P14 fresh genesis uses exact native execution order",
-                P14ClassMigrationContractTests.FreshGenesisUsesExactNativeExecutionPortInCutOrder),
-            ("P14 DLC planners retain proposal and commit constraints",
-                P14ClassMigrationContractTests.DlcPlannerRetainsProposalAndCommitConstraints),
-            ("P14 Release markers include DebugTools",
-                P14ClassMigrationContractTests.ReleaseForbiddenMarkersIncludeDebugTools),
+            (" requires operational generation assembly before root publication",
+                ClassMigrationContractTests.ProductionTopologyRequiresOperationalGenerationAssemblyBeforeRootPublication),
+            (" fresh genesis uses exact native execution order",
+                ClassMigrationContractTests.FreshGenesisUsesExactNativeExecutionPortInCutOrder),
+            (" DLC planners retain proposal and commit constraints",
+                ClassMigrationContractTests.DlcPlannerRetainsProposalAndCommitConstraints),
+            (" Release markers include DebugTools",
+                ClassMigrationContractTests.ReleaseForbiddenMarkersIncludeDebugTools),
         ];
 
         IEnumerable<(string Name, Action Test)> selected = tests;
@@ -536,7 +615,7 @@ internal static partial class Program
         Console.WriteLine(
             $"INFO production packets={scan.Packets.Count} Harmony patches={scan.HarmonyPatches.Count}");
         True(scan.Packets.All(packet => packet.Direction is
-                "host_to_clients" or "client_relay" or "bidirectional_direct"),
+                "host_to_clients"or "client_relay"or "bidirectional_direct"),
             "production packet registration contains an invalid direction");
         string[] missingEntrypoints = scan.HarmonyPatches
             .Where(patch => patch.Entrypoints.Count == 0)

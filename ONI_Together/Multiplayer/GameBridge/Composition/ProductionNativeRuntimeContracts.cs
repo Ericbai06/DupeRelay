@@ -156,7 +156,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Composition
     {
         NoInstalledSessionRunOriginal = 1,
         CommandExecutionRunOriginal = 2,
-        ActiveP13SubmitAndSkip = 3,
+        ActiveSubmitAndSkip = 3,
         SkipOriginal = 4
     }
 
@@ -242,9 +242,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Composition
         ProductionRegistrationSourceBundle RegistrationSources { get; }
         SyncPatchRegistry PatchRegistry { get; }
         INativeWorldLoadPort WorldLoads { get; }
+        IOriginalWorldLoadPort OriginalWorldLoads { get; }
         IFreshHostNativeWorldLoadPort FreshHostWorldLoads { get; }
         IFreshHostCanonicalRandomSource FreshHostCanonicalRandom { get; }
         ISnapshotArtifactPort SnapshotArtifacts { get; }
+        ISaveArtifactCatalogPort SaveArtifactCatalog { get; }
         ICanonicalNativeSaveObservationSource NativeSaveObservations { get; }
         IActiveSimulationWorldSource ActiveWorlds { get; }
         IReadOnlyWorldSnapshotStatePort SnapshotState { get; }
@@ -273,7 +275,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Composition
     {
         public static IProductionNativeRuntime Create(
             ProductionNativeRuntimeInputs inputs)
-            => new U59.U59ProductionNativeRuntime(
+            => new Native.NativeProductionNativeRuntime(
                 inputs ?? throw new ArgumentNullException(nameof(inputs)));
     }
 }

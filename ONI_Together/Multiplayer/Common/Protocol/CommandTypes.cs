@@ -64,7 +64,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             if (string.IsNullOrWhiteSpace(value))
                 throw new ArgumentException("Registry id is required.", nameof(value));
             if (value.Length
-                > P13CanonicalWireProtocol.MaximumRegistryIdCharacters)
+                > CanonicalWireProtocol.MaximumRegistryIdCharacters)
                 throw new ArgumentOutOfRangeException(
                     nameof(value),
                     "Registry id exceeds its canonical character limit.");
@@ -96,7 +96,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             if (string.IsNullOrWhiteSpace(value))
                 throw new ArgumentException("Proposal registry id is required.", nameof(value));
             if (value.Length
-                > P13CanonicalWireProtocol.MaximumProposalRegistryIdCharacters)
+                > CanonicalWireProtocol.MaximumProposalRegistryIdCharacters)
                 throw new ArgumentOutOfRangeException(
                     nameof(value),
                     "Proposal registry id exceeds its canonical character limit.");

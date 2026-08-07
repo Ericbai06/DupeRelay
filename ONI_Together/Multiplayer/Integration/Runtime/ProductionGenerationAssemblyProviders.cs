@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using ONI_Together.Multiplayer.GameBridge.U59.Simulation;
+using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
 using ONI_Together.Multiplayer.Host.Genesis;
 using ONI_Together.Multiplayer.Integration.Transport;
 
@@ -63,13 +63,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     internal sealed class ProductionGenerationFactoryProviders
     {
         internal ProductionGenerationSimulationFactory Simulations { get; }
-        internal ProductionP13SessionControlFactory Controls { get; }
-        internal IP13GenerationCommandPlaneFactory CommandPlanes { get; }
+        internal ProductionSessionControlFactory Controls { get; }
+        internal IGenerationCommandPlaneFactory CommandPlanes { get; }
 
         internal ProductionGenerationFactoryProviders(
             ProductionGenerationSimulationFactory simulations,
-            ProductionP13SessionControlFactory controls,
-            IP13GenerationCommandPlaneFactory commandPlanes)
+            ProductionSessionControlFactory controls,
+            IGenerationCommandPlaneFactory commandPlanes)
         {
             Simulations = simulations
                 ?? throw Missing(ProductionGenerationAssemblyProviderIds.SimulationFactory);
@@ -85,12 +85,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
     internal sealed class ProductionGenerationRuntimeProviders
     {
-        internal IP13GenerationPublicationPort Publication { get; }
+        internal IGenerationPublicationPort Publication { get; }
         internal FreshHostGenesisBootstrapExecutor Genesis { get; }
         internal ICanonicalNativeLayoutPort NativeLayout { get; }
 
         internal ProductionGenerationRuntimeProviders(
-            IP13GenerationPublicationPort publication,
+            IGenerationPublicationPort publication,
             FreshHostGenesisBootstrapExecutor genesis,
             ICanonicalNativeLayoutPort nativeLayout)
         {
@@ -109,11 +109,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     internal sealed class ProductionGenerationActivationProviders
     {
         internal FreshHostActivationPorts FreshHost { get; }
-        internal P13SessionActivationSources Activation { get; }
+        internal SessionActivationSources Activation { get; }
 
         internal ProductionGenerationActivationProviders(
             FreshHostActivationPorts freshHost,
-            P13SessionActivationSources activation)
+            SessionActivationSources activation)
         {
             FreshHost = freshHost
                 ?? throw Missing(ProductionGenerationAssemblyProviderIds.FreshHostOrigins);
@@ -154,11 +154,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
     internal sealed class ProductionGenerationAssemblyProviderBinding
     {
-        internal P13GenerationAssemblyCoordinator Coordinator { get; }
+        internal GenerationAssemblyCoordinator Coordinator { get; }
         internal ProductionSessionLifecycleBridge Lifecycle { get; }
 
         private ProductionGenerationAssemblyProviderBinding(
-            P13GenerationAssemblyCoordinator coordinator,
+            GenerationAssemblyCoordinator coordinator,
             ProductionSessionLifecycleBridge lifecycle)
         {
             Coordinator = coordinator
@@ -169,22 +169,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         internal static ProductionGenerationAssemblyProviderBinding Create(
             ProductionGenerationAssemblyProviders providers,
-            P13GenerationProcessSlots slots,
-            P13SessionTerminationSlot termination)
+            GenerationProcessSlots slots,
+            SessionTerminationSlot termination)
         {
             if (providers == null) throw new ArgumentNullException(nameof(providers));
             if (slots == null) throw new ArgumentNullException(nameof(slots));
             if (termination == null) throw new ArgumentNullException(nameof(termination));
-            var coordinator = new P13GenerationAssemblyCoordinator(
-                new P13GenerationAssemblyFactories(
+            var coordinator = new GenerationAssemblyCoordinator(
+                new GenerationAssemblyFactories(
                     providers.Factories.Simulations,
                     providers.Factories.Controls,
                     providers.Factories.CommandPlanes),
                 slots,
-                new P13GenerationAssemblyServices(
+                new GenerationAssemblyServices(
                     providers.Runtime.Publication,
                     providers.Runtime.Genesis,
-                    new P13GenerationAssemblyGuards(
+                    new GenerationAssemblyGuards(
                         providers.Runtime.NativeLayout,
                         termination),
                     providers.Activation.Activation.ClientPreloads));

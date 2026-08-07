@@ -1,0 +1,56 @@
+using System;
+using ONI_Together.Multiplayer.Client;
+using ONI_Together.Multiplayer.Client.Session;
+using ONI_Together.Multiplayer.Common.Session;
+
+namespace ONI_Together.Multiplayer.Integration.Transport
+{
+    public sealed class ControlBootstrapIncarnation
+        : IEquatable<ControlBootstrapIncarnation>
+    {
+        public Guid Value { get; }
+
+        internal ControlBootstrapIncarnation(Guid value)
+        {
+            Value = value != Guid.Empty
+                ? value
+                : throw new ArgumentException(
+                    "A non-empty  bootstrap incarnation is required.",
+                    nameof(value));
+        }
+
+        public bool Equals(ControlBootstrapIncarnation other)
+            => other != null && Value.Equals(other.Value);
+
+        public override bool Equals(object obj)
+            => Equals(obj as ControlBootstrapIncarnation);
+
+        public override int GetHashCode() => Value.GetHashCode();
+
+        public override string ToString() => Value.ToString("N");
+    }
+
+    public sealed class AuthenticatedControlBootstrapInputs
+    {
+        public ICanonicalWireIngress WireIngress { get; }
+        public ClientSessionCapacities ClientCapacities { get; }
+
+        public AuthenticatedControlBootstrapInputs(
+            ICanonicalWireIngress wireIngress,
+            ClientSessionCapacities clientCapacities)
+        {
+            WireIngress = wireIngress
+                ?? throw new ArgumentNullException(nameof(wireIngress));
+            ClientCapacities = clientCapacities
+                ?? throw new ArgumentNullException(nameof(clientCapacities));
+        }
+    }
+
+    internal enum AuthenticatedControlBootstrapState
+    {
+        Prepared = 1,
+        GenerationPrepared = 2,
+        GenerationActive = 3,
+        Terminal = 4
+    }
+}

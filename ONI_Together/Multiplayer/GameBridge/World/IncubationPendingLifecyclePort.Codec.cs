@@ -105,7 +105,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
             if (reader.ReadInt32() != 0)
             {
                 throw new InvalidDataException(
-                    "U59 incubation template arguments must be empty.");
+                    "Native incubation template arguments must be empty.");
             }
             long netId = reader.ReadInt64();
             long revision = reader.ReadInt64();

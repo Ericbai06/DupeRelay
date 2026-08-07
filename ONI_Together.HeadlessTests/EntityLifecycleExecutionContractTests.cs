@@ -37,16 +37,16 @@ internal static class EntityLifecycleExecutionContractTests
         string materializers = Source(
             "Multiplayer/GameBridge/Entity/NativeMaterializers.cs");
         string runtime = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionNativeRuntime.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionNativeRuntime.cs");
         string registration = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionRegistrationSources.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionRegistrationSources.cs");
 
         OperationAwareResolverIsStateAndOperationScoped(
             catalog, identityLookup, lifecycle);
         ExecutorUsesLifecycleAndDestructionSeams(catalog);
         ApplyStateIsTerminalWithoutNativeSeam(catalog, registry);
         DestructionFailurePoisonsAndFailsClosed(materializers, lifecycle);
-        U59OwnsOneDestructionCoordinator(runtime, registration);
+        NativeOwnsOneDestructionCoordinator(runtime, registration);
     }
 
     private static void OperationAwareResolverIsStateAndOperationScoped(
@@ -165,7 +165,7 @@ internal static class EntityLifecycleExecutionContractTests
         Require(lifecycle, "Entity lifecycle registry is poisoned for the active generation.");
     }
 
-    private static void U59OwnsOneDestructionCoordinator(
+    private static void NativeOwnsOneDestructionCoordinator(
         string runtimeSource, string registrationSource)
     {
         string[] owners = Directory.GetFiles(
@@ -176,44 +176,44 @@ internal static class EntityLifecycleExecutionContractTests
             .ToArray();
         if (owners.Length != 1
             || !Path.GetFileName(owners[0]).Equals(
-                "U59ProductionNativeRuntime.cs", StringComparison.Ordinal))
+                "NativeProductionNativeRuntime.cs", StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "U59ProductionNativeRuntime must be the unique destruction owner.");
+                "NativeProductionNativeRuntime must be the unique destruction owner.");
         }
 
-        string runtime = Type(runtimeSource, "U59ProductionNativeRuntime");
+        string runtime = Type(runtimeSource, "NativeProductionNativeRuntime");
         Require(runtime, "new DestructionCoordinator(");
         Require(runtime, "inputs.Lifecycles");
         Require(runtime, "destruction");
-        Require(runtime, "new U59EntityMaterializationComposition(");
+        Require(runtime, "new NativeEntityMaterializationComposition(");
 
         string[] compositionOwners = Directory.GetFiles(
                 Path.Combine(FindRepositoryRoot(), "ONI_Together"),
                 "*.cs", SearchOption.AllDirectories)
             .Where(path => File.ReadAllText(path).Contains(
-                "new U59EntityMaterializationComposition(",
+                "new NativeEntityMaterializationComposition(",
                 StringComparison.Ordinal))
             .ToArray();
         if (compositionOwners.Length != 1
             || !Path.GetFileName(compositionOwners[0]).Equals(
-                "U59ProductionNativeRuntime.cs", StringComparison.Ordinal))
+                "NativeProductionNativeRuntime.cs", StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "U59ProductionNativeRuntime must be the unique entity composition owner.");
+                "NativeProductionNativeRuntime must be the unique entity composition owner.");
         }
 
         string toolDependencies = Type(
-            registrationSource, "U59ToolsRegistrationDependencies");
+            registrationSource, "NativeToolsRegistrationDependencies");
         string toolProposal = Type(
-            registrationSource, "U59ToolsProposalRegistrationSource");
+            registrationSource, "NativeToolsProposalRegistrationSource");
         string toolExecution = Type(
-            registrationSource, "U59ToolsExecutionRegistrationSource");
+            registrationSource, "NativeToolsExecutionRegistrationSource");
         string toolPlanner = Type(
-            registrationSource, "U59ToolsPlannerRegistrationSource");
+            registrationSource, "NativeToolsPlannerRegistrationSource");
         string lifecycleExecution = Type(
-            registrationSource, "U59EntityLifecycleExecutionSource");
-        Require(toolDependencies, "U59EntityMaterializationComposition entities");
+            registrationSource, "NativeEntityLifecycleExecutionSource");
+        Require(toolDependencies, "NativeEntityMaterializationComposition entities");
         Require(toolProposal, ": IProductionProposalRegistrationSource");
         Require(toolExecution, ": IProductionExecutionRegistrationSource");
         Require(toolPlanner, ": IProductionPlannerRegistrationSource");
@@ -242,14 +242,14 @@ internal static class EntityLifecycleExecutionContractTests
             RequireAbsent(toolPlanner, registrationCall);
             RequireAbsent(lifecycleExecution, registrationCall);
         }
-        RequireAbsent(registrationSource, "U59ToolsRegistrationSource");
+        RequireAbsent(registrationSource, "NativeToolsRegistrationSource");
 
         string entityComposition = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59EntityMaterializationComposition.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeEntityMaterializationComposition.cs");
         RequireOrdered(
             Constructor(
-                Type(entityComposition, "U59EntityMaterializationComposition"),
-                "U59EntityMaterializationComposition"),
+                Type(entityComposition, "NativeEntityMaterializationComposition"),
+                "NativeEntityMaterializationComposition"),
             "Materializers = new EntityMaterializerRegistry(",
             "EntityLifecycles = new EntityLifecycleExecutionCatalog(");
     }

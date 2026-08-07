@@ -32,13 +32,13 @@ internal static class ReleaseAssemblyAuditFixtureTests
         "forbiddenStringArtifacts",
         "kind",
         "legacyPacketTypes",
+        "matchedManifestTypes",
         "mergedDependencyAssemblies",
         "mergedDependencyClosureDigest",
-        "missingP13ManifestTypes",
+        "missingManifestTypes",
         "nonEmbeddedResources",
-        "p13ManifestTypes",
         "protocolVersion",
-        "requiredP13ManifestTypes",
+        "requiredManifestTypes",
         "requiredProtocolVersion",
         "resources",
         "schemaVersion",
@@ -57,11 +57,11 @@ internal static class ReleaseAssemblyAuditFixtureTests
 
         (string Name, Action Test)[] tests =
         [
-            ("canonical typed P13 manifest succeeds", CanonicalFixtureSucceeds),
+            ("canonical typed  manifest succeeds", CanonicalFixtureSucceeds),
             ("missing managed-dir argument is rejected", MissingManagedDirArgumentIsRejected),
             ("missing managed directory is rejected", MissingManagedDirectoryIsRejected),
             ("incomplete managed directory is rejected", IncompleteManagedDirectoryIsRejected),
-            ("missing typed P13 manifest entry is rejected", MissingManifestTypeIsRejected),
+            ("missing typed  manifest entry is rejected", MissingManifestTypeIsRejected),
             ("legacy packet type is rejected", LegacyPacketTypeIsRejected),
             ("forbidden string is rejected", ForbiddenStringIsRejected),
             ("forbidden resource bytes are rejected", ForbiddenResourceIsRejected),
@@ -111,17 +111,17 @@ internal static class ReleaseAssemblyAuditFixtureTests
             .Select(property => property.Name)
             .Order(StringComparer.Ordinal)
             .ToArray(), "result keys");
-        EqualSequence(ReleaseAssemblyAudit.CopyRequiredP13ManifestTypesForFixture(),
-            StringArray(root, "requiredP13ManifestTypes"), "required P13 manifest");
-        EqualSequence(ReleaseAssemblyAudit.CopyRequiredP13ManifestTypesForFixture(),
-            StringArray(root, "p13ManifestTypes"), "P13 manifest");
+        EqualSequence(ReleaseAssemblyAudit.CopyRequiredManifestTypesForFixture(),
+            StringArray(root, "requiredManifestTypes"), "required  manifest");
+        EqualSequence(ReleaseAssemblyAudit.CopyRequiredManifestTypesForFixture(),
+            StringArray(root, "matchedManifestTypes"), "manifest");
         True(StringArray(root, "dependencyAssemblies").Length == 4,
             "fixture dependency inventory is incomplete");
         True(StringArray(root, "mergedDependencyAssemblies").Length == 2,
             "fixture merged closure is incomplete");
         foreach (string property in new[]
                  {
-                     "missingP13ManifestTypes",
+                     "missingManifestTypes",
                      "legacyPacketTypes",
                      "nonEmbeddedResources",
                      "forbiddenReleaseSymbols",
@@ -159,13 +159,13 @@ internal static class ReleaseAssemblyAuditFixtureTests
 
     private static void MissingManifestTypeIsRejected()
     {
-        string missing = ReleaseAssemblyAudit.CopyRequiredP13ManifestTypesForFixture()[0];
+        string missing = ReleaseAssemblyAudit.CopyRequiredManifestTypesForFixture()[0];
         AuditExecution execution = Audit(assembly => assembly.MainModule.Types.Remove(
             FindType(assembly.MainModule, missing)));
-        Equal(1, execution.ExitCode, "missing P13 manifest exit code");
+        Equal(1, execution.ExitCode, "missing  manifest exit code");
         using JsonDocument document = JsonDocument.Parse(execution.Output);
-        Contains(StringArray(document.RootElement, "missingP13ManifestTypes"), missing,
-            "missing P13 manifest evidence");
+        Contains(StringArray(document.RootElement, "missingManifestTypes"), missing,
+            "missing  manifest evidence");
     }
 
     private static void LegacyPacketTypeIsRejected()
@@ -479,7 +479,7 @@ internal static class ReleaseAssemblyAuditFixtureTests
             Mono.Cecil.FieldAttributes.HasDefault,
             module.TypeSystem.Int32) { Constant = 13 });
         foreach (string fullName in ReleaseAssemblyAudit
-                     .CopyRequiredP13ManifestTypesForFixture())
+                     .CopyRequiredManifestTypesForFixture())
         {
             AddType(module, fullName);
         }
@@ -556,7 +556,7 @@ internal static class ReleaseAssemblyAuditFixtureTests
         string name)
     {
         if (!expected.SequenceEqual(actual, StringComparer.Ordinal))
-            throw new InvalidOperationException(name + " differs");
+            throw new InvalidOperationException(name + "differs");
     }
 
     private static void Contains(
@@ -565,13 +565,13 @@ internal static class ReleaseAssemblyAuditFixtureTests
         string name)
     {
         if (!values.Contains(expected, StringComparer.Ordinal))
-            throw new InvalidOperationException(name + " is missing " + expected);
+            throw new InvalidOperationException(name + "is missing " + expected);
     }
 
     private static void Contains(string value, string expected, string name)
     {
         if (!value.Contains(expected, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(name + " is missing " + expected);
+            throw new InvalidOperationException(name + "is missing " + expected);
     }
 
     private static void True(bool value, string message)

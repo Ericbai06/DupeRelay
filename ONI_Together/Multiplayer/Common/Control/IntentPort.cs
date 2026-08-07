@@ -24,7 +24,7 @@ namespace ONI_Together.Multiplayer.Common.Control
             ProposalId = proposalId ?? throw new ArgumentNullException(nameof(proposalId));
             if (string.IsNullOrWhiteSpace(causalKey)
                 || causalKey.Length
-                    > P13CanonicalWireProtocol
+                    > CanonicalWireProtocol
                         .MaximumClientIntentCausalKeyCharacters)
                 throw new ArgumentException(
                     "A bounded canonical causal key is required.",
@@ -34,7 +34,7 @@ namespace ONI_Together.Multiplayer.Common.Control
                 throw new ArgumentNullException(nameof(proposalBytes));
             if (proposalBytes.Length == 0
                 || proposalBytes.Length
-                    > P13CanonicalWireProtocol.MaximumClientProposalBytes)
+                    > CanonicalWireProtocol.MaximumClientProposalBytes)
                 throw new ArgumentException(
                     "Canonical proposal bytes are absent or oversized.",
                     nameof(proposalBytes));
@@ -81,7 +81,7 @@ namespace ONI_Together.Multiplayer.Common.Control
             ProposalId = proposalId ?? throw new ArgumentNullException(nameof(proposalId));
             if (string.IsNullOrWhiteSpace(causalKey)
                 || causalKey.Length
-                    > P13CanonicalWireProtocol
+                    > CanonicalWireProtocol
                         .MaximumClientIntentCausalKeyCharacters)
                 throw new ArgumentException(
                     "A bounded canonical causal key is required.",

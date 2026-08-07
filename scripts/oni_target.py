@@ -20,6 +20,7 @@ from .oni_coverage_gate import canonical_coverage_digest, validate_execution_cov
 
 PERSISTENT_REL = "Library/Application Support/unity.Klei.Oxygen Not Included"
 LOG_REL = "Library/Logs/Klei/Oxygen Not Included/Player.log"
+GAME_STEAM_URL = "steam://rungameid/457140"
 MCP_DLL_REL = f"{PERSISTENT_REL}/mods/Local/OniMcp/OniMcp.dll"
 MODS_REL = f"{PERSISTENT_REL}/mods/mods.json"
 SAFE_TARGET = re.compile(r"^[A-Za-z0-9_.@-]+$")
@@ -85,6 +86,16 @@ class Target:
         ], capture_output=True)
         return result.returncode == 0
 
+    def quit_game(self, timeout=120):
+        if self.name == "local":
+            subprocess.run([
+                "osascript", "-e", 'tell application "Oxygen Not Included" to quit'
+            ], check=False, capture_output=True)
+        else:
+            self._remote(
+                "osascript -e 'tell application \"Oxygen Not Included\" to quit'")
+        self._wait_for_game_state(False, timeout)
+
     def restart_game(self, timeout=120):
         if self.name == "local":
             subprocess.run([
@@ -95,9 +106,9 @@ class Target:
                 "osascript -e 'tell application \"Oxygen Not Included\" to quit'")
         self._wait_for_game_state(False, timeout)
         if self.name == "local":
-            subprocess.run(["open", "steam://run/457140"], check=True)
+            subprocess.run(["open", GAME_STEAM_URL], check=True)
         else:
-            self._remote("open 'steam://run/457140'")
+            self._remote(f'open "{GAME_STEAM_URL}"')
         self._wait_for_game_state(True, timeout)
 
     def _wait_for_game_state(self, running, timeout):
@@ -188,6 +199,9 @@ class MacTargetAdapter:
         ], capture_output=True)
         return result.returncode == 0
 
+    def quit_game(self, timeout=120):
+        Target(self.name).quit_game(timeout)
+
     def restart_game(self, timeout=120):
         Target(self.name).restart_game(timeout)
 
@@ -245,6 +259,17 @@ class WindowsTargetAdapter:
     def game_running(self):
         script = "if (Get-Process OxygenNotIncluded -ErrorAction SilentlyContinue) {'1'} else {'0'}"
         return self._powershell(script).strip() == "1"
+
+    def quit_game(self, timeout=120):
+        self._powershell(
+            "Get-Process OxygenNotIncluded -ErrorAction SilentlyContinue | "
+            "Stop-Process -Force")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self.game_running():
+                return
+            time.sleep(POLL_INTERVAL)
+        raise RuntimeError(f"{self.name}: ONI did not quit within {timeout}s")
 
     def restart_game(self, timeout=120):
         self._powershell(

@@ -1,15 +1,12 @@
 ﻿using ONI_Together.Diagnostics;
-using Shared.Profiling;
 using Steamworks;
 
-namespace ONI_Together.Networking.Transport.Steamworks
+namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 {
 	public static class SteamRichPresence
 	{
 		public static void SetStatus(string status)
 		{
-			using var _ = Profiler.Scope();
-
 			if (!SteamManager.Initialized)
 			{
 				ProductionLog.LogWarning("SteamRichPresence: Not initialized.");
@@ -22,8 +19,6 @@ namespace ONI_Together.Networking.Transport.Steamworks
 
 		public static void Clear()
 		{
-			using var _ = Profiler.Scope();
-
 			if (!SteamManager.Initialized)
 			{
 				ProductionLog.LogWarning("SteamRichPresence: Not initialized.");
@@ -36,8 +31,6 @@ namespace ONI_Together.Networking.Transport.Steamworks
 
 		public static void SetLobbyInfo(CSteamID lobby, string status)
 		{
-			using var _ = Profiler.Scope();
-
 			SteamFriends.ClearRichPresence();
 
 			SteamFriends.SetRichPresence("gamestatus", "In Multiplayer Lobby");

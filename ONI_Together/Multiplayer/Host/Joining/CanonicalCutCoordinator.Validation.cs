@@ -92,7 +92,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     execution.Tick,
                     execution.LastExecutedSequence))
                 Fail<object>(
-                    controlName + " completion is not its exact execution boundary.");
+                    controlName + "completion is not its exact execution boundary.");
         }
 
         private static bool IsExactReceipt(

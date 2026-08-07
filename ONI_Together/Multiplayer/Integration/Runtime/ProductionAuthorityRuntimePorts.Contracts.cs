@@ -7,11 +7,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     internal sealed class ProductionAuthorityDispatchInput
     {
         internal AuthenticatedAuthorityTransportRequest Request { get; }
-        internal P13AuthenticatedTransportConnection Connection { get; }
+        internal AuthenticatedTransportConnection Connection { get; }
 
         internal ProductionAuthorityDispatchInput(
             AuthenticatedAuthorityTransportRequest request,
-            P13AuthenticatedTransportConnection connection)
+            AuthenticatedTransportConnection connection)
         {
             Request = request ?? throw new ArgumentNullException(nameof(request));
             Connection = connection

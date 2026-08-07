@@ -271,7 +271,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
                         ? ClientStepResult.Of(ClientStepStatus.Duplicate)
                         : Fail(
                             ClientFailureCode.ReadyProofMismatch,
-                            "Gameplay has no accepted P13 ReadyCommitted proof.");
+                            "Gameplay has no accepted  ReadyCommitted proof.");
                 ClientStepResult transition = _epoch.Transition(
                     _binding,
                     ClientEpochState.Prepared,

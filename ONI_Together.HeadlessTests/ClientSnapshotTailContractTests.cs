@@ -144,7 +144,7 @@ internal static class ClientSnapshotTailContractTests
     {
         string source = Source("Multiplayer/Client/Joining/ClientTailReplayer.cs");
         string tail = Type(source, "ClientTailReplayer");
-        string checkpointType = Type(source, "P13TailReplayCheckpoint");
+        string checkpointType = Type(source, "TailReplayCheckpoint");
         string checkpointConstructor = Constructor(checkpointType, "targetReached");
         string constructor = Constructor(tail, "tailReplayTarget");
         string begin = Method(tail, "BeginReplay");
@@ -204,8 +204,8 @@ internal static class ClientSnapshotTailContractTests
     private static void TailBufferQueuesUntilTargetAndReady()
     {
         string source = Source("Multiplayer/Client/Joining/ClientTailReplayer.cs");
-        string buffer = Type(source, "P13ClientTailBuffer");
-        string buffered = Type(source, "P13BufferedAuthorityEnvelope");
+        string buffer = Type(source, "ClientTailBuffer");
+        string buffered = Type(source, "BufferedAuthorityEnvelope");
         string bufferedConstructor = Constructor(buffered, "exactEnvelopeBytes");
         string constructor = Constructor(buffer, "capacity");
         string bind = Method(buffer, "TryBind");
@@ -222,7 +222,7 @@ internal static class ClientSnapshotTailContractTests
             "return DrainTailLocked();");
         RequireOrdered(receive,
             "if (_terminal) return false;",
-            "new P13BufferedAuthorityEnvelope(",
+            "new BufferedAuthorityEnvelope(",
             "if (_tail == null || !_tail.TargetReached || !_readyReleased)",
             "return EnqueueOrReplayLocked(item);",
             "return _plane.TryReceiveAuthorityEnvelope(");
@@ -317,7 +317,7 @@ internal static class ClientSnapshotTailContractTests
             "_worldLoadFence.CompleteTailReplay();");
         RequireOrdered(prepare,
             "ClientStepResult captured = _tail.TryCaptureFinalCheckpoint(",
-            "out P13TailReplayCheckpoint checkpoint);",
+            "out TailReplayCheckpoint checkpoint);",
             "if (captured.IsFailure)",
             "new ClientPreparedProofBody(",
             "checkpoint.Binding",
@@ -375,7 +375,7 @@ internal static class ClientSnapshotTailContractTests
         string admission = Method(projection, "ValidateAdmission");
         RequireOrdered(create,
             "ValidateSnapshot(snapshot);",
-            "P13SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;",
+            "SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;",
             "snapshotGeneration.Value != transfer.SnapshotGeneration.Value",
             "new AuthenticatedClientSessionPreload(");
         RequireOrdered(validateSnapshot,

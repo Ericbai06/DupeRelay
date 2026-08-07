@@ -138,8 +138,8 @@ public static class ImmigrationReshufflePatchContractTests
 	}
 
 	private static bool IsInteractiveEntry(MethodInfo method)
-		=> method.Name is "Reshuffle" or "ReshuffleAll"
-			or "OnArchetypeEntryClick" or "OnModelEntryClick";
+		=> method.Name is "Reshuffle"or "ReshuffleAll"
+			or "OnArchetypeEntryClick"or "OnModelEntryClick";
 
 	private static bool HasSchedulingPrefix(MethodInfo entry)
 		=> PrefixesFor(entry).Any(prefix => prefix.ReturnType == typeof(bool)

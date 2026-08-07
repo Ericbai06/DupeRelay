@@ -1,20 +1,30 @@
 <Project>
 	<PropertyGroup>
 		<!--
-			The P13 runtime owns the production assembly.  The SDK's recursive
-			Compile glob would otherwise pull the retired P12 packet plane, old
+			The  runtime owns the production assembly.  The SDK's recursive
+			Compile glob would otherwise pull the retired legacy packet plane, old
 			Harmony entrypoints, UI callsites, and in-mod test suites back into the
 			new command graph.
 		-->
 		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
 	</PropertyGroup>
 
-	<ItemGroup Label="P13 production source ownership">
+	<ItemGroup Label="session production source ownership">
 		<Compile Include="Configuration.cs" />
 		<Compile Include="Diagnostics/**/*.cs" />
 		<Compile Include="Multiplayer/**/*.cs" />
 		<Compile Include="MultiplayerMod.cs" />
 		<Compile Include="STRINGS.cs" />
+		<Compile Include="STRINGS.MultiplayerScreen.cs" />
+	</ItemGroup>
+
+	<ItemGroup Label="Steam production source ownership">
+		<!-- These explicit files are part of the same production assembly. -->
+		<Compile Include="Networking/Transport/Steamworks/SteamLobby*.cs" />
+		<Compile Include="Networking/Transport/Steamworks/SteamRichPresence.cs" />
+		<Compile Include="Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle*.cs" />
+		<Compile Include="Networking/LobbyListEntry.cs" />
+		<Compile Include="Misc/PasswordHelper.cs" />
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(Configuration)' == 'Debug'"
@@ -25,17 +35,20 @@
 		<Compile Include="DebugTools/DebugConsole.cs" />
 		<Compile Include="DebugTools/DebugMenu.cs" />
 		<Compile Include="DebugTools/DebugMenu.AgentControl.cs" />
+		<Compile Include="DebugTools/DebugMenu.AgentSessionActions.cs" />
 		<Compile Include="DebugTools/DebugMenu.AgentQueries.cs" />
 		<Compile Include="DebugTools/DebugMenu.IntegrationStatus.cs" />
 		<Compile Include="DebugTools/DebugRuntimeDependencies.cs" />
 		<Compile Include="DebugTools/HierarchyViewer.cs" />
 		<Compile Include="DebugTools/MultiplayerRuntimeBootstrap.DebugDiagnostics.cs" />
+		<Compile Include="DebugTools/RuntimeDiagnosticsBootstrap.cs" />
 	</ItemGroup>
 
-	<Target Name="ValidateP13CompileSourceOwnership"
+	<Target Name="ValidateCompileSourceOwnership"
 	        BeforeTargets="CoreCompile">
 		<ItemGroup>
 			<_RetiredCompile Include="@(Compile)"
+				Exclude="Networking/Transport/Steamworks/SteamLobby*.cs;Networking/Transport/Steamworks/SteamRichPresence.cs;Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle*.cs;Networking/LobbyListEntry.cs;Misc/PasswordHelper.cs"
 				Condition="$([System.String]::Copy('%(Compile.Identity)').StartsWith('Networking/'))
 				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Patches/'))
 				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Scripts/'))
@@ -51,7 +64,7 @@
 				        And $([System.String]::Copy('%(Compile.Identity)').StartsWith('DebugTools/'))" />
 		</ItemGroup>
 		<Error Condition="'@(_RetiredCompile)' != ''"
-		       Text="Retired or test source re-entered the P13 production graph: @(_RetiredCompile, ', ')" />
+		       Text="Retired or test source re-entered the  production graph: @(_RetiredCompile, ', ')" />
 		<Error Condition="'@(_ReleaseDebugCompile)' != ''"
 		       Text="DebugTools source entered a non-Debug assembly: @(_ReleaseDebugCompile, ', ')" />
 	</Target>

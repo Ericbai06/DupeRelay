@@ -16,7 +16,7 @@ namespace ONI_Together.Multiplayer.Client.Syncing
         private readonly ClientPendingTickLedger _pendingTicks;
         private readonly IClientStateHashPort _stateHash;
         private readonly IZeroCommandTickRandomPort _zeroCommandRandom;
-        private readonly IP13GenerationNativeStepPlanPort _nativeStepPlans;
+        private readonly IGenerationNativeStepPlanPort _nativeStepPlans;
         private readonly ClientAppliedCheckpointCoordinator _checkpointCoordinator;
         private ClientStepResult _terminal;
 

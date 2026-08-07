@@ -65,8 +65,8 @@ def validate_multiplayer_preflight(host, client):
     failures = []
     hash_pattern = re.compile(r"sha256:[0-9a-f]{64}\Z")
     for role, facts in (("host", host), ("client", client)):
-        if facts.get("build") != "U59-744825-S":
-            failures.append(f"{role}: build must be U59-744825-S")
+        if facts.get("build") != "Native-744825-S":
+            failures.append(f"{role}: build must be Native-744825-S")
         if facts.get("protocol") != "12":
             failures.append(f"{role}: protocol must be 12")
         if facts.get("role") != role:

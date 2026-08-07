@@ -96,16 +96,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     "fresh_origin_generation_owners_unavailable"),
                 Required(
                     ProductionGenerationAssemblyProviderIds.FreshHostControlInputs,
-                    "P13GenerationDependencies",
-                    "p13_generation_dependencies_unavailable"),
+                    "GenerationDependencies",
+                    "generation_dependencies_unavailable"),
                 Required(
                     ProductionGenerationAssemblyProviderIds.ClientSessionStart,
                     "generation projection and root load owners",
                     "client_start_generation_owners_unavailable"),
                 Required(
                     ProductionGenerationAssemblyProviderIds.ClientControlInputs,
-                    "P13GenerationDependencies",
-                    "p13_generation_dependencies_unavailable"),
+                    "GenerationDependencies",
+                    "generation_dependencies_unavailable"),
                 new ProductionGenerationProviderRequirement(
                     ProductionGenerationAssemblyProviderIds.NativeLayout,
                     "ICanonicalNativeLayoutPort",

@@ -10,13 +10,13 @@ internal static class D22AdmissionRestoreContractTests
         try
         {
             AdmissionModeAndRestorePlanContractsAreFailClosed();
-            Console.WriteLine("PASS P13 admission mode and restore plan contract");
+            Console.WriteLine("PASS  admission mode and restore plan contract");
             return 0;
         }
         catch (Exception error)
         {
             Console.Error.WriteLine(
-                "FAIL P13 admission mode and restore plan contract: " + error);
+                "FAIL  admission mode and restore plan contract: " + error);
             return 1;
         }
     }
@@ -34,13 +34,13 @@ internal static class D22AdmissionRestoreContractTests
     private static void SchemaAndDescriptorContract()
     {
         string contracts = Source(
-            "Multiplayer/Common/Session/P13SessionControlContracts.cs");
-        string protocol = Type(contracts, "P13SessionControlProtocol");
+            "Multiplayer/Common/Session/SessionControlContracts.cs");
+        string protocol = Type(contracts, "SessionControlProtocol");
         Require(protocol, "CurrentSchemaVersion = 3");
 
         string modes = Source(
-            "Multiplayer/Common/Session/P13AdmissionMode.cs");
-        Require(modes, "enum P13AdmissionMode");
+            "Multiplayer/Common/Session/AdmissionMode.cs");
+        Require(modes, "enum AdmissionMode");
         Require(modes, "Fresh = 1");
         Require(modes, "Reconnect = 2");
         Require(modes, "enum ClientRestoreSourceKind");
@@ -51,25 +51,25 @@ internal static class D22AdmissionRestoreContractTests
         Require(modes, "LiveNativeRebind = 2");
 
         string descriptorSource = Source(
-            "Multiplayer/Common/Session/P13ClientRestoreDescriptor.cs");
+            "Multiplayer/Common/Session/ClientRestoreDescriptor.cs");
         string descriptor = Type(descriptorSource,
-            "P13ClientRestoreDescriptor");
-        Require(descriptor, "P13AdmissionMode Mode");
+            "ClientRestoreDescriptor");
+        Require(descriptor, "AdmissionMode Mode");
         Require(descriptor, "ClientRestoreSourceKind SourceKind");
         Require(descriptor, "ClientRestoreExecutionKind ExecutionKind");
         Require(descriptor, "ExpectedCheckpointIdentity");
         Require(descriptor, "TailReplayTarget");
         Require(descriptor, "ReconnectCredentialLineage");
 
-        string admission = Type(contracts, "P13ClientAdmission");
-        Require(admission, "P13AdmissionMode Mode");
-        Require(admission, "P13ClientRestoreDescriptor RestoreDescriptor");
+        string admission = Type(contracts, "ClientAdmission");
+        Require(admission, "AdmissionMode Mode");
+        Require(admission, "ClientRestoreDescriptor RestoreDescriptor");
         Require(admission, "RestoreDescriptor = restoreDescriptor");
         Require(admission, "ValidateRestoreDescriptor");
         Require(admission, "Mode = mode");
 
         string codec = Source(
-            "Multiplayer/Common/Session/P13SessionControlCodecs.cs");
+            "Multiplayer/Common/Session/SessionControlCodecs.cs");
         string writeAdmission = Method(codec, "WriteAdmission");
         RequireOrdered(writeAdmission,
             "WriteRestoreDescriptor(writer, admission.RestoreDescriptor)",
@@ -82,22 +82,22 @@ internal static class D22AdmissionRestoreContractTests
             "WriteCheckpointIdentity(",
             "descriptor.ExpectedCheckpointIdentity",
             "WriteCommitment(writer, descriptor.TailReplayTarget)");
-        RequireAbsent(writeAdmission, "writer.Write(P13SessionControlProtocol.CurrentSchemaVersion)");
+        RequireAbsent(writeAdmission, "writer.Write(SessionControlProtocol.CurrentSchemaVersion)");
     }
 
     private static void DescriptorMatrixIsExplicit()
     {
         string descriptorSource = Source(
-            "Multiplayer/Common/Session/P13ClientRestoreDescriptor.cs");
+            "Multiplayer/Common/Session/ClientRestoreDescriptor.cs");
         string descriptor = Type(descriptorSource,
-            "P13ClientRestoreDescriptor");
+            "ClientRestoreDescriptor");
 
         RequireAny(descriptor,
-            "case P13AdmissionMode.Fresh:",
-            "if (Mode == P13AdmissionMode.Fresh");
+            "case AdmissionMode.Fresh:",
+            "if (Mode == AdmissionMode.Fresh");
         RequireAny(descriptor,
-            "case P13AdmissionMode.Reconnect:",
-            "if (Mode == P13AdmissionMode.Reconnect");
+            "case AdmissionMode.Reconnect:",
+            "if (Mode == AdmissionMode.Reconnect");
         Require(descriptor,
             "ClientRestoreSourceKind.AppliedCheckpointStore");
         Require(descriptor,
@@ -114,8 +114,8 @@ internal static class D22AdmissionRestoreContractTests
         Require(validation, "ExpectedCheckpointIdentity");
         Require(validation, "TailReplayTarget");
         RequireOrdered(validation,
-            "if (Mode == P13AdmissionMode.Fresh)",
-            "else if (Mode == P13AdmissionMode.Reconnect)");
+            "if (Mode == AdmissionMode.Fresh)",
+            "else if (Mode == AdmissionMode.Reconnect)");
         RequireAny(validation,
             "throw new ArgumentException",
             "throw new InvalidOperationException");
@@ -124,28 +124,28 @@ internal static class D22AdmissionRestoreContractTests
     private static void PendingAdmissionModeCrossCheck()
     {
         string source = Source(
-            "Multiplayer/Integration/Transport/P13ClientHandshakeDriver.cs");
-        string driver = Type(source, "P13ClientHandshakeDriver");
+            "Multiplayer/Integration/Transport/ClientHandshakeDriver.cs");
+        string driver = Type(source, "ClientHandshakeDriver");
         string accept = Method(driver, "TryAcceptAdmission");
 
         RequireOrdered(accept,
             "HelloPending",
-            "P13AdmissionMode.Fresh",
+            "AdmissionMode.Fresh",
             "ReconnectPending",
-            "P13AdmissionMode.Reconnect");
+            "AdmissionMode.Reconnect");
         RequireAny(accept,
             "return Terminal(",
-            "return P13HandshakeResult.Terminal(",
+            "return HandshakeResult.Terminal(",
             "TerminalFailure(");
-        RequireAbsent(accept, "mode = P13AdmissionMode.Fresh");
-        RequireAbsent(accept, "mode = P13AdmissionMode.Reconnect");
+        RequireAbsent(accept, "mode = AdmissionMode.Fresh");
+        RequireAbsent(accept, "mode = AdmissionMode.Reconnect");
     }
 
     private static void FreshAndReconnectConstructionAreExplicit()
     {
         string source = Source(
-            "Multiplayer/Host/Joining/P13SessionAdmissionService.cs");
-        string service = Type(source, "P13SessionAdmissionService");
+            "Multiplayer/Host/Joining/SessionAdmissionService.cs");
+        string service = Type(source, "SessionAdmissionService");
         string admitEntry = Method(service, "Admit");
         string admit = Method(service, "AttachInitial");
         string reconnect = Method(service, "ReconnectReserved");
@@ -155,17 +155,17 @@ internal static class D22AdmissionRestoreContractTests
         Require(admitEntry, "AttachInitial(");
         RequireOrdered(admit,
             "CreateAdmission(",
-            "P13AdmissionMode.Fresh");
+            "AdmissionMode.Fresh");
         RequireOrdered(reconnect,
             "TryIssueReconnect",
             "CreateAdmission(",
-            "P13AdmissionMode.Reconnect");
-        Require(create, "P13AdmissionMode mode");
-        Require(create, "new P13ClientRestoreDescriptor(");
-        Require(create, "mode == P13AdmissionMode.Fresh");
+            "AdmissionMode.Reconnect");
+        Require(create, "AdmissionMode mode");
+        Require(create, "new ClientRestoreDescriptor(");
+        Require(create, "mode == AdmissionMode.Fresh");
         Require(create, "ClientRestoreSourceKind.AppliedCheckpointStore");
         Require(create, "ClientRestoreExecutionKind.LiveNativeRebind");
-        Require(create, "new P13ClientAdmission(");
+        Require(create, "new ClientAdmission(");
         RequireAbsent(create, "mode = Guess");
         RequireAbsent(create, "File.Exists");
         RequireAbsent(create, "lease.Stage");
@@ -199,12 +199,12 @@ internal static class D22AdmissionRestoreContractTests
         string reconnect = Method(factory, "CreateReconnect");
 
         RequireOrdered(fresh,
-            "RequireAdmission(admission, P13AdmissionMode.Fresh)",
+            "RequireAdmission(admission, AdmissionMode.Fresh)",
             "CreateAdmissionCheckpoint(admission)",
             "checkpoint.Revision != 0",
             "new ClientRestorePlan(");
         RequireOrdered(reconnect,
-            "RequireAdmission(admission, P13AdmissionMode.Reconnect)",
+            "RequireAdmission(admission, AdmissionMode.Reconnect)",
             "nativeWorldProof",
             "new ClientRestorePlan(");
         string checkpoint = Method(factory, "CreateAdmissionCheckpoint");
@@ -337,7 +337,7 @@ internal static class D22AdmissionRestoreContractTests
         RequireAbsent(prepare, "new ProductionClientAppliedCheckpointStore(");
 
         string factory = Source(
-            "Multiplayer/Integration/Transport/ProductionP13SessionFactory.cs");
+            "Multiplayer/Integration/Transport/ProductionSessionFactory.cs");
         Require(factory, "ClientPorts = dependencies.Client.Ports");
         RequireAbsent(factory, "new ProductionClientAppliedCheckpointStore(");
         RequireAbsent(factory, "new ClientSessionPorts(");

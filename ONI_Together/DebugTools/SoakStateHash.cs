@@ -152,12 +152,12 @@ namespace ONI_Together.DebugTools
 			if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
 					out RuntimeSessionStatus status))
 			{
-				failure = "P13 runtime status is unavailable.";
+				failure = "runtime status is unavailable.";
 				return false;
 			}
 			if (!status.IsLive)
 			{
-				failure = "P13 runtime session is not live.";
+				failure = "runtime session is not live.";
 				return false;
 			}
 			bool isClient = status.Role == MultiplayerRuntimeRole.Client;

@@ -3,6 +3,7 @@ using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Client.Syncing;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Entity;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
@@ -57,6 +58,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ProductionGenerationAssemblyProviderBinding binding =
                 new ProductionGenerationProviderComposer(preRoot.Generation)
                     .Compose(graph.Inputs);
+            owners.BindSessionLifecycle(binding.Lifecycle);
             preRoot.Protocol.NativeRuntime
                 .BindPreGenerationNativeTickActivationPump(binding.Lifecycle);
         }
@@ -72,7 +74,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ProductionPreRootComposition preRoot,
                 ProductionGenerationOwnerBundle owners)
             {
-                P13FrozenBootstrapPolicy policy = preRoot.Protocol.Policy;
+                FrozenBootstrapPolicy policy = preRoot.Protocol.Policy;
                 ClientSessionCapacities clientCapacities =
                     policy.ClientSessionCapacities.Capacities;
                 var hostSimulator = new TypedHostSimulatorPort(
@@ -86,27 +88,28 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         owners.PendingCommands));
                 AuthorityCodecSet authorityCodecs = CreateAuthorityCodecs(
                     preRoot, policy);
-                var transferVerifier = new P13CanonicalSnapshotTransferVerifier();
-                var admissionFacts = new P13HostGenerationAdmissionFactsSlot();
-                var issuer = new P13HostAuthorityAdmissionMaterialIssuer(
+                var transferVerifier = new CanonicalSnapshotTransferVerifier();
+                var admissionFacts = new HostGenerationAdmissionFactsSlot();
+                var issuer = new HostAuthorityAdmissionMaterialIssuer(
                     admissionFacts,
                     transferVerifier,
                     owners.HostLifecycle);
-                P13GenerationDependencies generation = CreateGenerationDependencies(
+                GenerationDependencies generation = CreateGenerationDependencies(
                     preRoot,
                     owners,
                     policy,
                     clientCapacities,
                     issuer);
-                var originFacts = new P13FreshHostGenesisOriginFactsSource(
-                    new P13FreshHostGenesisRuntimeSources(
+                var originFacts = new FreshHostGenesisOriginFactsSource(
+                    new FreshHostGenesisRuntimeSources(
                         hostSimulator,
                         owners.Random,
                         preRoot.Protocol.NativeRuntime.PreGenerationNativeTickFacts),
-                    new P13FreshHostGenesisProductionIdentity(
+                    new FreshHostGenesisProductionIdentity(
                         preRoot.Protocol.BuildFacts,
                         preRoot.Protocol.Catalogs),
-                    new P13FreshHostGenesisIdentityAllocator());
+                    owners.CanonicalGenerationAllocator,
+                    owners.SnapshotGenerations);
                 var simulationFactory = CreateSimulationFactory(
                     preRoot,
                     owners,
@@ -115,7 +118,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     originFacts);
                 var genesis = new FreshHostGenesisBootstrapExecutor(
                     new FreshHostGenesisExecutionPorts(
-                        new CanonicalControlExecutionSlot(),
+                        preRoot.Protocol.ControlExecution,
                         new FreshHostGenesisArtifactPorts(
                             new FreshHostGenesisArtifactPort(
                                 new InitialArtifactCapturePort(
@@ -138,8 +141,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                             owners.Lifecycles.CreateIdentityReservationPort(),
                             owners.PendingCommands),
                         owners.HostLifecycle,
-                        preRoot.Protocol.BuildFacts.GameBuildId));
-                var publication = new ProductionP13GenerationPublicationPort(
+                        preRoot.Protocol.BuildFacts.GameBuildId),
+                    preRoot.Generation.SessionSimulationLoop);
+                var publication = new ProductionGenerationPublicationPort(
                     owners.Artifacts,
                     owners.GenerationTransport,
                     owners.LocalAuthority,
@@ -148,15 +152,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     owners.HostSession,
                     owners.HostPublication);
                 var clientActivation =
-                    new ProductionP13ClientSnapshotActivationFactory(
+                    new ProductionClientSnapshotActivationFactory(
                         preRoot.Protocol.NativeRuntime,
                         owners.Lifecycles,
                         preRoot.Protocol.Catalogs.Executions,
                         preRoot.Protocol.Catalogs.Proposals,
-                        preRoot.Identities.WorldLoadCompletions);
-                var clientPreload = new P13AuthenticatedClientPreloadSource(
+                        preRoot.Identities.WorldLoadCompletions,
+                        owners.WorldLoadLifecycle);
+                var clientPreload = new AuthenticatedClientPreloadSource(
                     owners.SessionControlFactory,
-                    new P13AuthenticatedControlBootstrapInputs(
+                    new AuthenticatedControlBootstrapInputs(
                         owners.CanonicalWireIngress,
                         clientCapacities),
                     owners.Artifacts);
@@ -169,10 +174,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     preRoot.Protocol.NativeLayout,
                     originFacts,
                     preRoot.Identities.WorldEvents,
-                    new P13FreshHostControlInputsFactory(generation),
+                    new FreshHostControlInputsFactory(generation),
                     clientPreload,
-                    new P13ClientControlInputsSource(generation),
-                    clientActivation));
+                    new ClientControlInputsSource(generation),
+                    clientActivation,
+                    new ProductionClientHelloSource(
+                        ProtocolCompatibility.Current,
+                        preRoot.Protocol.BuildFacts.GameBuildId,
+                        preRoot.Protocol.Policy.ProposalRegistryFingerprint,
+                        preRoot.Protocol.Policy.ExecutionRegistryFingerprint,
+                        preRoot.Protocol.Policy.Manifest)));
             }
 
             private const int SchedulerVersion = 1;
@@ -211,18 +222,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                                 hostSimulator))));
             }
 
-            private static P13GenerationDependencies CreateGenerationDependencies(
+            private static GenerationDependencies CreateGenerationDependencies(
                 ProductionPreRootComposition preRoot,
                 ProductionGenerationOwnerBundle owners,
-                P13FrozenBootstrapPolicy policy,
+                FrozenBootstrapPolicy policy,
                 ClientSessionCapacities clientCapacities,
-                P13HostAuthorityAdmissionMaterialIssuer issuer)
-                => new P13GenerationDependencies(
-                    new P13HostGenerationInputs(
+                HostAuthorityAdmissionMaterialIssuer issuer)
+                => new GenerationDependencies(
+                    new HostGenerationInputs(
                         policy.Manifest,
                         policy.SessionCapacities,
-                        new P13HostGenerationPorts(issuer, issuer)),
-                    new P13ClientGenerationInputs(
+                        new HostGenerationPorts(issuer, issuer)),
+                    new ClientGenerationInputs(
                         new ClientSessionCatalogs(
                             preRoot.Protocol.Catalogs.Executions,
                             preRoot.Protocol.Catalogs.Proposals,
@@ -235,13 +246,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                             preRoot.Protocol.Codecs.ReadyCommitted),
                         owners.ClientPorts,
                         clientCapacities),
-                    new P13GenerationBoundaryInputs(
+                    new GenerationBoundaryInputs(
                         owners.CanonicalWireIngress,
                         owners.WorldDispatch));
 
             private static AuthorityCodecSet CreateAuthorityCodecs(
                 ProductionPreRootComposition preRoot,
-                P13FrozenBootstrapPolicy policy)
+                FrozenBootstrapPolicy policy)
                 => new AuthorityCodecSet(
                     preRoot.Protocol.Codecs.Command,
                     new AuthorityTickCodecSet(
@@ -256,14 +267,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private sealed class InitialArtifactCapturePort
             : IInitialHostArtifactCapturePort
         {
-            private readonly P13SealedArtifactCaptureHandoff _capture;
+            private readonly SealedArtifactCaptureHandoff _capture;
 
             internal InitialArtifactCapturePort(
-                P13SealedArtifactCaptureHandoff capture)
+                SealedArtifactCaptureHandoff capture)
                 => _capture = capture
                     ?? throw new ArgumentNullException(nameof(capture));
 
-            public P13SealedCanonicalArtifact CaptureAndPublishInitialArtifact(
+            public SealedCanonicalArtifact CaptureAndPublishInitialArtifact(
                 CanonicalSnapshotCaptureRequest request,
                 SnapshotGeneration snapshotGeneration)
                 => _capture.CaptureAndPublish(request, snapshotGeneration);

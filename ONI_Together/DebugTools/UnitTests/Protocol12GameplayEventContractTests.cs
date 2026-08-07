@@ -255,7 +255,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
-			name: "Protocol 12 incubation ticket wire and U59 transition target are exact",
+			name: "Protocol 12 incubation ticket wire and Native transition target are exact",
 			category: "Determinism")]
 		public static UnitTestResult IncubationTicketAndTargetAreExact()
 		{
@@ -321,7 +321,7 @@ namespace ONI_Together.DebugTools.UnitTests
 				new[] { typeof(SaveLoadRoot) });
 			MethodInfo finalCleanup = AccessTools.DeclaredMethod(
 				typeof(SaveLoadRoot), "OnCleanUp", Type.EmptyTypes);
-			bool exactU59Lifecycle =
+			bool exactLifecycle =
 				spawnBaby != null
 				&& instantiate != null
 				&& setActive != null
@@ -359,13 +359,13 @@ namespace ONI_Together.DebugTools.UnitTests
 			{
 				rewriteFailsClosed = true;
 			}
-			return bounds && exactTarget && exactU59Lifecycle
+			return bounds && exactTarget && exactLifecycle
 			       && membershipRewrite && rewriteFailsClosed
 				? UnitTestResult.Pass(
-					"Ticket fields are bounded, the exact U59 transition is owned, the egg remains save-registered through hatching_pst, and final cleanup still unregisters it")
+					"Ticket fields are bounded, the exact Native transition is owned, the egg remains save-registered through hatching_pst, and final cleanup still unregisters it")
 				: UnitTestResult.Fail(
 					$"Incubation contract drifted: bounds={bounds},"
-					+ $"target={exactTarget},lifecycle={exactU59Lifecycle},"
+					+ $"target={exactTarget},lifecycle={exactLifecycle},"
 					+ $"membership={membershipRewrite},"
 					+ $"failClosed={rewriteFailsClosed}");
 		}
@@ -636,7 +636,7 @@ namespace ONI_Together.DebugTools.UnitTests
 		}
 
 		[UnitTest(
-			name: "Protocol 12 rewrites every U59 discarded spawn-ore result",
+			name: "Protocol 12 rewrites every Native discarded spawn-ore result",
 			category: "Determinism")]
 		public static UnitTestResult NativeSpawnOreTranspilerIsExact()
 		{
@@ -656,13 +656,13 @@ namespace ONI_Together.DebugTools.UnitTests
 				DeterministicNativeSpawnOrePatch.AuditCallsites();
 			bool exactCatalog =
 				audit.TotalCalls
-				== DeterministicNativeSpawnOrePatch.ExpectedU59CallCount
+				== DeterministicNativeSpawnOrePatch.ExpectedSpawnResourceCallCount
 				&& audit.DiscardedResultCalls
 				== DeterministicNativeSpawnOrePatch
-					.ExpectedU59DiscardedResultCallCount
+					.ExpectedSpawnResourceDiscardedResultCallCount
 				&& audit.TargetMethods.Count
 				== DeterministicNativeSpawnOrePatch
-					.ExpectedU59TargetMethodCount
+					.ExpectedSpawnResourceTargetMethodCount
 				&& audit.TargetMethods.Contains(
 					AccessTools.Method(
 						typeof(Game), "StepTheSim", new[] { typeof(float) }));
@@ -709,7 +709,7 @@ namespace ONI_Together.DebugTools.UnitTests
 
 			return exactCatalog && exactOutput && failsFast
 				? UnitTestResult.Pass(
-					"The exact U59 catalog contains 42 calls, rewrites all 20 discarded results across 20 methods, preserves return consumers, and fails fast on IL drift")
+					"The exact Native catalog contains 42 calls, rewrites all 20 discarded results across 20 methods, preserves return consumers, and fails fast on IL drift")
 				: UnitTestResult.Fail(
 					$"Native spawn-ore rewrite drifted: total={audit.TotalCalls}, "
 					+ $"discarded={audit.DiscardedResultCalls}, "
@@ -774,7 +774,7 @@ namespace ONI_Together.DebugTools.UnitTests
 			bool prefabInstantiationBoundary =
 				instantiateTargets.Length
 				== DeterministicPrefabInstantiationPatch
-					.ExpectedU59GameObjectOverloadCount
+					.ExpectedGameObjectOverloadCount
 				&& instantiateTargets.All(method =>
 					method.Name == nameof(Util.KInstantiate)
 					&& ((MethodInfo)method).ReturnType == typeof(GameObject))

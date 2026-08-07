@@ -109,7 +109,7 @@ internal static class EntityReservationLifecycleContractTests
             nativeSource, "ProductionHostNativeCommandPlanner");
         string nativeReserve = Method(nativePlanner, "Reserve");
         string composition = Source(
-            "Multiplayer/GameBridge/U59/Composition/U59ProductionRegistrationSources.cs");
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionRegistrationSources.cs");
 
         Require(buildingPort.ToFullString(),
             "IEntityIdentityReservationPort _reservations");
