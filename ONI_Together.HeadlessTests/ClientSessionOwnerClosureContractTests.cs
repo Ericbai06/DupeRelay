@@ -88,7 +88,7 @@ internal static class ClientSessionOwnerClosureContractTests
         Require(material, "AuthenticatedClientSessionPreload preload");
         Require(material, "CanonicalEpochGeneration CanonicalGeneration");
         RequireOrdered(Method(Type(simulation,
-            "ProductionGenerationSimulationFactory"), "CreateClient"),
+            "ProductionGenerationSimulationFactory"), "CreateClientOwner"),
             "ClientSnapshotAssemblyMaterial material",
             "RequireCatalogs(",
             "material.Snapshot.DeterministicState.SchedulerState",
@@ -100,17 +100,23 @@ internal static class ClientSessionOwnerClosureContractTests
 
         string coordinator = Source(
             "Multiplayer/Integration/Runtime/GenerationAssemblyCoordinator.cs");
-        string request = Type(coordinator, "ClientAssemblyRequest");
+        string request = Type(Source(
+            "Multiplayer/Integration/Runtime/GenerationAssemblyContracts.cs"),
+            "ClientAssemblyRequest");
         Require(request, "ClientSnapshotAssemblyMaterial material");
         string client = Method(Type(coordinator,
             "GenerationAssemblyCoordinator"), "AssembleClient",
             "ClientAssemblyRequest", "IClientSnapshotActivationFactory");
         RequireOrdered(client,
-            "_simulations.CreateClient(request.Material)",
+            "_simulations.CreateClientOwner(request.Material)",
             "clientActivation.Create(request.Material, simulation)",
             "activation.Start.Epoch.SnapshotGeneration",
-            "_controls.Create(",
+            "_controls.PrepareGeneration(",
             "_commandPlanes.Create(");
+        RequireOrdered(client,
+            "_controls.PrepareGeneration(",
+            "_commandPlanes.Create(",
+            "_controls.ActivateGeneration(");
         RequireAbsent(client, "new SnapshotLoadCoordinator");
         RequireAbsent(client, "new ClientSessionStartSource");
         RequireAbsent(client, "default(SnapshotLoadCoordinator)");

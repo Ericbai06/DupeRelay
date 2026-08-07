@@ -99,7 +99,7 @@ internal static class GenerationCommandPlaneTransportContractTests
             "IHostAuthoritySessionFactory host = CreateHostFactory(",
             "var client = new ClientSessionRuntimeFactory(",
             "var factories = new GenerationSessionFactories(",
-            "simulation.RoleLoop",
+            "_sessionSimulationLoop",
             "HostAuthorityGenerationReservation hostReservation =",
             "_dependencies.HostSession.PrepareGeneration(",
             "return new GenerationCommandPlane(");

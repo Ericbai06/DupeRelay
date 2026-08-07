@@ -18,6 +18,7 @@ public static class HostDebugRootCauseRegressionTests
     {
         try
         {
+            LoadHeadlessGameReferences();
             HostSystemIdentityDoesNotRequirePeerEcho();
             SnapshotLoadDoesNotSetTimeScaleToZero();
             SnapshotCaptureUsesTemporarySavePath();
@@ -34,6 +35,19 @@ public static class HostDebugRootCauseRegressionTests
             Console.Error.WriteLine(
                 "FAIL host debug root cause regression contracts: " + error);
             return 1;
+        }
+    }
+
+    private static void LoadHeadlessGameReferences()
+    {
+        foreach (string name in new[]
+                 { "Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll" })
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, name);
+            if (!File.Exists(path))
+                throw new FileNotFoundException(
+                    "Headless game reference is missing: " + path, path);
+            Assembly.LoadFrom(path);
         }
     }
 

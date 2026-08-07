@@ -254,21 +254,43 @@ internal static class SyncCatalogClassificationTests
 
         True(catalog.Entries.All(entry => entry.Status == SyncEntryStatus.Active),
             "actual catalog contains a non-active production entry");
-        Equal(8, catalog.Entries.Count(entry =>
+        SyncEntry[] releaseEntries = catalog.Entries
+            .Where(entry => entry.Variants.Any(variant =>
+                variant.Configuration == "Release"))
+            .ToArray();
+        True(releaseEntries.Length > 0,
+            "actual catalog contains no Release entries");
+        Equal(8, releaseEntries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch));
-        Equal(1, catalog.Entries.Count(entry =>
+        Equal(1, releaseEntries.Count(entry =>
             entry.Kind == SyncEntryKind.EventPublish));
-        True(catalog.Entries.All(entry =>
+        SyncEntry[] coroutines = releaseEntries
+            .Where(entry => entry.Kind == SyncEntryKind.Coroutine).ToArray();
+        True(coroutines.Length > 0,
+            "actual catalog has no production coroutine entry");
+        True(coroutines.All(entry => entry.FullyQualifiedSymbol.Contains(
+                "ProductionSessionActivationOwner.OnUnclaimedWorldSpawned",
+                StringComparison.Ordinal)),
+            "actual catalog contains an unexpected active coroutine: " +
+            string.Join(", ", coroutines.Select(entry => entry.FullyQualifiedSymbol)));
+        True(releaseEntries.All(entry =>
                 entry.Kind is SyncEntryKind.HarmonyPatch
                     or SyncEntryKind.EventPublish
-                    or SyncEntryKind.EventSubscribe),
+                    or SyncEntryKind.EventSubscribe
+                    or SyncEntryKind.Coroutine),
             "actual catalog contains an entry outside the current production boundary");
-        True(catalog.Entries
+        True(releaseEntries
                 .Where(entry => entry.Kind == SyncEntryKind.EventSubscribe)
                 .All(entry => entry.FullyQualifiedSymbol.Contains(
                     "Multiplayer.Integration.Transport.Native.Lan.RiptideNativeTransportLifecycle",
                     StringComparison.Ordinal)),
             "actual catalog contains an unexpected active event subscription");
+        True(catalog.Entries
+                .Where(entry => entry.Variants.All(variant =>
+                    variant.Configuration == "Debug"))
+                .All(entry => entry.FullyQualifiedSymbol.StartsWith(
+                    "ONI_Together.DebugTools.", StringComparison.Ordinal)),
+            "actual catalog contains an unexpected Debug-only sync entry");
     }
 
     private const string DisabledFixture = """

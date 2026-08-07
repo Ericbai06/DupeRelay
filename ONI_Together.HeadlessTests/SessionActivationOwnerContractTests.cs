@@ -185,8 +185,9 @@ internal static class SessionActivationOwnerContractTests
             "SaveLoader.SetActiveSaveFilePath(path);",
             "LoadingOverlay.Load(LoadSnapshotWorld);",
             "private static void LoadSnapshotWorld()",
-            "Time.timeScale = 0f;",
             "SaveLoader.LoadScene();");
+        RequireAbsent(slot, "Time.timeScale = 0f;",
+            "Snapshot loading must not freeze the first simulation tick.");
         RequireAbsent(slot, "SaveLoader.Instance.Load(path)",
             "Snapshot loading must not create a nested public file-load world.");
         Require(CountProductionToken("_worldLoads.Load(")
@@ -270,8 +271,14 @@ internal static class SessionActivationOwnerContractTests
             "HostActivationRequest request;",
             "request = _pendingHostSaveLoad;",
             "_pendingHostSaveLoad = null;",
-            "DebugTools.DebugMenu.TryStartPersistentCoroutine(",
-            "BeginPendingHostAfterUnclaimedLoadNextFrame(request)))");
+            "Game game = Game.Instance;",
+            "if (game == null)",
+            "SetState(SessionState.Terminated,",
+            "host activation scheduler is unavailable",
+            "game.StartCoroutine(",
+            "BeginPendingHostAfterUnclaimedLoadNextFrame(request));");
+        RequireAbsent(callback, "DebugTools.DebugMenu",
+            "Release host save-load completion must not depend on DebugTools");
         RequireAbsent(callback, "DispatchHost(request)",
             "Host save-load completion must re-enter TryBeginHost");
         RequireOrdered(owner,

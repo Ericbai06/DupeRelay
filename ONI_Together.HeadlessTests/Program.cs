@@ -88,6 +88,24 @@ internal static partial class Program
             return ReleaseAssemblyAudit.RunCli(
                 args, Console.Out, Console.Error);
 
+        if (args.Length > 0 && string.Equals(args[0],
+                "actual-oni-catalog-status-red",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                SyncCatalogClassificationTests.ActualOniCatalogStatusClassification();
+                Console.WriteLine("PASS actual ONI catalog status classification");
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(
+                    "FAIL actual ONI catalog status classification: " + error);
+                return 1;
+            }
+        }
+
         if (args.Length > 0 && string.Equals(
                 args[0], "release-audit-fixture",
                 StringComparison.OrdinalIgnoreCase))
@@ -153,6 +171,24 @@ internal static partial class Program
             return GenerationCommandPlaneTransportContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "native-layout-manifest-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                ProductionContractTests.NativeLayoutManifestTransitionAndSchemaFailClosed();
+                Console.WriteLine("PASS native layout manifest contract");
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(
+                    "FAIL native layout manifest contract: " + error);
+                return 1;
+            }
+        }
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "host-genesis-completion-migration-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return HostGenesisCompletionMigrationContractTests.RunCli();
@@ -166,6 +202,11 @@ internal static partial class Program
                 "session-activation-owner-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return SessionActivationOwnerContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "host-debug-root-cause-regression-red",
+                StringComparison.OrdinalIgnoreCase))
+            return HostDebugRootCauseRegressionTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
                 "debug-session-action-contract-red",

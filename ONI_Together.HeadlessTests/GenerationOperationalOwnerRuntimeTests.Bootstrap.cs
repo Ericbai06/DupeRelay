@@ -79,7 +79,8 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         Func<GenerationCanonicalStateInputs, ICanonicalDeterministicStatePort>
             reject = _ => throw new InvalidOperationException("forced state-port rejection");
         Throws<InvalidOperationException>(
-            () => Invoke(graph.SimulationFactory, "CreateState", failedInitial, reject),
+            () => Invoke(graph.SimulationFactory, "CreateState", failedInitial,
+                true, reject),
             "generation construction rollback");
         Require(!graph.Random.IsBound,
             "factory rollback left the shared random owner bound");
@@ -89,7 +90,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
             accept = _ => DispatchProxy.Create<
                 ICanonicalDeterministicStatePort, PassiveInterfaceProxy>();
         object construction = Invoke(
-            graph.SimulationFactory, "CreateState", liveInitial, accept)
+            graph.SimulationFactory, "CreateState", liveInitial, false, accept)
             ?? throw new InvalidOperationException("generation construction was absent");
         Require(graph.Random.IsBound,
             "successful generation construction did not bind random state");

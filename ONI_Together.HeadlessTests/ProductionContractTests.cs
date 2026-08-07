@@ -143,7 +143,8 @@ internal static class ProductionContractTests
         Require(transition, "BindLiveManifestProvider(");
         Require(transition, "RequireLiveManifestProviderLocked");
         Require(transition, "public NativeLayoutManifest SealFresh(");
-        Require(transition, "A fresh Native layout can seal only once.");
+        Require(transition,
+            "A fresh Native layout can only be reused for the exact sealed generation.");
         Require(transition, "public NativeLayoutManifest RequireClientLayout(");
         Require(transition, "Client native layout identity is not exact.");
         Require(transition, "live.RequireSameIdentity(snapshotManifest);");
