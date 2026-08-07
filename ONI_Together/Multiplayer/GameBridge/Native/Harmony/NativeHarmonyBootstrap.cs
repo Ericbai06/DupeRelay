@@ -236,7 +236,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         public static void GameUpdatePostfix()
         {
             MainMenuEntryPoint.AttachToCurrentMenu();
-            RequireRuntime().PreGenerationTicks.PumpActivationAfterGameUpdate();
+            NativePreGenerationNativeTickFactsSource preGenerationTicks =
+                RequireRuntime().PreGenerationTicks;
+            preGenerationTicks.PumpClientHandshakeBeforeNativeTickCapture();
+            preGenerationTicks.PumpActivationAfterGameUpdate();
         }
 
         internal static void InvokeOriginalSimEveryTick(float deltaTime)

@@ -134,6 +134,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
 
     public interface IPreGenerationNativeTickActivationPump
     {
+        void PumpClientHandshakeBeforeNativeTickCapture();
+
         void PumpAfterNativeTickCapture();
     }
 }

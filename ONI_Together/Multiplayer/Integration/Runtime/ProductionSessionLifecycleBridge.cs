@@ -452,6 +452,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             committed?.Invoke(authority);
         }
 
+        public void PumpClientHandshakeBeforeNativeTickCapture()
+        {
+            AuthenticatedControlBootstrap clientBootstrap;
+            lock (_gate)
+            {
+                if (_pendingFreshHost != null)
+                    return;
+                clientBootstrap = _pendingClientBootstrap;
+            }
+            PumpClientHandshake(clientBootstrap);
+        }
+
         private void ReleaseUnhandedFreshAttempt(
             AuthenticatedControlBootstrap bootstrap,
             FreshHostGenesisClaimLease genesisClaim,

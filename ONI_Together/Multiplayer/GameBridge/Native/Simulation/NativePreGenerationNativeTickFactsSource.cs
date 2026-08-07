@@ -342,6 +342,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             }
         }
 
+        internal void PumpClientHandshakeBeforeNativeTickCapture()
+        {
+            IPreGenerationNativeTickActivationPump pump;
+            lock (_gate) pump = _activationPump;
+            pump?.PumpClientHandshakeBeforeNativeTickCapture();
+        }
+
         internal void Terminate()
         {
             lock (_gate)
