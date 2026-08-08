@@ -109,14 +109,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     {
         internal IFreshHostGenesisActivationSource Origins { get; }
         public IFreshHostWorldRandomFactSource RandomFacts { get; }
+        internal HostAuthoritySessionSlot HostSession { get; }
+        internal HostWorldReloadFence HostReloadFence { get; }
 
         public FreshHostActivationPorts(
             IFreshHostGenesisActivationSource origins,
-            IFreshHostWorldRandomFactSource randomFacts)
+            IFreshHostWorldRandomFactSource randomFacts,
+            HostAuthoritySessionSlot hostSession,
+            HostWorldReloadFence hostReloadFence)
         {
             Origins = origins ?? throw new ArgumentNullException(nameof(origins));
             RandomFacts = randomFacts
                 ?? throw new ArgumentNullException(nameof(randomFacts));
+            HostSession = hostSession
+                ?? throw new ArgumentNullException(nameof(hostSession));
+            HostReloadFence = hostReloadFence
+                ?? throw new ArgumentNullException(nameof(hostReloadFence));
         }
     }
 
@@ -154,6 +162,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly object _gate = new object();
         private readonly IFreshHostGenesisActivationSource _hostOrigins;
         private readonly IFreshHostWorldRandomFactSource _freshHostFacts;
+        private readonly HostAuthoritySessionSlot _hostAuthority;
+        private readonly HostWorldReloadFence _hostReloadFence;
         private readonly GenerationAssemblyCoordinator _coordinator;
         private readonly IFreshHostControlInputsFactory _hostControls;
         private readonly IAuthenticatedClientPreloadSource _clientPreloads;
@@ -165,6 +175,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private GenerationRuntime _activeRuntime;
         private System.Action _hostActivationCommitted;
         private System.Action<TrustedProposalIdentity> _clientAdmissionInstalled;
+        private bool _hostActivationAwaitingCanonicalLive;
 
         public ProductionSessionLifecycleBridge(
             FreshHostActivationPorts freshHost,
@@ -175,6 +186,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (sources == null) throw new ArgumentNullException(nameof(sources));
             _hostOrigins = freshHost.Origins;
             _freshHostFacts = freshHost.RandomFacts;
+            _hostAuthority = freshHost.HostSession;
+            _hostReloadFence = freshHost.HostReloadFence;
             _coordinator = coordinator
                 ?? throw new ArgumentNullException(nameof(coordinator));
             _hostControls = sources.HostControls;
@@ -240,6 +253,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                             bootstrap);
                         handedToCoordinator = true;
                         _activeRuntime = _coordinator.AssembleFreshHost(request);
+                        SnapshotGeneration snapshotGeneration =
+                            _hostReloadFence.Capability?.SnapshotGeneration
+                            ?? throw new InvalidOperationException(
+                                "Fresh-host RESTORE has no exact snapshot generation.");
+                        _hostAuthority.ScheduleRestoreAfterCompletedReload(
+                            snapshotGeneration, _hostReloadFence);
+                        _hostActivationAwaitingCanonicalLive = true;
                         claim.Commit();
                         UnityEngine.Debug.Log(
                             "[U8-probe] Fresh-host activation assembled and claimed.");
@@ -412,6 +432,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (activation == null)
             {
                 PumpClientHandshake(clientBootstrap);
+                TryCommitHostActivationIfCanonicalLive();
                 return;
             }
             RuntimeSessionActivationResult result =
@@ -419,10 +440,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (result != RuntimeSessionActivationResult.Applied)
                 throw new InvalidOperationException(
                     "The exact post-native-tick fresh-host activation failed closed.");
-            System.Action committed;
-            lock (_gate) committed = _hostActivationCommitted;
-            if (committed != null)
-                committed();
+            TryCommitHostActivationIfCanonicalLive();
+        }
+
+        private void TryCommitHostActivationIfCanonicalLive()
+        {
+            System.Action committed = null;
+            lock (_gate)
+            {
+                if (!_hostActivationAwaitingCanonicalLive)
+                    return;
+                if (!_hostAuthority.IsCanonicalLive)
+                    return;
+                _hostActivationAwaitingCanonicalLive = false;
+                committed = _hostActivationCommitted;
+            }
+            committed?.Invoke();
         }
 
         private void PumpClientHandshake(

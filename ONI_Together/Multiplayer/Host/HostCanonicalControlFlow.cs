@@ -144,6 +144,49 @@ namespace ONI_Together.Multiplayer.Host
             }
         }
 
+        public void ScheduleRestoreAfterCompletedReload(
+            SnapshotGeneration snapshotGeneration,
+            HostWorldReloadFence reload)
+        {
+            if (snapshotGeneration.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(snapshotGeneration));
+            if (reload == null) throw new ArgumentNullException(nameof(reload));
+            var handoffs = new List<AuthorityDispatchHandoff>();
+            try
+            {
+                lock (_gate.SyncRoot)
+                {
+                    EnsureActive();
+                    WorldLoadLifecycleState state = reload.State;
+                    if (_cut.Progress.State != CanonicalCutState.Published
+                        || _cut.Published == null
+                        || state.Phase != WorldLoadLifecyclePhase.Completed
+                        || state.Role != WorldLoadLifecycleRole.HostCanonicalReload
+                        || reload.Capability == null
+                        || !reload.Capability.SnapshotGeneration.HasValue
+                        || reload.Capability.SnapshotGeneration.Value
+                            != snapshotGeneration)
+                        throw new HostAuthorityTerminalException(
+                            HostAuthorityFailureCode.InvalidStateTransition,
+                            "RESTORE requires the exact completed host reload artifact.");
+                    CanonicalSnapshot snapshot = _cut.Published;
+                    SequenceAllocation allocation = ScheduleRestoreMarker(
+                        snapshot, handoffs);
+                    _cut.MarkRestoreScheduled(
+                        snapshot,
+                        allocation.CanonicalGeneration,
+                        allocation.Tick,
+                        allocation.Sequence);
+                }
+                DispatchOutsideGate(handoffs);
+            }
+            catch (HostAuthorityTerminalException exception)
+            {
+                TerminalizeOutsideGate(exception);
+                throw;
+            }
+        }
+
         private void ScheduleCutMarker(
             CanonicalCutRequest request,
             ICollection<AuthorityDispatchHandoff> handoffs)

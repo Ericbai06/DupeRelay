@@ -174,6 +174,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     preRoot.Protocol.NativeLayout,
                     originFacts,
                     preRoot.Identities.WorldEvents,
+                    owners.HostSession,
+                    owners.HostReloadFence,
                     new FreshHostControlInputsFactory(generation),
                     clientPreload,
                     new ClientControlInputsSource(generation),

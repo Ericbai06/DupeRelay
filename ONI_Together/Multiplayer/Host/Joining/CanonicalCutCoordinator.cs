@@ -32,6 +32,15 @@ namespace ONI_Together.Multiplayer.Host.Joining
             }
         }
 
+        internal bool IsLive
+        {
+            get
+            {
+                lock (_gate)
+                    return _state == CanonicalCutState.Live;
+            }
+        }
+
         internal bool ShouldHoldTicks
         {
             get

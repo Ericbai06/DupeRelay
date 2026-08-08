@@ -16,6 +16,10 @@ namespace ONI_Together.Multiplayer.Host
                 {
                     EnsureActive();
                     if (_hostActivation != null) return _hostActivation;
+                    if (!_cut.IsLive)
+                        throw new HostAuthorityTerminalException(
+                            HostAuthorityFailureCode.InvalidStateTransition,
+                            "Host world activation requires a live canonical cut.");
                     HostWorldActivationProof proof = CreateHostWorldActivationProof();
                     IHostWorldLifecycleActivationPort port = _ports.Simulation.WorldActivation;
                     if (!port.TryReserveNonReentrant(

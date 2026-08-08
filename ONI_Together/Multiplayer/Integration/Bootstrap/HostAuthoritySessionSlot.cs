@@ -176,6 +176,26 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 return RequireBound().CompleteTick(handle);
         }
 
+        internal bool IsCanonicalLive
+        {
+            get
+            {
+                lock (_gate)
+                    return RequireBound().IsCanonicalLive;
+            }
+        }
+
+        internal void ScheduleRestoreAfterCompletedReload(
+            SnapshotGeneration snapshotGeneration,
+            HostWorldReloadFence reload)
+        {
+            if (reload == null)
+                throw new ArgumentNullException(nameof(reload));
+            lock (_gate)
+                RequireBound().ScheduleRestoreAfterCompletedReload(
+                    snapshotGeneration, reload);
+        }
+
         public void AbortTick(HostTickHandle handle, HostTickAbort abort)
         {
             lock (_gate)

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
 using ONI_Together.Multiplayer.Host.Genesis;
+using ONI_Together.Multiplayer.Host.Joining;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
@@ -17,6 +19,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal ICanonicalNativeLayoutPort NativeLayout { get; }
         internal IFreshHostGenesisActivationSource FreshHostOrigins { get; }
         internal IFreshHostWorldRandomFactSource FreshHostRandomFacts { get; }
+        internal HostAuthoritySessionSlot HostSession { get; }
+        internal HostWorldReloadFence HostReloadFence { get; }
         internal IFreshHostControlInputsFactory FreshHostControlInputs { get; }
         internal IAuthenticatedClientPreloadSource ClientSessionPreload { get; }
         internal IClientControlInputsSource ClientControlInputs { get; }
@@ -32,6 +36,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ICanonicalNativeLayoutPort nativeLayout,
             IFreshHostGenesisActivationSource freshHostOrigins,
             IFreshHostWorldRandomFactSource freshHostRandomFacts,
+            HostAuthoritySessionSlot hostSession,
+            HostWorldReloadFence hostReloadFence,
             IFreshHostControlInputsFactory freshHostControlInputs,
             IAuthenticatedClientPreloadSource clientSessionPreload,
             IClientControlInputsSource clientControlInputs,
@@ -62,6 +68,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             FreshHostRandomFacts = freshHostRandomFacts
                 ?? throw ProductionGenerationProviderException.Missing(
                     ProductionGenerationAssemblyProviderIds.FreshHostRandomFacts);
+            HostSession = hostSession
+                ?? throw new ArgumentNullException(nameof(hostSession));
+            HostReloadFence = hostReloadFence
+                ?? throw new ArgumentNullException(nameof(hostReloadFence));
             FreshHostControlInputs = freshHostControlInputs
                 ?? throw ProductionGenerationProviderException.Missing(
                     ProductionGenerationAssemblyProviderIds.FreshHostControlInputs);
@@ -112,7 +122,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 new ProductionGenerationActivationProviders(
                     new FreshHostActivationPorts(
                         inputs.FreshHostOrigins,
-                        inputs.FreshHostRandomFacts),
+                        inputs.FreshHostRandomFacts,
+                        inputs.HostSession,
+                        inputs.HostReloadFence),
                     new SessionActivationSources(
                         inputs.FreshHostControlInputs,
                         inputs.ClientSessionPreload,
@@ -154,6 +166,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                          inputs.NativeLayout,
                          inputs.FreshHostOrigins,
                          inputs.FreshHostRandomFacts,
+                         inputs.HostSession,
+                         inputs.HostReloadFence,
                          inputs.FreshHostControlInputs,
                          inputs.ClientSessionPreload,
                          inputs.ClientControlInputs,
