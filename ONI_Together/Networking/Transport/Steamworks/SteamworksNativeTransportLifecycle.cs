@@ -114,6 +114,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         private SteamworksHostTransportConfiguration _hostConfiguration;
         private SteamworksClientTransportConfiguration _clientConfiguration;
         private bool _terminalObserved;
+        private NativeTransportFaultDetails _terminalDetails;
 
         internal SteamworksNativeTransportLifecycle(
             NativeIngress ingress,
@@ -230,8 +231,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             lock (_gate)
             {
                 if (_terminalObserved)
-                    throw new InvalidOperationException(
-                        "The  Steam lifecycle observed a terminal callback.");
+                    throw new NativeTransportTerminalException(_terminalDetails);
             }
             try
             {
@@ -253,9 +253,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 lock (_gate)
                 {
                     if (_terminalObserved)
-                        throw new InvalidOperationException(
-                            "The  Steam lifecycle observed a terminal callback.");
+                        throw new NativeTransportTerminalException(_terminalDetails);
                 }
+            }
+            catch (NativeTransportTerminalException)
+            {
+                throw;
             }
             catch (Exception)
             {
@@ -288,6 +291,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 _hostConfiguration = null;
                 _clientConfiguration = null;
                 _terminalObserved = false;
+                _terminalDetails = null;
                 _statusCallback = null;
                 _hostCarriers.Clear();
             }
@@ -384,6 +388,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             SteamNetConnectionStatusChangedCallback_t data)
         {
             ESteamNetworkingConnectionState state = data.m_info.m_eState;
+            NativeTransportFaultDetails details = new NativeTransportFaultDetails(
+                data.m_info.m_eState.ToString(),
+                data.m_info.m_eEndReason,
+                data.m_info.m_szEndDebug,
+                data.m_info.m_szConnectionDescription);
             if (IsHostMode())
             {
                 if (state == ESteamNetworkingConnectionState
@@ -410,7 +419,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             else if (ShouldRemoveCarrier(state))
             {
-                ReportTerminal();
+                ReportTerminal(details);
             }
         }
 
@@ -433,9 +442,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
         }
 
-        private void ReportTerminal()
+        private void ReportTerminal(
+            NativeTransportFaultDetails details = null)
         {
-            lock (_gate) _terminalObserved = true;
+            lock (_gate)
+            {
+                if (_terminalObserved) return;
+                _terminalObserved = true;
+                _terminalDetails = details;
+            }
         }
 
     }

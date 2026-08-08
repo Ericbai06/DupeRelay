@@ -191,16 +191,50 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         ClientActivationAdvanceThrew = 4
     }
 
+    public sealed class NativeTransportFaultDetails
+    {
+        public string ConnectionState { get; }
+        public int? EndReason { get; }
+        public string EndDebug { get; }
+        public string ConnectionDescription { get; }
+
+        public NativeTransportFaultDetails(
+            string connectionState,
+            int? endReason,
+            string endDebug,
+            string connectionDescription)
+        {
+            ConnectionState = connectionState;
+            EndReason = endReason;
+            EndDebug = endDebug;
+            ConnectionDescription = connectionDescription;
+        }
+    }
+
+    public sealed class NativeTransportTerminalException : InvalidOperationException
+    {
+        public NativeTransportFaultDetails Details { get; }
+
+        public NativeTransportTerminalException(
+            NativeTransportFaultDetails details)
+            : base("The  Steam lifecycle observed a terminal callback.")
+        {
+            Details = details;
+        }
+    }
+
     public sealed class TransportPumpOutcome
     {
         public TransportPumpResult Result { get; }
         public TransportFaultCause FaultCause { get; }
         public Exception Inner { get; }
+        public NativeTransportFaultDetails NativeFault { get; }
 
         private TransportPumpOutcome(
             TransportPumpResult result,
             TransportFaultCause faultCause,
-            Exception inner)
+            Exception inner,
+            NativeTransportFaultDetails nativeFault)
         {
             if (!Enum.IsDefined(typeof(TransportPumpResult), result))
                 throw new ArgumentOutOfRangeException(nameof(result));
@@ -213,30 +247,38 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             if (!faulted && inner != null)
                 throw new ArgumentException(
                     "Only a faulted transport outcome can carry an inner exception.");
+            if (!faulted && nativeFault != null)
+                throw new ArgumentException(
+                    "Only a faulted transport outcome can carry native fault details.");
             Result = result;
             FaultCause = faultCause;
             Inner = inner;
+            NativeFault = nativeFault;
         }
 
         public static TransportPumpOutcome Unbound { get; }
             = new TransportPumpOutcome(
                 TransportPumpResult.Unbound,
                 TransportFaultCause.None,
+                null,
                 null);
 
         public static TransportPumpOutcome Pumped { get; }
             = new TransportPumpOutcome(
                 TransportPumpResult.Pumped,
                 TransportFaultCause.None,
+                null,
                 null);
 
         public static TransportPumpOutcome Faulted(
             TransportFaultCause cause,
-            Exception inner = null)
+            Exception inner = null,
+            NativeTransportFaultDetails nativeFault = null)
             => new TransportPumpOutcome(
                 TransportPumpResult.Faulted,
                 cause,
-                inner);
+                inner,
+                nativeFault);
     }
 
     public enum TransportStopResult
@@ -296,6 +338,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 native.Pump();
                 return TransportPumpOutcome.Pumped;
+            }
+            catch (NativeTransportTerminalException terminal)
+            {
+                return TransportPumpOutcome.Faulted(
+                    TransportFaultCause.NativePumpThrew,
+                    terminal,
+                    terminal.Details);
             }
             catch (Exception error)
             {

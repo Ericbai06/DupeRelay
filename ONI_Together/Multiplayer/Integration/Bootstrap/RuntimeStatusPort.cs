@@ -55,6 +55,10 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public bool IsClientTerminal { get; }
         public TransportFaultCause? ClientTransportFaultCause { get; }
         public string ClientTransportFaultDetail { get; }
+        public string ClientTransportState { get; }
+        public int? ClientTransportEndReason { get; }
+        public string ClientTransportEndDebug { get; }
+        public string ClientTransportConnectionDescription { get; }
         public NativeMutationContextKind? NativeMutationContext { get; }
 
         internal RuntimeSessionStatus(
@@ -99,6 +103,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             IsClientTerminal = client.IsTerminal || clientTransportFaultCause.HasValue;
             ClientTransportFaultCause = clientTransportFaultCause;
             ClientTransportFaultDetail = transportFault?.Inner?.Message;
+            NativeTransportFaultDetails nativeFault = transportFault?.NativeFault;
+            ClientTransportState = nativeFault?.ConnectionState;
+            ClientTransportEndReason = nativeFault?.EndReason;
+            ClientTransportEndDebug = nativeFault?.EndDebug;
+            ClientTransportConnectionDescription =
+                nativeFault?.ConnectionDescription;
             NativeMutationContext = nativeMutationContext;
         }
     }

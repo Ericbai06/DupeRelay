@@ -78,6 +78,21 @@ namespace ONI_Together.DebugTools
 				["clientTransportFaultCause"] = transportFaultCause == null
 					? JValue.CreateNull()
 					: new JValue(transportFaultCause),
+				["clientTransportState"] = runtime.ClientTransportState == null
+					? JValue.CreateNull()
+					: new JValue(runtime.ClientTransportState),
+				["clientTransportEndReason"] =
+					runtime.ClientTransportEndReason.HasValue
+						? new JValue(runtime.ClientTransportEndReason.Value)
+						: JValue.CreateNull(),
+				["clientTransportEndDebug"] = runtime.ClientTransportEndDebug == null
+					? JValue.CreateNull()
+					: new JValue(runtime.ClientTransportEndDebug),
+				["clientTransportConnectionDescription"] =
+					runtime.ClientTransportConnectionDescription == null
+						? JValue.CreateNull()
+						: new JValue(
+							runtime.ClientTransportConnectionDescription),
 				["isLive"] = runtime.IsLive,
 				["pending"] = pending,
 				["pendingDetail"] = pendingDetail,
