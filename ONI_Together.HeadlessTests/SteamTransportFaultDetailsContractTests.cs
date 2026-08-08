@@ -11,6 +11,7 @@ internal static class SteamTransportFaultDetailsContractTests
         {
             NativeFaultDetailsAreTyped();
             SteamTerminalCallbackCapturesNativeDetails();
+            ClientMessageTerminalPreservesNativeDetails();
             RuntimeStatusPublishesNativeDetails();
             Console.WriteLine("PASS Steam transport fault details contract");
             return 0;
@@ -108,6 +109,21 @@ internal static class SteamTransportFaultDetailsContractTests
         Require(queries, "runtime.ClientTransportConnectionDescription");
     }
 
+    private static void ClientMessageTerminalPreservesNativeDetails()
+    {
+        string carriers = Source(
+            "Networking/Transport/Steamworks/"
+                + "SteamworksNativeTransportLifecycle.Carriers.cs");
+        string clientDispatch = Method(carriers, "DispatchClientMessage");
+        Require(clientDispatch, "CanonicalWireIngressResult.Terminal");
+        Require(clientDispatch, "SteamNetworkingSockets.GetConnectionInfo");
+        RequireAbsent(clientDispatch, "ReportTerminal();");
+        RequireOrdered(
+            clientDispatch,
+            "SteamNetworkingSockets.GetConnectionInfo",
+            "ReportTerminal(");
+    }
+
     private static string Source(string relativePath)
     {
         string path = Path.Combine(FindRepositoryRoot(), "ONI_Together", relativePath);
@@ -136,6 +152,13 @@ internal static class SteamTransportFaultDetailsContractTests
         if (source.Contains(token, StringComparison.Ordinal))
             return;
         throw Failure("missing required token: " + token);
+    }
+
+    private static void RequireAbsent(string source, string token)
+    {
+        if (!source.Contains(token, StringComparison.Ordinal))
+            return;
+        throw Failure("forbidden legacy token: " + token);
     }
 
     private static void RequireOrdered(string source, params string[] tokens)
