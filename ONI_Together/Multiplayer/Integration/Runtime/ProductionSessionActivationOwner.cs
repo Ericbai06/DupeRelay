@@ -93,6 +93,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             worldLoads.BindUnclaimedWorldObserver(this);
             _sessions.BindHostActivationCommitted(new System.Action(CommitHostActivation));
             _sessions.BindClientAdmissionInstalled(HandleClientAdmissionInstalled);
+            _sessions.BindClientTransportFaulted(
+                outcome => ((IClientSessionActivationObserver)this)
+                    .OnClientTransportFault(outcome));
         }
 
         bool IHostSaveLoadPort.IsHostSaveLoadPending
@@ -241,6 +244,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private SessionActivationOutcome HandleHost(
             HostActivationRequest request)
         {
+            _root.ClearTransportFault();
             _transport = request.Transport;
             SetState(SessionState.HostArming, "host transport and reload are arming");
             try
@@ -304,6 +308,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private SessionActivationOutcome HandleClient(
             ClientActivationRequest request)
         {
+            _root.ClearTransportFault();
             _transport = request.Transport;
             SetState(SessionState.ClientJoining,
                 "client transport is connecting and awaiting host admission");
@@ -364,6 +369,25 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     throw new InvalidOperationException(
                         "Client ReadyCommitted arrived outside ClientLoading.");
                 SetState(SessionState.ClientLive, "client session is live");
+            }
+        }
+
+        void IClientSessionActivationObserver.OnClientTransportFault(
+            TransportPumpOutcome outcome)
+        {
+            if (outcome == null)
+                throw new ArgumentNullException(nameof(outcome));
+            lock (_gate)
+            {
+                if (_state != SessionState.ClientJoining
+                    && _state != SessionState.ClientLoading
+                    && _state != SessionState.ClientLive)
+                    return;
+                string detail = "client transport fault: " + outcome.FaultCause;
+                if (outcome.Inner != null)
+                    detail += ": " + outcome.Inner.Message;
+                TerminateFailedAttempt(ref detail);
+                SetState(SessionState.Terminated, detail);
             }
         }
 

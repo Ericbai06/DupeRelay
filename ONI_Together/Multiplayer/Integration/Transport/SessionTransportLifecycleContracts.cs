@@ -182,6 +182,63 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         Faulted = 3
     }
 
+    public enum TransportFaultCause
+    {
+        None = 0,
+        NativePumpThrew = 1,
+        ClientActivationTerminal = 2,
+        ClientAdvanceRejectedAfterPump = 3,
+        ClientActivationAdvanceThrew = 4
+    }
+
+    public sealed class TransportPumpOutcome
+    {
+        public TransportPumpResult Result { get; }
+        public TransportFaultCause FaultCause { get; }
+        public Exception Inner { get; }
+
+        private TransportPumpOutcome(
+            TransportPumpResult result,
+            TransportFaultCause faultCause,
+            Exception inner)
+        {
+            if (!Enum.IsDefined(typeof(TransportPumpResult), result))
+                throw new ArgumentOutOfRangeException(nameof(result));
+            if (!Enum.IsDefined(typeof(TransportFaultCause), faultCause))
+                throw new ArgumentOutOfRangeException(nameof(faultCause));
+            bool faulted = result == TransportPumpResult.Faulted;
+            if (faulted != (faultCause != TransportFaultCause.None))
+                throw new ArgumentException(
+                    "Transport outcome result and fault cause must agree.");
+            if (!faulted && inner != null)
+                throw new ArgumentException(
+                    "Only a faulted transport outcome can carry an inner exception.");
+            Result = result;
+            FaultCause = faultCause;
+            Inner = inner;
+        }
+
+        public static TransportPumpOutcome Unbound { get; }
+            = new TransportPumpOutcome(
+                TransportPumpResult.Unbound,
+                TransportFaultCause.None,
+                null);
+
+        public static TransportPumpOutcome Pumped { get; }
+            = new TransportPumpOutcome(
+                TransportPumpResult.Pumped,
+                TransportFaultCause.None,
+                null);
+
+        public static TransportPumpOutcome Faulted(
+            TransportFaultCause cause,
+            Exception inner = null)
+            => new TransportPumpOutcome(
+                TransportPumpResult.Faulted,
+                cause,
+                inner);
+    }
+
     public enum TransportStopResult
     {
         Unbound = 1,
@@ -231,18 +288,20 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 configuration ?? throw new ArgumentNullException(nameof(configuration)),
                 _carriers);
 
-        internal TransportPumpResult TryPump()
+        internal TransportPumpOutcome TryPump()
         {
             INativeTransportLifecycle native = CaptureNative();
-            if (native == null) return TransportPumpResult.Unbound;
+            if (native == null) return TransportPumpOutcome.Unbound;
             try
             {
                 native.Pump();
-                return TransportPumpResult.Pumped;
+                return TransportPumpOutcome.Pumped;
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                return TransportPumpResult.Faulted;
+                return TransportPumpOutcome.Faulted(
+                    TransportFaultCause.NativePumpThrew,
+                    error);
             }
         }
 

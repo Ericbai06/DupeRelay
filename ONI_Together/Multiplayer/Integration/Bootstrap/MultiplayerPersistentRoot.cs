@@ -56,6 +56,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private readonly ProductionSessionLifecycleBridge _sessionLifecycle;
         private readonly CanonicalControlExecutionSlot _canonicalControlExecution;
         private IClientSessionActivationObserver _sessionActivationObserver;
+        private TransportPumpOutcome _transportFault;
 
         private readonly PersistentSimulationLoop _simulationLoop;
         internal WorldLoadDispatchGate WorldLoadDispatchGate { get; }
@@ -76,10 +77,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     WorldLoadDispatchGate.CaptureStatus();
                 ClientRuntimeStatus client =
                     _planes.ClientStatus.ReadStatus();
+                TransportPumpOutcome transportFault =
+                    _sessionLifecycle.ClientHandshakeFault ?? _transportFault;
                 return new RuntimeSessionStatus(
                     role,
                     worldLoad,
                     client,
+                    transportFault,
                     _mutations.Current?.Kind);
             }
         }
@@ -211,11 +215,21 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
-        private void HandleTransportFault()
+        internal void ClearTransportFault()
         {
             lock (_sessionGate)
+                _transportFault = null;
+        }
+
+        private void HandleTransportFault(TransportPumpOutcome outcome)
+        {
+            if (outcome == null)
+                throw new ArgumentNullException(nameof(outcome));
+            lock (_sessionGate)
             {
+                _transportFault ??= outcome;
                 WorldLoadDispatchGate.FailClosed();
+                _sessionActivationObserver?.OnClientTransportFault(outcome);
                 ResetSession();
             }
         }

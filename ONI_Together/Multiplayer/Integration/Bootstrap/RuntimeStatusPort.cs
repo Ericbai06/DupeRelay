@@ -3,6 +3,7 @@ using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
+using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.Multiplayer.Integration.Bootstrap
 {
@@ -52,12 +53,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public long? ClientCanonicalGeneration { get; }
         public long? ClientConnectionGeneration { get; }
         public bool IsClientTerminal { get; }
+        public TransportFaultCause? ClientTransportFaultCause { get; }
+        public string ClientTransportFaultDetail { get; }
         public NativeMutationContextKind? NativeMutationContext { get; }
 
         internal RuntimeSessionStatus(
             MultiplayerRuntimeRole? role,
             WorldLoadDispatchStatus worldLoad,
             ClientRuntimeStatus client,
+            TransportPumpOutcome transportFault,
             NativeMutationContextKind? nativeMutationContext)
         {
             if (role.HasValue
@@ -90,7 +94,11 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             ClientConnectionGeneration = client.ConnectionGeneration.HasValue
                 ? client.ConnectionGeneration.Value.Value
                 : null;
-            IsClientTerminal = client.IsTerminal;
+            TransportFaultCause? clientTransportFaultCause =
+                transportFault?.FaultCause;
+            IsClientTerminal = client.IsTerminal || clientTransportFaultCause.HasValue;
+            ClientTransportFaultCause = clientTransportFaultCause;
+            ClientTransportFaultDetail = transportFault?.Inner?.Message;
             NativeMutationContext = nativeMutationContext;
         }
     }

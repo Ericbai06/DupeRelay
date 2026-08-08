@@ -119,17 +119,27 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             return result;
         }
 
-        public TransportPumpResult TryPump()
+        public TransportPumpOutcome TryPump()
         {
             RequirePreGenerationTransportPhase();
-            TransportPumpResult result = TransportLifecycle.TryPump();
-            if (result != TransportPumpResult.Pumped)
-                return result;
-            ClientSessionActivationAdvanceResult activation =
-                ClientActivation.Advance();
+            TransportPumpOutcome outcome = TransportLifecycle.TryPump();
+            if (outcome.Result != TransportPumpResult.Pumped)
+                return outcome;
+            ClientSessionActivationAdvanceResult activation;
+            try
+            {
+                activation = ClientActivation.Advance();
+            }
+            catch (Exception error)
+            {
+                return TransportPumpOutcome.Faulted(
+                    TransportFaultCause.ClientActivationAdvanceThrew,
+                    error);
+            }
             return activation == ClientSessionActivationAdvanceResult.Terminal
-                ? TransportPumpResult.Faulted
-                : result;
+                ? TransportPumpOutcome.Faulted(
+                    TransportFaultCause.ClientActivationTerminal)
+                : outcome;
         }
 
         public bool InvalidateClient(ConnectionGeneration connectionGeneration)

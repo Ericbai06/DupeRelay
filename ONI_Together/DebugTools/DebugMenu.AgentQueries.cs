@@ -47,8 +47,15 @@ namespace ONI_Together.DebugTools
 			SessionActivationStatus status = activation.Read();
 			AgentSessionOperationState.Read(
 				out bool pending, out string pendingDetail, out string error);
+			string transportFaultCause = runtime.ClientTransportFaultCause?.ToString();
+			string transportFaultDetail = transportFaultCause == null
+				? null
+				: "client transport fault: " + transportFaultCause
+					+ (string.IsNullOrWhiteSpace(runtime.ClientTransportFaultDetail)
+						? string.Empty
+						: ": " + runtime.ClientTransportFaultDetail);
 			string detail = string.IsNullOrWhiteSpace(error)
-				? status.Detail
+				? (transportFaultDetail ?? status.Detail)
 				: error;
 			return AgentControlResponse.Ok(request.Id, request.Operation, new JObject
 			{
@@ -68,12 +75,18 @@ namespace ONI_Together.DebugTools
 					runtime.ClientConnectionGeneration),
 				["clientEpochState"] = runtime.ClientEpoch?.ToString(),
 				["clientTerminal"] = runtime.IsClientTerminal,
+				["clientTransportFaultCause"] = transportFaultCause == null
+					? JValue.CreateNull()
+					: new JValue(transportFaultCause),
 				["isLive"] = runtime.IsLive,
 				["pending"] = pending,
 				["pendingDetail"] = pendingDetail,
-				["failed"] = !string.IsNullOrWhiteSpace(error),
+				["failed"] = !string.IsNullOrWhiteSpace(error)
+					|| runtime.ClientTransportFaultCause.HasValue,
 				["lastError"] = string.IsNullOrWhiteSpace(error)
-					? JValue.CreateNull()
+					? transportFaultDetail == null
+						? JValue.CreateNull()
+						: new JValue(transportFaultDetail)
 					: new JValue(error),
 				["teardownComplete"] = status.State is
 					SessionState.Idle or SessionState.Terminated,

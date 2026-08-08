@@ -109,7 +109,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
 
     public interface IProcessSessionControl
     {
-        TransportPumpResult TryPump();
+        TransportPumpOutcome TryPump();
     }
 
     public sealed class SessionTerminationSlot
@@ -166,12 +166,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
         }
 
-        public TransportPumpResult TryPump()
+        public TransportPumpOutcome TryPump()
         {
             ProductionSessionControl control;
             lock (_gate) control = _active;
             return control == null
-                ? TransportPumpResult.Unbound
+                ? TransportPumpOutcome.Unbound
                 : control.TryPump();
         }
 
@@ -392,24 +392,32 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             return result;
         }
 
-        internal TransportPumpResult TryPump()
+        internal TransportPumpOutcome TryPump()
         {
             RequireInstalledAndLive();
             try
             {
-                TransportPumpResult result = TransportLifecycle.TryPump();
-                if (result == TransportPumpResult.Pumped && AdvanceClientAfterPump())
-                    return result;
-                if (result == TransportPumpResult.Unbound)
-                    return result;
+                TransportPumpOutcome outcome = TransportLifecycle.TryPump();
+                if (outcome.Result == TransportPumpResult.Unbound)
+                    return outcome;
+                if (outcome.Result == TransportPumpResult.Faulted)
+                {
+                    Terminate();
+                    return outcome;
+                }
+                if (AdvanceClientAfterPump())
+                    return outcome;
+                Terminate();
+                return TransportPumpOutcome.Faulted(
+                    TransportFaultCause.ClientAdvanceRejectedAfterPump);
             }
-            catch (Exception)
+            catch (Exception error)
             {
                 Terminate();
-                return TransportPumpResult.Faulted;
+                return TransportPumpOutcome.Faulted(
+                    TransportFaultCause.ClientActivationAdvanceThrew,
+                    error);
             }
-            Terminate();
-            return TransportPumpResult.Faulted;
         }
 
         internal void Terminate()

@@ -1,4 +1,5 @@
 using System;
+using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
 {
@@ -157,6 +158,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
     internal interface IClientSessionActivationObserver
     {
+        void OnClientTransportFault(TransportPumpOutcome outcome);
         void OnClientReadyCommitted();
     }
 

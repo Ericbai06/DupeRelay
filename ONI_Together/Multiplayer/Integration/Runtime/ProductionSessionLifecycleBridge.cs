@@ -172,9 +172,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly IClientHelloSource _clientHello;
         private FreshHostSessionActivation _pendingFreshHost;
         private AuthenticatedControlBootstrap _pendingClientBootstrap;
+        private TransportPumpOutcome _clientHandshakeFault;
         private GenerationRuntime _activeRuntime;
         private System.Action _hostActivationCommitted;
         private System.Action<TrustedProposalIdentity> _clientAdmissionInstalled;
+        private System.Action<TransportPumpOutcome> _clientTransportFaulted;
         private bool _hostActivationAwaitingCanonicalLive;
 
         public ProductionSessionLifecycleBridge(
@@ -288,7 +290,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
 
         internal AuthenticatedControlBootstrap PrepareAuthenticatedBootstrap()
-            => _clientPreloads.PrepareBootstrap();
+        {
+            lock (_gate)
+            {
+                AuthenticatedControlBootstrap bootstrap =
+                    _clientPreloads.PrepareBootstrap();
+                _clientHandshakeFault = null;
+                return bootstrap;
+            }
+        }
 
         internal AuthenticatedControlBootstrap PrepareClientBootstrap()
         {
@@ -297,8 +307,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_pendingClientBootstrap != null)
                     throw new InvalidOperationException(
                         "A client bootstrap attempt is already prepared.");
-                _pendingClientBootstrap = _clientPreloads.PrepareBootstrap();
-                return _pendingClientBootstrap;
+                AuthenticatedControlBootstrap bootstrap =
+                    _clientPreloads.PrepareBootstrap();
+                _clientHandshakeFault = null;
+                _pendingClientBootstrap = bootstrap;
+                return bootstrap;
             }
         }
 
@@ -318,9 +331,27 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        internal void BindClientTransportFaulted(
+            System.Action<TransportPumpOutcome> callback)
+        {
+            if (callback == null) throw new ArgumentNullException(nameof(callback));
+            lock (_gate)
+            {
+                if (_clientTransportFaulted != null)
+                    throw new InvalidOperationException(
+                        "Client transport fault callback is already bound.");
+                _clientTransportFaulted = callback;
+            }
+        }
+
         internal GenerationRuntime ActiveRuntime
         {
             get { lock (_gate) return _activeRuntime; }
+        }
+
+        internal TransportPumpOutcome ClientHandshakeFault
+        {
+            get { lock (_gate) return _clientHandshakeFault; }
         }
 
         internal void BindHostActivationCommitted(System.Action callback)
@@ -463,11 +494,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             if (bootstrap == null)
                 return;
-            TransportPumpResult result = bootstrap.TryPump();
-            if (result == TransportPumpResult.Faulted)
+            lock (_gate)
             {
-                throw new InvalidOperationException(
-                    "The client handshake transport pump failed closed.");
+                if (_clientHandshakeFault != null)
+                    return;
+            }
+            TransportPumpOutcome outcome = bootstrap.TryPump();
+            if (outcome.Result == TransportPumpResult.Faulted)
+            {
+                LatchClientHandshakeFault(outcome);
+                throw CreateClientHandshakeFault(outcome);
             }
             if (bootstrap.ClientHandshake.State
                 != ClientHandshakeState.AdmissionInstalled)
@@ -490,11 +526,39 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             AuthenticatedControlBootstrap clientBootstrap;
             lock (_gate)
             {
+                if (_clientHandshakeFault != null)
+                    return;
                 if (_pendingFreshHost != null)
                     return;
                 clientBootstrap = _pendingClientBootstrap;
             }
             PumpClientHandshake(clientBootstrap);
+        }
+
+        private void LatchClientHandshakeFault(TransportPumpOutcome outcome)
+        {
+            System.Action<TransportPumpOutcome> callback;
+            lock (_gate)
+            {
+                if (_clientHandshakeFault != null)
+                    return;
+                _clientHandshakeFault = outcome
+                    ?? throw new ArgumentNullException(nameof(outcome));
+                _pendingClientBootstrap = null;
+                callback = _clientTransportFaulted;
+            }
+            callback?.Invoke(outcome);
+        }
+
+        private static InvalidOperationException CreateClientHandshakeFault(
+            TransportPumpOutcome outcome)
+        {
+            string detail =
+                "The client handshake transport pump failed closed: "
+                + outcome.FaultCause;
+            if (outcome.Inner != null)
+                detail += ": " + outcome.Inner.Message;
+            return new InvalidOperationException(detail, outcome.Inner);
         }
 
         private void ReleaseUnhandedFreshAttempt(
