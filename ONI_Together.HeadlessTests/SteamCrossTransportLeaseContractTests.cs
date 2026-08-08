@@ -46,8 +46,16 @@ internal static class SteamCrossTransportLeaseContractTests
         string materializer = Type(
             Source("Multiplayer/Integration/Transport/ProductionSessionFactory.cs"),
             "AuthenticatedClientSessionProjectionMaterializer");
+        int constructionStart = materializer.IndexOf(
+            "new ClientTransportLease(", StringComparison.Ordinal);
+        int constructionEnd = materializer.IndexOf(
+            ");", constructionStart, StringComparison.Ordinal);
+        if (constructionStart < 0 || constructionEnd < 0)
+            throw Failure("Client transport lease construction is missing");
+        string construction = materializer.Substring(
+            constructionStart, constructionEnd - constructionStart);
         RequireOrdered(
-            materializer,
+            construction,
             "new ClientTransportLease(",
             "trustedHost.Connection",
             "admission.LeaseBinding");
