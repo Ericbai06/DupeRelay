@@ -224,6 +224,11 @@ internal static partial class Program
             return HostCanonicalBootstrapTickContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "host-canonical-control-binding-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return HostCanonicalControlBindingContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "debug-session-action-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return DebugSessionActionContractTests.RunCli();
