@@ -251,6 +251,11 @@ internal static partial class Program
             return GenerationNativeCompletionLoggingContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "generation-native-plan-rearm-logging-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return GenerationNativePlanRearmLoggingContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "native-native-layout-live-graph-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return NativeLayoutLiveGraphContractTests.RunCli();
