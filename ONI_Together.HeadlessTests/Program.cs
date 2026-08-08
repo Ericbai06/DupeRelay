@@ -244,6 +244,11 @@ internal static partial class Program
             return SteamTransportFaultDetailsContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "steam-ingress-terminal-cause-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return SteamIngressTerminalCauseContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "debug-session-action-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return DebugSessionActionContractTests.RunCli();
