@@ -50,13 +50,6 @@ namespace ONI_Together.Multiplayer.Client.Session
                 ?? throw new ArgumentNullException(nameof(connection));
             LeaseBinding = leaseBinding
                 ?? throw new ArgumentNullException(nameof(leaseBinding));
-            if (!LeaseBinding.Equals(
-                    LeaseBinding.FromTrustedConnection(Connection)))
-            {
-                throw new ArgumentException(
-                    "lease binding must retain the exact trusted connection binding.",
-                    nameof(leaseBinding));
-            }
             if (leaseRevision.Value <= 0)
                 throw new ArgumentOutOfRangeException(nameof(leaseRevision));
             LeaseRevision = leaseRevision;
