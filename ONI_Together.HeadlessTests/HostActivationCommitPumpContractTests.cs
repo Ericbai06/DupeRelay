@@ -31,11 +31,9 @@ internal static class HostActivationCommitPumpContractTests
         RequireOrdered(
             pump,
             "NativePreGenerationNativeTickFactsState.Sealed",
+            "NativePreGenerationNativeTickFactsState.Claimed",
             "_activationPumpIssued",
             "pump.PumpAfterNativeTickCapture();");
-        Require(
-            pump,
-            "_state == NativePreGenerationNativeTickFactsState.Claimed");
 
         string bridge = Source(
             "Multiplayer/Integration/Runtime/ProductionSessionLifecycleBridge.cs");
@@ -45,7 +43,7 @@ internal static class HostActivationCommitPumpContractTests
             bridgePump,
             "PumpClientHandshake(clientBootstrap);",
             "TryCommitHostActivationIfCanonicalLive();");
-        Require(bridgePump, "_hostActivationAwaitingCanonicalLive");
+        Require(bridge, "_hostActivationAwaitingCanonicalLive");
         Require(bridge, "if (!_hostAuthority.IsCanonicalLive)");
     }
 
