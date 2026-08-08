@@ -191,21 +191,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             if (__state == null)
                 return;
-#if DEBUG
-            NativeSimEveryTickDebugProbe.RecordBoundary(
-                "postfix-enter",
-                __state.SimulationLease != null ? "execute" : "pass-through");
-#endif
             InstalledCallbackRuntime runtime = RequireRuntime();
             if (__state.SimulationLease != null)
                 runtime.Simulation.CompleteSimEveryTick(__state.SimulationLease);
             if (__state.PreGenerationCapture != null)
                 runtime.PreGenerationTicks.Commit(__state.PreGenerationCapture);
-#if DEBUG
-            NativeSimEveryTickDebugProbe.RecordBoundary(
-                "postfix-after-complete",
-                __state.SimulationLease != null ? "execute" : "pass-through");
-#endif
             __state = null;
         }
 
@@ -215,14 +205,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             if (__state == null || __exception == null)
                 return __exception;
-#if DEBUG
-            NativeSimEveryTickDebugProbe.RecordBoundary(
-                "finalizer-enter",
-                string.Concat(
-                    "exception=", __exception.GetType().FullName,
-                    ",state=",
-                    __state.SimulationLease != null ? "execute" : "pass-through"));
-#endif
             InstalledCallbackRuntime runtime = RequireRuntime();
             if (__state.SimulationLease != null)
                 runtime.Simulation.AbortSimEveryTick(

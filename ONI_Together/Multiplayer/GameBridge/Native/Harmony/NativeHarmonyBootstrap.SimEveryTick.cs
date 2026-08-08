@@ -10,33 +10,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             ref float dt,
             out NativeSimEveryTickPatchState __state)
         {
-#if DEBUG
-            NativeSimEveryTickDebugProbe.RecordBoundary(
-                "prefix-enter",
-                "dt=" + dt.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-            float beforeDeltaTime = dt;
-            NativeSimEveryTickDebugProbe.Snapshot before =
-                NativeSimEveryTickDebugProbe.Capture(
-                    RequireRuntime().PreGenerationTicks,
-                    RequireRuntime().Simulation.NativeState);
-#endif
             SimulationTickStart start = RequireRuntime().Simulation
                 .BeginSimEveryTick(ref dt);
-#if DEBUG
-            NativeSimEveryTickDebugProbe.RecordBoundary(
-                "prefix-after-begin",
-                string.Concat(
-                    "decision=", start.GetType().FullName,
-                    ",dt=", dt.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
-            NativeSimEveryTickDebugProbe.Record(
-                beforeDeltaTime,
-                dt,
-                start,
-                before,
-                NativeSimEveryTickDebugProbe.Capture(
-                    RequireRuntime().PreGenerationTicks,
-                    RequireRuntime().Simulation.NativeState));
-#endif
             if (start is SimulationTickStart.PassThrough)
             {
                 NativePreGenerationNativeTickCapture capture = RequireRuntime()
