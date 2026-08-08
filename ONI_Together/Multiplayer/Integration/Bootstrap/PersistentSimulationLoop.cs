@@ -52,8 +52,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 if (_active != null)
                     throw new InvalidOperationException(
                         "A routed simulation tick is already active.");
-                if (_dispatch.Phase != WorldLoadDispatchPhase.Live
-                    || !_roles.TryGet(out MultiplayerRuntimeRole role))
+                if (!_roles.TryGet(out MultiplayerRuntimeRole role))
+                    return new SimulationTickStart.Skip();
+                bool hostBootstrap = role == MultiplayerRuntimeRole.Host;
+                if (hostBootstrap)
+                    hostBootstrap = _dispatch.CanRouteHostCanonicalBootstrapTick();
+                if (_dispatch.Phase != WorldLoadDispatchPhase.Live && !hostBootstrap)
                     return new SimulationTickStart.Skip();
                 ISimulationLoopSink selected = role == MultiplayerRuntimeRole.Host
                     ? _host

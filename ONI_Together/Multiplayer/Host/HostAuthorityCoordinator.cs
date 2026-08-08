@@ -62,6 +62,15 @@ namespace ONI_Together.Multiplayer.Host
             }
         }
 
+        public bool IsCanonicalRestoreScheduled
+        {
+            get
+            {
+                lock (_gate.SyncRoot)
+                    return _cut.IsRestoreScheduled;
+            }
+        }
+
         public IHostCanonicalControlExecutionSink CanonicalControlExecution
             => _cut;
 

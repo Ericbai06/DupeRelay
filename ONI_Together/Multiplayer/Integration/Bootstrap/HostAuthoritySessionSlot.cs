@@ -185,6 +185,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        internal bool IsCanonicalRestoreScheduled
+        {
+            get
+            {
+                lock (_gate)
+                    return RequireBound().IsCanonicalRestoreScheduled;
+            }
+        }
+
         internal void ScheduleRestoreAfterCompletedReload(
             SnapshotGeneration snapshotGeneration,
             HostWorldReloadFence reload)

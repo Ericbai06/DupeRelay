@@ -103,6 +103,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        internal bool CanRouteHostCanonicalBootstrapTick()
+        {
+            lock (_gate)
+                return _phase == WorldLoadDispatchPhase.Loading
+                    && _host.IsCanonicalRestoreScheduled;
+        }
+
         public GateDispatchStatus DispatchReadyCommitted(
             AuthorityReceiveBinding binding,
             ImmutablePayload canonicalMessageBytes)

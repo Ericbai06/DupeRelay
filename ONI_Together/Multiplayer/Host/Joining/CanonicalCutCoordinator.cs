@@ -41,6 +41,15 @@ namespace ONI_Together.Multiplayer.Host.Joining
             }
         }
 
+        internal bool IsRestoreScheduled
+        {
+            get
+            {
+                lock (_gate)
+                    return _state == CanonicalCutState.RestoreScheduled;
+            }
+        }
+
         internal bool ShouldHoldTicks
         {
             get
