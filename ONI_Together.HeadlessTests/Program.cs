@@ -214,6 +214,11 @@ internal static partial class Program
             return HostDebugRootCauseRegressionTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "host-admission-readiness-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return HostAdmissionReadinessContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "debug-session-action-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return DebugSessionActionContractTests.RunCli();
