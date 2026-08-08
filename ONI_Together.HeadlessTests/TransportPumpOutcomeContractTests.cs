@@ -39,9 +39,10 @@ internal static class TransportPumpOutcomeContractTests
             Type(lifecycle, "SessionTransportLifecycle"), "TryPump");
         Require(nativePump, "TransportPumpOutcome TryPump()");
         RequireOrdered(nativePump,
-            "catch (Exception error)",
+            "catch (NativeTransportTerminalException terminal)",
             "TransportFaultCause.NativePumpThrew",
-            "error);");
+            "terminal.Details");
+        Require(nativePump, "catch (Exception error)");
 
         string bootstrap = Source(
             "Multiplayer/Integration/Transport/AuthenticatedControlBootstrap.cs");

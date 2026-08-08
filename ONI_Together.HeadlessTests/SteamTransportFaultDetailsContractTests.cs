@@ -34,11 +34,14 @@ internal static class SteamTransportFaultDetailsContractTests
         Require(details, "public string EndDebug { get; }");
         Require(details, "public string ConnectionDescription { get; }");
 
+        string terminal = Type(contracts, "NativeTransportTerminalException");
+        Require(terminal,
+            "public NativeTransportFaultDetails Details { get; }");
+
         string outcome = Type(contracts, "TransportPumpOutcome");
         Require(outcome,
             "public NativeTransportFaultDetails NativeFault { get; }");
         Require(outcome, "NativeTransportFaultDetails nativeFault");
-        Require(outcome, "NativeTransportTerminalException");
 
         string pump = Method(
             Type(contracts, "SessionTransportLifecycle"), "TryPump");
