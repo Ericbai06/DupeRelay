@@ -116,6 +116,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         private bool _terminalObserved;
         private NativeTransportFaultDetails _terminalDetails;
         private TransportFaultCause _terminalCause;
+        private Exception _terminalException;
 
         internal SteamworksNativeTransportLifecycle(
             NativeIngress ingress,
@@ -234,7 +235,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 if (_terminalObserved)
                 {
                     throw new NativeTransportTerminalException(
-                        _terminalDetails, _terminalCause);
+                        _terminalDetails, _terminalCause, _terminalException);
                 }
             }
             try
@@ -259,7 +260,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                     if (_terminalObserved)
                     {
                         throw new NativeTransportTerminalException(
-                            _terminalDetails, _terminalCause);
+                            _terminalDetails, _terminalCause, _terminalException);
                     }
                 }
             }
@@ -267,9 +268,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                ReportTerminal();
+                ReportTerminal(null, TransportFaultCause.NativePumpThrew, exception);
                 throw;
             }
         }
@@ -300,6 +301,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 _terminalObserved = false;
                 _terminalDetails = null;
                 _terminalCause = TransportFaultCause.None;
+                _terminalException = null;
                 _statusCallback = null;
                 _hostCarriers.Clear();
             }
@@ -452,7 +454,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
 
         private void ReportTerminal(
             NativeTransportFaultDetails details = null,
-            TransportFaultCause cause = TransportFaultCause.NativePumpThrew)
+            TransportFaultCause cause = TransportFaultCause.NativePumpThrew,
+            Exception exception = null)
         {
             lock (_gate)
             {
@@ -460,6 +463,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 _terminalObserved = true;
                 _terminalDetails = details;
                 _terminalCause = cause;
+                _terminalException = exception;
             }
         }
 

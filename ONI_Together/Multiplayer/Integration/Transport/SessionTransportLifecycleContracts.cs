@@ -189,7 +189,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         ClientActivationTerminal = 2,
         ClientAdvanceRejectedAfterPump = 3,
         ClientActivationAdvanceThrew = 4,
-        NativeIngressTerminal = 5
+        NativeIngressTerminal = 5,
+        NativeIngressThrew = 6
     }
 
     public sealed class NativeTransportFaultDetails
@@ -219,8 +220,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
 
         public NativeTransportTerminalException(
             NativeTransportFaultDetails details,
-            TransportFaultCause cause)
-            : base("The  Steam lifecycle observed a terminal callback.")
+            TransportFaultCause cause,
+            Exception inner)
+            : base("The  Steam lifecycle observed a terminal callback.", inner)
         {
             if (cause == TransportFaultCause.None)
                 throw new ArgumentOutOfRangeException(nameof(cause));
@@ -347,9 +349,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
             catch (NativeTransportTerminalException terminal)
             {
+                Exception inner = terminal.InnerException ?? terminal;
                 return TransportPumpOutcome.Faulted(
                     terminal.Cause,
-                    terminal,
+                    inner,
                     terminal.Details);
             }
             catch (Exception error)

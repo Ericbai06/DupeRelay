@@ -139,7 +139,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             catch (Exception exception)
             {
-                ReportTerminal();
+                ReportTerminal(
+                    null, TransportFaultCause.NativeIngressThrew, exception);
                 ProductionLog.LogWarning(
                     "[/Steam] Native host message rejected: "
                     + exception.GetBaseException().Message);
@@ -182,7 +183,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             catch (Exception exception)
             {
-                ReportTerminal(ReadConnectionDetails(message.m_conn));
+                ReportTerminal(
+                    ReadConnectionDetails(message.m_conn),
+                    TransportFaultCause.NativeIngressThrew,
+                    exception);
                 ProductionLog.LogWarning(
                     "[/Steam] Native client message rejected: "
                     + exception.GetBaseException().Message);
