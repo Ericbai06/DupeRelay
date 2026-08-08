@@ -208,9 +208,21 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         }
 
         private static string DescribeDlc(List<string> dlcIds)
-            => dlcIds == null || dlcIds.Count == 0
+        {
+            if (dlcIds == null || dlcIds.Count == 0)
+                return BaseGameDlcMarker;
+
+            var validDlcIds = new List<string>();
+            foreach (string dlcId in dlcIds)
+            {
+                if (!string.IsNullOrWhiteSpace(dlcId))
+                    validDlcIds.Add(dlcId.Trim());
+            }
+
+            return validDlcIds.Count == 0
                 ? BaseGameDlcMarker
-                : string.Join(", ", dlcIds);
+                : string.Join(", ", validDlcIds);
+        }
 
         private sealed class CatalogRecord
         {
