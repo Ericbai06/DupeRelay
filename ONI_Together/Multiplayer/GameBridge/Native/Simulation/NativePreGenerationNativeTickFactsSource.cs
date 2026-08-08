@@ -300,13 +300,16 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             IPreGenerationNativeTickActivationPump pump;
             lock (_gate)
             {
-                if (_state != NativePreGenerationNativeTickFactsState.Sealed
-                    || _activationPump == null
-                    || _activationPumpIssued)
+                if (_activationPump == null
+                    || (_state != NativePreGenerationNativeTickFactsState.Sealed
+                        && _state != NativePreGenerationNativeTickFactsState.Claimed)
+                    || (_state == NativePreGenerationNativeTickFactsState.Sealed
+                        && _activationPumpIssued))
                 {
                     return;
                 }
-                _activationPumpIssued = true;
+                if (_state == NativePreGenerationNativeTickFactsState.Sealed)
+                    _activationPumpIssued = true;
                 pump = _activationPump;
             }
             try
