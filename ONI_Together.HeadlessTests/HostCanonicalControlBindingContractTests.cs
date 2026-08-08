@@ -70,8 +70,8 @@ internal static class HostCanonicalControlBindingContractTests
         Require(coordinatorType, "internal void BindCanonicalControlExecution(");
         RequireOrdered(
             Method(coordinatorType, "BindCanonicalControlExecution"),
-            "if (slot == null)",
-            "_cut.BindControlExecution(slot);");
+            "if (controlExecution == null)",
+            "_cut.BindControlExecution(controlExecution);");
 
         string sessionSlot = Source(
             "Multiplayer/Integration/Bootstrap/HostAuthoritySessionSlot.cs");
@@ -119,7 +119,7 @@ internal static class HostCanonicalControlBindingContractTests
         Require(preRoot, "var controlExecution = new CanonicalControlExecutionSlot();");
         RequireOrdered(
             Type(preRoot, "ProductionProtocolGraph"),
-            "ControlExecution = controlExecution;");
+            "ControlExecution = controlExecution");
     }
 
     private static string Source(string relativePath)
