@@ -175,7 +175,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                         {
                             details = CreateFaultDetails(info);
                         }
-                        ReportTerminal(details);
+                        ReportTerminal(
+                            details, TransportFaultCause.NativeIngressTerminal);
                     }
                 }
             }

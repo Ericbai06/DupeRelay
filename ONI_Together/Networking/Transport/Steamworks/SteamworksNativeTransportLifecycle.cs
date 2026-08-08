@@ -115,6 +115,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         private SteamworksClientTransportConfiguration _clientConfiguration;
         private bool _terminalObserved;
         private NativeTransportFaultDetails _terminalDetails;
+        private TransportFaultCause _terminalCause;
 
         internal SteamworksNativeTransportLifecycle(
             NativeIngress ingress,
@@ -231,7 +232,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             lock (_gate)
             {
                 if (_terminalObserved)
-                    throw new NativeTransportTerminalException(_terminalDetails);
+                {
+                    throw new NativeTransportTerminalException(
+                        _terminalDetails, _terminalCause);
+                }
             }
             try
             {
@@ -253,7 +257,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 lock (_gate)
                 {
                     if (_terminalObserved)
-                        throw new NativeTransportTerminalException(_terminalDetails);
+                    {
+                        throw new NativeTransportTerminalException(
+                            _terminalDetails, _terminalCause);
+                    }
                 }
             }
             catch (NativeTransportTerminalException)
@@ -292,6 +299,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 _clientConfiguration = null;
                 _terminalObserved = false;
                 _terminalDetails = null;
+                _terminalCause = TransportFaultCause.None;
                 _statusCallback = null;
                 _hostCarriers.Clear();
             }
@@ -443,13 +451,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         }
 
         private void ReportTerminal(
-            NativeTransportFaultDetails details = null)
+            NativeTransportFaultDetails details = null,
+            TransportFaultCause cause = TransportFaultCause.NativePumpThrew)
         {
             lock (_gate)
             {
                 if (_terminalObserved) return;
                 _terminalObserved = true;
                 _terminalDetails = details;
+                _terminalCause = cause;
             }
         }
 
