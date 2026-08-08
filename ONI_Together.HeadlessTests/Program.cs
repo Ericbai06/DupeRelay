@@ -229,6 +229,11 @@ internal static partial class Program
             return HostCanonicalControlBindingContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "host-activation-commit-pump-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return HostActivationCommitPumpContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "debug-session-action-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return DebugSessionActionContractTests.RunCli();
