@@ -152,9 +152,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
 
         private void DispatchClientMessage(IntPtr pointer)
         {
+            SteamNetworkingMessage_t message = default(SteamNetworkingMessage_t);
             try
             {
-                SteamNetworkingMessage_t message = ReadMessage(pointer);
+                message = ReadMessage(pointer);
                 if (!TryGetClientHostCarrier(
                         message.m_conn,
                         message.m_identityPeer.GetSteamID64(),
@@ -166,12 +167,21 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 {
                     CanonicalWireIngressResult ingress = _ingress.Dispatch(bytes, source);
                     if (ingress == CanonicalWireIngressResult.Terminal)
-                        ReportTerminal();
+                    {
+                        SteamNetConnectionInfo_t info;
+                        NativeTransportFaultDetails details = null;
+                        if (SteamNetworkingSockets.GetConnectionInfo(
+                                message.m_conn, out info))
+                        {
+                            details = CreateFaultDetails(info);
+                        }
+                        ReportTerminal(details);
+                    }
                 }
             }
             catch (Exception exception)
             {
-                ReportTerminal();
+                ReportTerminal(ReadConnectionDetails(message.m_conn));
                 ProductionLog.LogWarning(
                     "[/Steam] Native client message rejected: "
                     + exception.GetBaseException().Message);
@@ -181,6 +191,23 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 SteamNetworkingMessage_t.Release(pointer);
             }
         }
+
+        private static NativeTransportFaultDetails ReadConnectionDetails(
+            HSteamNetConnection connection)
+        {
+            SteamNetConnectionInfo_t info;
+            if (!SteamNetworkingSockets.GetConnectionInfo(connection, out info))
+                return null;
+            return CreateFaultDetails(info);
+        }
+
+        private static NativeTransportFaultDetails CreateFaultDetails(
+            SteamNetConnectionInfo_t info)
+            => new NativeTransportFaultDetails(
+                info.m_eState.ToString(),
+                info.m_eEndReason,
+                info.m_szEndDebug,
+                info.m_szConnectionDescription);
 
         private static SteamNetworkingMessage_t ReadMessage(IntPtr pointer)
             => Marshal.PtrToStructure<SteamNetworkingMessage_t>(pointer);
