@@ -164,7 +164,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     new AuthenticatedControlBootstrapInputs(
                         owners.CanonicalWireIngress,
                         clientCapacities),
-                    owners.Artifacts);
+                    owners.Artifacts,
+                    preRoot.Generation.Control);
                 return new ProviderGraph(new ProductionGenerationProviderInputs(
                     simulationFactory,
                     owners.SessionControlFactory,

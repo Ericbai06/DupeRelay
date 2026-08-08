@@ -14,6 +14,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly ProductionSessionControlFactory _controls;
         private readonly AuthenticatedControlBootstrapInputs _inputs;
         private readonly SealedArtifactLifecycle _artifacts;
+        private readonly SessionControlSlot _controlSlot;
         private AuthenticatedControlBootstrap _bootstrap;
         private ClientSessionStartSource _preloads;
         private CanonicalEpochGeneration? _activeGeneration;
@@ -33,12 +34,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal AuthenticatedClientPreloadSource(
             ProductionSessionControlFactory controls,
             AuthenticatedControlBootstrapInputs inputs,
-            SealedArtifactLifecycle artifacts)
+            SealedArtifactLifecycle artifacts,
+            SessionControlSlot controlSlot)
         {
             _controls = controls ?? throw new ArgumentNullException(nameof(controls));
             _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
             _artifacts = artifacts
                 ?? throw new ArgumentNullException(nameof(artifacts));
+            _controlSlot = controlSlot
+                ?? throw new ArgumentNullException(nameof(controlSlot));
         }
 
         public AuthenticatedControlBootstrap PrepareBootstrap()
@@ -51,6 +55,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_bootstrap != null)
                     return _bootstrap;
                 _bootstrap = _controls.PrepareBootstrap(_inputs);
+                _controlSlot.BindPreGeneration(_bootstrap.Ingress);
                 _preloads = new ClientSessionStartSource(
                     _artifacts, _bootstrap.ClientProjections);
                 return _bootstrap;
@@ -101,6 +106,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 RequireCurrent(bootstrap);
+                _controlSlot.ReleasePreGeneration(bootstrap.Ingress);
                 if (_activeGeneration.HasValue || _activationReservation != null)
                     throw new InvalidOperationException(
                         "An active bootstrap cannot release as an attempt.");
@@ -116,6 +122,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 RequireCurrent(bootstrap);
+                _controlSlot.ReleasePreGeneration(bootstrap.Ingress);
                 if (_activeGeneration != generation || !_activeRole.HasValue)
                     throw new InvalidOperationException(
                         "Bootstrap active release rejects a stale generation.");

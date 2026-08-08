@@ -148,6 +148,31 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private readonly HashSet<CanonicalEpochGeneration> _consumedGenerations
             = new HashSet<CanonicalEpochGeneration>();
         private ProductionSessionControl _active;
+        private ISessionControlIngress _preGeneration;
+
+        internal void BindPreGeneration(ISessionControlIngress ingress)
+        {
+            if (ingress == null) throw new ArgumentNullException(nameof(ingress));
+            lock (_gate)
+            {
+                if (_preGeneration != null)
+                    throw new InvalidOperationException(
+                        "A  pre-generation ingress is already bound.");
+                _preGeneration = ingress;
+            }
+        }
+
+        internal void ReleasePreGeneration(ISessionControlIngress ingress)
+        {
+            if (ingress == null) throw new ArgumentNullException(nameof(ingress));
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_preGeneration, ingress))
+                    throw new InvalidOperationException(
+                        "Only the exact pre-generation ingress may release.");
+                _preGeneration = null;
+            }
+        }
 
         public void InstallForGeneration(ProductionSessionControl control)
         {
@@ -180,10 +205,17 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             TrustedTransportIdentity source)
         {
             ProductionSessionControl control;
-            lock (_gate) control = _active;
-            return control == null
-                ? SessionControlIngressStatus.Terminal
-                : control.Ingress.TryReceive(canonicalBytes, source);
+            ISessionControlIngress preGeneration;
+            lock (_gate)
+            {
+                control = _active;
+                preGeneration = _preGeneration;
+            }
+            if (control != null)
+                return control.Ingress.TryReceive(canonicalBytes, source);
+            if (preGeneration != null)
+                return preGeneration.TryReceive(canonicalBytes, source);
+            return SessionControlIngressStatus.Terminal;
         }
 
         public bool TryStartHello(ClientHello hello)
