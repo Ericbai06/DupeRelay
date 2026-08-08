@@ -119,9 +119,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         void INativeExecutionCompletionPort.CompleteNativeExecution(
             SimulationTickLease lease)
         {
-            ProductionLog.Log("[U8-probe] generation native completion observer entered.");
             _nativePlans.RearmAfterNativeExecution(lease);
-            ProductionLog.Log("[U8-probe] generation native completion observer finished.");
         }
 
         internal void Dispose()
