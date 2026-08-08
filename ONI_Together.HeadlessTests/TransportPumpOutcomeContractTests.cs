@@ -40,7 +40,8 @@ internal static class TransportPumpOutcomeContractTests
         Require(nativePump, "TransportPumpOutcome TryPump()");
         RequireOrdered(nativePump,
             "catch (NativeTransportTerminalException terminal)",
-            "TransportFaultCause.NativePumpThrew",
+            "TransportPumpOutcome.Faulted(",
+            "terminal.Cause",
             "terminal.Details");
         Require(nativePump, "catch (Exception error)");
 

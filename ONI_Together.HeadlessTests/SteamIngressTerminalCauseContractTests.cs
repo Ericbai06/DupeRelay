@@ -52,8 +52,9 @@ internal static class SteamIngressTerminalCauseContractTests
         RequireOrdered(
             pump,
             "catch (NativeTransportTerminalException terminal)",
+            "TransportPumpOutcome.Faulted(",
             "terminal.Cause",
-            "TransportPumpOutcome.Faulted(");
+            "terminal.Details");
     }
 
     private static void SteamClientIngressPublishesIngressCause()
@@ -64,12 +65,14 @@ internal static class SteamIngressTerminalCauseContractTests
         string dispatch = Method(source, "DispatchClientMessage");
         Require(dispatch, "CanonicalWireIngressResult.Terminal");
         Require(dispatch, "SteamNetworkingSockets.GetConnectionInfo");
+        Require(dispatch, "ReportTerminal(");
         Require(dispatch,
-            "ReportTerminal(details, TransportFaultCause.NativeIngressTerminal)");
+            "details, TransportFaultCause.NativeIngressTerminal");
         RequireOrdered(
             dispatch,
             "SteamNetworkingSockets.GetConnectionInfo",
-            "ReportTerminal(details, TransportFaultCause.NativeIngressTerminal)");
+            "ReportTerminal(",
+            "details, TransportFaultCause.NativeIngressTerminal");
 
         string lifecycle = Source(
             "Networking/Transport/Steamworks/"
