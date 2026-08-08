@@ -84,7 +84,7 @@ internal static class NativeSimEveryTickDebugProbeContractTests
         ProbeSourceIsDebugOnly(source);
         ProbeFormatCarriesRequiredFields(source);
         ProbeIsReadOnly(source);
-        SimEveryTickProbeIsWiredFromHarmonyBootstrap();
+        SimEveryTickDoesNotRunOnDefaultHarmonyHotPath();
         ReleaseAssemblyExcludesDebugOnlySurface();
     }
 
@@ -161,11 +161,11 @@ internal static class NativeSimEveryTickDebugProbeContractTests
                 + string.Join(", ", assignments));
     }
 
-    private static void SimEveryTickProbeIsWiredFromHarmonyBootstrap()
+    private static void SimEveryTickDoesNotRunOnDefaultHarmonyHotPath()
     {
-        string source = Source(
+        string prefixSource = Source(
             "Multiplayer/GameBridge/Native/Harmony/NativeHarmonyBootstrap.SimEveryTick.cs");
-        CompilationUnitSyntax debugTree = Parse(source, debugDefined: true);
+        CompilationUnitSyntax debugTree = Parse(prefixSource, debugDefined: true);
         MethodDeclarationSyntax[] prefixMethods = debugTree.DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Where(method => method.Identifier.ValueText == "SimEveryTickPrefix")
@@ -173,15 +173,42 @@ internal static class NativeSimEveryTickDebugProbeContractTests
         Require(prefixMethods.Length == 1,
             "expected exactly one SimEveryTickPrefix in "
                 + "NativeHarmonyBootstrap.SimEveryTick.cs");
-        Require(prefixMethods[0].ToFullString().Contains(
+        Require(!prefixMethods[0].ToFullString().Contains(
                 ProbeTypeName, StringComparison.Ordinal),
-            "SimEveryTick debug probe is not wired from SimEveryTickPrefix");
+            "SimEveryTickPrefix must not run the synchronous debug probe");
+        Require(prefixMethods[0].ToFullString().Contains(
+                "BeginSimEveryTick", StringComparison.Ordinal),
+            "SimEveryTickPrefix lost the real simulation begin call");
 
-        // 调用点同样必须由 #if DEBUG 包围，否则 Release 无法编译或泄漏调用。
-        CompilationUnitSyntax releaseTree = Parse(source, debugDefined: false);
-        IReadOnlyList<SourceSpan> inactive = InactiveBranches(releaseTree);
-        RequireInsideInactive(source, inactive, ProbeTypeName,
-            "SimEveryTick debug probe call site is not inside #if DEBUG");
+        Require(!prefixSource.Contains(ProbeTypeName, StringComparison.Ordinal),
+            "SimEveryTickPrefix source still references the debug probe");
+
+        string bootstrapSource = Source(
+            "Multiplayer/GameBridge/Native/Harmony/NativeHarmonyBootstrap.cs");
+        CompilationUnitSyntax bootstrapTree = Parse(
+            bootstrapSource, debugDefined: true);
+        foreach (string methodName in new[]
+        {
+            "SimEveryTickPostfix",
+            "SimEveryTickFinalizer",
+        })
+        {
+            MethodDeclarationSyntax[] methods = bootstrapTree.DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .Where(method => method.Identifier.ValueText == methodName)
+                .ToArray();
+            Require(methods.Length == 1,
+                "expected exactly one " + methodName + " in NativeHarmonyBootstrap.cs");
+            Require(!methods[0].ToFullString().Contains(
+                    ProbeTypeName, StringComparison.Ordinal),
+                methodName + " must not run the synchronous debug probe");
+        }
+        Require(bootstrapSource.Contains(
+                "CompleteSimEveryTick", StringComparison.Ordinal),
+            "SimEveryTickPostfix lost the real simulation completion call");
+        Require(bootstrapSource.Contains(
+                "AbortSimEveryTick", StringComparison.Ordinal),
+            "SimEveryTickFinalizer lost the real simulation abort call");
     }
 
     private static void ReleaseAssemblyExcludesDebugOnlySurface()

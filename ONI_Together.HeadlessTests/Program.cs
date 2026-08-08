@@ -30,6 +30,11 @@ internal static partial class Program
             }
         }
 
+        if (args.Length > 0 && string.Equals(args[0],
+                "save-artifact-catalog-dlc-regression-red",
+                StringComparison.OrdinalIgnoreCase))
+            return SaveArtifactCatalogRegressionTests.RunCli(args.Skip(1).ToArray());
+
         if (args.Length > 0 && string.Equals(args[0], "execution-probe-red",
                 StringComparison.OrdinalIgnoreCase))
             return SyncExecutionProbeRedSuite.Run();
