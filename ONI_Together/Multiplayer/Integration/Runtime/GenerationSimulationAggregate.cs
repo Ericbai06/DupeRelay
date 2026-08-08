@@ -1,5 +1,4 @@
 using System;
-using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.GameBridge.Loading;
@@ -185,7 +184,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private CanonicalNativeStepPlan _armed;
         private SimulationTickLease _activeLease;
         private bool _cleared;
-        private int _rearmProbeCount;
 
         internal GenerationNativeStepPlanState(
             CanonicalEpochGeneration generation,
@@ -264,16 +262,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 }
                 try
                 {
-                    if (_rearmProbeCount < 5)
-                    {
-                        _rearmProbeCount++;
-                        ProductionLog.Log(
-                            "[U8-probe] host native plan rearm begin count="
-                            + _rearmProbeCount);
-                    }
                     _native.Arm(_armed);
-                    if (_rearmProbeCount <= 5)
-                        ProductionLog.Log("[U8-probe] host native plan rearm finished.");
                 }
                 catch
                 {
