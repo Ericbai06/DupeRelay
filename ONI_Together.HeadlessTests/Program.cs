@@ -234,6 +234,11 @@ internal static partial class Program
             return HostActivationCommitPumpContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "transport-pump-outcome-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return TransportPumpOutcomeContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "debug-session-action-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return DebugSessionActionContractTests.RunCli();
