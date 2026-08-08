@@ -143,7 +143,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 if (!Matches(host.Source, _clientHostCarrier?.Identity)
-                    || !ReferenceEquals(host.Connection, _clientHostCarrier.Connection)
+                    || !host.Connection.Equals(CreateBinding(host.Source))
                     || !admission.LeaseBinding.Equals(host.LeaseBinding))
                 {
                     return false;
