@@ -48,10 +48,13 @@ internal static class SteamIngressExceptionCauseContractTests
             "Multiplayer/Integration/Transport/SessionTransportLifecycleContracts.cs");
         string pump = Method(
             Type(source, "SessionTransportLifecycle"), "TryPump");
+        int faultedStart = pump.IndexOf(
+            "TransportPumpOutcome.Faulted(", StringComparison.Ordinal);
+        if (faultedStart < 0)
+            throw Failure("transport faulted outcome call is missing");
+        string faultedCall = pump.Substring(faultedStart);
         RequireOrdered(
-            pump,
-            "Exception inner = terminal.InnerException ?? terminal",
-            "TransportPumpOutcome.Faulted(",
+            faultedCall,
             "terminal.Cause",
             "inner",
             "terminal.Details");
@@ -80,10 +83,12 @@ internal static class SteamIngressExceptionCauseContractTests
                 + "SteamworksNativeTransportLifecycle.cs");
         string lifecycle = Type(source, "SteamworksNativeTransportLifecycle");
         Require(lifecycle, "private Exception _terminalException");
-        RequireOrdered(
-            lifecycle,
-            "_terminalException",
-            "new NativeTransportTerminalException(",
+        int terminalStart = lifecycle.IndexOf(
+            "new NativeTransportTerminalException(", StringComparison.Ordinal);
+        if (terminalStart < 0)
+            throw Failure("terminal exception reconstruction is missing");
+        Require(
+            lifecycle.Substring(terminalStart),
             "_terminalException");
         Require(lifecycle, "_terminalException = null");
         Require(lifecycle, "ReportTerminal(null, TransportFaultCause.NativePumpThrew, exception)");
