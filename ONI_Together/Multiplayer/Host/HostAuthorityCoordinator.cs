@@ -74,6 +74,14 @@ namespace ONI_Together.Multiplayer.Host
         public IHostCanonicalControlExecutionSink CanonicalControlExecution
             => _cut;
 
+        internal void BindCanonicalControlExecution(
+            CanonicalControlExecutionSlot controlExecution)
+        {
+            if (controlExecution == null)
+                throw new ArgumentNullException(nameof(controlExecution));
+            _cut.BindControlExecution(controlExecution);
+        }
+
         public HostAuthorityCoordinator(
             HostAuthorityConfiguration configuration,
             HostAuthorityPorts ports,

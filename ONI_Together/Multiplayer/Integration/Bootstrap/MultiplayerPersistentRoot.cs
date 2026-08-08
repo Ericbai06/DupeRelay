@@ -9,6 +9,7 @@ using ONI_Together.Multiplayer.Client.Syncing;
 using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Client.Joining;
 using ONI_Together.Multiplayer.Host;
+using ONI_Together.Multiplayer.Host.Joining;
 using ONI_Together.Multiplayer.Integration.Runtime;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.GameBridge.Loading;
@@ -53,6 +54,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private readonly ICanonicalSnapshotCaptureSource _snapshotCapture;
         private readonly SealedArtifactCaptureHandoff _initialCapture;
         private readonly ProductionSessionLifecycleBridge _sessionLifecycle;
+        private readonly CanonicalControlExecutionSlot _canonicalControlExecution;
         private IClientSessionActivationObserver _sessionActivationObserver;
 
         private readonly PersistentSimulationLoop _simulationLoop;
@@ -112,6 +114,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             MultiplayerCommandPlanes planes,
             BootstrapBoundaries boundaries,
             ProductionProtocolCodecs codecs,
+            CanonicalControlExecutionSlot canonicalControlExecution,
             ISessionControlIngress sessionControl,
             IProcessSessionControl processSessionControl,
             ProductionSessionLifecycleBridge sessionLifecycle,
@@ -131,6 +134,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             if (boundaries == null)
                 throw new ArgumentNullException(nameof(boundaries));
             if (codecs == null) throw new ArgumentNullException(nameof(codecs));
+            _canonicalControlExecution = canonicalControlExecution
+                ?? throw new ArgumentNullException(nameof(canonicalControlExecution));
             _authorityCodec = codecs.AuthorityEnvelope;
             _clientIntentDecoder = new AuthenticatedClientIntentDecoder(
                 codecs.ClientIntentEnvelope);
@@ -255,7 +260,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     WorldLoadDispatchGate.BindHostGeneration(
                         seed.Position.CanonicalGeneration);
                     _roles.Bind(MultiplayerRuntimeRole.Host);
-                    _planes.Host.Bind(coordinator);
+                    _planes.Host.Bind(coordinator, _canonicalControlExecution);
                 }
                 catch
                 {

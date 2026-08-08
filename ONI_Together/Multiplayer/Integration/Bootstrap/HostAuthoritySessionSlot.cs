@@ -100,10 +100,14 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
-        public void Bind(HostAuthorityCoordinator coordinator)
+        public void Bind(
+            HostAuthorityCoordinator coordinator,
+            CanonicalControlExecutionSlot controlExecution)
         {
             if (coordinator == null)
                 throw new ArgumentNullException(nameof(coordinator));
+            if (controlExecution == null)
+                throw new ArgumentNullException(nameof(controlExecution));
             lock (_gate)
             {
                 if (_coordinator != null)
@@ -116,6 +120,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 IHostNativeObservationPort observations = new HostNativeObservationPort(
                     coordinator,
                     coordinator);
+                coordinator.BindCanonicalControlExecution(controlExecution);
                 generation.Admissions.Bind(coordinator.SessionAdmission);
                 _coordinator = coordinator;
                 _observations = observations;

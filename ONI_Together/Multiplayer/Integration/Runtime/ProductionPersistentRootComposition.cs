@@ -27,6 +27,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 owners.Planes,
                 owners.Boundaries,
                 preRoot.Protocol.Codecs,
+                preRoot.Protocol.ControlExecution,
                 preRoot.Generation.Control,
                 preRoot.Generation.Control,
                 owners.SessionLifecycle,
