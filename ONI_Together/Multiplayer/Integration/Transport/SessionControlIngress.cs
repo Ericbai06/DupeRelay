@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
 
@@ -117,12 +118,31 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 return HandleHello(hello, source);
             if (_admissionCodec.TryDecode(
                     canonicalBytes, out ClientAdmission admission, out _))
-                return Map(_client.TryAcceptAdmission(admission, source));
+            {
+                SessionControlIngressStatus admitted =
+                    Map(_client.TryAcceptAdmission(admission, source));
+                if (admitted != SessionControlIngressStatus.Applied)
+                    ProductionLog.LogWarning(
+                        "[session-control] admission was not applied: " + admitted
+                        + " from " + Describe(source));
+                return admitted;
+            }
             if (_reconnectCodec.TryDecode(
                     canonicalBytes, out ClientReconnect reconnect, out _))
                 return HandleReconnect(reconnect, source);
+            ProductionLog.LogWarning(
+                "[session-control] a framed message carried the session control"
+                + " magic but matched no codec, from " + Describe(source));
             return SessionControlIngressStatus.Terminal;
         }
+
+        private static string Describe(TrustedTransportIdentity source)
+            => source == null
+                ? "<no identity>"
+                : "sender=" + source.AuthenticatedSenderId
+                    + " senderIsHost=" + source.SenderIsHost
+                    + " connectionGeneration=" + source.ConnectionGeneration
+                    + " sessionEpoch=" + source.SessionEpoch;
 
         public bool TryStartHello(ClientHello hello)
             => _client.TryStartHello(hello);
@@ -139,20 +159,42 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             ClientHello hello,
             TrustedTransportIdentity source)
         {
-            if (source.SenderIsHost
-                || !_bindings.TryResolveHostPeer(source, out TrustedTransportBinding peer)
-                || peer == null)
+            if (source.SenderIsHost)
+            {
+                ProductionLog.LogWarning(
+                    "[session-control] hello rejected: the sender is marked as the"
+                    + " host, " + Describe(source));
                 return SessionControlIngressStatus.Rejected;
+            }
+            if (!_bindings.TryResolveHostPeer(source, out TrustedTransportBinding peer)
+                || peer == null)
+            {
+                ProductionLog.LogWarning(
+                    "[session-control] hello rejected: no host peer binding resolves"
+                    + " for " + Describe(source));
+                return SessionControlIngressStatus.Rejected;
+            }
             try
             {
-                return PublishAdmission(_hostAdmissions.AdmitHello(hello, peer), peer);
+                SessionControlIngressStatus published =
+                    PublishAdmission(_hostAdmissions.AdmitHello(hello, peer), peer);
+                ProductionLog.Log(
+                    "[session-control] hello admitted: " + published
+                    + " for " + Describe(source));
+                return published;
             }
-            catch (ArgumentException)
+            catch (ArgumentException error)
             {
+                ProductionLog.LogError(
+                    "[session-control] hello admission threw for "
+                    + Describe(source) + ": " + error);
                 return SessionControlIngressStatus.Terminal;
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException error)
             {
+                ProductionLog.LogError(
+                    "[session-control] hello admission threw for "
+                    + Describe(source) + ": " + error);
                 return SessionControlIngressStatus.Terminal;
             }
         }

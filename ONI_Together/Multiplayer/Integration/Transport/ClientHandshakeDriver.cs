@@ -1,4 +1,5 @@
 using System;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
@@ -82,12 +83,20 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             lock (_gate)
             {
                 if (_state != ClientHandshakeState.Unbound)
+                {
+                    ProductionLog.LogWarning(
+                        "[session-control] hello not started: handshake is already "
+                        + _state + ".");
                     return false;
+                }
                 _state = ClientHandshakeState.HelloPending;
                 try
                 {
                     if (_transport.TrySendHello(encoded))
+                    {
+                        ProductionLog.Log("[session-control] hello sent.");
                         return true;
+                    }
                 }
                 catch
                 {
@@ -95,6 +104,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                         _state = ClientHandshakeState.Unbound;
                     throw;
                 }
+                ProductionLog.LogWarning(
+                    "[session-control] hello was not sent: the transport refused it.");
                 if (_state == ClientHandshakeState.HelloPending)
                     _state = ClientHandshakeState.Unbound;
                 return false;

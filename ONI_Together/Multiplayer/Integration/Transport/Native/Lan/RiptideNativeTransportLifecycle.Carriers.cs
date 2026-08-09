@@ -129,12 +129,21 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         {
             RiptideFrameResult result = RiptideFrameCodec.Accept(
                 raw, source, out byte[] complete);
-            if (result == RiptideFrameResult.Complete)
+            if (result == RiptideFrameResult.Rejected)
             {
-                CanonicalWireIngressResult ingress = _ingress.Dispatch(complete, source);
-                if (ingress == CanonicalWireIngressResult.Terminal)
-                    ReportTerminal();
+                ProductionLog.LogWarning(
+                    "[/Riptide] a received frame was rejected by the frame codec.");
+                return;
             }
+            if (result != RiptideFrameResult.Complete)
+                return;
+            CanonicalWireIngressResult ingress = _ingress.Dispatch(complete, source);
+            if (ingress == CanonicalWireIngressResult.Rejected)
+                ProductionLog.LogWarning(
+                    "[/Riptide] a complete frame was rejected by the canonical"
+                    + " wire ingress.");
+            if (ingress == CanonicalWireIngressResult.Terminal)
+                ReportTerminal();
         }
 
         private bool TrySendNative(Connection connection, RiptideMessage message)

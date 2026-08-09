@@ -484,10 +484,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 
         private void OnClientMessageReceived(object sender, MessageReceivedEventArgs args)
         {
-            if (!IsCurrentClient(sender as RiptideClient)
-                || !TryGetClientHostCarrier(
+            if (!IsCurrentClient(sender as RiptideClient))
+                return;
+            if (!TryGetClientHostCarrier(
                     args.FromConnection, out TrustedTransportIdentity source))
             {
+                ProductionLog.LogWarning(
+                    "[/Riptide/Client] a host message was dropped because no client"
+                    + " host carrier is registered for its connection.");
                 return;
             }
             DispatchFramed(args.Message.GetBytes(), source);
