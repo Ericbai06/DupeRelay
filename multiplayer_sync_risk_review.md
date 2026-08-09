@@ -1,6 +1,22 @@
 # ONI Together 联机同步风险审查
 
-## 审查结论
+> **状态：已失效（SUPERSEDED，2026-08-09 复核）。本文不再描述任何发布阻塞。**
+>
+> - [F][HIGH] 本文全部风险簇针对已退休的 packet 同步平面（`Networking/`、`Patches/`
+>   等）。该平面已被 `Multiplayer/` 下的 RWMT 确定性命令架构取代。
+> - [F][HIGH] 本文作为证据引用的 48 个源文件中，33 个已从仓库删除，其余 15 个虽然
+>   仍在仓库里但**从不参与编译**；进入发布产物的数量为 0。
+> - [F][HIGH] 编译边界由 `ONI_Together/ProductionSourceBoundary.props` 强制：
+>   `EnableDefaultCompileItems=false` 加显式白名单，且 `ValidateCompileSourceOwnership`
+>   目标在 `Networking/`（少数 Steam 文件除外）、`Patches/`、`UI/`、`Menus/`、`Misc/`、
+>   `Tests/` 重新进入编译图时直接报构建错误。
+> - [F][HIGH] 复核方式：对 Debug 与 Release 两个配置执行 `dotnet msbuild -getItem:Compile`
+>   取权威编译清单，与本文引用路径求交集。
+> - [I][HIGH] 本文保留为迁移期的历史证据。判断当前联机正确性风险时不要引用本文；
+>   RWMT 平面的失步检测见 `Multiplayer/Client/Syncing/`（`StateHashMismatch`、
+>   `TickStartMismatch`、`TickCompletionMismatch` 均为 fail-closed）。
+
+## 审查结论（以下均针对已退休的 packet 平面）
 
 - [F][HIGH] 本轮新增两个 P0 风险簇：网格状态缺少可收敛基线，以及实体身份与生命周期缺少单一权威来源。
 - [F][HIGH] P1 确认风险包括无 revision 状态回写、storage transfer 旧意图复活、Mod API 权限标记丢失、启用模组指纹只覆盖元数据，以及多客户端 relay 缺少权威回显。

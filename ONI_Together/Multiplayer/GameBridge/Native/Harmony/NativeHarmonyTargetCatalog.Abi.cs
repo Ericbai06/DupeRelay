@@ -13,6 +13,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             RegisterInfrastructure("game.update", Signature<Game>(
                 "Update", typeof(void), false));
+            RegisterInfrastructure("steam.manager-update", Signature<SteamManager>(
+                "Update", typeof(void), false));
             RegisterInfrastructure(
                 "menu.main-prefab-init",
                 Signature<MainMenu>(nameof(MainMenu.OnPrefabInit),

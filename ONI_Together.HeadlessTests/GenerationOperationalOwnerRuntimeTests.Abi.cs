@@ -10,9 +10,10 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         "/Users/eric/Library/Application Support/Steam/steamapps/common/" +
         "OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed";
     private const string ExpectedManifestFingerprint =
-        // Rebound 2026-08-04 after the MainMenu and PauseScreen presentation
-        // infrastructure targets were added to the exact Native catalog.
-        "native-game-abi-v1:ed94f9e411684d1abd071b25582a7666063ca6958469cc0db6b051533e185d92";
+        // Rebound 2026-08-09 after SteamManager.Update was moved off an ad-hoc
+        // AccessTools lookup onto the exact Native catalog as
+        // "steam.manager-update".
+        "native-game-abi-v1:b3dc20a4825bf23d5a4a2d4182f031786a256caa6bd0e0a446bd41be1de2c19c";
 
     private static readonly AssemblyExpectation[] ExpectedAssemblies =
     [
@@ -61,13 +62,13 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         object assemblies = ReadIsolated(manifest, "Assemblies")!;
         string fingerprint = (string)ReadIsolated(manifest, "Fingerprint")!;
 
-        Require((int)ReadIsolated(targets, "Count")! == 118,
-            "installed Steam ABI did not resolve 118/118 targets");
+        Require((int)ReadIsolated(targets, "Count")! == 119,
+            "installed Steam ABI did not resolve 119/119 targets");
         Require((int)ReadIsolated(assemblies, "Count")! == 3,
             "installed Steam ABI did not retain three assembly identities");
         Require(fingerprint == ExpectedManifestFingerprint,
             "installed Steam ABI manifest fingerprint changed: " + fingerprint);
-        Console.WriteLine("INFO steam-abi targets=118/118 assemblies=3 fingerprint="
+        Console.WriteLine("INFO steam-abi targets=119/119 assemblies=3 fingerprint="
             + fingerprint);
     }
 

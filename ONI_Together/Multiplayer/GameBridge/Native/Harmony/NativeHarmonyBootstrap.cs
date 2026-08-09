@@ -285,7 +285,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 catalog.Get("game.update"),
                 nameof(GameUpdatePostfix),
                 typeof(NativeHarmonyBootstrap));
-            PatchSteamUpdate(harmony);
+            PatchSteamUpdate(harmony, catalog);
             PatchPostfix(harmony, catalog.Get("game.on-spawn"),
                 nameof(NativeWorldLifecycleAdapter.GameOnSpawnPostfix),
                 typeof(NativeWorldLifecycleAdapter));
@@ -329,16 +329,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                     nameof(NativeLifecyclePatchAdapter.OnCleanUpFinalizer))));
         }
 
-        private static void PatchSteamUpdate(HarmonyLib.Harmony harmony)
-        {
-            System.Reflection.MethodInfo target =
-                AccessTools.Method(typeof(SteamManager), "Update")
-                ?? throw new InvalidOperationException(
-                    "SteamManager.Update was not found.");
-            harmony.Patch(
-                target,
-                postfix: Method(nameof(SteamManagerUpdatePostfix)));
-        }
+        private static void PatchSteamUpdate(
+            HarmonyLib.Harmony harmony,
+            NativeHarmonyTargetCatalog catalog)
+            => PatchPostfix(
+                harmony,
+                catalog.Get("steam.manager-update"),
+                nameof(SteamManagerUpdatePostfix),
+                typeof(NativeHarmonyBootstrap));
 
         private static void PatchToolProposalIngress(
             HarmonyLib.Harmony harmony,
