@@ -42,10 +42,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             TimeSpan connectionTimeout,
             long sessionEpoch)
         {
-            if (!IPAddress.TryParse(bindAddress, out IPAddress parsedAddress))
+            if (!LanAddressResolver.TryResolveLiteralAddress(
+                    bindAddress, out IPAddress parsedAddress))
             {
                 throw new ArgumentException(
-                    "A literal bind address is required.", nameof(bindAddress));
+                    "The bind address could not be parsed or resolved to an IP.",
+                    nameof(bindAddress));
             }
             if (port == 0)
                 throw new ArgumentOutOfRangeException(nameof(port));
@@ -90,6 +92,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         {
             if (string.IsNullOrWhiteSpace(hostAddress))
                 throw new ArgumentException("A host address is required.", nameof(hostAddress));
+            if (!LanAddressResolver.TryResolveLiteralAddress(
+                    hostAddress, out IPAddress resolvedAddress))
+            {
+                throw new ArgumentException(
+                    "The host address could not be parsed or resolved to an IP.",
+                    nameof(hostAddress));
+            }
             if (port == 0)
                 throw new ArgumentOutOfRangeException(nameof(port));
             if (connectionTimeout <= TimeSpan.Zero
@@ -97,7 +106,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             {
                 throw new ArgumentOutOfRangeException(nameof(connectionTimeout));
             }
-            HostAddress = hostAddress;
+            HostAddress = resolvedAddress.ToString();
             Port = port;
             ConnectionTimeout = connectionTimeout;
         }

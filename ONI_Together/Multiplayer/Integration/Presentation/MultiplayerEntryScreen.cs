@@ -21,7 +21,6 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private const ushort InvalidPort = 0;
         private const int EmptyArtifactCount = 0;
         private const int FirstArtifactIndex = 0;
-        private const string SaveArtifactRowNamePrefix = "SaveArtifactRow_";
         private const string SaveArtifactLabelFormat = "{0} · Cycle {1} · {2}";
         private const float UiRefreshIntervalSeconds = 0.25f;
         private const string ClickReceivedDiagnosticLabel = "MP CLICK";
@@ -35,7 +34,6 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private static MultiplayerEntryScreen _instance;
         private static string _lastScene = string.Empty;
 
-        private readonly List<GameObject> _saveRows = new List<GameObject>();
         private FButton _hostButton;
         private FButton _joinButton;
         private FButton _cancelButton;
@@ -232,14 +230,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private void SelectLanHostTransport()
         {
             _steamTransport = false;
-            SetLabel("HostMenu/Title", "Host Game · LAN");
             SetStatus("LAN transport selected.");
         }
 
         private void SelectSteamHostTransport()
         {
             _steamTransport = true;
-            SetLabel("HostMenu/Title", "Host Game · Steam");
             SetStatus("Steam transport selected.");
         }
 
@@ -378,6 +374,9 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             return true;
         }
 
+        // Mirrors upstream's StartHostingGame: there is no in-dialog save
+        // picker. The most recent hostable save is selected automatically
+        // and named in the title; Start Hosting always acts on it.
         private void RefreshSaveArtifacts()
         {
             if (!MultiplayerRuntimeBootstrap.TryReadSaveArtifactCatalog(
@@ -387,67 +386,30 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 catalog.ListHostableArtifacts();
             if (artifacts == null)
                 return;
-            if (!ContainsArtifact(artifacts, _selectedArtifactId))
-                _selectedArtifactId = artifacts.Count == EmptyArtifactCount
+            SaveArtifactSummary selected = FindArtifact(artifacts, _selectedArtifactId);
+            if (selected == null)
+            {
+                selected = artifacts.Count == EmptyArtifactCount
                     ? null
-                    : artifacts[FirstArtifactIndex].ArtifactId;
-            RebuildSaveRows(artifacts);
-            SetSelectedSaveTitle(artifacts);
+                    : artifacts[FirstArtifactIndex];
+                _selectedArtifactId = selected?.ArtifactId;
+            }
+            SetLabel("HostMenu/Title", selected == null
+                ? "Host Game · No Saves Available"
+                : "Host Game · " + FormatSaveLabel(selected));
         }
 
-        private static bool ContainsArtifact(
+        private static SaveArtifactSummary FindArtifact(
             IReadOnlyList<SaveArtifactSummary> artifacts,
             string artifactId)
         {
             if (string.IsNullOrWhiteSpace(artifactId))
-                return false;
+                return null;
             foreach (SaveArtifactSummary artifact in artifacts)
                 if (string.Equals(artifact.ArtifactId, artifactId,
                         StringComparison.Ordinal))
-                    return true;
-            return false;
-        }
-
-        private void RebuildSaveRows(IReadOnlyList<SaveArtifactSummary> artifacts)
-        {
-            DestroySaveRows();
-            GameObject template = FindObject("HostMenu/Buttons/StartHosting");
-            Transform parent = template?.transform.parent;
-            if (parent == null)
-                return;
-            foreach (SaveArtifactSummary artifact in artifacts)
-            {
-                GameObject row = Instantiate(template, parent, false);
-                row.name = SaveArtifactRowNamePrefix + artifact.ArtifactId;
-                SetLabel(row.transform, FormatSaveLabel(artifact));
-                FButton button = row.AddOrGet<FButton>();
-                string artifactId = artifact.ArtifactId;
-                button.ClearOnClick();
-                button.OnClick += () => SelectArtifact(artifactId);
-                _saveRows.Add(row);
-            }
-        }
-
-        private void DestroySaveRows()
-        {
-            foreach (GameObject row in _saveRows)
-                if (row != null)
-                    Destroy(row);
-            _saveRows.Clear();
-        }
-
-        private void SelectArtifact(string artifactId)
-        {
-            _selectedArtifactId = artifactId;
-            SetLabel("HostMenu/Title", "Host Game · Save Selected");
-        }
-
-        private void SetSelectedSaveTitle(IReadOnlyList<SaveArtifactSummary> artifacts)
-        {
-            string title = string.IsNullOrWhiteSpace(_selectedArtifactId)
-                ? "Host Game · No Saves Available"
-                : "Host Game · Select a Save to Start";
-            SetLabel("HostMenu/Title", title);
+                    return artifact;
+            return null;
         }
 
         private static string FormatSaveLabel(SaveArtifactSummary artifact)
@@ -548,6 +510,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             LocText locText = root.GetComponentInChildren<LocText>(true);
             if (locText != null)
             {
+                // LocText re-applies Strings.Get(key) the first time it becomes
+                // active in hierarchy (e.g. once HostMenu is shown), which would
+                // silently overwrite this value with the template's baked-in key.
+                locText.key = string.Empty;
                 locText.text = value ?? string.Empty;
                 return;
             }

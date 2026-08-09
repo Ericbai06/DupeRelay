@@ -2,11 +2,8 @@
 using ONI_Together;
 using ONI_Together.Misc;
 using ONI_Together.Networking;
-using ONI_Together.UI;
 using Steamworks;
 using System;
-using System.Linq;
-using System.Reflection;
 using Shared.Profiling;
 using UnityEngine;
 using UnityEngine.UI;
@@ -20,70 +17,12 @@ internal static class MainMenuPatch
 	{
 		using var _ = Profiler.Scope();
 
-		int normalFontSize = 20;
-		var normalStyle = __instance.normalButtonStyle;
-
-		var buttonInfoType = __instance.GetType().GetNestedType("ButtonInfo", BindingFlags.NonPublic);
-
-		var makeButton = __instance.GetType().GetMethod("MakeButton", BindingFlags.NonPublic | BindingFlags.Instance);
-
-		// Multiplayer - Opens the multiplayer screen with all options
-		var multiplayerInfo = CreateButtonInfo(
-				ONI_Together.STRINGS.UI.MAINMENU.MULTIPLAYER.LABEL,
-				new System.Action(() =>
-				{
-					UnityMultiplayerScreen.OpenFromMainMenu();
-					return;
-					// Open the multiplayer screen
-					var canvas = UnityEngine.Object.FindFirstObjectByType<Canvas>();
-					if (canvas != null)
-					{
-						ONI_Together.Menus.MultiplayerScreen.Show(canvas.transform);
-					}
-				}),
-				normalFontSize,
-				normalStyle,
-				buttonInfoType
-		);
-		makeButton.Invoke(__instance, new object[] { multiplayerInfo });
-
 		//UpdatePromos();
 		//UpdateDLC();
 		//UpdateBuildNumber();
 		AddSocials(__instance);
 
 		UpdateLogo();
-		UpdatePlacements(__instance);
-	}
-
-	// Reflection utility to build ButtonInfo struct
-	private static object CreateButtonInfo(string text, System.Action action, int fontSize, ColorStyleSetting style, Type buttonInfoType)
-	{
-		using var _ = Profiler.Scope();
-
-		var buttonInfo = Activator.CreateInstance(buttonInfoType);
-		buttonInfoType.GetField("text").SetValue(buttonInfo, new LocString(text));
-		buttonInfoType.GetField("action").SetValue(buttonInfo, action);
-		buttonInfoType.GetField("fontSize").SetValue(buttonInfo, fontSize);
-		buttonInfoType.GetField("style").SetValue(buttonInfo, style);
-		return buttonInfo;
-	}
-
-	private static void UpdatePlacements(MainMenu __instance)
-	{
-		using var _ = Profiler.Scope();
-
-		var buttonParent = __instance.buttonParent;
-		if (buttonParent != null)
-		{
-			var children = buttonParent.GetComponentsInChildren<KButton>(true);
-
-			// Find Multiplayer button
-			var multiplayerBtn = children.FirstOrDefault(b => b.GetComponentInChildren<LocText>()?.text.ToUpper().Contains(ONI_Together.STRINGS.UI.MAINMENU.MULTIPLAYER.LABEL) == true);
-
-			int siblingIndex = children.Length >= 10 ? 4 : 3;
-			multiplayerBtn.transform.SetSiblingIndex(siblingIndex);
-		}
 	}
 
 	private static void UpdateLogo()
