@@ -165,7 +165,9 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             _hostAddress = WireInput(
                 "HostMenu/LanHosting/IpTarget/Input",
                 DefaultHostBindAddress,
-                TMP_InputField.ContentType.Alphanumeric);
+                // Alphanumeric silently strips '.', '-', ':' — unusable for
+                // IPs or hostnames (e.g. Tailscale MagicDNS names).
+                TMP_InputField.ContentType.Standard);
             _hostPort = WireInput(
                 "HostMenu/LanHosting/Port/Input",
                 DefaultPort.ToString(CultureInfo.InvariantCulture),
@@ -173,7 +175,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             _clientAddress = WireInput(
                 "MainMenu/LanJoin/Inputs/IpInput",
                 DefaultClientHostAddress,
-                TMP_InputField.ContentType.Alphanumeric);
+                TMP_InputField.ContentType.Standard);
             _clientPort = WireInput(
                 "MainMenu/LanJoin/Inputs/Port",
                 DefaultPort.ToString(CultureInfo.InvariantCulture),
