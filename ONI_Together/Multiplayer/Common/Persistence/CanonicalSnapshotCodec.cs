@@ -89,7 +89,9 @@ namespace ONI_Together.Multiplayer.Common.Persistence
                 return true;
             }
             catch (Exception exception) when (
-                exception is IOException || exception is ArgumentException)
+                exception is InvalidDataException
+                || exception is IOException
+                || exception is ArgumentException)
             {
                 failure = exception.Message;
                 return false;

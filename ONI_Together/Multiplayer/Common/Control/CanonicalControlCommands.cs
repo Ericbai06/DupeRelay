@@ -228,7 +228,9 @@ namespace ONI_Together.Multiplayer.Common.Control
                 return true;
             }
             catch (Exception exception) when (
-                exception is IOException || exception is ArgumentException)
+                exception is InvalidDataException
+                || exception is IOException
+                || exception is ArgumentException)
             {
                 error = exception.Message;
                 return false;

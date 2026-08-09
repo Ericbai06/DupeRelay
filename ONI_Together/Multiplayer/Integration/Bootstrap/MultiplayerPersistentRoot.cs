@@ -1,4 +1,5 @@
 using System;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
@@ -230,7 +231,20 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 _transportFault ??= outcome;
                 WorldLoadDispatchGate.FailClosed();
                 _sessionActivationObserver?.OnClientTransportFault(outcome);
-                ResetSession();
+                // This runs inside Game.SimEveryTick. The gate is already failed
+                // closed above, so a teardown failure must be recorded rather than
+                // thrown: an escaping exception here repeats on every later tick
+                // and buries the fault that started it.
+                try
+                {
+                    ResetSession();
+                }
+                catch (Exception reset)
+                {
+                    ProductionLog.LogError(
+                        "Session reset failed after transport fault "
+                        + outcome.FaultCause + ": " + reset);
+                }
             }
         }
 

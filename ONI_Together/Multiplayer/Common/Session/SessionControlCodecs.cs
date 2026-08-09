@@ -187,8 +187,15 @@ namespace ONI_Together.Multiplayer.Common.Session
                     throw new InvalidDataException("session control message has trailing bytes.");
                 return true;
             }
+            // InvalidDataException derives from SystemException, not from
+            // IOException, so every rejection thrown above used to escape this
+            // method instead of reporting failure. SessionControlIngress probes
+            // the codecs in order, so a client decoding an admission threw out
+            // of the very first hello probe and tore its transport down.
             catch (Exception exception) when (
-                exception is IOException || exception is ArgumentException)
+                exception is InvalidDataException
+                || exception is IOException
+                || exception is ArgumentException)
             {
                 failure = exception.Message;
                 return false;

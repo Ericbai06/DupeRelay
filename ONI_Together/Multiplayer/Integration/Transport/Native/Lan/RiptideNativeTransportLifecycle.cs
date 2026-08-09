@@ -354,10 +354,34 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         }
 
         private static Server CreateServer(IPAddress address, string logName)
+            => new Server(CreateServerTransport(address), logName);
+
+        // Riptide's UdpServer(IPAddress, int) constructor hardcodes
+        // SocketMode.Both, so an IPv4 bind address such as the default 0.0.0.0
+        // still opens a dual-mode IPv6 socket. UdpPeer.Receive reuses one
+        // EndPoint across calls, and once an IPv4 peer has been received from,
+        // that endpoint carries AddressFamily.InterNetwork and the next
+        // ReceiveFrom throws on the IPv6 socket. The exception escapes
+        // Server.Update and takes the whole host transport down on the first
+        // packet from any IPv4 client. Pick the socket family from the bind
+        // address, the same way the client side already does.
+        private static Riptide.Transports.Udp.UdpServer CreateServerTransport(
+            IPAddress address)
         {
-            var transport = new Riptide.Transports.Udp.UdpServer(
-                address, RiptideTransportDefaults.NativeSocketBufferBytes);
-            return new Server(transport, logName);
+            if (address.AddressFamily
+                != System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                return new Riptide.Transports.Udp.UdpServer(
+                    address, RiptideTransportDefaults.NativeSocketBufferBytes);
+            }
+            if (!address.Equals(IPAddress.Any))
+                ProductionLog.LogWarning(
+                    "[/Riptide] Host bind address " + address
+                    + " listens on every IPv4 interface: Riptide cannot combine"
+                    + " an explicit bind address with an IPv4 only socket.");
+            return new Riptide.Transports.Udp.UdpServer(
+                RiptideSocketMode.IPv4Only,
+                RiptideTransportDefaults.NativeSocketBufferBytes);
         }
 
         private static RiptideClient CreateClient(string address, string logName)

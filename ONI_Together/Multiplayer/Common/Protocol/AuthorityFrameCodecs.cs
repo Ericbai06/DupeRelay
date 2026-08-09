@@ -479,6 +479,9 @@ namespace ONI_Together.Multiplayer.Common.Protocol
         }
 
         internal static bool IsWireFailure(Exception exception)
-            => exception is IOException || exception is ArgumentException || exception is EndOfStreamException;
+            => exception is InvalidDataException
+                || exception is IOException
+                || exception is ArgumentException
+                || exception is EndOfStreamException;
     }
 }

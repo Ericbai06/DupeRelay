@@ -379,11 +379,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 throw new ArgumentNullException(nameof(outcome));
             lock (_gate)
             {
-                if (_state != SessionState.ClientJoining
-                    && _state != SessionState.ClientLoading
-                    && _state != SessionState.ClientLive)
+                // The transport pump is shared by both roles, so a fault has to
+                // terminate whichever session is live. Leaving a host activation
+                // running here used to make the follow-up world-unload reset throw
+                // out of Game.SimEveryTick and strand the generation slot.
+                if (_state == SessionState.Idle || _state == SessionState.Terminated)
                     return;
-                string detail = "client transport fault: " + outcome.FaultCause;
+                string detail = "transport fault: " + outcome.FaultCause;
                 if (outcome.Inner != null)
                     detail += ": " + outcome.Inner.Message;
                 TerminateFailedAttempt(ref detail);

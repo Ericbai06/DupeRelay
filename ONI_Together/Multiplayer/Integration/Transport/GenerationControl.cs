@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Client.Joining;
 using ONI_Together.Multiplayer.Client.Session;
@@ -434,23 +435,56 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     return outcome;
                 if (outcome.Result == TransportPumpResult.Faulted)
                 {
-                    Terminate();
+                    // The transport already named the first cause. Terminate may
+                    // fail on the way down, but it must not overwrite that cause.
+                    ReportTransportFault(outcome);
+                    TerminateAfterFault(outcome);
                     return outcome;
                 }
                 if (AdvanceClientAfterPump())
                     return outcome;
-                Terminate();
+                TerminateAfterFault(null);
                 return TransportPumpOutcome.Faulted(
                     TransportFaultCause.ClientAdvanceRejectedAfterPump);
             }
             catch (Exception error)
             {
-                Terminate();
+                TerminateAfterFault(null);
                 return TransportPumpOutcome.Faulted(
                     TransportFaultCause.ClientActivationAdvanceThrew,
                     error);
             }
         }
+
+        // A transport fault is the first cause and the only one worth reporting.
+        // Terminate can fail while unwinding it; that failure is logged next to
+        // the fault instead of replacing it.
+        private void TerminateAfterFault(TransportPumpOutcome firstCause)
+        {
+            try
+            {
+                Terminate();
+            }
+            catch (Exception termination)
+            {
+                ProductionLog.LogError(
+                    "Generation termination failed while unwinding a transport fault"
+                    + (firstCause == null
+                        ? string.Empty
+                        : " (" + firstCause.FaultCause + ")")
+                    + ": " + termination);
+            }
+        }
+
+        private static void ReportTransportFault(TransportPumpOutcome outcome)
+            => ProductionLog.LogError(
+                "Native transport fault: " + outcome.FaultCause
+                + (outcome.Inner == null
+                    ? " (no inner exception)"
+                    : ": " + outcome.Inner)
+                + (outcome.NativeFault == null
+                    ? string.Empty
+                    : " | native: " + outcome.NativeFault));
 
         internal void Terminate()
         {
