@@ -88,10 +88,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 inputs.SnapshotTransfers,
                 Connections,
                 TransportLifecycle);
+            // The host's issuer pins a transfer by ReferenceEquals against the
+            // instance it minted, which is right for the host and impossible for
+            // a joiner: the client never issued one, and its copy is a fresh
+            // object decoded off the wire. A client verifies the same identity by
+            // value instead.
             var clientSnapshotTransfer = new ClientSnapshotTransferIngress(
                 ClientProjections,
                 TrustedBindings,
-                inputs.SnapshotTransfers,
+                new Host.Joining.CanonicalSnapshotTransferVerifier(),
                 inputs.ClientSnapshotTarget);
             Ingress = new SessionControlIngress(
                 new SessionControlCodecs(

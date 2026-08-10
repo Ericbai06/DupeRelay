@@ -22,6 +22,18 @@ namespace ONI_Together.Multiplayer.Host.Joining
             ImmutableDigest manifestDigest = CreateManifestDigest(
                 manifest,
                 artifact.SnapshotGeneration);
+            Diagnostics.ProductionLog.Log(
+                "[snapshot-transfer] minting: manifestDigest="
+                + manifestDigest.ToHex()
+                + " gen=" + artifact.SnapshotGeneration.Value
+                + " protocolVersion=" + manifest.ProtocolVersion
+                + " nativeSave=" + manifest.NativeSaveDigest.ToHex()
+                + " scheduler=" + manifest.SchedulerStateDigest.ToHex()
+                + " random=" + manifest.RandomStateDigest.ToHex()
+                + " entities=" + manifest.EntityAllocatorStateDigest.ToHex()
+                + " lifecycle=" + manifest.LifecycleStateDigest.ToHex()
+                + " seals=" + manifest.SemanticSealsDigest.ToHex()
+                + " pending=" + manifest.PendingCommandsDigest.ToHex() + ".");
             var identity = new SnapshotManifestIdentity(
                 manifest.SnapshotId,
                 manifest.GameBuildId,

@@ -1,6 +1,7 @@
 using System;
 using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Client.Session;
+using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Host.Joining;
@@ -114,14 +115,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 return SessionControlIngressStatus.Applied;
             }
             SnapshotTransferIdentity transfer = projection.Admission.SnapshotTransfer;
-            if (!string.Equals(_pending.TransferId, transfer.TransferId,
-                    StringComparison.Ordinal)
-                || !_pending.TransferDigest.Equals(transfer.TransferDigest)
-                || !_transfers.IsExactTransfer(_pending.Snapshot, transfer))
+            bool idMatches = string.Equals(_pending.TransferId, transfer.TransferId,
+                StringComparison.Ordinal);
+            bool digestMatches = _pending.TransferDigest.Equals(transfer.TransferDigest);
+            bool exact = _transfers.IsExactTransfer(_pending.Snapshot, transfer);
+            if (!idMatches || !digestMatches || !exact)
             {
                 ProductionLog.LogWarning(
                     "[snapshot-transfer] the transfer does not match the admission"
-                    + " it arrived under.");
+                    + " it arrived under: id=" + idMatches
+                    + " digest=" + digestMatches + " exact=" + exact
+                    + " transferId=" + _pending.TransferId + " vs "
+                    + transfer.TransferId
+                    + " | " + DescribeExactness(_pending.Snapshot, transfer) + ".");
                 ClearPendingLocked();
                 return SessionControlIngressStatus.Terminal;
             }
@@ -144,6 +150,39 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 ClearPendingLocked();
                 return SessionControlIngressStatus.Terminal;
             }
+        }
+
+        /// <summary>
+        /// IsExactTransfer answers with one bool over eight manifest comparisons.
+        /// When a transfer is refused, which of the eight disagreed is the whole
+        /// question, so they are spelled out here.
+        /// </summary>
+        private static string DescribeExactness(
+            CanonicalSnapshot snapshot, SnapshotTransferIdentity transfer)
+        {
+            CanonicalSnapshotManifest manifest = snapshot.Manifest;
+            SnapshotManifestIdentity identity = transfer.Manifest;
+            return "snapshotId=" + string.Equals(identity.SnapshotId,
+                    manifest.SnapshotId, StringComparison.Ordinal)
+                + " buildId=" + string.Equals(identity.GameBuildId,
+                    manifest.GameBuildId, StringComparison.Ordinal)
+                + " canonicalGen=" + (identity.CanonicalGeneration
+                    == manifest.PrefixAnchor.CanonicalGeneration)
+                + " prefixAnchor=" + identity.PrefixAnchor.Equals(manifest.PrefixAnchor)
+                + " proposalFp=" + identity.ProposalRegistryFingerprint.Equals(
+                    manifest.ProposalRegistryFingerprint)
+                + " executionFp=" + identity.ExecutionRegistryFingerprint.Equals(
+                    manifest.RegistryFingerprint)
+                + " | hostManifestDigest=" + identity.ManifestDigest.ToHex()
+                + " gen=" + transfer.Manifest.SnapshotGeneration.Value
+                + " protocolVersion=" + manifest.ProtocolVersion
+                + " nativeSave=" + manifest.NativeSaveDigest.ToHex()
+                + " scheduler=" + manifest.SchedulerStateDigest.ToHex()
+                + " random=" + manifest.RandomStateDigest.ToHex()
+                + " entities=" + manifest.EntityAllocatorStateDigest.ToHex()
+                + " lifecycle=" + manifest.LifecycleStateDigest.ToHex()
+                + " seals=" + manifest.SemanticSealsDigest.ToHex()
+                + " pending=" + manifest.PendingCommandsDigest.ToHex();
         }
 
         private void ClearPendingLocked()
