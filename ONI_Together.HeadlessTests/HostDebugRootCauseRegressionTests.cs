@@ -221,14 +221,13 @@ public static class HostDebugRootCauseRegressionTests
         RequireOrdered(
             lifecycle,
             "nameof(GameUpdatePostfix)",
-            "PatchSteamUpdate(harmony);");
+            "PatchSteamUpdate(harmony, catalog);");
         string steamPatch = MethodSource(harmony, "PatchSteamUpdate");
         RequireOrdered(
             steamPatch,
-            "AccessTools.Method(typeof(SteamManager), \"Update\")",
-            "harmony.Patch(",
-            "postfix: Method(nameof(SteamManagerUpdatePostfix))");
-        Require(steamPatch, "SteamManager.Update was not found.");
+            "PatchPostfix(",
+            "catalog.Get(\"steam.manager-update\")",
+            "nameof(SteamManagerUpdatePostfix)");
         Require(
             MethodSource(harmony, "SteamManagerUpdatePostfix"),
             "MultiplayerRuntimeBootstrap.PumpClientHandshakeBeforeNativeTickCapture();");

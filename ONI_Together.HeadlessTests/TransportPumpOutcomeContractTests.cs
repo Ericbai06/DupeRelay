@@ -118,7 +118,9 @@ internal static class TransportPumpOutcomeContractTests
             "void IClientSessionActivationObserver.OnClientTransportFault(");
         string ownerFault = Method(ownerType, "OnClientTransportFault");
         Require(ownerFault, "TransportPumpOutcome outcome");
-        Require(ownerFault, "SessionState.ClientJoining");
+        Require(ownerFault,
+            "if (_state == SessionState.Idle || _state == SessionState.Terminated)");
+        Require(ownerFault, "TerminateFailedAttempt(ref detail)");
         Require(ownerFault, "SetState(SessionState.Terminated");
         Require(ownerFault, "outcome.FaultCause");
 

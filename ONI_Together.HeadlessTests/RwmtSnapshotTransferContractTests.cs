@@ -30,9 +30,12 @@ internal static class RwmtSnapshotTransferContractTests
         Require(codec, "MaximumTransferBytes");
         Require(codec, "SnapshotTransferEnvelope");
 
+        string wireProtocol = Source(
+            "Multiplayer/Integration/Transport/SessionTransportLifecycleContracts.cs");
+        Require(wireProtocol, "SnapshotTransfer = 5");
+
         string transport = Source(
             "Multiplayer/Integration/Transport/NetworkTransportPorts.cs");
-        Require(transport, "SnapshotTransfer = 5");
         Require(transport, "NetworkHostSnapshotTransferTransportPort");
         Require(transport, "IHostSnapshotTransferTransportPort");
 
