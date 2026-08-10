@@ -248,7 +248,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             if (result == null)
                 return SessionControlIngressStatus.Terminal;
             if (result.Disposition == SessionAdmissionDisposition.Rejected)
+            {
+                // The refusal reason only exists here. Dropping it leaves a
+                // refused joiner with nothing to diagnose from either side.
+                ProductionLog.LogWarning(
+                    "[session-control] admission rejected for "
+                    + Describe(peer.Source) + ": " + result.Detail);
                 return SessionControlIngressStatus.Rejected;
+            }
             if (result.Disposition != SessionAdmissionDisposition.Accepted
                 || result.Admission == null
                 || !string.Equals(

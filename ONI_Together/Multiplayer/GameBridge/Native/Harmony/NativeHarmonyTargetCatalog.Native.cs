@@ -19,6 +19,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             RegisterNative("game.start-delayed", Signature<Game>(
                 nameof(Game.StartDelayed), typeof(void), false,
                 typeof(int), typeof(System.Action)));
+            RegisterNative("ambience.late-update", Signature<AmbienceManager>(
+                nameof(AmbienceManager.LateUpdate), typeof(void), false));
+            RegisterNative("interface-tool.late-update", Signature<InterfaceTool>(
+                nameof(InterfaceTool.LateUpdate), typeof(void), false));
             RegisterNative("mono.start-coroutine.enumerator", Signature<MonoBehaviour>(
                 nameof(MonoBehaviour.StartCoroutine), typeof(Coroutine), false,
                 typeof(IEnumerator)));

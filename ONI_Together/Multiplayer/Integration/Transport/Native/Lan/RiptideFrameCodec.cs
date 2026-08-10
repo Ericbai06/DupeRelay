@@ -22,6 +22,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 		private const int MaxPendingDataBytes = WirePayload.MaximumPayloadBytes * 4;
 		private const int MaxCompletedAssemblies = 1024;
 		private const int PendingAssemblyTimeoutSeconds = 30;
+		private const int ProgressFrameInterval = 500;
 		private const ulong Magic = 0x52465054494E4F31UL;
 		private static readonly System.TimeSpan PendingTimeout =
 			System.TimeSpan.FromSeconds(PendingAssemblyTimeoutSeconds);
@@ -183,6 +184,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 			pending.ReceivedBytes += data.Length;
 			_pendingDataBytes += data.Length;
 			pending.LastUpdated = System.DateTime.UtcNow;
+			// One line per frame would be thousands per transfer, but a silent
+			// multi-megabyte assembly is undiagnosable when it stalls.
+			if (pending.FrameCount > ProgressFrameInterval
+			    && pending.ReceivedFrames % ProgressFrameInterval == 0)
+				Diagnostics.ProductionLog.Log(
+					"[/Riptide] assembling " + pending.ReceivedFrames + "/"
+					+ pending.FrameCount + " frames.");
 			if (pending.ReceivedFrames != pending.FrameCount)
 				return RiptideFrameResult.Incomplete;
 			if (pending.ReceivedBytes != pending.TotalBytes)
@@ -313,7 +321,17 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 			foreach (var entry in Pending)
 			{
 				if (now - entry.Value.LastUpdated > PendingTimeout)
+				{
+					// An assembly that dies here takes its progress with it, so
+					// say how far it got. Silence makes a partial transfer
+					// indistinguishable from one that never started.
+					Diagnostics.ProductionLog.LogWarning(
+						"[/Riptide] assembly expired after "
+						+ entry.Value.ReceivedFrames + "/" + entry.Value.FrameCount
+						+ " frames (" + entry.Value.ReceivedBytes + "/"
+						+ entry.Value.TotalBytes + " bytes).");
 					expired.Add(entry.Key);
+				}
 			}
 			foreach (AssemblyKey key in expired)
 				Reject(key);

@@ -48,6 +48,15 @@ namespace ONI_Together.Multiplayer.Common.Protocol
 
     public sealed class CanonicalNativeStepPlan : IEquatable<CanonicalNativeStepPlan>
     {
+        /// <summary>
+        /// The largest delta a canonical native step can carry. Vanilla
+        /// Game.SimEveryTick opens with dt = Mathf.Min(dt, 0.2f), so no real
+        /// step ever advances the sim by more than this no matter how long the
+        /// frame took. A plan is a promise about the step the base game takes,
+        /// so it is bounded by the base game's own clamp.
+        /// </summary>
+        public const float MaximumDeltaTime = 0.2f;
+
         public int SchemaVersion { get; }
         public float DeltaTime { get; }
 
@@ -56,7 +65,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             if (schemaVersion <= 0)
                 throw new ArgumentOutOfRangeException(nameof(schemaVersion));
             if (float.IsNaN(deltaTime) || float.IsInfinity(deltaTime)
-                || deltaTime <= 0f || deltaTime > 0.2f)
+                || deltaTime <= 0f || deltaTime > MaximumDeltaTime)
                 throw new ArgumentOutOfRangeException(nameof(deltaTime));
             SchemaVersion = schemaVersion;
             DeltaTime = deltaTime;

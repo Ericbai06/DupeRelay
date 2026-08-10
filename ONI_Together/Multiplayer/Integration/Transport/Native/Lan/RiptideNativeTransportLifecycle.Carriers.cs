@@ -274,8 +274,18 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 {
                     _outboundQueuedBytes -= frame.Length;
                     if (_outboundQueuedBytes < 0) _outboundQueuedBytes = 0;
-                    if (!pending.Advance()
-                        && _outbound.Count > 0
+                    bool more = pending.Advance();
+                    if (more)
+                    {
+                        // Pairs with the receiver's assembly progress so a
+                        // stalled transfer can be blamed on a side.
+                        if (pending.Index
+                            % RiptideTransportDefaults.OutboundProgressFrameInterval == 0)
+                            ProductionLog.Log(
+                                "[/Riptide] sending " + pending.Index + "/"
+                                + pending.FrameCount + " frames.");
+                    }
+                    else if (_outbound.Count > 0
                         && ReferenceEquals(_outbound.Peek(), pending))
                     {
                         _outbound.Dequeue();

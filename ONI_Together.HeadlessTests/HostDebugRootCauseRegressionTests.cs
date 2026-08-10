@@ -22,7 +22,8 @@ public static class HostDebugRootCauseRegressionTests
             HostSystemIdentityDoesNotRequirePeerEcho();
             SnapshotLoadDoesNotSetTimeScaleToZero();
             SnapshotCaptureUsesTemporarySavePath();
-            DirectZeroDeltaFailsClosed();
+            PausedZeroDeltaWaitsAndUnrealDeltaFailsClosed();
+            ResumeFrameDeltaIsClampedToTheNativeStep();
             PublishedActivationClaimIsAccepted();
             SteamManagerUpdatePumpsClientHandshake();
             HostPlanRearmKeepsClientExactPlanBehavior();
@@ -115,32 +116,101 @@ public static class HostDebugRootCauseRegressionTests
         Require(simEveryTick, "BeginOrdinaryInvocation(dt)");
     }
 
-    public static void DirectZeroDeltaFailsClosed()
+    public static void PausedZeroDeltaWaitsAndUnrealDeltaFailsClosed()
+    {
+        // Vanilla Game.OnSpawn pauses and zeroes Time.timeScale at the end of
+        // every world spawn, so zero-delta frames are the base game's normal
+        // post-spawn state and must leave the source armed. Only a delta the
+        // engine can never legitimately produce still fails closed.
+        var paused = ArmedSource();
+        Require(Invoke(paused, "BeginOrdinaryInvocation", 0f) == null,
+            "a vanilla paused-frame delta produced a native capture");
+        Require(paused.State == NativePreGenerationNativeTickFactsState.AwaitingFirstStep,
+            "a vanilla paused-frame delta did not leave pre-generation facts armed");
+        Require(Invoke(paused, "BeginOrdinaryInvocation", 0.016f) != null,
+            "the first unpaused delta after a paused frame did not capture");
+        Require(paused.State == NativePreGenerationNativeTickFactsState.Capturing,
+            "the first unpaused delta did not begin a native capture");
+
+        foreach (float unreal in new[] { -0.016f, float.NaN, float.PositiveInfinity })
+        {
+            var source = ArmedSource();
+            Exception? deltaError = null;
+            try
+            {
+                Invoke(source, "BeginOrdinaryInvocation", unreal);
+            }
+            catch (Exception error)
+            {
+                deltaError = error;
+            }
+            Require(deltaError is InvalidOperationException,
+                "an unreal first-tick delta did not fail closed: " + unreal);
+            Require(deltaError!.Message.Contains(
+                    "positive finite delta time", StringComparison.Ordinal),
+                "an unreal first-tick failure did not identify the invalid tick: "
+                + unreal);
+            Require(source.State == NativePreGenerationNativeTickFactsState.Terminal,
+                "an unreal first-tick delta did not terminalize facts: " + unreal);
+        }
+    }
+
+    public static void ResumeFrameDeltaIsClampedToTheNativeStep()
+    {
+        // The SimEveryTick prefix runs before vanilla's opening
+        // dt = Mathf.Min(dt, 0.2f), so the frame that resumes a paused world
+        // arrives raw and routinely longer than any step the sim takes. The
+        // capture must record the clamped step, which is the only value a
+        // canonical plan can carry.
+        var resumed = ArmedSource();
+        float longFrame = CanonicalNativeStepPlan.MaximumDeltaTime * 4f;
+        float captured = CapturedDelta(resumed, longFrame);
+        Require(captured == CanonicalNativeStepPlan.MaximumDeltaTime,
+            "an over-long resume frame was not clamped to the native step: "
+            + captured);
+        _ = new CanonicalNativeStepPlan(
+            PreGenerationNativeTickFacts.SchemaVersion, captured);
+
+        Exception? rawError = null;
+        try
+        {
+            _ = new CanonicalNativeStepPlan(
+                PreGenerationNativeTickFacts.SchemaVersion, longFrame);
+        }
+        catch (Exception error)
+        {
+            rawError = error;
+        }
+        Require(rawError is ArgumentOutOfRangeException,
+            "an unclamped resume frame was accepted as a canonical step plan");
+
+        float ordinary = CanonicalNativeStepPlan.MaximumDeltaTime / 4f;
+        Require(CapturedDelta(ArmedSource(), ordinary) == ordinary,
+            "an ordinary frame delta was altered by the native step clamp");
+    }
+
+    private static float CapturedDelta(
+        NativePreGenerationNativeTickFactsSource source, float deltaTime)
+    {
+        object capture = Invoke(source, "BeginOrdinaryInvocation", deltaTime)
+            ?? throw new InvalidOperationException(
+                "a real first-tick delta did not create a native capture: "
+                + deltaTime);
+        return (float)capture.GetType().GetProperty("DeltaTime",
+                    BindingFlags.Instance | BindingFlags.Public
+                    | BindingFlags.NonPublic)!
+                .GetValue(capture)!;
+    }
+
+    private static NativePreGenerationNativeTickFactsSource ArmedSource()
     {
         var source = new NativePreGenerationNativeTickFactsSource();
         Invoke(source, "BindNativeTimingAbi",
             "sim-every-tick@native", "game-update@native");
-        NativeWorldLoadCompletion completion = SnapshotCompletion();
-        Invoke(source, "Arm", completion);
+        Invoke(source, "Arm", SnapshotCompletion());
         Require(source.State == NativePreGenerationNativeTickFactsState.AwaitingFirstStep,
             "snapshot completion did not arm pre-generation facts");
-
-        Exception? zeroDeltaError = null;
-        try
-        {
-            Invoke(source, "BeginOrdinaryInvocation", 0f);
-        }
-        catch (Exception error)
-        {
-            zeroDeltaError = error;
-        }
-        Require(zeroDeltaError is InvalidOperationException,
-            "direct zero-delta SimEveryTick did not fail closed");
-        Require(zeroDeltaError!.Message.Contains(
-                "positive finite delta time", StringComparison.Ordinal),
-            "direct zero-delta failure did not identify the invalid first tick");
-        Require(source.State == NativePreGenerationNativeTickFactsState.Terminal,
-            "direct zero-delta SimEveryTick did not terminalize pre-generation facts");
+        return source;
     }
 
     public static void PublishedActivationClaimIsAccepted()

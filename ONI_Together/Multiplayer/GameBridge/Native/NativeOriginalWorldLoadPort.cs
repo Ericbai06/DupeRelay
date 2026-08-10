@@ -29,6 +29,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         private static void LoadOriginalWorld()
         {
             Time.timeScale = 0f;
+            NativeWorldReloadWindow.Enter();
             SaveLoader.LoadScene();
         }
     }

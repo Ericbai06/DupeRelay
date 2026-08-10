@@ -286,6 +286,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 nameof(GameUpdatePostfix),
                 typeof(NativeHarmonyBootstrap));
             PatchSteamUpdate(harmony, catalog);
+            PatchPrefix(harmony, catalog.Get("ambience.late-update"),
+                nameof(WorldReloadQuiesceLateUpdatePrefix),
+                typeof(NativeHarmonyBootstrap));
+            PatchPrefix(harmony, catalog.Get("interface-tool.late-update"),
+                nameof(WorldReloadQuiesceLateUpdatePrefix),
+                typeof(NativeHarmonyBootstrap));
             PatchPostfix(harmony, catalog.Get("game.on-spawn"),
                 nameof(NativeWorldLifecycleAdapter.GameOnSpawnPostfix),
                 typeof(NativeWorldLifecycleAdapter));
@@ -369,6 +375,19 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 nameof(NativeSocialProposalIngress.ShiftTimetablePrefix),
                 typeof(NativeSocialProposalIngress));
         }
+
+        /// <summary>
+        /// Skips a cosmetic vanilla LateUpdate pass while a world reload is in
+        /// flight. SaveLoader.LoadScene releases the Sim buffers while the old
+        /// scene keeps ticking, and Grid's dimensions are plain statics that
+        /// outlive them, so every unchecked Grid read taken in that window
+        /// dereferences freed unmanaged memory and segfaults the process:
+        /// AmbienceManager's Quadrant sweep through IsSubstantialLiquidUnsafe,
+        /// and the hover-text card's Grid.Mass read under InterfaceTool. Both
+        /// passes are audio and UI only, so dropping their frames costs nothing.
+        /// </summary>
+        public static bool WorldReloadQuiesceLateUpdatePrefix()
+            => !NativeWorldReloadWindow.IsOpen;
 
         private static void PatchPrefix(
             HarmonyLib.Harmony harmony,

@@ -147,6 +147,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 _ordinaryInvocationOrdinal = checked(_ordinaryInvocationOrdinal + 1);
                 if (_state != NativePreGenerationNativeTickFactsState.AwaitingFirstStep)
                     return null;
+                // Vanilla Game.OnSpawn ends every world spawn with
+                // SpeedControlScreen.Pause and Time.timeScale = 0f, so the
+                // frames between the spawn and the player's first unpause carry
+                // a zero delta by the base game's own design. Those frames step
+                // no simulation and there is nothing to capture from them: stay
+                // armed and seal the first frame that actually advances the sim.
+                if (deltaTime == 0f)
+                    return null;
                 if (!IsPositiveFinite(deltaTime))
                 {
                     _state = NativePreGenerationNativeTickFactsState.Terminal;
@@ -157,7 +165,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     this,
                     _completion,
                     _ordinaryInvocationOrdinal,
-                    deltaTime);
+                    ClampToNativeStep(deltaTime));
                 _state = NativePreGenerationNativeTickFactsState.Capturing;
                 return _capture;
             }
@@ -433,5 +441,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
 
         private static bool IsPositiveFinite(float value)
             => value > 0f && !float.IsNaN(value) && !float.IsInfinity(value);
+
+        /// <summary>
+        /// Applies the base game's own step clamp. The SimEveryTick prefix runs
+        /// before vanilla's opening dt = Mathf.Min(dt, 0.2f), so it sees the raw
+        /// frame delta -- and the frame that resumes a paused world routinely
+        /// exceeds 0.2. Recording the raw value would publish a step the sim
+        /// never takes, so the captured delta is the clamped one the base game
+        /// actually advances by.
+        /// </summary>
+        private static float ClampToNativeStep(float deltaTime)
+            => deltaTime > CanonicalNativeStepPlan.MaximumDeltaTime
+                ? CanonicalNativeStepPlan.MaximumDeltaTime
+                : deltaTime;
     }
 }

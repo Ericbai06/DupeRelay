@@ -29,6 +29,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         // ends at MaximumSendAttempts with a PoorConnection disconnect, so the
         // frames are metered out across pumps instead.
         internal const int OutboundFrameBytesPerPump = 64 * 1024;
+        internal const int OutboundProgressFrameInterval = 500;
         internal const long MaximumQueuedOutboundBytes = 64L * 1024L * 1024L;
         internal static readonly TimeSpan HostConnectionTimeout =
             TimeSpan.FromSeconds(HostConnectionTimeoutSeconds);

@@ -75,6 +75,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
 
         public static void GameOnSpawnPostfix()
         {
+            // The new world is up, so the grid is readable again. Reset rather
+            // than Exit: the window is only ever open for the load that just
+            // landed, and a leaked depth would mute ambience permanently.
+            NativeWorldReloadWindow.Reset();
             NativeWorldLifecycleAdapter adapter = Installed();
             Debug.Log("[U8-probe] GameOnSpawnPostfix entered.");
             NativeWorldLoadCompletion completion =

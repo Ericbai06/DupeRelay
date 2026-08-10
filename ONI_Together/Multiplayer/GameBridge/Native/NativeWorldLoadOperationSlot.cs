@@ -185,6 +185,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
 
         private static void LoadSnapshotWorld()
         {
+            NativeWorldReloadWindow.Enter();
             SaveLoader.LoadScene();
         }
 

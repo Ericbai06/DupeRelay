@@ -8,7 +8,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Abi
 {
     public sealed class NativeGameAbiManifest
     {
-        public const int ExpectedProtocolTargetCount = 115;
+        public const int ExpectedProtocolTargetCount = 117;
         public const int ExpectedInfrastructureTargetCount = 4;
         public const string AssemblyCSharpFullName =
             "Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";
