@@ -370,11 +370,29 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             TrustedProposalIdentity localAuthority)
         {
             if (!IsClientIdentity(localAuthority))
+            {
+                Diagnostics.ProductionLog.LogWarning(
+                    "[client-activation] rejected: the local authority is not a"
+                    + " client identity: "
+                    + (localAuthority == null
+                        ? "<none>"
+                        : "peer=" + localAuthority.SourcePeer.Value
+                            + " binding=" + (localAuthority.Binding == null
+                                ? "<none>"
+                                : localAuthority.Binding.AuthenticatedSenderId
+                                    + "/gen"
+                                    + localAuthority.Binding.ConnectionGeneration
+                                        .Value)));
                 return RuntimeSessionActivationResult.Rejected;
+            }
             lock (_gate)
             {
                 if (_clientPreloads.HasActiveSession)
+                {
+                    Diagnostics.ProductionLog.Log(
+                        "[client-activation] already active; nothing to assemble.");
                     return RuntimeSessionActivationResult.AlreadyActive;
+                }
                 AuthenticatedControlBootstrap bootstrap = _pendingClientBootstrap
                     ?? _clientPreloads.PrepareBootstrap();
                 if (!_clientPreloads.TryReadAuthenticatedPreload(
@@ -382,7 +400,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         out IArtifactCurrentness currentness)
                     || preload == null
                     || currentness?.IsCurrent != true)
+                {
+                    Diagnostics.ProductionLog.Log(
+                        "[client-activation] awaiting material: preload="
+                        + (preload != null) + " currentness="
+                        + (currentness == null
+                            ? "<none>"
+                            : currentness.IsCurrent.ToString()));
                     return RuntimeSessionActivationResult.AwaitingClientMaterial;
+                }
                 bool handedToCoordinator = false;
                 try
                 {
@@ -398,14 +424,25 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     _pendingClientBootstrap = null;
                     return RuntimeSessionActivationResult.Applied;
                 }
-                catch (ArgumentException)
+                // Both catches used to discard the exception and answer with a
+                // bare Rejected, which is the least useful thing a failed join
+                // can say. The message is the diagnosis.
+                catch (ArgumentException error)
                 {
+                    Diagnostics.ProductionLog.LogWarning(
+                        "[client-activation] rejected while assembling"
+                        + " (handedToCoordinator=" + handedToCoordinator + "): "
+                        + error);
                     if (!handedToCoordinator)
                         _clientPreloads.ReleaseAttempt(bootstrap);
                     return RuntimeSessionActivationResult.Rejected;
                 }
-                catch (InvalidOperationException)
+                catch (InvalidOperationException error)
                 {
+                    Diagnostics.ProductionLog.LogWarning(
+                        "[client-activation] rejected while assembling"
+                        + " (handedToCoordinator=" + handedToCoordinator + "): "
+                        + error);
                     if (!handedToCoordinator)
                         _clientPreloads.ReleaseAttempt(bootstrap);
                     return RuntimeSessionActivationResult.Rejected;
