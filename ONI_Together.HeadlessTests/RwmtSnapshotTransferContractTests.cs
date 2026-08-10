@@ -44,6 +44,11 @@ internal static class RwmtSnapshotTransferContractTests
         Require(ingress, "SnapshotTransferMagic");
         Require(ingress, "WirePayloadCategory.SnapshotTransfer");
 
+        string steamCarriers = Source(
+            "Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle.Carriers.cs");
+        Require(steamCarriers, "private static bool IsWireCategory(WirePayloadCategory category)");
+        Require(steamCarriers, "or WirePayloadCategory.SnapshotTransfer;");
+
         string control = Source(
             "Multiplayer/Integration/Transport/SessionControlIngress.cs");
         Require(control, "IHostSnapshotTransferTransportPort SnapshotTransfer");
