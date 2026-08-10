@@ -499,6 +499,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_clientHandshakeFault != null)
                     return;
             }
+            // The handshake is a pre-generation activity. Once the snapshot has
+            // published and the generation activated there is nothing left to
+            // advance, and pumping on regardless throws every frame.
+            if (!bootstrap.IsPreGenerationTransportPhase)
+                return;
             TransportPumpOutcome outcome = bootstrap.TryPump();
             if (outcome.Result == TransportPumpResult.Faulted)
             {

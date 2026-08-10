@@ -137,6 +137,24 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             return result;
         }
 
+        /// <summary>
+        /// Whether the handshake still has anything to pump. Once a generation
+        /// activates the bootstrap's transport setup is closed, so a driver that
+        /// keeps pumping is asking a finished handshake to make progress.
+        /// </summary>
+        public bool IsPreGenerationTransportPhase
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _state is not (
+                        AuthenticatedControlBootstrapState.GenerationActive
+                        or AuthenticatedControlBootstrapState.Terminal);
+                }
+            }
+        }
+
         public TransportPumpOutcome TryPump()
         {
             RequirePreGenerationTransportPhase();
