@@ -137,10 +137,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 SessionControlIngressStatus admitted =
                     Map(_client.TryAcceptAdmission(admission, source));
                 if (admitted != SessionControlIngressStatus.Applied)
+                {
                     ProductionLog.LogWarning(
                         "[session-control] admission was not applied: " + admitted
                         + " from " + Describe(source));
-                return admitted;
+                    return admitted;
+                }
+                // The transfer may already have reassembled while this admission
+                // was still in flight.
+                return _clientSnapshotTransfer.TryFlushPending();
             }
             if (_reconnectCodec.TryDecode(
                     canonicalBytes, out ClientReconnect reconnect, out _))
@@ -259,11 +264,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 ImmutablePayload encoded = _admissionCodec.Encode(result.Admission);
                 if (!_hostTransport.TrySendAdmission(peer, encoded)
                     || !_promotions.TryPromoteAcceptedHostPeer(
-                        peer, result.Admission)
-                    || !_hostSnapshotTransfer.TrySendSnapshot(
                         peer, result.Admission))
                 {
                     return SessionControlIngressStatus.Terminal;
+                }
+                // A snapshot the host cannot hand over refuses that one joiner.
+                // Terminating here would take the whole live session down with
+                // it -- every other peer included -- for one peer's transfer.
+                if (!_hostSnapshotTransfer.TrySendSnapshot(peer, result.Admission))
+                {
+                    ProductionLog.LogWarning(
+                        "[session-control] admission refused: the world snapshot"
+                        + " could not be handed to " + Describe(peer.Source) + ".");
+                    return SessionControlIngressStatus.Rejected;
                 }
                 return SessionControlIngressStatus.Applied;
             }
@@ -274,12 +287,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         }
 
         private static bool HasMagic(ImmutablePayload canonicalBytes)
-        {
-            if (canonicalBytes.Length < sizeof(int))
-                return false;
-            byte[] bytes = canonicalBytes.ToArray();
-            return BitConverter.ToInt32(bytes, 0) == SessionControlMagic;
-        }
+            => canonicalBytes.StartsWith(unchecked((uint)SessionControlMagic));
 
         private static SessionControlIngressStatus Map(
             ClientHandshakeDisposition disposition)

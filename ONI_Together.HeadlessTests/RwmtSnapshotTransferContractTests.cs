@@ -44,30 +44,70 @@ internal static class RwmtSnapshotTransferContractTests
         Require(ingress, "SnapshotTransferMagic");
         Require(ingress, "WirePayloadCategory.SnapshotTransfer");
 
-        string steamCarriers = Source(
-            "Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle.Carriers.cs");
-        Require(steamCarriers, "private static bool IsWireCategory(WirePayloadCategory category)");
-        Require(steamCarriers, "or WirePayloadCategory.SnapshotTransfer;");
+        // Every carrier gates sends on its own copy of this allow list. Missing
+        // one silently refuses the category on exactly that transport.
+        foreach (string carriers in new[]
+                 {
+                     "Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle.Carriers.cs",
+                     "Multiplayer/Integration/Transport/Native/Lan/RiptideNativeTransportLifecycle.Carriers.cs",
+                 })
+        {
+            string carrierSource = Source(carriers);
+            Require(carrierSource,
+                "private static bool IsWireCategory(WirePayloadCategory category)");
+            Require(carrierSource, "or WirePayloadCategory.SnapshotTransfer;");
+        }
+
+        // A multi-megabyte transfer must leave over many pumps: Riptide sends
+        // every reliable message immediately on a blocking socket and resends
+        // it within ~50 ms, so one burst ends in a PoorConnection disconnect.
+        string lanCarriers = Source(
+            "Multiplayer/Integration/Transport/Native/Lan/RiptideNativeTransportLifecycle.Carriers.cs");
+        Require(lanCarriers, "_outbound.Enqueue(");
+        Require(lanCarriers, "private void DrainOutbound()");
+        Require(lanCarriers, "OutboundFrameBytesPerPump");
+        Require(
+            Source("Multiplayer/Integration/Transport/Native/Lan/RiptideNativeTransportLifecycle.cs"),
+            "DrainOutbound();");
 
         string control = Source(
             "Multiplayer/Integration/Transport/SessionControlIngress.cs");
         Require(control, "IHostSnapshotTransferTransportPort SnapshotTransfer");
         Require(control, "IClientSnapshotTransferIngress ClientSnapshotTransfer");
         Require(control, "TryReceiveSnapshot");
+        string publish = Method(control, "PublishAdmission");
         RequireOrdered(
-            Method(control, "PublishAdmission"),
+            publish,
             "_hostTransport.TrySendAdmission(",
             "_promotions.TryPromoteAcceptedHostPeer(",
             "_hostSnapshotTransfer.TrySendSnapshot(");
+        // One peer's failed transfer refuses that peer; it must not terminate
+        // the ingress and take the whole live session down with it.
+        RequireOrdered(
+            publish,
+            "_hostSnapshotTransfer.TrySendSnapshot(",
+            "return SessionControlIngressStatus.Rejected;");
+        // An admission that lands after its transfer has to release it.
+        Require(control, "_clientSnapshotTransfer.TryFlushPending()");
 
         string receiver = Source(
             "Multiplayer/Integration/Transport/SnapshotTransferIngress.cs");
         Require(receiver, "AuthenticatedClientSessionProjectionSlot");
-        Require(receiver, "SnapshotTransfer.Manifest");
+        Require(receiver, "transfer.Manifest.SnapshotGeneration");
         Require(receiver, "IsExactTransfer(");
         Require(receiver, "SealedArtifactTransferHandoff");
         Require(receiver, "PublishTransferred");
         Require(receiver, "source.SenderIsHost");
+        // Reassembly is one shot, so a transfer that beats its admission has to
+        // be retained rather than dropped.
+        Require(receiver, "TryFlushPending()");
+        Require(receiver, "private SnapshotTransferEnvelope _pending;");
+
+        // An oversized world refuses the joiner; it must not throw out of the
+        // inbound dispatch as an opaque native pump fault.
+        Require(
+            Method(transport, "TrySendSnapshot", "public bool "),
+            "catch (ArgumentException error)");
 
         string lifecycle = Source(
             "Multiplayer/Integration/Runtime/SealedArtifactLifecycle.cs");
@@ -97,9 +137,12 @@ internal static class RwmtSnapshotTransferContractTests
         return File.ReadAllText(path);
     }
 
-    private static string Method(string source, string methodName)
+    private static string Method(
+        string source,
+        string methodName,
+        string signaturePrefix = "private SessionControlIngressStatus ")
     {
-        string marker = "private SessionControlIngressStatus " + methodName;
+        string marker = signaturePrefix + methodName;
         int start = source.IndexOf(marker, StringComparison.Ordinal);
         if (start < 0)
             throw Failure("method is missing: " + methodName);

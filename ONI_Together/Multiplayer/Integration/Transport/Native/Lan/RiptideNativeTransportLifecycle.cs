@@ -20,6 +20,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         internal const int AverageSendAttemptsResilience = 128;
         internal const int HostConnectionTimeoutSeconds = 30;
         internal const int ClientJoinHandshakeTimeoutSeconds = 15;
+
+        // A world snapshot frames into thousands of reliable messages. Riptide
+        // sends every one of them the moment Connection.Send is called, on a
+        // blocking UDP socket with a 1 MiB send buffer, and schedules a resend
+        // for each within ~50 ms. Handing it the whole transfer at once blocks
+        // the game thread inside sendto and then starts a retransmit storm that
+        // ends at MaximumSendAttempts with a PoorConnection disconnect, so the
+        // frames are metered out across pumps instead.
+        internal const int OutboundFrameBytesPerPump = 64 * 1024;
+        internal const long MaximumQueuedOutboundBytes = 64L * 1024L * 1024L;
         internal static readonly TimeSpan HostConnectionTimeout =
             TimeSpan.FromSeconds(HostConnectionTimeoutSeconds);
         internal static readonly TimeSpan ClientConnectionTimeout =
@@ -126,6 +136,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         private readonly NativeConnectionGenerationAllocator _connectionGenerations;
         private readonly Dictionary<Connection, NativeTransportCarrier>
             _hostCarriers = new Dictionary<Connection, NativeTransportCarrier>();
+        private readonly Queue<PendingOutboundSend> _outbound =
+            new Queue<PendingOutboundSend>();
+        private long _outboundQueuedBytes;
         private Server _server;
         private RiptideClient _client;
         private INativeCarrierEventSink _carrierEvents;
@@ -250,6 +263,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             {
                 server?.Update();
                 client?.Update();
+                // Drains after Update so this pump's acks have already cleared
+                // their pending messages before more frames go out.
+                DrainOutbound();
                 lock (_gate)
                 {
                     if (_terminalObserved)
@@ -287,6 +303,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 _clientConfiguration = null;
                 _terminalObserved = false;
                 _hostCarriers.Clear();
+                _outbound.Clear();
+                _outboundQueuedBytes = 0;
             }
             try
             {
@@ -484,8 +502,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 
         private void OnClientMessageReceived(object sender, MessageReceivedEventArgs args)
         {
+            // A snapshot transfer arrives as thousands of frames, so only the
+            // drops are logged here; DispatchFramed logs one line per complete
+            // message.
             if (!IsCurrentClient(sender as RiptideClient))
+            {
+                ProductionLog.LogWarning(
+                    "[/Riptide/Client] a host message was dropped because it did"
+                    + " not come from the current client.");
                 return;
+            }
             if (!TryGetClientHostCarrier(
                     args.FromConnection, out TrustedTransportIdentity source))
             {

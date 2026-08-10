@@ -106,14 +106,7 @@ namespace ONI_Together.Multiplayer.Common.Session
         }
 
         public static bool HasMagic(ImmutablePayload bytes)
-        {
-            if (bytes == null || bytes.Length < sizeof(uint)) return false;
-            byte[] value = bytes.ToArray();
-            return value[0] == unchecked((byte)Magic)
-                && value[1] == unchecked((byte)(Magic >> 8))
-                && value[2] == unchecked((byte)(Magic >> 16))
-                && value[3] == unchecked((byte)(Magic >> 24));
-        }
+            => bytes != null && bytes.StartsWith(Magic);
 
         private static void WriteString(BinaryWriter writer, string value)
         {

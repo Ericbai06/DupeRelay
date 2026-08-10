@@ -137,6 +137,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             }
             if (result != RiptideFrameResult.Complete)
                 return;
+            ProductionLog.Log(
+                "[/Riptide] received a complete " + complete.Length + " byte message.");
             CanonicalWireIngressResult ingress = _ingress.Dispatch(complete, source);
             if (ingress == CanonicalWireIngressResult.Rejected)
                 ProductionLog.LogWarning(
@@ -210,18 +212,107 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                     + " bytes could not be framed.");
                 return false;
             }
-            for (int index = 0; index < frames.Count; index++)
+            var queued = new PendingOutboundSend(connection, frames);
+            int queuedBytes = queued.RemainingBytes;
+            lock (_gate)
             {
-                if (SendCanonicalFrame(connection, frames[index])) continue;
-                ProductionLog.LogWarning(
-                    "[/Riptide] send dropped: frame " + index + " of "
-                    + frames.Count + " was refused (" + bytes.Length + " bytes).");
-                return false;
+                if (_outboundQueuedBytes
+                    > RiptideTransportDefaults.MaximumQueuedOutboundBytes
+                        - queuedBytes)
+                {
+                    ProductionLog.LogWarning(
+                        "[/Riptide] send dropped: the outbound queue is full ("
+                        + _outboundQueuedBytes + " bytes queued, " + queuedBytes
+                        + " bytes offered).");
+                    return false;
+                }
+                _outbound.Enqueue(queued);
+                _outboundQueuedBytes += queuedBytes;
             }
             ProductionLog.Log(
-                "[/Riptide] sent " + bytes.Length + " bytes in "
+                "[/Riptide] queued " + bytes.Length + " bytes as "
                 + frames.Count + " frames.");
             return true;
+        }
+
+        // Frames leave at a bounded rate per pump. A refusal mid-transfer means
+        // the peer is already gone, so the remainder is discarded rather than
+        // faulting a session that has nowhere left to send it.
+        private void DrainOutbound()
+        {
+            int budget = RiptideTransportDefaults.OutboundFrameBytesPerPump;
+            while (budget > 0)
+            {
+                PendingOutboundSend pending;
+                byte[] frame;
+                lock (_gate)
+                {
+                    if (_outbound.Count == 0) return;
+                    pending = _outbound.Peek();
+                    frame = pending.Current;
+                }
+                if (!SendCanonicalFrame(pending.Connection, frame))
+                {
+                    int abandoned;
+                    lock (_gate)
+                    {
+                        abandoned = pending.RemainingBytes;
+                        if (_outbound.Count > 0
+                            && ReferenceEquals(_outbound.Peek(), pending))
+                            _outbound.Dequeue();
+                        _outboundQueuedBytes -= abandoned;
+                        if (_outboundQueuedBytes < 0) _outboundQueuedBytes = 0;
+                    }
+                    ProductionLog.LogWarning(
+                        "[/Riptide] send abandoned: frame " + pending.Index + " of "
+                        + pending.FrameCount + " was refused (" + abandoned
+                        + " bytes left).");
+                    continue;
+                }
+                budget -= frame.Length;
+                lock (_gate)
+                {
+                    _outboundQueuedBytes -= frame.Length;
+                    if (_outboundQueuedBytes < 0) _outboundQueuedBytes = 0;
+                    if (!pending.Advance()
+                        && _outbound.Count > 0
+                        && ReferenceEquals(_outbound.Peek(), pending))
+                    {
+                        _outbound.Dequeue();
+                        ProductionLog.Log(
+                            "[/Riptide] sent " + pending.FrameCount + " frames.");
+                    }
+                }
+            }
+        }
+
+        private sealed class PendingOutboundSend
+        {
+            private readonly List<byte[]> _frames;
+            internal Connection Connection { get; }
+            internal int Index { get; private set; }
+            internal int FrameCount => _frames.Count;
+            internal byte[] Current => _frames[Index];
+
+            internal int RemainingBytes
+            {
+                get
+                {
+                    int remaining = 0;
+                    for (int index = Index; index < _frames.Count; index++)
+                        remaining += _frames[index].Length;
+                    return remaining;
+                }
+            }
+
+            internal PendingOutboundSend(Connection connection, List<byte[]> frames)
+            {
+                Connection = connection;
+                _frames = frames;
+            }
+
+            /// <summary>Advances to the next frame; false once none remain.</summary>
+            internal bool Advance() => ++Index < _frames.Count;
         }
 
         private bool SendCanonicalFrame(Connection connection, byte[] bytes)
@@ -284,7 +375,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             => category is WirePayloadCategory.SessionControl
                 or WirePayloadCategory.Authority
                 or WirePayloadCategory.ClientIntent
-                or WirePayloadCategory.Ready;
+                or WirePayloadCategory.Ready
+                or WirePayloadCategory.SnapshotTransfer;
 
         private bool IsCurrentServer(Server server)
         {

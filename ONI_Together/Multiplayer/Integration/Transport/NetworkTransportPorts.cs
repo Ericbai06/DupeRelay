@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
@@ -147,11 +148,26 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 || !_carriers.TryResolveHostPeerCarrier(
                     peer.Source, out NativeTransportCarrier carrier))
                 return false;
-            WirePayload payload = new WirePayload(
-                WirePayloadCategory.SnapshotTransfer,
-                _codec.Encode(
-                    admission.SnapshotTransfer,
-                    facts.PublishedArtifact.Snapshot));
+            WirePayload payload;
+            try
+            {
+                payload = new WirePayload(
+                    WirePayloadCategory.SnapshotTransfer,
+                    _codec.Encode(
+                        admission.SnapshotTransfer,
+                        facts.PublishedArtifact.Snapshot));
+            }
+            // A world larger than the transfer limit is a refusal, not a fault.
+            // Both codecs report an oversized snapshot by throwing, and this
+            // runs inside the inbound hello dispatch, so an escaping exception
+            // would surface as an opaque native pump fault.
+            catch (ArgumentException error)
+            {
+                ProductionLog.LogWarning(
+                    "[snapshot-transfer] the world snapshot could not be encoded"
+                    + " for transfer: " + error.Message);
+                return false;
+            }
             return _sender.TrySend(carrier, payload);
         }
     }
