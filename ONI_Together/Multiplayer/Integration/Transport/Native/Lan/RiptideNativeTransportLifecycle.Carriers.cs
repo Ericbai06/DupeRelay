@@ -189,15 +189,38 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             Connection connection,
             byte[] bytes)
         {
-            if (!IsExactCarrier(carrier, connection)) return false;
-            if (bytes.Length <= RiptideFrameCodec.MaxNativePayloadBytes)
-                return SendCanonicalFrame(connection, bytes);
-            if (!RiptideFrameCodec.TryCreateFrames(bytes, out List<byte[]> frames))
-                return false;
-            foreach (byte[] frame in frames)
+            if (!IsExactCarrier(carrier, connection))
             {
-                if (!SendCanonicalFrame(connection, frame)) return false;
+                ProductionLog.LogWarning(
+                    "[/Riptide] send dropped: the carrier is not exact for its"
+                    + " connection (" + bytes.Length + " bytes).");
+                return false;
             }
+            if (bytes.Length <= RiptideFrameCodec.MaxNativePayloadBytes)
+            {
+                bool sentRaw = SendCanonicalFrame(connection, bytes);
+                ProductionLog.Log(
+                    "[/Riptide] sent unframed " + bytes.Length + " bytes: " + sentRaw);
+                return sentRaw;
+            }
+            if (!RiptideFrameCodec.TryCreateFrames(bytes, out List<byte[]> frames))
+            {
+                ProductionLog.LogWarning(
+                    "[/Riptide] send dropped: " + bytes.Length
+                    + " bytes could not be framed.");
+                return false;
+            }
+            for (int index = 0; index < frames.Count; index++)
+            {
+                if (SendCanonicalFrame(connection, frames[index])) continue;
+                ProductionLog.LogWarning(
+                    "[/Riptide] send dropped: frame " + index + " of "
+                    + frames.Count + " was refused (" + bytes.Length + " bytes).");
+                return false;
+            }
+            ProductionLog.Log(
+                "[/Riptide] sent " + bytes.Length + " bytes in "
+                + frames.Count + " frames.");
             return true;
         }
 
