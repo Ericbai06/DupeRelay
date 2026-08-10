@@ -342,7 +342,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             => category is WirePayloadCategory.SessionControl
                 or WirePayloadCategory.Authority
                 or WirePayloadCategory.ClientIntent
-                or WirePayloadCategory.Ready;
+                or WirePayloadCategory.Ready
+                or WirePayloadCategory.SnapshotTransfer;
 
         private static bool SendCanonical(
             HSteamNetConnection connection,
