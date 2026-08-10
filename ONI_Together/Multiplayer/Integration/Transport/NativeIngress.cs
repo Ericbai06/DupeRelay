@@ -19,6 +19,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private const uint AuthorityMagic = 0x46494e4f;
         private const uint ClientIntentMagic = 0x544e4943;
         private const uint ReadyCommittedMagic = 0x59445243;
+        private const uint SnapshotTransferMagic = 0x54534e50;
 
         private readonly ICanonicalWireIngress _target;
 
@@ -111,6 +112,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 AuthorityMagic => WirePayloadCategory.Authority,
                 ClientIntentMagic => WirePayloadCategory.ClientIntent,
                 ReadyCommittedMagic => WirePayloadCategory.Ready,
+                SnapshotTransferMagic => WirePayloadCategory.SnapshotTransfer,
                 _ => default
             };
             return category != default;
@@ -124,7 +126,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             return category is WirePayloadCategory.SessionControl
                 or WirePayloadCategory.Authority
                 or WirePayloadCategory.ClientIntent
-                or WirePayloadCategory.Ready;
+                or WirePayloadCategory.Ready
+                or WirePayloadCategory.SnapshotTransfer;
         }
 
         private static int ReadInt32(byte[] bytes, int offset)

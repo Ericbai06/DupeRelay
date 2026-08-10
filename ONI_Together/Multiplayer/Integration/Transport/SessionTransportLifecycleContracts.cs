@@ -16,7 +16,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         SessionControl = 1,
         Authority = 2,
         ClientIntent = 3,
-        Ready = 4
+        Ready = 4,
+        SnapshotTransfer = 5
     }
 
     public sealed class WirePayload
@@ -64,7 +65,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             => category is WirePayloadCategory.SessionControl
                 or WirePayloadCategory.Authority
                 or WirePayloadCategory.ClientIntent
-                or WirePayloadCategory.Ready;
+                or WirePayloadCategory.Ready
+                or WirePayloadCategory.SnapshotTransfer;
     }
 
     public interface INativeTransportSender

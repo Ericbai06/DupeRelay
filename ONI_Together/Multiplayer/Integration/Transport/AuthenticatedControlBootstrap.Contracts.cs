@@ -2,6 +2,8 @@ using System;
 using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Host.Joining;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.Multiplayer.Integration.Transport
 {
@@ -34,15 +36,27 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         public ICanonicalWireIngress WireIngress { get; }
         public ClientSessionCapacities ClientCapacities { get; }
+        public IHostGenerationAdmissionFactsSource HostGenerationFacts { get; }
+        public ISnapshotTransferVerifier SnapshotTransfers { get; }
+        public SealedArtifactTransferHandoff ClientSnapshotTarget { get; }
 
         public AuthenticatedControlBootstrapInputs(
             ICanonicalWireIngress wireIngress,
-            ClientSessionCapacities clientCapacities)
+            ClientSessionCapacities clientCapacities,
+            IHostGenerationAdmissionFactsSource hostGenerationFacts,
+            ISnapshotTransferVerifier snapshotTransfers,
+            SealedArtifactTransferHandoff clientSnapshotTarget)
         {
             WireIngress = wireIngress
                 ?? throw new ArgumentNullException(nameof(wireIngress));
             ClientCapacities = clientCapacities
                 ?? throw new ArgumentNullException(nameof(clientCapacities));
+            HostGenerationFacts = hostGenerationFacts
+                ?? throw new ArgumentNullException(nameof(hostGenerationFacts));
+            SnapshotTransfers = snapshotTransfers
+                ?? throw new ArgumentNullException(nameof(snapshotTransfers));
+            ClientSnapshotTarget = clientSnapshotTarget
+                ?? throw new ArgumentNullException(nameof(clientSnapshotTarget));
         }
     }
 

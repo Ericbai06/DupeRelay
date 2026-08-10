@@ -97,6 +97,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     admissionFacts,
                     transferVerifier,
                     owners.HostLifecycle);
+                SealedArtifactTransferHandoff clientSnapshotTarget = preRoot.Generation
+                    .Artifacts.CreateTransferHandoff();
                 GenerationDependencies generation = CreateGenerationDependencies(
                     preRoot,
                     owners,
@@ -166,7 +168,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     owners.SessionControlFactory,
                     new AuthenticatedControlBootstrapInputs(
                         owners.CanonicalWireIngress,
-                        clientCapacities),
+                        clientCapacities,
+                        admissionFacts,
+                        issuer,
+                        clientSnapshotTarget),
                     owners.Artifacts,
                     preRoot.Generation.Control);
                 return new ProviderGraph(new ProductionGenerationProviderInputs(

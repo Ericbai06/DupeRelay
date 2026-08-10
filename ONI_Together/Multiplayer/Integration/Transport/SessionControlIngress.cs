@@ -48,17 +48,21 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         internal ITrustedTransportBindingResolver Bindings { get; }
         internal IAdmissionConnectionPromotion Promotions { get; }
         internal IHostSessionAdmissionPort Admissions { get; }
+        internal IHostSnapshotTransferTransportPort SnapshotTransfer { get; }
 
         public HostControlIngressPorts(
             ITrustedTransportBindingResolver bindings,
             IAdmissionConnectionPromotion promotions,
-            IHostSessionAdmissionPort admissions)
+            IHostSessionAdmissionPort admissions,
+            IHostSnapshotTransferTransportPort snapshotTransfer)
         {
             Bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
             Promotions = promotions
                 ?? throw new ArgumentNullException(nameof(promotions));
             Admissions = admissions
                 ?? throw new ArgumentNullException(nameof(admissions));
+            SnapshotTransfer = snapshotTransfer
+                ?? throw new ArgumentNullException(nameof(snapshotTransfer));
         }
     }
 
@@ -66,13 +70,17 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         internal IHostSessionControlTransportPort Host { get; }
         internal ClientHandshakeDriver Client { get; }
+        internal IClientSnapshotTransferIngress ClientSnapshotTransfer { get; }
 
         public ControlTransportDrivers(
             IHostSessionControlTransportPort host,
-            ClientHandshakeDriver client)
+            ClientHandshakeDriver client,
+            IClientSnapshotTransferIngress clientSnapshotTransfer)
         {
             Host = host ?? throw new ArgumentNullException(nameof(host));
             Client = client ?? throw new ArgumentNullException(nameof(client));
+            ClientSnapshotTransfer = clientSnapshotTransfer
+                ?? throw new ArgumentNullException(nameof(clientSnapshotTransfer));
         }
     }
 
@@ -86,7 +94,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private readonly IAdmissionConnectionPromotion _promotions;
         private readonly IHostSessionAdmissionPort _hostAdmissions;
         private readonly IHostSessionControlTransportPort _hostTransport;
+        private readonly IHostSnapshotTransferTransportPort _hostSnapshotTransfer;
         private readonly ClientHandshakeDriver _client;
+        private readonly IClientSnapshotTransferIngress _clientSnapshotTransfer;
 
         public SessionControlIngress(
             SessionControlCodecs codecs,
@@ -102,8 +112,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             _bindings = host.Bindings;
             _promotions = host.Promotions;
             _hostAdmissions = host.Admissions;
+            _hostSnapshotTransfer = host.SnapshotTransfer;
             _hostTransport = drivers.Host;
             _client = drivers.Client;
+            _clientSnapshotTransfer = drivers.ClientSnapshotTransfer;
         }
 
         public SessionControlIngressStatus TryReceive(
@@ -112,6 +124,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         {
             if (canonicalBytes == null || source == null)
                 return SessionControlIngressStatus.Rejected;
+            if (SnapshotTransferCodec.HasMagic(canonicalBytes))
+                return _clientSnapshotTransfer.TryReceiveSnapshot(
+                    canonicalBytes, source);
             if (!HasMagic(canonicalBytes))
                 return SessionControlIngressStatus.Not;
             if (_helloCodec.TryDecode(canonicalBytes, out ClientHello hello, out _))
@@ -244,6 +259,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 ImmutablePayload encoded = _admissionCodec.Encode(result.Admission);
                 if (!_hostTransport.TrySendAdmission(peer, encoded)
                     || !_promotions.TryPromoteAcceptedHostPeer(
+                        peer, result.Admission)
+                    || !_hostSnapshotTransfer.TrySendSnapshot(
                         peer, result.Admission))
                 {
                     return SessionControlIngressStatus.Terminal;

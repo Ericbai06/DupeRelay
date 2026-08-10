@@ -36,6 +36,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         internal NativeTransportActivationPort TransportActivation { get; }
         internal NetworkSessionHandshakeTransportPort ClientHandshakeTransport { get; }
         internal NetworkHostSessionControlTransportPort HostAdmissionTransport { get; }
+        internal NetworkHostSnapshotTransferTransportPort HostSnapshotTransferTransport { get; }
         internal ClientHandshakeDriver ClientHandshake { get; }
         internal SessionControlIngress Ingress { get; }
         internal ClientSessionActivationSlot ClientActivation { get; }
@@ -82,13 +83,25 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 new AuthenticatedClientSessionProjectionMaterializer(
                     inputs.ClientCapacities),
                 ClientProjections);
+            HostSnapshotTransferTransport = new NetworkHostSnapshotTransferTransportPort(
+                inputs.HostGenerationFacts,
+                inputs.SnapshotTransfers,
+                Connections,
+                TransportLifecycle);
+            var clientSnapshotTransfer = new ClientSnapshotTransferIngress(
+                ClientProjections,
+                TrustedBindings,
+                inputs.SnapshotTransfers,
+                inputs.ClientSnapshotTarget);
             Ingress = new SessionControlIngress(
                 new SessionControlCodecs(
                     helloCodec, admissionCodec, reconnectCodec),
                 new HostControlIngressPorts(
-                    TrustedBindings, Connections, HostAdmissions),
+                    TrustedBindings, Connections, HostAdmissions,
+                    HostSnapshotTransferTransport),
                 new ControlTransportDrivers(
-                    HostAdmissionTransport, ClientHandshake));
+                    HostAdmissionTransport, ClientHandshake,
+                    clientSnapshotTransfer));
             ClientActivation = new ClientSessionActivationSlot(
                 Connections, Ingress);
             _state = AuthenticatedControlBootstrapState.Prepared;

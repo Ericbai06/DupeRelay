@@ -70,6 +70,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             new CoordinatorProgressRevision(0);
         private SealedArtifactLifecycleState _state;
         private object _publicationAuthority;
+        private object _transferAuthority;
 
         public SealedArtifactLifecycleState State
         {
@@ -100,6 +101,19 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        public SealedArtifactTransferHandoff CreateTransferHandoff()
+        {
+            lock (_gate)
+            {
+                if (_state == SealedArtifactLifecycleState.Terminated
+                    || _transferAuthority != null)
+                    throw new InvalidOperationException(
+                        "Canonical artifact transfer handoff is already created.");
+                _transferAuthority = new object();
+                return new SealedArtifactTransferHandoff(this, _transferAuthority);
+            }
+        }
+
         internal SealedCanonicalArtifact PublishFromHandoff(
             object authority,
             CanonicalSnapshot snapshot,
@@ -116,6 +130,29 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     throw new InvalidOperationException(
                         "Canonical artifact publication lacks the exact capture handoff.");
                 }
+                _published = snapshot;
+                _publishedSnapshotGeneration = snapshotGeneration;
+                _lastSnapshotGeneration = snapshotGeneration;
+                AdvanceRevision();
+                _state = SealedArtifactLifecycleState.Published;
+                return new SealedCanonicalArtifact(
+                    this, snapshot, snapshotGeneration, _revision);
+            }
+        }
+
+        internal SealedCanonicalArtifact PublishFromTransferHandoff(
+            object authority,
+            CanonicalSnapshot snapshot,
+            SnapshotGeneration snapshotGeneration)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_transferAuthority, authority)
+                    || _state != SealedArtifactLifecycleState.Empty
+                    || snapshotGeneration.Value <= _lastSnapshotGeneration.Value)
+                    throw new InvalidOperationException(
+                        "Canonical artifact transfer lacks the exact handoff.");
                 _published = snapshot;
                 _publishedSnapshotGeneration = snapshotGeneration;
                 _lastSnapshotGeneration = snapshotGeneration;
@@ -225,5 +262,27 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 snapshot,
                 snapshotGeneration);
         }
+    }
+
+    public sealed class SealedArtifactTransferHandoff
+    {
+        private readonly SealedArtifactLifecycle _lifecycle;
+        private readonly object _authority;
+
+        internal SealedArtifactTransferHandoff(
+            SealedArtifactLifecycle lifecycle,
+            object authority)
+        {
+            _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
+            _authority = authority ?? throw new ArgumentNullException(nameof(authority));
+        }
+
+        public SealedCanonicalArtifact PublishTransferred(
+            CanonicalSnapshot snapshot,
+            SnapshotGeneration snapshotGeneration)
+            => _lifecycle.PublishFromTransferHandoff(
+                _authority,
+                snapshot ?? throw new ArgumentNullException(nameof(snapshot)),
+                snapshotGeneration);
     }
 }

@@ -3,6 +3,8 @@ using System.Globalization;
 using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Host.Joining;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.Multiplayer.Integration.Transport
 {
@@ -96,6 +98,60 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 return false;
             }
+            return _sender.TrySend(carrier, payload);
+        }
+    }
+
+    public interface IHostSnapshotTransferTransportPort
+    {
+        bool TrySendSnapshot(
+            TrustedTransportBinding peer,
+            ClientAdmission admission);
+    }
+
+    public sealed class NetworkHostSnapshotTransferTransportPort
+        : IHostSnapshotTransferTransportPort
+    {
+        private readonly IHostGenerationAdmissionFactsSource _facts;
+        private readonly ISnapshotTransferVerifier _transfers;
+        private readonly INativeCarrierDirectory _carriers;
+        private readonly INativeTransportSender _sender;
+        private readonly SnapshotTransferCodec _codec = new SnapshotTransferCodec();
+
+        public NetworkHostSnapshotTransferTransportPort(
+            IHostGenerationAdmissionFactsSource facts,
+            ISnapshotTransferVerifier transfers,
+            INativeCarrierDirectory carriers,
+            INativeTransportSender sender)
+        {
+            _facts = facts ?? throw new ArgumentNullException(nameof(facts));
+            _transfers = transfers
+                ?? throw new ArgumentNullException(nameof(transfers));
+            _carriers = carriers ?? throw new ArgumentNullException(nameof(carriers));
+            _sender = sender ?? throw new ArgumentNullException(nameof(sender));
+        }
+
+        public bool TrySendSnapshot(
+            TrustedTransportBinding peer,
+            ClientAdmission admission)
+        {
+            if (peer == null || admission == null
+                || !_facts.TryRead(
+                    admission.CanonicalGeneration,
+                    out HostGenerationAdmissionFacts facts)
+                || facts.PublishedArtifact == null
+                || !ReferenceEquals(facts.SnapshotTransfer, admission.SnapshotTransfer)
+                || !facts.PublishedArtifact.IsCurrent()
+                || !_transfers.IsExactTransfer(
+                    facts.PublishedArtifact.Snapshot, admission.SnapshotTransfer)
+                || !_carriers.TryResolveHostPeerCarrier(
+                    peer.Source, out NativeTransportCarrier carrier))
+                return false;
+            WirePayload payload = new WirePayload(
+                WirePayloadCategory.SnapshotTransfer,
+                _codec.Encode(
+                    admission.SnapshotTransfer,
+                    facts.PublishedArtifact.Snapshot));
             return _sender.TrySend(carrier, payload);
         }
     }
