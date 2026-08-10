@@ -244,7 +244,7 @@ internal static class SessionActivationOwnerContractTests
             "generation.Value));",
             "return new CompositeHostTransportConfiguration(",
             "new LoopbackHostTransportConfiguration(generation.Value)",
-            "new RiptideHostTransportConfiguration(",
+            "new LiteNetHostTransportConfiguration(",
             "generation.Value));");
         Require(transportSelection,
             "private static INativeHostTransportConfiguration");

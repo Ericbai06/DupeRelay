@@ -49,7 +49,7 @@ internal static class RwmtSnapshotTransferContractTests
         foreach (string carriers in new[]
                  {
                      "Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle.Carriers.cs",
-                     "Multiplayer/Integration/Transport/Native/Lan/RiptideNativeTransportLifecycle.Carriers.cs",
+                     "Multiplayer/Integration/Transport/Native/Lan/LiteNetNativeTransportLifecycle.cs",
                  })
         {
             string carrierSource = Source(carriers);
@@ -58,17 +58,21 @@ internal static class RwmtSnapshotTransferContractTests
             Require(carrierSource, "or WirePayloadCategory.SnapshotTransfer;");
         }
 
-        // A multi-megabyte transfer must leave over many pumps: Riptide sends
-        // every reliable message immediately on a blocking socket and resends
-        // it within ~50 ms, so one burst ends in a PoorConnection disconnect.
-        string lanCarriers = Source(
-            "Multiplayer/Integration/Transport/Native/Lan/RiptideNativeTransportLifecycle.Carriers.cs");
-        Require(lanCarriers, "_outbound.Enqueue(");
-        Require(lanCarriers, "private void DrainOutbound()");
-        Require(lanCarriers, "OutboundFrameBytesPerPump");
-        Require(
-            Source("Multiplayer/Integration/Transport/Native/Lan/RiptideNativeTransportLifecycle.cs"),
-            "DrainOutbound();");
+        // The LAN carrier hands a multi-megabyte snapshot to LiteNetLib whole and
+        // lets its reliable channel window it out. Hand-rolled framing and pacing
+        // used to live here and were the bug: a fixed byte budget per pump ran the
+        // sender past the transport's ack window, and the frames it dropped were
+        // never retransmitted. Nothing may reintroduce that layer.
+        string lan = Source(
+            "Multiplayer/Integration/Transport/Native/Lan/LiteNetNativeTransportLifecycle.cs");
+        Require(lan, "peer.Send(nativeWire, DeliveryMethod.ReliableOrdered);");
+        foreach (string banned in new[]
+                 { "DrainOutbound", "_outbound", "FrameBytesPerPump", "TryCreateFrames" })
+        {
+            if (lan.Contains(banned, StringComparison.Ordinal))
+                throw Failure(
+                    "the LAN carrier reintroduced hand-rolled send pacing: " + banned);
+        }
 
         string control = Source(
             "Multiplayer/Integration/Transport/SessionControlIngress.cs");

@@ -7,19 +7,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         : INativeHostTransportConfiguration
     {
         public LoopbackHostTransportConfiguration Loopback { get; }
-        public RiptideHostTransportConfiguration Riptide { get; }
+        public LiteNetHostTransportConfiguration LiteNet { get; }
         public long SessionEpoch => Loopback.SessionEpoch;
 
         public CompositeHostTransportConfiguration(
             LoopbackHostTransportConfiguration loopback,
-            RiptideHostTransportConfiguration riptide)
+            LiteNetHostTransportConfiguration liteNet)
         {
             Loopback = loopback ?? throw new ArgumentNullException(nameof(loopback));
-            Riptide = riptide ?? throw new ArgumentNullException(nameof(riptide));
-            if (Loopback.SessionEpoch != Riptide.SessionEpoch)
+            LiteNet = liteNet ?? throw new ArgumentNullException(nameof(liteNet));
+            if (Loopback.SessionEpoch != LiteNet.SessionEpoch)
                 throw new ArgumentException(
                     "Composite host transports require one session epoch.",
-                    nameof(riptide));
+                    nameof(liteNet));
         }
     }
 
@@ -29,7 +29,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         private readonly NativeIngress _ingress;
         private readonly NativeConnectionGenerationAllocator _generations;
         private readonly INativeTransportLifecycle _loopback;
-        private readonly INativeTransportLifecycle _riptide;
+        private readonly INativeTransportLifecycle _liteNet;
 
         internal CompositeNativeTransportLifecycle(
             NativeIngress ingress,
@@ -40,7 +40,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 ?? throw new ArgumentNullException(nameof(generations));
             _loopback = new LoopbackNativeTransportLifecycle(
                 _ingress, _generations);
-            _riptide = new RiptideNativeTransportLifecycle(
+            _liteNet = new LiteNetNativeTransportLifecycle(
                 _ingress, _generations);
         }
 
@@ -54,7 +54,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 return false;
             try
             {
-                if (!_riptide.TryStartHost(composite.Riptide, carriers))
+                if (!_liteNet.TryStartHost(composite.LiteNet, carriers))
                 {
                     _loopback.Stop();
                     return false;
@@ -76,13 +76,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         public void Pump()
         {
             _loopback.Pump();
-            _riptide.Pump();
+            _liteNet.Pump();
         }
 
         public void Stop()
         {
             Exception failure = null;
-            try { _riptide.Stop(); }
+            try { _liteNet.Stop(); }
             catch (Exception exception) { failure = exception; }
             try { _loopback.Stop(); }
             catch (Exception exception) { failure ??= exception; }
@@ -91,6 +91,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 
         public bool TrySend(NativeTransportCarrier carrier, WirePayload payload)
             => _loopback.TrySend(carrier, payload)
-                || _riptide.TrySend(carrier, payload);
+                || _liteNet.TrySend(carrier, payload);
     }
 }

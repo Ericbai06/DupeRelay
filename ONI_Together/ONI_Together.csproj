@@ -83,6 +83,12 @@
 
 	<ItemGroup>
 	  <PackageReference Include="RiptideNetworking.Riptide" Version="2.2.1" />
+	  <!-- Riptide's reliable channel has no send window: its sender ack bitfield
+	       is a fixed 32 bits and the on-wire ack field is 16, so a multi-megabyte
+	       framed transfer outruns it and frames are dropped without retransmit.
+	       LiteNetLib does windowed flow control for us. 1.3.1 is the version
+	       RimWorld's Multiplayer mod ships, i.e. proven on Unity's Mono. -->
+	  <PackageReference Include="LiteNetLib" Version="1.3.1" />
 	</ItemGroup>
 
 	<ItemGroup>

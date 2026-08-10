@@ -26,9 +26,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     ingress, new NativeConnectionGenerationAllocator());
                 return true;
             }
-            if (configuration is RiptideHostTransportConfiguration)
+            if (configuration is LiteNetHostTransportConfiguration)
             {
-                lifecycle = new RiptideNativeTransportLifecycle(
+                lifecycle = new LiteNetNativeTransportLifecycle(
                     ingress, new NativeConnectionGenerationAllocator());
                 return true;
             }
@@ -55,9 +55,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             lifecycle = null;
             if (ingress == null || configuration == null)
                 return false;
-            if (configuration is RiptideClientTransportConfiguration)
+            if (configuration is LiteNetClientTransportConfiguration)
             {
-                lifecycle = new RiptideNativeTransportLifecycle(
+                lifecycle = new LiteNetNativeTransportLifecycle(
                     ingress, new NativeConnectionGenerationAllocator());
                 return true;
             }

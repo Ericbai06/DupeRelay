@@ -8,8 +8,8 @@ internal static class DebugSessionActionContractTests
         "TrustedProposalIdentity",
         "HostAuthoritySeed",
         "ClientSessionStart",
-        "RiptideHostTransportConfiguration",
-        "RiptideClientTransportConfiguration"
+        "LiteNetHostTransportConfiguration",
+        "LiteNetClientTransportConfiguration"
     };
 
     internal static int RunCli()

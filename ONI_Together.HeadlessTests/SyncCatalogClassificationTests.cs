@@ -93,16 +93,16 @@ internal static class SyncCatalogClassificationTests
                     FButtonFixture,
                 ["Multiplayer/Integration/Presentation/MultiplayerEntryScreen.cs"] =
                     PresentationCallbackFixture,
-                ["Multiplayer/Integration/Transport/Native/Lan/RiptideNativeTransportLifecycle.cs"] =
-                    RiptideSubscriptionFixture
+                ["Multiplayer/Integration/Transport/Native/Lan/LiteNetNativeTransportLifecycle.cs"] =
+                    LiteNetSubscriptionFixture
             }, new[] { DebugMac });
         SyncEntry[] subscriptions = catalog.Entries
             .Where(entry => entry.Kind == SyncEntryKind.EventSubscribe).ToArray();
 
         True(subscriptions.Any(entry => entry.FullyQualifiedSymbol.Contains(
-                "Multiplayer.Integration.Transport.Native.Lan.RiptideNativeTransportLifecycle",
+                "Multiplayer.Integration.Transport.Native.Lan.LiteNetNativeTransportLifecycle",
                 StringComparison.Ordinal)),
-            "Riptide native transport event subscription was not catalogued");
+            "LiteNet native transport event subscription was not catalogued");
         True(!subscriptions.Any(entry => EntryText(entry).Contains(
                 "Multiplayer.Integration.Presentation.Lib.Fui.FButton.OnClick",
                 StringComparison.Ordinal)),
@@ -155,21 +155,21 @@ internal static class SyncCatalogClassificationTests
         }
         """;
 
-    private const string RiptideSubscriptionFixture = """
-        namespace Riptide
+    private const string LiteNetSubscriptionFixture = """
+        namespace LiteNetLib
         {
-            public sealed class Server
+            public sealed class EventBasedNetListener
             {
-                public event System.Action MessageReceived = delegate { };
+                public event System.Action PeerConnectedEvent = delegate { };
             }
         }
         namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         {
-            public sealed class RiptideNativeTransportLifecycle
+            public sealed class LiteNetNativeTransportLifecycle
             {
-                public void Bind(Riptide.Server server) =>
-                    server.MessageReceived += OnHostMessageReceived;
-                private void OnHostMessageReceived() { }
+                public void Bind(LiteNetLib.EventBasedNetListener listener) =>
+                    listener.PeerConnectedEvent += OnHostPeerConnected;
+                private void OnHostPeerConnected() { }
             }
         }
         """;
@@ -282,7 +282,7 @@ internal static class SyncCatalogClassificationTests
         True(releaseEntries
                 .Where(entry => entry.Kind == SyncEntryKind.EventSubscribe)
                 .All(entry => entry.FullyQualifiedSymbol.Contains(
-                    "Multiplayer.Integration.Transport.Native.Lan.RiptideNativeTransportLifecycle",
+                    "Multiplayer.Integration.Transport.Native.Lan.LiteNetNativeTransportLifecycle",
                     StringComparison.Ordinal)),
             "actual catalog contains an unexpected active event subscription");
         True(catalog.Entries

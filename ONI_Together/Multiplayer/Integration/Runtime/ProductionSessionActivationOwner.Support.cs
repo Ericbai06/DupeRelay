@@ -101,11 +101,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
             return new CompositeHostTransportConfiguration(
                 new LoopbackHostTransportConfiguration(generation.Value),
-                new RiptideHostTransportConfiguration(
+                new LiteNetHostTransportConfiguration(
                     request.BindAddress,
                     request.Port,
-                    RiptideTransportDefaults.HostConnectionCapacity,
-                    RiptideTransportDefaults.HostConnectionTimeout,
+                    LiteNetTransportDefaults.HostConnectionCapacity,
+                    LiteNetTransportDefaults.HostConnectionTimeout,
                     generation.Value));
         }
 
@@ -126,10 +126,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     Configuration.GetClientProperty<int>("MaxMessagesPerPoll"),
                     ClientTransportIdentityDefaults.UnboundSessionEpoch);
             }
-            return new RiptideClientTransportConfiguration(
+            return new LiteNetClientTransportConfiguration(
                 request.HostAddress,
                 request.Port,
-                RiptideTransportDefaults.ClientConnectionTimeout);
+                LiteNetTransportDefaults.ClientConnectionTimeout);
         }
 
         private static string BuildArtifactId(HostActivationRequest request)

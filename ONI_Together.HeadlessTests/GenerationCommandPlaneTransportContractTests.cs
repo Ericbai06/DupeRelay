@@ -31,7 +31,6 @@ internal static class GenerationCommandPlaneTransportContractTests
         CommandPlaneFactoryBindsHostClientAndRoleLoop();
         NativeTransportFactoryDispatchesOnlyExactConfigurations();
         SteamProductionBoundaryOwnsMigratedSources();
-        RiptideFrameCodecRoundTripsAndRejectsOversize();
         SessionTransportSenderFailsClosed();
     }
 
@@ -134,15 +133,15 @@ internal static class GenerationCommandPlaneTransportContractTests
                 "CompositeNativeTransportLifecycle"),
             ("SteamCompositeHostTransportConfiguration",
                 "CompositeSteamNativeTransportLifecycle"),
-            ("RiptideHostTransportConfiguration",
-                "RiptideNativeTransportLifecycle"),
+            ("LiteNetHostTransportConfiguration",
+                "LiteNetNativeTransportLifecycle"),
             ("LoopbackHostTransportConfiguration",
                 "LoopbackNativeTransportLifecycle"),
             ("SteamworksHostTransportConfiguration",
                 "SteamworksNativeTransportLifecycle"));
         RequireExactDispatch(client,
-            ("RiptideClientTransportConfiguration",
-                "RiptideNativeTransportLifecycle"),
+            ("LiteNetClientTransportConfiguration",
+                "LiteNetNativeTransportLifecycle"),
             ("LoopbackClientTransportConfiguration",
                 "LoopbackNativeTransportLifecycle"),
             ("SteamworksClientTransportConfiguration",
@@ -221,74 +220,6 @@ internal static class GenerationCommandPlaneTransportContractTests
         RequireAbsent(sender, "return true;");
         RequireAbsent(sender,
             "return native != null && native.TrySend(carrier, payload);");
-    }
-
-    private static void RiptideFrameCodecRoundTripsAndRejectsOversize()
-    {
-        Assembly assembly = typeof(ONI_Together.Multiplayer.Integration.Transport
-            .NativeTransportFactory).Assembly;
-        Type codec = assembly.GetType(
-            "ONI_Together.Multiplayer.Integration.Transport.Native.Lan.RiptideFrameCodec",
-            throwOnError: true)!;
-        MethodInfo reset = codec.GetMethod(
-            "ResetSessionState", BindingFlags.Static | BindingFlags.NonPublic)!;
-        MethodInfo create = codec.GetMethod(
-            "TryCreateFrames", BindingFlags.Static | BindingFlags.NonPublic)!;
-        MethodInfo accept = codec.GetMethod(
-            "Accept", BindingFlags.Static | BindingFlags.NonPublic)!;
-        reset.Invoke(null, null);
-
-        byte[] expected = Enumerable.Range(0, 2500)
-            .Select(value => (byte)(value % 251))
-            .ToArray();
-        object[] createArgs = { expected, null! };
-        bool created = (bool)create.Invoke(null, createArgs)!;
-        List<byte[]> frames = (List<byte[]>)createArgs[1]!;
-        if (!created || frames.Count < 2)
-            throw new InvalidOperationException(
-                "Riptide codec did not create a multi-frame payload.");
-
-        var source = new ONI_Together.Multiplayer.Integration.Transport
-            .TrustedTransportIdentity(7, senderIsHost: true, 1, 3);
-        byte[] complete = null!;
-        for (int index = frames.Count - 1; index >= 0; index--)
-        {
-            object[] acceptArgs = { frames[index], source, null! };
-            object result = accept.Invoke(null, acceptArgs)!;
-            if (index != 0 && !string.Equals(
-                    result.ToString(), "Incomplete", StringComparison.Ordinal))
-                throw new InvalidOperationException(
-                    "Riptide codec completed before all frames arrived.");
-            if (index == 0)
-            {
-                if (!string.Equals(
-                        result.ToString(), "Complete", StringComparison.Ordinal))
-                    throw new InvalidOperationException(
-                        "Riptide codec did not complete the round-trip.");
-                complete = (byte[])acceptArgs[2]!;
-            }
-        }
-        if (!expected.SequenceEqual(complete))
-            throw new InvalidOperationException(
-                "Riptide codec round-trip changed canonical bytes.");
-
-        byte[] tooLarge = new byte[16 * 1024 * 1024 + 1];
-        object[] tooLargeCreateArgs = { tooLarge, null! };
-        if ((bool)create.Invoke(null, tooLargeCreateArgs)!)
-            throw new InvalidOperationException(
-                "Riptide codec accepted an oversized canonical payload.");
-        object[] oversizedFrameArgs =
-            { new byte[1001], source, null! };
-        object oversizedResult = accept.Invoke(null, oversizedFrameArgs)!;
-        if (!string.Equals(
-                oversizedResult.ToString(), "Rejected", StringComparison.Ordinal))
-            throw new InvalidOperationException(
-                "Riptide codec accepted an oversized native frame.");
-        Console.WriteLine(
-            $"INFO transport contract7 host-branches=5, client-branches=3 "
-            + $"(Composite/SteamComposite/Riptide/loopback/Steamworks); "
-            + $"contract8 frames={frames.Count}, oversized-rejections=2");
-        reset.Invoke(null, null);
     }
 
     private static void RequireExactDispatch(

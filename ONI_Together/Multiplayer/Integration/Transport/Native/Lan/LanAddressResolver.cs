@@ -6,11 +6,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 {
     internal static class LanAddressResolver
     {
-        // Riptide's UDP transport only accepts literal IP addresses (see
-        // Riptide.Transports.Udp.UdpClient.ParseHostAddress), so a hostname
-        // (LAN machine name, Tailscale MagicDNS name, etc.) typed into the
-        // host or join address field must be resolved to a literal IP here
-        // before it reaches Riptide.
+        // The host bind address is handed to LiteNetLib as an IPAddress, so a
+        // hostname (LAN machine name, Tailscale MagicDNS name, etc.) typed into
+        // the host or join address field must be resolved to a literal IP here
+        // before it reaches the transport.
         internal static bool TryResolveLiteralAddress(
             string address, out IPAddress resolved)
         {
