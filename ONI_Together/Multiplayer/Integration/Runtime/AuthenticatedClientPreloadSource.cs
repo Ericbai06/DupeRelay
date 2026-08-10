@@ -101,15 +101,19 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        // Both releases validate before they mutate. Releasing the
+        // pre-generation ingress first meant a rejected release still consumed
+        // it, and the following correct release then failed with "Only the
+        // exact pre-generation ingress may release".
         public void ReleaseAttempt(AuthenticatedControlBootstrap bootstrap)
         {
             lock (_gate)
             {
                 RequireCurrent(bootstrap);
-                _controlSlot.ReleasePreGeneration(bootstrap.Ingress);
                 if (_activeGeneration.HasValue || _activationReservation != null)
                     throw new InvalidOperationException(
                         "An active bootstrap cannot release as an attempt.");
+                _controlSlot.ReleasePreGeneration(bootstrap.Ingress);
                 bootstrap.TerminateAttempt();
                 ClearCurrent();
             }
@@ -122,10 +126,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 RequireCurrent(bootstrap);
-                _controlSlot.ReleasePreGeneration(bootstrap.Ingress);
                 if (_activeGeneration != generation || !_activeRole.HasValue)
                     throw new InvalidOperationException(
                         "Bootstrap active release rejects a stale generation.");
+                _controlSlot.ReleasePreGeneration(bootstrap.Ingress);
                 bootstrap.TerminateAttempt();
                 ClearCurrent();
             }

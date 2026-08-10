@@ -56,7 +56,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     exception);
             }
             ProductionGenerationAssemblyProviderBinding binding =
-                new ProductionGenerationProviderComposer(preRoot.Generation)
+                new ProductionGenerationProviderComposer(
+                        preRoot.Generation,
+                        owners.HostSession,
+                        owners.HostReloadFence)
                     .Compose(graph.Inputs);
             owners.BindSessionLifecycle(binding.Lifecycle);
             preRoot.Protocol.NativeRuntime
@@ -175,8 +178,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     preRoot.Protocol.NativeLayout,
                     originFacts,
                     preRoot.Identities.WorldEvents,
-                    owners.HostSession,
-                    owners.HostReloadFence,
                     new FreshHostControlInputsFactory(generation),
                     clientPreload,
                     new ClientControlInputsSource(generation),

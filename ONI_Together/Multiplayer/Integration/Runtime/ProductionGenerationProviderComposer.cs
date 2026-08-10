@@ -19,8 +19,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal ICanonicalNativeLayoutPort NativeLayout { get; }
         internal IFreshHostGenesisActivationSource FreshHostOrigins { get; }
         internal IFreshHostWorldRandomFactSource FreshHostRandomFacts { get; }
-        internal HostAuthoritySessionSlot HostSession { get; }
-        internal HostWorldReloadFence HostReloadFence { get; }
         internal IFreshHostControlInputsFactory FreshHostControlInputs { get; }
         internal IAuthenticatedClientPreloadSource ClientSessionPreload { get; }
         internal IClientControlInputsSource ClientControlInputs { get; }
@@ -36,8 +34,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ICanonicalNativeLayoutPort nativeLayout,
             IFreshHostGenesisActivationSource freshHostOrigins,
             IFreshHostWorldRandomFactSource freshHostRandomFacts,
-            HostAuthoritySessionSlot hostSession,
-            HostWorldReloadFence hostReloadFence,
             IFreshHostControlInputsFactory freshHostControlInputs,
             IAuthenticatedClientPreloadSource clientSessionPreload,
             IClientControlInputsSource clientControlInputs,
@@ -68,10 +64,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             FreshHostRandomFacts = freshHostRandomFacts
                 ?? throw ProductionGenerationProviderException.Missing(
                     ProductionGenerationAssemblyProviderIds.FreshHostRandomFacts);
-            HostSession = hostSession
-                ?? throw new ArgumentNullException(nameof(hostSession));
-            HostReloadFence = hostReloadFence
-                ?? throw new ArgumentNullException(nameof(hostReloadFence));
             FreshHostControlInputs = freshHostControlInputs
                 ?? throw ProductionGenerationProviderException.Missing(
                     ProductionGenerationAssemblyProviderIds.FreshHostControlInputs);
@@ -93,10 +85,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     {
         private const int ProviderCount = 11;
         private readonly ProductionGenerationSlots _slots;
+        private readonly HostAuthoritySessionSlot _hostSession;
+        private readonly HostWorldReloadFence _hostReloadFence;
         private bool _composeAttempted;
 
-        internal ProductionGenerationProviderComposer(ProductionGenerationSlots slots)
-            => _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+        // The host session slot and the reload fence are owner-bundle members,
+        // not frozen providers, so they reach the composer directly instead of
+        // travelling through the typed provider inputs.
+        internal ProductionGenerationProviderComposer(
+            ProductionGenerationSlots slots,
+            HostAuthoritySessionSlot hostSession,
+            HostWorldReloadFence hostReloadFence)
+        {
+            _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+            _hostSession = hostSession
+                ?? throw new ArgumentNullException(nameof(hostSession));
+            _hostReloadFence = hostReloadFence
+                ?? throw new ArgumentNullException(nameof(hostReloadFence));
+        }
 
         internal ProductionGenerationAssemblyProviderBinding Compose(
             ProductionGenerationProviderInputs inputs)
@@ -123,8 +129,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     new FreshHostActivationPorts(
                         inputs.FreshHostOrigins,
                         inputs.FreshHostRandomFacts,
-                        inputs.HostSession,
-                        inputs.HostReloadFence),
+                        _hostSession,
+                        _hostReloadFence),
                     new SessionActivationSources(
                         inputs.FreshHostControlInputs,
                         inputs.ClientSessionPreload,
@@ -166,8 +172,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                          inputs.NativeLayout,
                          inputs.FreshHostOrigins,
                          inputs.FreshHostRandomFacts,
-                         inputs.HostSession,
-                         inputs.HostReloadFence,
                          inputs.FreshHostControlInputs,
                          inputs.ClientSessionPreload,
                          inputs.ClientControlInputs,

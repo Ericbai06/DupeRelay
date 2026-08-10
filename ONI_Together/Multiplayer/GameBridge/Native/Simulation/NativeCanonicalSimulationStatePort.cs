@@ -343,10 +343,16 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     frames.Count));
                 for (int frame = 0; frame < frames.Count; frame++)
                 {
-                    if (!(frames[frame] is IList frameItems)
-                        || frameItems.Count <= 0)
+                    if (!(frames[frame] is IList frameItems))
                         throw new InvalidOperationException(
                             "Native live simulation bucket frame is malformed.");
+                    // StateMachineUpdater.BucketGroup pre-creates every frame
+                    // empty and fills them round robin, so any group holding
+                    // fewer buckets than it has frames -- the SIM_4000ms group
+                    // alone has 240 -- legitimately carries empty frames. Which
+                    // frames are empty depends on how many buckets have
+                    // registered by the time the layout is sealed, so rejecting
+                    // them failed host activation intermittently.
                     for (int slot = 0; slot < frameItems.Count; slot++)
                     {
                         object bucket = frameItems[slot]
