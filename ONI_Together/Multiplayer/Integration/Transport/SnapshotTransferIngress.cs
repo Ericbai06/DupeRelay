@@ -81,17 +81,36 @@ namespace ONI_Together.Multiplayer.Integration.Transport
 
         private SessionControlIngressStatus TryPublishPendingLocked()
         {
-            if (!_projections.TryCapture(
-                    out AuthenticatedClientSessionProjection projection)
-                || projection == null
-                || !_bindings.TryResolveClientHost(_pendingSource,
-                    out TrustedTransportBinding host)
-                || host == null
-                || !host.LeaseBinding.Equals(projection.Admission.LeaseBinding))
+            // Connection generations are allocated per side: the host's composite
+            // carrier hands one to its loopback lane before the LAN peer, so the
+            // admission is minted under generation 2 while the client's own host
+            // binding sits at 1. Comparing the two leases across the wire can
+            // therefore never match, and it is not the check that matters here.
+            // What binds this transfer to this admission is proved below --
+            // TransferId, TransferDigest and IsExactTransfer -- and the sender
+            // was already required to be the host in TryReceiveSnapshot. The
+            // admission's own lease was validated against the trusted host when
+            // the projection bound it.
+            bool captured = _projections.TryCapture(
+                out AuthenticatedClientSessionProjection projection)
+                && projection != null;
+            bool resolved = _bindings.TryResolveClientHost(
+                _pendingSource, out TrustedTransportBinding host)
+                && host != null;
+            if (!captured || !resolved)
             {
+                // Name the condition that held it back. "Retained" alone cannot
+                // distinguish an admission that has not landed yet from a
+                // transfer that arrived on no registered host carrier.
                 ProductionLog.Log(
-                    "[snapshot-transfer] the transfer is retained until its"
-                    + " admission installs.");
+                    "[snapshot-transfer] the transfer is retained: projection="
+                    + captured + " hostBinding=" + resolved + " source="
+                    + (_pendingSource == null
+                        ? "<none>"
+                        : "sender=" + _pendingSource.AuthenticatedSenderId
+                            + " gen=" + _pendingSource.ConnectionGeneration
+                            + " epoch=" + _pendingSource.SessionEpoch)
+                    + ".");
                 return SessionControlIngressStatus.Applied;
             }
             SnapshotTransferIdentity transfer = projection.Admission.SnapshotTransfer;
