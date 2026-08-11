@@ -235,8 +235,22 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                         new ReadyHandoffRevision(admission.LeaseRevision.Value)));
                 return true;
             }
-            catch (InvalidOperationException) { return false; }
-            catch (ArgumentException) { return false; }
+            // Named, not swallowed: the refusal reason is the only thing that
+            // distinguishes a proof the host rejected from a peer it never had.
+            catch (InvalidOperationException error)
+            {
+                ONI_Together.Diagnostics.ProductionLog.LogWarning(
+                    "[ready] the host refused to prepare the handoff: "
+                    + error.Message);
+                return false;
+            }
+            catch (ArgumentException error)
+            {
+                ONI_Together.Diagnostics.ProductionLog.LogWarning(
+                    "[ready] the Ready proof could not be built: "
+                    + error.Message);
+                return false;
+            }
         }
 
         private HostAuthorityCoordinator ReadCoordinator()
