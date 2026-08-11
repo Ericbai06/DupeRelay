@@ -600,6 +600,23 @@ namespace ONI_Together.Multiplayer.Client
         }
 
         /// <summary>
+        /// Fills the native plan slot for the next tick this client owes.
+        /// </summary>
+        /// <remarks>
+        /// Driven from Game.Update, because the native SimEveryTick path
+        /// demands an armed plan before it will call into the simulation loop
+        /// at all -- arming from inside that loop is one step too late and the
+        /// joiner throws "a generation simulation requires its exact armed
+        /// native plan" every frame instead of ticking.
+        /// </remarks>
+        public void ArmNextPendingTick()
+        {
+            ClientSessionRuntime runtime;
+            lock (_gate) runtime = _runtime;
+            runtime?.CommandPlane.Simulator.ArmNextPendingTick();
+        }
+
+        /// <summary>
         /// This client's last applied tick receipt, or null, for diagnostics.
         /// </summary>
         public AppliedSimulationReceipt ReadAppliedReceipt()

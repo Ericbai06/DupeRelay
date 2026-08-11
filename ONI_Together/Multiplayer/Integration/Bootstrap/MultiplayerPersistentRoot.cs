@@ -74,7 +74,14 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         /// no simulation tick runs.
         /// </summary>
         internal void PumpSessionTransportFromUpdate()
-            => _simulationLoop.PumpTransportFromUpdate();
+        {
+            _simulationLoop.PumpTransportFromUpdate();
+            // Before SimEveryTick, not inside it: the native path refuses to
+            // call the simulation loop at all without an armed plan.
+            if (_roles.TryGet(out MultiplayerRuntimeRole role)
+                && role == MultiplayerRuntimeRole.Client)
+                _planes.ClientStatus.ArmNextPendingTick();
+        }
         internal IIntentPort IntentPort { get; }
         public RuntimeSessionStatus Read()
         {

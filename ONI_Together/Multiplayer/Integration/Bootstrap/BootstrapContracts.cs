@@ -61,6 +61,11 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         /// How far this client's receive cursor has advanced, or null.
         /// </summary>
         JournalPrefixCommitment ReadReceivedCommitment();
+
+        /// <summary>
+        /// Fills the native plan slot for the next tick this client owes.
+        /// </summary>
+        void ArmNextPendingTick();
     }
 
     public sealed class MultiplayerCommandPlanes

@@ -36,16 +36,7 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 throw new ArgumentNullException(nameof(invocation));
             var armed = invocation as NativeSimulationInvocation.ArmedCanonicalPlan;
             if (armed == null)
-            {
-                // No plan is armed, so this frame cannot execute a tick. Fill
-                // the slot for the next one: tick starts are no longer armed as
-                // they are admitted, because a joiner replaying a backlog
-                // admits many before executing any.
-                ClientStepResult arm = _simulator.ArmNextPendingTick();
-                if (arm.IsFailure)
-                    throw new ClientSimulationTerminalException(arm);
                 return new SimulationTickStart.Skip();
-            }
             ClientStepResult result = _simulator.BeginTick(
                 armed.Plan,
                 out SimulationTickLease lease);
