@@ -18,6 +18,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private const uint SessionControlMagic = 0x53503331;
         private const uint AuthorityMagic = 0x46494e4f;
         private const uint ClientIntentMagic = 0x544e4943;
+        // The Ready category carries all three legs of the handoff, each with
+        // its own codec magic. Only the committed one was recognised here, so
+        // the two the host sends earlier -- prepared, and the client's
+        // acknowledgement -- could not be framed at all and every send of them
+        // was rejected before it reached a carrier.
+        private const uint ReadyPreparedMagic = 0x44525052;
+        private const uint ReadyPreparedAckMagic = 0x4b415052;
         private const uint ReadyCommittedMagic = 0x59445243;
         private const uint SnapshotTransferMagic = 0x54534e50;
 
@@ -111,6 +118,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 SessionControlMagic => WirePayloadCategory.SessionControl,
                 AuthorityMagic => WirePayloadCategory.Authority,
                 ClientIntentMagic => WirePayloadCategory.ClientIntent,
+                ReadyPreparedMagic => WirePayloadCategory.Ready,
+                ReadyPreparedAckMagic => WirePayloadCategory.Ready,
                 ReadyCommittedMagic => WirePayloadCategory.Ready,
                 SnapshotTransferMagic => WirePayloadCategory.SnapshotTransfer,
                 _ => default
