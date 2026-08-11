@@ -241,12 +241,15 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 throw new InvalidOperationException("Native layout transition scope is stale or already consumed.");
         }
 
-        private NativeLayoutManifest ReadCurrentManifestLocked()
-            => _current == null || _liveManifestProvider == null
-                ? _current
-                : _liveManifestProvider(
-                    _current.CanonicalGeneration,
-                    _current.LayoutEpoch);
+        // Returns the sealed manifest, not a fresh reading of the live graph.
+        // This used to rebuild from the live provider on every read, which made
+        // _current a (generation, epoch) placeholder and the seal a no-op: the
+        // host sealed 5975 registrations off its just-loaded world and the very
+        // next read, one unpause later, produced 5983. A layout that is
+        // re-derived on every read cannot anchor anything, least of all a
+        // joiner comparing against it. ValidateLiveBucketLayout is what checks
+        // the live graph against this manifest, and it still does.
+        private NativeLayoutManifest ReadCurrentManifestLocked() => _current;
 
         private Func<CanonicalEpochGeneration, long, NativeLayoutManifest>
             RequireLiveManifestProviderLocked()
