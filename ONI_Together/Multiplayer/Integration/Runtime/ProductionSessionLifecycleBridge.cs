@@ -630,23 +630,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 }
                 return;
             }
-            // Only while replaying. PrepareReady is not the harmless probe it
-            // looked like: TryCaptureFinalCheckpoint answers Terminal, not
-            // Ignored, when the tail target has not been reached, so calling it
-            // speculatively hands a terminal result to whatever is listening.
-            if (status.ClientEpoch != ClientEpochState.ReplayingTail)
-                return;
-            bool prepared = MultiplayerRuntimeBootstrap.TryPrepareClientReady(
-                out ClientStepResult result);
-            string outcome = result == null
-                ? "<none>"
-                : result.Status + (result.IsFailure ? ": " + result.Detail : string.Empty);
-            if (string.Equals(outcome, _lastClientReadyOutcome, StringComparison.Ordinal))
-                return;
-            _lastClientReadyOutcome = outcome;
-            Diagnostics.ProductionLog.Log(
-                "[client-ready] prepare attempt: accepted=" + prepared
-                + " outcome=" + outcome + ".");
+            // No speculative PrepareReady from here. Two hardware runs showed
+            // why: being in ReplayingTail is not the same as having reached the
+            // tail target, TryCaptureFinalCheckpoint answers Terminal rather
+            // than Ignored when it has not, and the call also raised "Typed
+            // client tail/Ready flow requires a loading client root". A frame
+            // ticker is the wrong place to decide a joiner is caught up.
+            //
+            // It is also not the blocker. The live client sits at
+            // commitment=gen1/frame1/seq1 against target=gen1/frame305/seq2 --
+            // it is waiting on 304 frames of authority journal that are not
+            // arriving. The trigger belongs where TargetReached actually
+            // becomes true, on the frame that reaches it.
         }
 
         private void LatchClientHandshakeFault(TransportPumpOutcome outcome)
