@@ -211,9 +211,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
             catch (Exception exception)
             {
+                // The type name alone says nothing -- every failure inside the
+                // restore is an InvalidOperationException. The message and the
+                // frame that threw it are the diagnosis.
+                Diagnostics.ProductionLog.LogWarning(
+                    "[client-snapshot-restore] deterministic restore threw: "
+                    + exception);
                 return SnapshotLoadResult.Failure(
                     "deterministic snapshot restore threw "
-                    + exception.GetType().FullName + ".");
+                    + exception.GetType().FullName + ": " + exception.Message);
             }
         }
     }

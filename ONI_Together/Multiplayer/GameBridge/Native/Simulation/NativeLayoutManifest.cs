@@ -293,8 +293,49 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         public void RequireSameIdentity(NativeLayoutManifest other)
         {
             if (!Equals(other))
-                throw new InvalidOperationException("native layout manifest identity mismatch.");
+                throw new InvalidOperationException(
+                    "native layout manifest identity mismatch. " + Describe(other));
         }
+
+        /// <summary>
+        /// Names what actually differs. The bare message says two multi-thousand
+        /// entry bucket graphs disagree and nothing about where, which is not
+        /// enough to tell a genuine layout divergence from a manifest read
+        /// before the graph finished registering.
+        /// </summary>
+        private string Describe(NativeLayoutManifest other)
+        {
+            if (other == null) return "the other manifest is absent.";
+            if (AssemblyFingerprint != other.AssemblyFingerprint)
+                return "assembly fingerprints differ: " + AssemblyFingerprint
+                    + " vs " + other.AssemblyFingerprint + ".";
+            if (CanonicalGeneration != other.CanonicalGeneration)
+                return "generations differ: " + CanonicalGeneration.Value
+                    + " vs " + other.CanonicalGeneration.Value + ".";
+            if (LayoutEpoch != other.LayoutEpoch)
+                return "layout epochs differ: " + LayoutEpoch
+                    + " vs " + other.LayoutEpoch + ".";
+            if (Registrations.Count != other.Registrations.Count)
+                return "registration counts differ: " + Registrations.Count
+                    + " vs " + other.Registrations.Count + ".";
+            for (int index = 0; index < Registrations.Count; index++)
+            {
+                NativeLayoutRegistration mine = Registrations[index];
+                NativeLayoutRegistration theirs = other.Registrations[index];
+                if (mine.Equals(theirs)) continue;
+                return "registration " + index + " of " + Registrations.Count
+                    + " differs: " + DescribeRegistration(mine)
+                    + " vs " + DescribeRegistration(theirs) + ".";
+            }
+            return "registrations agree; the cursor state or schema differs.";
+        }
+
+        private static string DescribeRegistration(NativeLayoutRegistration value)
+            => value == null
+                ? "<none>"
+                : value.Name + "@" + value.BucketType + " group=" + value.GroupIndex
+                    + " frame=" + value.Frame + " slot=" + value.FrameLocalSlot
+                    + " rate=" + value.Rate;
 
         private byte[] EncodeBody()
         {
