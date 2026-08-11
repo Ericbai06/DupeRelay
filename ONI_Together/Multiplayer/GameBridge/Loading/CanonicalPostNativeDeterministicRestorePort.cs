@@ -95,7 +95,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             if (!observed.Equals(expected))
             {
                 throw new InvalidOperationException(
-                    "Post-native deterministic restore did not reproduce semantic seals.");
+                    "Post-native deterministic restore did not reproduce semantic"
+                    + " seals: "
+                    + ProductionSemanticSnapshotSealSource.DescribeSealDifference(
+                        expected, observed));
             }
         }
 

@@ -103,6 +103,74 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             return new ImmutablePayload(stream.ToArray());
         }
 
+        /// <summary>
+        /// Names the contributors whose seal differs. The seal payload is a
+        /// concatenation of per-contributor digests, so a byte comparison of
+        /// the whole thing says only that something moved -- and which
+        /// contributor moved is the entire question when a joiner's restore
+        /// fails to reproduce them.
+        /// </summary>
+        public static string DescribeSealDifference(
+            ImmutablePayload expected, ImmutablePayload observed)
+        {
+            if (expected == null || observed == null)
+                return "one of the seal payloads is absent.";
+            if (!TryDecodeSeals(expected, out var left, out string leftFailure))
+                return "the expected seals did not decode: " + leftFailure;
+            if (!TryDecodeSeals(observed, out var right, out string rightFailure))
+                return "the observed seals did not decode: " + rightFailure;
+            var differences = new List<string>();
+            foreach (KeyValuePair<string, string> entry in left)
+            {
+                if (!right.TryGetValue(entry.Key, out string theirs))
+                    differences.Add(entry.Key + " is missing after the restore");
+                else if (!string.Equals(entry.Value, theirs, StringComparison.Ordinal))
+                    differences.Add(
+                        entry.Key + " expected " + entry.Value
+                        + " but observed " + theirs);
+            }
+            foreach (KeyValuePair<string, string> entry in right)
+            {
+                if (!left.ContainsKey(entry.Key))
+                    differences.Add(entry.Key + " appeared after the restore");
+            }
+            return differences.Count == 0
+                ? "every contributor seal matches; the payload framing differs."
+                : string.Join("; ", differences) + ".";
+        }
+
+        private static bool TryDecodeSeals(
+            ImmutablePayload payload,
+            out Dictionary<string, string> seals,
+            out string failure)
+        {
+            seals = new Dictionary<string, string>(StringComparer.Ordinal);
+            failure = null;
+            try
+            {
+                using var stream = new MemoryStream(payload.ToArray());
+                using var reader = new BinaryReader(stream, CanonicalUtf8, true);
+                reader.ReadInt32();
+                int count = reader.ReadInt32();
+                for (int index = 0; index < count; index++)
+                {
+                    int idLength = reader.ReadInt32();
+                    string id = CanonicalUtf8.GetString(reader.ReadBytes(idLength));
+                    byte[] digest = reader.ReadBytes(DigestBytes);
+                    seals[id] = BitConverter.ToString(digest).Replace("-", string.Empty);
+                }
+                return true;
+            }
+            catch (Exception error)
+            {
+                failure = error.Message;
+                return false;
+            }
+        }
+
+        // SHA-256, matching ImmutablePayload.Digest.
+        private const int DigestBytes = 32;
+
         private static void WriteSeal(
             BinaryWriter writer,
             IReadOnlyStateHashContributor contributor)
