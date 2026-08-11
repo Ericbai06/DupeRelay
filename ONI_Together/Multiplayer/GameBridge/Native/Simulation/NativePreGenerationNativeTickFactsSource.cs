@@ -133,6 +133,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 RequireState(NativePreGenerationNativeTickFactsState.Unarmed);
                 _completion = completion;
                 _state = NativePreGenerationNativeTickFactsState.AwaitingFirstStep;
+                Diagnostics.ProductionLog.Log(
+                    "[pre-generation] armed after world spawn at tick "
+                    + _ordinaryInvocationOrdinal + ".");
             }
         }
 
@@ -146,7 +149,17 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                         "Native pre-generation native tick facts are terminal.");
                 _ordinaryInvocationOrdinal = checked(_ordinaryInvocationOrdinal + 1);
                 if (_state != NativePreGenerationNativeTickFactsState.AwaitingFirstStep)
+                {
+                    // This path is the whole reason a host can sit in
+                    // HostLoading forever, so say which of the two silences it
+                    // is: not armed yet, or armed and being fed zero deltas.
+                    if (_ordinaryInvocationOrdinal % 200 == 1)
+                        Diagnostics.ProductionLog.Log(
+                            "[pre-generation] tick " + _ordinaryInvocationOrdinal
+                            + " ignored in state " + _state + " (dt=" + deltaTime
+                            + ").");
                     return null;
+                }
                 // Vanilla Game.OnSpawn ends every world spawn with
                 // SpeedControlScreen.Pause and Time.timeScale = 0f, so the
                 // frames between the spawn and the player's first unpause carry
@@ -154,13 +167,24 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 // no simulation and there is nothing to capture from them: stay
                 // armed and seal the first frame that actually advances the sim.
                 if (deltaTime == 0f)
+                {
+                    if (_ordinaryInvocationOrdinal % 200 == 1)
+                        Diagnostics.ProductionLog.Log(
+                            "[pre-generation] armed, still paused at tick "
+                            + _ordinaryInvocationOrdinal
+                            + "; awaiting the first frame that advances the sim.");
                     return null;
+                }
                 if (!IsPositiveFinite(deltaTime))
                 {
                     _state = NativePreGenerationNativeTickFactsState.Terminal;
                     throw new InvalidOperationException(
                         "The first post-world ordinary SimEveryTick invocation must carry a real positive finite delta time.");
                 }
+                Diagnostics.ProductionLog.Log(
+                    "[pre-generation] sealing genesis on tick "
+                    + _ordinaryInvocationOrdinal + " dt=" + deltaTime
+                    + " clamped=" + ClampToNativeStep(deltaTime) + ".");
                 _capture = new NativePreGenerationNativeTickCapture(
                     this,
                     _completion,

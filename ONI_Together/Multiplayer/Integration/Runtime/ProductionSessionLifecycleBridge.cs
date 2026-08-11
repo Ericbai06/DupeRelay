@@ -172,6 +172,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly IClientHelloSource _clientHello;
         private FreshHostSessionActivation _pendingFreshHost;
         private AuthenticatedControlBootstrap _pendingClientBootstrap;
+        private string _lastAwaitingMaterial;
         private TransportPumpOutcome _clientHandshakeFault;
         private GenerationRuntime _activeRuntime;
         private System.Action _hostActivationCommitted;
@@ -401,12 +402,20 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     || preload == null
                     || currentness?.IsCurrent != true)
                 {
-                    Diagnostics.ProductionLog.Log(
-                        "[client-activation] awaiting material: preload="
-                        + (preload != null) + " currentness="
-                        + (currentness == null
+                    // This runs every frame the joiner waits for the transfer,
+                    // which at 60fps buries every other line in the log. Once
+                    // per state change is all the line is worth.
+                    string waiting = "preload=" + (preload != null)
+                        + " currentness=" + (currentness == null
                             ? "<none>"
-                            : currentness.IsCurrent.ToString()));
+                            : currentness.IsCurrent.ToString());
+                    if (!string.Equals(waiting, _lastAwaitingMaterial,
+                            StringComparison.Ordinal))
+                    {
+                        _lastAwaitingMaterial = waiting;
+                        Diagnostics.ProductionLog.Log(
+                            "[client-activation] awaiting material: " + waiting);
+                    }
                     return RuntimeSessionActivationResult.AwaitingClientMaterial;
                 }
                 bool handedToCoordinator = false;

@@ -177,14 +177,29 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 throw new InvalidOperationException(
                     "Native snapshot loading has no active save file path.");
             }
+            // This whole method returns true the moment the overlay is handed
+            // the callback -- the world load itself happens later, off a Unity
+            // coroutine -- so a joiner that never leaves the main menu leaves
+            // no other trace. Say what was written and that the overlay was
+            // asked to run it.
+            Diagnostics.ProductionLog.Log(
+                "[native-world-load] writing " + bytes.Length
+                + " snapshot bytes to " + path + " and handing the scene load"
+                + " to LoadingOverlay.");
             File.WriteAllBytes(path, bytes);
             SaveLoader.SetActiveSaveFilePath(path);
             LoadingOverlay.Load(LoadSnapshotWorld);
+            Diagnostics.ProductionLog.Log(
+                "[native-world-load] LoadingOverlay.Load returned; awaiting the"
+                + " scene load callback.");
             return true;
         }
 
         private static void LoadSnapshotWorld()
         {
+            Diagnostics.ProductionLog.Log(
+                "[native-world-load] scene load callback entered; opening the"
+                + " reload window.");
             NativeWorldReloadWindow.Enter();
             SaveLoader.LoadScene();
         }
