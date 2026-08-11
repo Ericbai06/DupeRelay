@@ -48,7 +48,19 @@ namespace ONI_Together.Multiplayer.Common.Session
     public sealed class SnapshotTransferCodec
     {
         public const int MaximumTransferBytes = 16 * 1024 * 1024;
-        public const int MaximumBacklogFrames = 4096;
+        /// <summary>
+        /// Bounded by what the joiner can actually hold, not by the wire.
+        /// </summary>
+        /// <remarks>
+        /// Backlog frames queue in the client's pending-tick ledger, which caps
+        /// at 512 ticks. In the worst case every frame is a tick start or its
+        /// completion, so 1024 frames is exactly that ledger full. A larger
+        /// backlog would be accepted here and then refused mid-replay with
+        /// "Pending client tick ledger capacity was exceeded" -- which is the
+        /// same join failure, discovered minutes later and further from its
+        /// cause.
+        /// </remarks>
+        public const int MaximumBacklogFrames = 1024;
         private const int MaximumSnapshotBytes = MaximumTransferBytes - 1024;
         private const int MaximumSectionBytes = MaximumSnapshotBytes - 1;
         private const int MaximumBacklogFrameBytes = 1024 * 1024;

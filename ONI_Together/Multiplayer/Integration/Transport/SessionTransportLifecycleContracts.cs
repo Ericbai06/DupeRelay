@@ -9,6 +9,21 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         void Arm(
             CanonicalEpochGeneration generation,
             CanonicalNativeStepPlan plan);
+
+        /// <summary>
+        /// Arms only when the slot is free, reporting rather than throwing when
+        /// it is not.
+        /// </summary>
+        /// <remarks>
+        /// The slot holds exactly one plan, which suits a client that executes
+        /// each tick before the next start arrives. A joiner replaying a journal
+        /// backlog admits many starts before executing any of them, and arming
+        /// eagerly on each one throws on the second. The backlog is armed one
+        /// tick at a time by the simulation loop instead.
+        /// </remarks>
+        bool TryArmIdle(
+            CanonicalEpochGeneration generation,
+            CanonicalNativeStepPlan plan);
     }
 
     public enum WirePayloadCategory

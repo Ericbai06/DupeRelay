@@ -152,8 +152,16 @@ internal static class TickLifecycleContractTests
         RequireOrdered(admitControl,
             "_pendingTicks.PreviewArm(",
             "FreezeCommands(",
-            "_pendingTicks.Admit(",
-            "_nativeStepPlans.Arm(");
+            "_pendingTicks.Admit(");
+        // The native plan slot holds one plan. Admission used to fill it, which
+        // is fine while the client executes each tick before the next start
+        // arrives and wrong for a joiner replaying a journal backlog: it admits
+        // many starts before executing any, and the second arm threw. The slot
+        // is filled one tick at a time by the simulation loop instead.
+        RequireAbsent(admitControl, "_nativeStepPlans.Arm(");
+        RequireOrdered(Method(engine, "ArmNextPendingTick"),
+            "_pendingTicks.TryPeekNextStart(",
+            "_nativeStepPlans.TryArmIdle(");
         RequireOrdered(completeTick,
             "ComputeStateHash(lease);",
             "_pendingTicks.RecordLocalCompletion(",

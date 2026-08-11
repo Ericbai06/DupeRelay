@@ -215,6 +215,21 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        public bool TryArmIdle(
+            CanonicalEpochGeneration generation,
+            CanonicalNativeStepPlan plan)
+        {
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
+            lock (_gate)
+            {
+                if (_cleared || generation != _generation) return false;
+                if (_armed != null) return ReferenceEquals(_armed, plan);
+                _armed = plan;
+                _native.Arm(plan);
+                return true;
+            }
+        }
+
         internal bool IsExactArmed(CanonicalNativeStepPlan plan)
         {
             lock (_gate)

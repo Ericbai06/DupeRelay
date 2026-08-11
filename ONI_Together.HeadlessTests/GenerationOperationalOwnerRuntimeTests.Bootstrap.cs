@@ -309,6 +309,10 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         public void Arm(CanonicalEpochGeneration generation, CanonicalNativeStepPlan plan)
         {
         }
+
+        public bool TryArmIdle(
+            CanonicalEpochGeneration generation,
+            CanonicalNativeStepPlan plan) => true;
     }
 
     private sealed class IsolatedNativeStepPlanPort : ICanonicalNativeStepPlanPort

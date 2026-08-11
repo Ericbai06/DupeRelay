@@ -79,25 +79,47 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                     control, mode, _applyCursor.Receipt);
                 if (admitted.IsFailure)
                     return Terminate(admitted);
-                if (control.IsTickStart)
-                {
-                    try
-                    {
-                        _nativeStepPlans.Arm(
-                            control.TickStart.CanonicalGeneration,
-                            control.TickStart.NativeStepPlan);
-                    }
-                    catch (Exception exception)
-                    {
-                        return Terminate(ClientStepResult.Terminal(
-                            ClientFailureCode.TickStartMismatch,
-                            "Canonical native plan arm failed with "
-                            + exception.GetType().FullName + "."));
-                    }
-                }
+                // Deliberately not armed here. The native plan slot holds one
+                // plan, and a joiner replaying a journal backlog admits many
+                // starts before it executes any of them -- arming on admission
+                // threw on the second. ArmNextPendingTick fills the slot one
+                // tick at a time from the simulation loop instead.
                 return control.IsTickCompletion
                     ? ApplyPendingMatch()
                     : admitted;
+            }
+        }
+
+        /// <summary>
+        /// Fills the native plan slot with the next tick the client owes, when
+        /// the slot is free. Safe to call every frame.
+        /// </summary>
+        public ClientStepResult ArmNextPendingTick()
+        {
+            using (_stateGate.EnterApply())
+            {
+                if (_terminal != null)
+                    return _terminal;
+                if (!_pendingTicks.TryPeekNextStart(
+                        _applyCursor.Receipt,
+                        out ClientArmedTick armed)
+                    || armed == null)
+                    return ClientStepResult.Of(ClientStepStatus.Waiting);
+                try
+                {
+                    return _nativeStepPlans.TryArmIdle(
+                            armed.Start.CanonicalGeneration,
+                            armed.Start.NativeStepPlan)
+                        ? ClientStepResult.Of(ClientStepStatus.Ready)
+                        : ClientStepResult.Of(ClientStepStatus.Waiting);
+                }
+                catch (Exception exception)
+                {
+                    return Terminate(ClientStepResult.Terminal(
+                        ClientFailureCode.TickStartMismatch,
+                        "Canonical native plan arm failed with "
+                        + exception.GetType().FullName + "."));
+                }
             }
         }
 

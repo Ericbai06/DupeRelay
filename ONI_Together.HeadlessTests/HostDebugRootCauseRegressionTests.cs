@@ -380,11 +380,15 @@ public static class HostDebugRootCauseRegressionTests
 
         string client = Source(
             "Multiplayer/Client/Syncing/ClientSimulatorEngine.cs");
-        string admit = MethodSource(client, "AdmitControl");
-        RequireOrdered(admit,
-            "_nativeStepPlans.Arm(",
-            "control.TickStart.CanonicalGeneration",
-            "control.TickStart.NativeStepPlan");
+        // Arming moved out of AdmitControl: the slot holds one plan, and a
+        // joiner replaying a journal backlog admits every start before it
+        // executes any of them. The plan still comes from the exact armed tick
+        // start -- just one tick at a time, driven by the simulation loop.
+        string armNext = MethodSource(client, "ArmNextPendingTick");
+        RequireOrdered(armNext,
+            "_nativeStepPlans.TryArmIdle(",
+            "armed.Start.CanonicalGeneration",
+            "armed.Start.NativeStepPlan");
         string begin = MethodSource(client, "BeginTick");
         Require(begin, "ReferenceEquals(nativeStepPlan, armed.Start.NativeStepPlan)");
         Require(begin, "ReferenceEquals(nativeStepPlan, lease.NativeStepPlan)");

@@ -274,6 +274,8 @@ namespace ONI_Together.Multiplayer.Client.Joining
         {
             while (_receiver.TryDequeueControl(out ReceivedAuthorityFrame control))
             {
+                if (IsAlreadyInTheSnapshot(control))
+                    continue;
                 ClientStepResult step = _simulator.AdmitControl(
                     control,
                     CommandExecutionMode.TailReplay);
@@ -281,6 +283,32 @@ namespace ONI_Together.Multiplayer.Client.Joining
                     return step;
             }
             return ClientStepResult.Of(ClientStepStatus.Accepted);
+        }
+
+        /// <summary>
+        /// True for a control frame describing a tick the loaded world has
+        /// already executed.
+        /// </summary>
+        /// <remarks>
+        /// The snapshot is captured after its CUT tick runs, so the joiner's
+        /// applied receipt already sits at that tick. The host retains that
+        /// tick's completion as the first frame past the anchor, and the
+        /// receive cursor must still cross it to reach the head -- but the
+        /// simulator must not see it. Handing it to the pending-tick ledger
+        /// asks for a completion one tick behind the applied receipt, which it
+        /// refuses outright ("Tick completions must follow armed starts in
+        /// exact tick order"), and that refusal is terminal. The host reaches
+        /// the same conclusion from the other side, in
+        /// AuthoritativeCommandJournal.PrepareFirstRestoredFrame.
+        /// </remarks>
+        private bool IsAlreadyInTheSnapshot(ReceivedAuthorityFrame control)
+        {
+            long applied = _simulator.AppliedReceipt.CompletedTick;
+            if (control.IsTickStart)
+                return control.TickStart.Tick <= applied;
+            if (control.IsTickCompletion)
+                return control.TickCompletion.Tick <= applied;
+            return false;
         }
 
         private TailReplayCheckpoint CreateCheckpoint()
@@ -440,17 +468,25 @@ namespace ONI_Together.Multiplayer.Client.Joining
                 item.ExactEnvelopeBytes,
                 out ReceivedAuthorityFrame frame);
             if (decoded.IsFailure)
-                return FailLocked("tail authority frame decoding failed.");
+                return FailLocked(
+                    "tail authority frame " + item.Envelope.FrameOrdinal
+                    + " decoding failed: " + decoded.Detail);
             ClientTailReplayResult replay = _tail.ReplayFrame(
                 new AuthorityReceiveEnvelope(item.Binding, frame));
             if (replay.Step.IsFailure)
-                return FailLocked("tail authority frame was rejected.");
+                return FailLocked(
+                    "tail authority frame " + item.Envelope.FrameOrdinal
+                    + " was rejected: " + replay.Step.Detail);
             return true;
         }
 
         private bool FailLocked(string detail)
         {
             if (_terminal) return false;
+            // The callers turn every one of these into the same opaque
+            // "was rejected", and which check refused the frame is the entire
+            // question when a join stops here.
+            Diagnostics.ProductionLog.LogError("[tail-buffer] " + detail);
             _terminal = true;
             _pending.Clear();
             _tail?.Terminate(detail);

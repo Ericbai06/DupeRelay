@@ -45,6 +45,22 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             }
         }
 
+        /// <summary>
+        /// The armed start for the tick that must run next, if it has arrived.
+        /// </summary>
+        public bool TryPeekNextStart(
+            AppliedSimulationReceipt receipt,
+            out ClientArmedTick armed)
+        {
+            if (receipt == null) throw new ArgumentNullException(nameof(receipt));
+            lock (_gate)
+            {
+                armed = null;
+                return _terminal == null
+                    && _starts.TryGetValue(receipt.CompletedTick + 1, out armed);
+            }
+        }
+
         public ClientStepResult PreviewArm(
             TickStartFrame start,
             AppliedSimulationReceipt receipt,
