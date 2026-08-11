@@ -630,6 +630,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 }
                 return;
             }
+            // Only while replaying. PrepareReady is not the harmless probe it
+            // looked like: TryCaptureFinalCheckpoint answers Terminal, not
+            // Ignored, when the tail target has not been reached, so calling it
+            // speculatively hands a terminal result to whatever is listening.
+            if (status.ClientEpoch != ClientEpochState.ReplayingTail)
+                return;
             bool prepared = MultiplayerRuntimeBootstrap.TryPrepareClientReady(
                 out ClientStepResult result);
             string outcome = result == null
