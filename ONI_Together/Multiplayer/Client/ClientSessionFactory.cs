@@ -48,6 +48,7 @@ namespace ONI_Together.Multiplayer.Client
         /// </summary>
         public IClientReadyTransportPort ReadyTransport { get; }
         public ReadyPreparedAckCodec ReadyAckCodec { get; }
+        public IClientLocalWorldResumePort LocalWorldResume { get; }
 
         public ClientSessionPorts(
             IClientStateHashPortFactory stateHashFactory,
@@ -56,12 +57,15 @@ namespace ONI_Together.Multiplayer.Client
             IClientAppliedCheckpointStore checkpointStore,
             IClientNativeWorldRebindPort nativeWorldRebind,
             IClientReadyTransportPort readyTransport,
-            ReadyPreparedAckCodec readyAckCodec)
+            ReadyPreparedAckCodec readyAckCodec,
+            IClientLocalWorldResumePort localWorldResume)
         {
             ReadyTransport = readyTransport
                 ?? throw new ArgumentNullException(nameof(readyTransport));
             ReadyAckCodec = readyAckCodec
                 ?? throw new ArgumentNullException(nameof(readyAckCodec));
+            LocalWorldResume = localWorldResume
+                ?? throw new ArgumentNullException(nameof(localWorldResume));
             StateHashFactory = stateHashFactory
                 ?? throw new ArgumentNullException(nameof(stateHashFactory));
             CommandRandomState = commandRandomState
@@ -370,7 +374,8 @@ namespace ONI_Together.Multiplayer.Client
                 stateGate,
                 checkpointCoordinator,
                 _ports.ReadyTransport,
-                _ports.ReadyAckCodec);
+                _ports.ReadyAckCodec,
+                _ports.LocalWorldResume);
         }
 
         internal void CreateCursors(ClientSessionStart start)

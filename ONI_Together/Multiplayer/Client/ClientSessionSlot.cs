@@ -36,6 +36,7 @@ namespace ONI_Together.Multiplayer.Client
         private readonly AuthorityFrameDecoder _decoder;
         private readonly IClientReadyTransportPort _readyTransport;
         private readonly ReadyPreparedAckCodec _readyAckCodec;
+        private readonly IClientLocalWorldResumePort _localWorldResume;
         private ReadyPreparedMessage _readyPrepared;
         private bool _readyAcknowledged;
         private bool _nativeLoadStarted;
@@ -61,12 +62,15 @@ namespace ONI_Together.Multiplayer.Client
             ClientSessionStateGate stateGate,
             ClientAppliedCheckpointCoordinator checkpointCoordinator,
             IClientReadyTransportPort readyTransport,
-            ReadyPreparedAckCodec readyAckCodec)
+            ReadyPreparedAckCodec readyAckCodec,
+            IClientLocalWorldResumePort localWorldResume)
         {
             _readyTransport = readyTransport
                 ?? throw new ArgumentNullException(nameof(readyTransport));
             _readyAckCodec = readyAckCodec
                 ?? throw new ArgumentNullException(nameof(readyAckCodec));
+            _localWorldResume = localWorldResume
+                ?? throw new ArgumentNullException(nameof(localWorldResume));
             Epoch = epoch ?? throw new ArgumentNullException(nameof(epoch));
             CommandPlane = commandPlane
                 ?? throw new ArgumentNullException(nameof(commandPlane));
@@ -217,6 +221,11 @@ namespace ONI_Together.Multiplayer.Client
             // is Live. Past this point it is Live, its cursor sits on the
             // anchor, and these frames extend it exactly as live frames would.
             ReplayJournalBacklog();
+            // ONI leaves every world paused at the end of its spawn and a joiner
+            // has nobody to press play. Without this it reaches Gameplay and
+            // then holds at the tick its snapshot was taken on, because a paused
+            // world never calls SimEveryTick.
+            _localWorldResume.ResumeAfterJoin();
             return true;
         }
 

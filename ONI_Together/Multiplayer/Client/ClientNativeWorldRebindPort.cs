@@ -4,6 +4,20 @@ using ONI_Together.Multiplayer.Common.Persistence;
 
 namespace ONI_Together.Multiplayer.Client
 {
+    /// <summary>
+    /// Resumes the joiner's own world once its join has completed.
+    /// </summary>
+    /// <remarks>
+    /// ONI pauses a world at the end of every spawn, and a joiner has no player
+    /// pressing play: it reached Gameplay and then sat at the tick its snapshot
+    /// was taken on while the host ran away from it, because a paused world
+    /// never calls SimEveryTick and the client's simulation loop hangs off that.
+    /// </remarks>
+    public interface IClientLocalWorldResumePort
+    {
+        void ResumeAfterJoin();
+    }
+
     public interface IClientNativeWorldRebindPort
     {
         void ValidateExistingWorld(ClientNativeWorldRebindRequest request);
