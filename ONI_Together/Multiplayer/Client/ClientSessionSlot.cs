@@ -270,6 +270,42 @@ namespace ONI_Together.Multiplayer.Client
                 throw new InvalidOperationException(
                     "tail buffer could not bind after client world validation.");
             ReplayJournalBacklog();
+            PrepareReadyOnceTailIsComplete();
+        }
+
+        /// <summary>
+        /// Sends the Ready proof the moment the tail target is covered.
+        /// </summary>
+        /// <remarks>
+        /// Nothing else does. The host skips a peer at the Loading stage in
+        /// FreezeLiveEgress, so no authority frame can arrive between the
+        /// backlog and Ready -- the target is therefore reached inside
+        /// ReplayJournalBacklog or not at all, and this is the one point at
+        /// which Ready is both due and valid. Called earlier it returns
+        /// Terminal, which is why the previous attempt to drive it from the
+        /// frame ticker was taken back out.
+        /// </remarks>
+        private void PrepareReadyOnceTailIsComplete()
+        {
+            if (!_tail.TargetReached)
+            {
+                Diagnostics.ProductionLog.LogWarning(
+                    "[tail-replay] the tail target was not reached, so Ready is"
+                    + " not due; this join cannot complete.");
+                return;
+            }
+            ClientStepResult prepared = PrepareReady();
+            if (prepared.IsFailure)
+            {
+                string detail = "Ready preparation failed after tail replay: "
+                    + prepared.Detail;
+                Diagnostics.ProductionLog.LogError("[tail-replay] " + detail);
+                Terminate(detail);
+                throw new InvalidOperationException(detail);
+            }
+            Diagnostics.ProductionLog.Log(
+                "[tail-replay] Ready prepared; awaiting the host's committed"
+                + " handoff.");
         }
 
         /// <summary>
