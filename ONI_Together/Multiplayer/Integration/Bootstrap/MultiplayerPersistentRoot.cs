@@ -311,6 +311,23 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        private static bool SameRandomState(
+            ImmutablePayload bound, ImmutablePayload snapshot)
+        {
+            if (bound == null || snapshot == null)
+                return false;
+            byte[] left = bound.ToArray();
+            byte[] right = snapshot.ToArray();
+            if (left.Length != right.Length)
+                return false;
+            for (int index = 0; index < left.Length; index++)
+            {
+                if (left[index] != right[index])
+                    return false;
+            }
+            return true;
+        }
+
         public void BindClientSession(ClientSessionStart start)
         {
             if (start == null)
@@ -318,14 +335,27 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             lock (_sessionGate)
             {
                 EnsureNoSessionRole();
-                if (_random.IsBound)
+                // Generation assembly restores the joiner's deterministic state
+                // -- random included -- from this same snapshot before the
+                // session is bound, so arriving here already bound is the
+                // ordinary case rather than a conflict. What would be a
+                // conflict is arriving bound to something *else*, so that is
+                // what is checked. The guard used to reject any bound state,
+                // which was correct only while this was the first code to touch
+                // it.
+                ImmutablePayload snapshotRandom =
+                    start.Epoch.Snapshot.DeterministicState.RandomState;
+                if (_random.IsBound
+                    && !SameRandomState(
+                        _random.CaptureCanonicalSnapshotState(), snapshotRandom))
+                {
                     throw new InvalidOperationException(
-                        "Session random state is already bound.");
+                        "Session random state is already bound to another snapshot.");
+                }
                 ClientSessionRuntime runtime = null;
                 try
                 {
-                    _random.RestoreCanonicalSnapshotState(
-                        start.Epoch.Snapshot.DeterministicState.RandomState);
+                    _random.RestoreCanonicalSnapshotState(snapshotRandom);
                     if (_authorityBindings is IClientLeaseBindingSink bindingSink)
                         bindingSink.Bind(start);
                     runtime = _planes.ClientRuntimeFactory.Create(start);
