@@ -493,7 +493,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
-        public void PumpAfterNativeTickCapture()
+        public bool PumpAfterNativeTickCapture()
         {
             FreshHostSessionActivation activation;
             AuthenticatedControlBootstrap clientBootstrap;
@@ -514,7 +514,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 PumpClientHandshake(clientBootstrap);
                 TryCommitHostActivationIfCanonicalLive();
-                return;
+                return false;
             }
             RuntimeSessionActivationResult result =
                 TryActivateFreshHost(activation);
@@ -522,6 +522,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 throw new InvalidOperationException(
                     "The exact post-native-tick fresh-host activation failed closed.");
             TryCommitHostActivationIfCanonicalLive();
+            return true;
         }
 
         private void TryCommitHostActivationIfCanonicalLive()

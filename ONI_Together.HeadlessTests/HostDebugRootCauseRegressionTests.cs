@@ -738,12 +738,13 @@ public static class HostDebugRootCauseRegressionTests
             _generation = generation;
         }
 
-        public void PumpAfterNativeTickCapture()
+        public bool PumpAfterNativeTickCapture()
         {
             PreGenerationNativeTickFactsClaimLease claim = _source.Claim(
                 _completion, _generation, 41);
             Claim = claim;
             claim.CommitPublished();
+            return true;
         }
 
     }

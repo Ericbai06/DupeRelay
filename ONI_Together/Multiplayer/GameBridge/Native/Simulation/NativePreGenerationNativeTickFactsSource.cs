@@ -344,9 +344,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     _activationPumpIssued = true;
                 pump = _activationPump;
             }
+            bool attempted;
             try
             {
-                pump.PumpAfterNativeTickCapture();
+                attempted = pump.PumpAfterNativeTickCapture();
             }
             catch
             {
@@ -363,6 +364,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             }
             lock (_gate)
             {
+                if (!attempted
+                    && _state == NativePreGenerationNativeTickFactsState.Sealed)
+                {
+                    // Sealed early, not failed. A host that loads its world
+                    // through the agent CLI seals on the first tick after the
+                    // spawn, which can precede the host request registering its
+                    // activation; burning the one-shot offer there terminalized
+                    // the runtime before the session could start. The facts stay
+                    // sealed and are offered again next frame.
+                    _activationPumpIssued = false;
+                    return;
+                }
                 if (_state != NativePreGenerationNativeTickFactsState.Claimed
                     || _activeClaim == null
                     || (_activeClaim.State

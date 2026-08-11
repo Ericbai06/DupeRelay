@@ -134,6 +134,17 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
 
     public interface IPreGenerationNativeTickActivationPump
     {
-        void PumpAfterNativeTickCapture();
+        /// <summary>
+        /// Runs the activation that claims the sealed facts. Returns false when
+        /// there was nothing waiting to claim them yet.
+        /// </summary>
+        /// <remarks>
+        /// The distinction decides whether sealed facts are a failure or simply
+        /// early. A host that loads its world from the agent CLI seals on the
+        /// first tick after the spawn, which can be before the host request has
+        /// registered its activation -- and treating that as "nobody claimed"
+        /// terminalized the runtime before the session could start.
+        /// </remarks>
+        bool PumpAfterNativeTickCapture();
     }
 }
