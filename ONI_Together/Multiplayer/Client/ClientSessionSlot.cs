@@ -468,6 +468,8 @@ namespace ONI_Together.Multiplayer.Client
     {
         private readonly object _gate = new object();
         private ClientSessionRuntime _runtime;
+        private ReadyPreparedMessage _pendingReadyPrepared;
+        private AuthorityReceiveBinding _pendingReadyBinding;
         private ClientSessionRuntime _checkpointOwner;
         private ClientSessionRuntime _leaseRuntime;
         private SimulationTickLease _activeLease;
@@ -477,6 +479,8 @@ namespace ONI_Together.Multiplayer.Client
         {
             if (runtime == null)
                 throw new ArgumentNullException(nameof(runtime));
+            ReadyPreparedMessage pending;
+            AuthorityReceiveBinding pendingBinding;
             lock (_gate)
             {
                 if (_runtime != null || _staleLease != null)
@@ -490,7 +494,18 @@ namespace ONI_Together.Multiplayer.Client
                 }
                 _checkpointOwner = runtime;
                 _runtime = runtime;
+                pending = _pendingReadyPrepared;
+                _pendingReadyPrepared = null;
+                pendingBinding = _pendingReadyBinding;
+                _pendingReadyBinding = null;
             }
+            // The host opens the Ready handoff the moment it admits this peer,
+            // so its preparation routinely lands while the world is still
+            // loading and there is no runtime to route it to. Held above and
+            // handed over here; the runtime does nothing with it until the tail
+            // is covered.
+            if (pending != null)
+                runtime.TryReceiveReadyPrepared(pendingBinding, pending);
         }
 
 		public void Reset()
@@ -569,9 +584,21 @@ namespace ONI_Together.Multiplayer.Client
             AuthorityReceiveBinding binding,
             ReadyPreparedMessage message)
         {
+            if (binding == null) throw new ArgumentNullException(nameof(binding));
+            if (message == null) throw new ArgumentNullException(nameof(message));
             lock (_gate)
-                return _runtime != null
-                    && _runtime.TryReceiveReadyPrepared(binding, message);
+            {
+                if (_runtime == null)
+                {
+                    // Retained rather than refused: the host prepares at
+                    // admission and this arrives minutes before the world
+                    // finishes loading. Bind hands it over.
+                    _pendingReadyPrepared = message;
+                    _pendingReadyBinding = binding;
+                    return true;
+                }
+            }
+            return _runtime.TryReceiveReadyPrepared(binding, message);
         }
 
         /// <summary>
