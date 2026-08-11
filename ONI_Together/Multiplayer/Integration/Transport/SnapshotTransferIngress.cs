@@ -1,5 +1,6 @@
 using System;
 using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Client.Joining;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Session;
@@ -26,6 +27,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private readonly ITrustedTransportBindingResolver _bindings;
         private readonly ISnapshotTransferVerifier _transfers;
         private readonly SealedArtifactTransferHandoff _target;
+        private readonly ClientJournalBacklogSlot _backlog;
         private readonly SnapshotTransferCodec _codec = new SnapshotTransferCodec();
         private SnapshotTransferEnvelope _pending;
         private TrustedTransportIdentity _pendingSource;
@@ -34,7 +36,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             AuthenticatedClientSessionProjectionSlot projections,
             ITrustedTransportBindingResolver bindings,
             ISnapshotTransferVerifier transfers,
-            SealedArtifactTransferHandoff target)
+            SealedArtifactTransferHandoff target,
+            ClientJournalBacklogSlot backlog)
         {
             _projections = projections
                 ?? throw new ArgumentNullException(nameof(projections));
@@ -42,6 +45,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             _transfers = transfers
                 ?? throw new ArgumentNullException(nameof(transfers));
             _target = target ?? throw new ArgumentNullException(nameof(target));
+            _backlog = backlog ?? throw new ArgumentNullException(nameof(backlog));
         }
 
         public SessionControlIngressStatus TryReceiveSnapshot(
@@ -133,11 +137,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
             try
             {
+                // Retained before the snapshot is published: publishing releases
+                // the world load, and the backlog has to be waiting by the time
+                // tail replay binds at the end of it.
+                _backlog.Publish(_pending.JournalBacklog);
                 _target.PublishTransferred(
                     _pending.Snapshot, transfer.Manifest.SnapshotGeneration);
                 ProductionLog.Log(
                     "[snapshot-transfer] the world snapshot was published from the"
-                    + " host transfer.");
+                    + " host transfer with " + _pending.JournalBacklog.Count
+                    + " journal backlog frame(s) retained for tail replay.");
                 ClearPendingLocked();
                 return SessionControlIngressStatus.Applied;
             }

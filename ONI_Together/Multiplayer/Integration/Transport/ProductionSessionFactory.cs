@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Client.Joining;
 using ONI_Together.Multiplayer.Client.Session;
@@ -133,11 +134,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     }
 
     public sealed class HostSessionAdmissionSlot
-        : IHostSessionAdmissionPort
+        : IHostSessionAdmissionPort, IHostJournalBacklogSource
     {
         private readonly object _gate = new object();
         private CanonicalEpochGeneration? _generation;
         private ISessionAdmissionPort _admissions;
+        private HostAuthorityCoordinator _journalBacklog;
 
         internal void PrepareGeneration(CanonicalEpochGeneration generation)
         {
@@ -164,6 +166,45 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
         }
 
+        public void BindJournalBacklog(HostAuthorityCoordinator coordinator)
+        {
+            if (coordinator == null)
+                throw new ArgumentNullException(nameof(coordinator));
+            lock (_gate)
+            {
+                if (!_generation.HasValue || _journalBacklog != null)
+                    throw new InvalidOperationException(
+                        "The  host journal backlog source is not prepared or is"
+                        + " already bound.");
+                _journalBacklog = coordinator;
+            }
+        }
+
+        public bool TryReadBacklogAfterAnchor(
+            CommandPrefixAnchor anchor,
+            out IReadOnlyList<ImmutablePayload> frames)
+        {
+            frames = null;
+            if (anchor == null) return false;
+            HostAuthorityCoordinator coordinator;
+            lock (_gate) coordinator = _journalBacklog;
+            if (coordinator == null) return false;
+            try
+            {
+                frames = coordinator.ReadJournalBacklogAfterAnchor(anchor);
+                return frames != null;
+            }
+            // A backlog the host cannot produce refuses one joiner. It must not
+            // escape into the inbound pump as an opaque transport fault.
+            // HostAuthorityTerminalException derives from this, so one clause
+            // covers both the "not retained" refusal and a terminal authority.
+            catch (InvalidOperationException)
+            {
+                frames = null;
+                return false;
+            }
+        }
+
         internal void ReleaseGeneration(CanonicalEpochGeneration generation)
         {
             lock (_gate)
@@ -172,6 +213,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     throw new InvalidOperationException(
                         "Only the exact  host admission generation may release.");
                 _admissions = null;
+                _journalBacklog = null;
                 _generation = null;
             }
         }

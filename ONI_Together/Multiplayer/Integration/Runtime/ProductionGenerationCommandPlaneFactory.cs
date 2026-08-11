@@ -109,6 +109,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 inputs.ClientCatalogs,
                 inputs.ClientPorts,
                 bootstrap.ClientTailBuffer,
+                bootstrap.ClientJournalBacklog,
                 simulation.NativePlans);
             var factories = new GenerationSessionFactories(
                 generation,

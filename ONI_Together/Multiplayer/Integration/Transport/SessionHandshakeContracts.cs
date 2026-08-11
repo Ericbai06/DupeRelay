@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
 
@@ -199,5 +201,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         HostAdmissionResult AdmitReconnect(
             ClientReconnect reconnect,
             TrustedTransportBinding source);
+    }
+
+    /// <summary>
+    /// Reads the journal frames a joiner must replay to get from its snapshot's
+    /// prefix anchor to the host's head.
+    /// </summary>
+    public interface IHostJournalBacklogSource
+    {
+        bool TryReadBacklogAfterAnchor(
+            CommandPrefixAnchor anchor,
+            out IReadOnlyList<ImmutablePayload> frames);
     }
 }

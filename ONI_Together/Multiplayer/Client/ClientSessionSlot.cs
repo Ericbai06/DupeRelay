@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ONI_Together.Multiplayer.Client.Syncing;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Common.Protocol;
@@ -24,6 +25,7 @@ namespace ONI_Together.Multiplayer.Client
             => CheckpointCoordinator.Checkpoint.Identity;
         private readonly ClientTailReplayer _tail;
         private readonly ClientTailBuffer _tailBuffer;
+        private readonly ClientJournalBacklogSlot _journalBacklog;
         private readonly ClientReadyCommittedReceiver _ready;
         private readonly ClientReadyHandoffService _handoff;
         private readonly ReadyCommitToken _expectedReadyToken;
@@ -43,6 +45,7 @@ namespace ONI_Together.Multiplayer.Client
             ClientSimulationLoop simulationLoop,
             ClientTailReplayer tail,
             ClientTailBuffer tailBuffer,
+            ClientJournalBacklogSlot journalBacklog,
             ClientReadyCommittedReceiver ready,
             ClientReadyHandoffService handoff,
             ReadyCommitToken expectedReadyToken,
@@ -62,6 +65,8 @@ namespace ONI_Together.Multiplayer.Client
             _tail = tail ?? throw new ArgumentNullException(nameof(tail));
             _tailBuffer = tailBuffer
                 ?? throw new ArgumentNullException(nameof(tailBuffer));
+            _journalBacklog = journalBacklog
+                ?? throw new ArgumentNullException(nameof(journalBacklog));
             _ready = ready ?? throw new ArgumentNullException(nameof(ready));
             _handoff = handoff ?? throw new ArgumentNullException(nameof(handoff));
             _expectedReadyToken = expectedReadyToken
@@ -264,6 +269,54 @@ namespace ONI_Together.Multiplayer.Client
             if (!_tailBuffer.TryBind(_tail, _decoder, CommandPlane))
                 throw new InvalidOperationException(
                     "tail buffer could not bind after client world validation.");
+            ReplayJournalBacklog();
+        }
+
+        /// <summary>
+        /// Feeds the frames that rode in with the snapshot, which carry this
+        /// client from its snapshot anchor to the tail target it was admitted
+        /// against. Live egress starts only past that target, so without them a
+        /// joiner sits in ReplayingTail forever.
+        /// </summary>
+        private void ReplayJournalBacklog()
+        {
+            IReadOnlyList<ImmutablePayload> frames = _journalBacklog.Take();
+            if (frames.Count == 0) return;
+            var binding = new AuthorityReceiveBinding(
+                Epoch.Binding.Lease.Connection,
+                Epoch.Binding.Lease.CapabilityId);
+            int replayed = 0;
+            foreach (ImmutablePayload frameBytes in frames)
+            {
+                if (_tail.TargetReached) break;
+                if (!_decoder.Envelope.TryDecode(
+                        frameBytes,
+                        out CanonicalAuthorityEnvelope envelope,
+                        out string failure)
+                    || envelope == null)
+                {
+                    // The continuation's own handler reports only the exception
+                    // type, so the reason has to be logged where it is known.
+                    string detail = "journal backlog frame " + replayed + " of "
+                        + frames.Count + " did not decode: " + failure;
+                    Diagnostics.ProductionLog.LogError("[tail-replay] " + detail);
+                    Terminate(detail);
+                    throw new InvalidOperationException(detail);
+                }
+                if (!_tailBuffer.TryReceive(envelope, frameBytes, binding))
+                {
+                    string detail = "journal backlog frame " + replayed + " of "
+                        + frames.Count + " (ordinal " + envelope.FrameOrdinal
+                        + ") was rejected during tail replay.";
+                    Diagnostics.ProductionLog.LogError("[tail-replay] " + detail);
+                    throw new InvalidOperationException(detail);
+                }
+                replayed++;
+            }
+            Diagnostics.ProductionLog.Log(
+                "[tail-replay] replayed " + replayed + " of " + frames.Count
+                + " journal backlog frame(s); targetReached="
+                + _tail.TargetReached + ".");
         }
 
 		public ClientRuntimeStatus ReadStatus()

@@ -116,6 +116,33 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 && lease.LeaseRevision.Equals(revision)
                 && lease.Stage != HostPeerLeaseStage.Terminal;
 
+        /// <summary>
+        /// True while some peer has been admitted but is not yet Live.
+        /// </summary>
+        /// <remarks>
+        /// Such a peer is skipped by FreezeLiveEgress, so every frame the host
+        /// appends while it loads is a frame that peer will never be sent. Its
+        /// receive cursor stops at the head it was admitted against, and the
+        /// first live frame it does get -- after Ready promotes it -- commits to
+        /// a prior frame it never saw, which fails the cursor outright. The
+        /// joiner needs minutes to load the world, so this is not a narrow race.
+        /// The host holds its ticks instead, exactly as RimWorld's Multiplayer
+        /// pauses the host for the duration of a join.
+        /// </remarks>
+        internal bool HasJoiningPeer
+        {
+            get
+            {
+                foreach (HostPeerAuthorityLease lease in Snapshot())
+                {
+                    if (lease.Stage is HostPeerLeaseStage.Loading
+                        or HostPeerLeaseStage.ReadyReserved)
+                        return true;
+                }
+                return false;
+            }
+        }
+
         internal IReadOnlyList<AuthorityEgressLeaseClaim> FreezeLiveEgress()
         {
             var claims = new List<AuthorityEgressLeaseClaim>();

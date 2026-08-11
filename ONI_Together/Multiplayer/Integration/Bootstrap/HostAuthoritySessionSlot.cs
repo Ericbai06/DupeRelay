@@ -122,6 +122,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     coordinator);
                 coordinator.BindCanonicalControlExecution(controlExecution);
                 generation.Admissions.Bind(coordinator.SessionAdmission);
+                generation.Admissions.BindJournalBacklog(coordinator);
                 _coordinator = coordinator;
                 _observations = observations;
             }

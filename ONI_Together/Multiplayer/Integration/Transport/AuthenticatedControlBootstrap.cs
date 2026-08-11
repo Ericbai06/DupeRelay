@@ -30,6 +30,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         public AuthenticatedClientSessionProjectionSlot ClientProjections { get; }
         public HostSessionAdmissionSlot HostAdmissions { get; }
         public ClientTailBuffer ClientTailBuffer { get; }
+        public ClientJournalBacklogSlot ClientJournalBacklog { get; }
 
         internal NetworkSessionTransportDirectory Connections { get; }
         internal SessionTransportLifecycle TransportLifecycle { get; }
@@ -74,6 +75,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             HostAdmissions = new HostSessionAdmissionSlot();
             ClientTailBuffer = new ClientTailBuffer(
                 inputs.ClientCapacities.JournalFrames);
+            ClientJournalBacklog = new ClientJournalBacklogSlot();
             ClientHandshake = new ClientHandshakeDriver(
                 helloCodec,
                 reconnectCodec,
@@ -86,6 +88,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             HostSnapshotTransferTransport = new NetworkHostSnapshotTransferTransportPort(
                 inputs.HostGenerationFacts,
                 inputs.SnapshotTransfers,
+                HostAdmissions,
                 Connections,
                 TransportLifecycle);
             // The host's issuer pins a transfer by ReferenceEquals against the
@@ -97,7 +100,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 ClientProjections,
                 TrustedBindings,
                 new Host.Joining.CanonicalSnapshotTransferVerifier(),
-                inputs.ClientSnapshotTarget);
+                inputs.ClientSnapshotTarget,
+                ClientJournalBacklog);
             Ingress = new SessionControlIngress(
                 new SessionControlCodecs(
                     helloCodec, admissionCodec, reconnectCodec),

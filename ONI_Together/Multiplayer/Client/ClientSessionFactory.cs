@@ -219,18 +219,22 @@ namespace ONI_Together.Multiplayer.Client
         private readonly ClientSessionCatalogs _catalogs;
         private readonly ClientSessionPorts _ports;
         private readonly ClientTailBuffer _tailBuffer;
+        private readonly ClientJournalBacklogSlot _journalBacklog;
         private readonly IGenerationNativeStepPlanPort _nativeStepPlans;
 
         public ClientSessionRuntimeFactory(
             ClientSessionCatalogs catalogs,
             ClientSessionPorts ports,
             ClientTailBuffer tailBuffer,
+            ClientJournalBacklogSlot journalBacklog,
             IGenerationNativeStepPlanPort nativeStepPlans)
         {
             _catalogs = catalogs ?? throw new ArgumentNullException(nameof(catalogs));
             _ports = ports ?? throw new ArgumentNullException(nameof(ports));
             _tailBuffer = tailBuffer
                 ?? throw new ArgumentNullException(nameof(tailBuffer));
+            _journalBacklog = journalBacklog
+                ?? throw new ArgumentNullException(nameof(journalBacklog));
             _nativeStepPlans = nativeStepPlans
                 ?? throw new ArgumentNullException(nameof(nativeStepPlans));
         }
@@ -341,6 +345,7 @@ namespace ONI_Together.Multiplayer.Client
                 new ClientSimulationLoop(simulator),
                 tail,
                 _tailBuffer,
+                _journalBacklog,
                 ready,
                 handoff,
                 start.ExpectedReadyToken,

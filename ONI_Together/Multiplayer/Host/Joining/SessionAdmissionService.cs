@@ -287,32 +287,31 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 authority.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration;
             // A fresh joiner is handed the snapshot's world and told to replay
             // the journal from that snapshot's prefix up to the host's current
-            // head. Nothing sends it those frames -- there is no backlog path
-            // on the host at all, only live publication -- so admitting across
-            // a non-empty gap produces a client that loads the world, reaches
-            // ReplayingTail, and waits forever. Measured on hardware: prefix at
-            // frame 1, head at frame 305, and the join simply hung.
-            //
-            // Refusing says so instead. This does not close the gap -- the join
-            // model has to recapture the snapshot at admission the way
-            // RimWorld's Multiplayer does, so that a joiner starts from now
-            // rather than from genesis -- but it turns an unexplained hang into
-            // an answer.
+            // head. It covers that distance with the backlog frames that ride in
+            // with the snapshot transfer -- live egress skips a peer at the
+            // Loading stage, so nothing else can carry it. The backlog is bounded
+            // by the client's own journal-frame capacity, and a host that has
+            // outrun it has no way to serve this joiner: refuse rather than admit
+            // a client that would load the world and then sit in ReplayingTail.
             if (mode == AdmissionMode.Fresh)
             {
                 JournalPrefixCommitment anchor =
                     authority.Snapshot.Manifest.PrefixAnchor.PrefixCommitment;
                 JournalPrefixCommitment head = authority.JournalHead;
-                if (anchor != null && head != null && !head.Equals(anchor))
+                long backlog = anchor == null || head == null
+                    ? 0
+                    : head.FrameOrdinal - anchor.FrameOrdinal;
+                if (backlog < 0
+                    || backlog > SnapshotTransferCodec.MaximumBacklogFrames)
                     throw Reject(
                         "the host cannot serve this joiner: its snapshot anchors at"
                         + " frame " + anchor.FrameOrdinal + "/seq"
                         + anchor.LastPublishedCommandSequence
                         + " while the journal head is at frame " + head.FrameOrdinal
                         + "/seq" + head.LastPublishedCommandSequence
-                        + ", and no journal backlog is sent to joiners. Host a"
-                        + " session and have the other player join before the"
-                        + " world advances.");
+                        + ", a backlog of " + backlog + " frame(s) against a"
+                        + " transfer limit of "
+                        + SnapshotTransferCodec.MaximumBacklogFrames + ".");
             }
             ClientAppliedCheckpointIdentity checkpointIdentity =
                 new ClientAppliedCheckpointIdentity(

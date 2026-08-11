@@ -49,8 +49,61 @@ namespace ONI_Together.Multiplayer.Host
             get
             {
                 lock (_gate.SyncRoot)
-                    return _terminal || _cut.ShouldHoldTicks;
+                    return _terminal
+                        || _cut.ShouldHoldTicks
+                        || HoldForJoiningPeerLocked();
             }
+        }
+
+        /// <summary>
+        /// How long the host will stand still for one joining peer.
+        /// </summary>
+        /// <remarks>
+        /// Nothing moves a lease to Terminal when a carrier drops -- a host peer
+        /// disconnect only unregisters the carrier -- so a joiner that dies
+        /// mid-load would otherwise hold the host's world frozen for the rest of
+        /// the session. The budget is far longer than an observed world load
+        /// (about two minutes) and only decides what happens when a join never
+        /// finishes: the host resumes and that joiner is lost, instead of the
+        /// host being lost with it.
+        /// </remarks>
+        private static readonly TimeSpan JoiningPeerTickHoldBudget
+            = TimeSpan.FromMinutes(6);
+        private System.Diagnostics.Stopwatch _joiningHold;
+        private bool _joiningHoldExpired;
+
+        private bool HoldForJoiningPeerLocked()
+        {
+            if (!_leases.HasJoiningPeer)
+            {
+                if (_joiningHold != null)
+                    Diagnostics.ProductionLog.Log(
+                        "[join-hold] every admitted peer is live; host ticks resume.");
+                _joiningHold = null;
+                _joiningHoldExpired = false;
+                return false;
+            }
+            if (_joiningHold == null)
+            {
+                _joiningHold = System.Diagnostics.Stopwatch.StartNew();
+                _joiningHoldExpired = false;
+                Diagnostics.ProductionLog.Log(
+                    "[join-hold] holding host ticks while an admitted peer loads"
+                    + " the world; every frame appended now would be one it can"
+                    + " never be sent.");
+                return true;
+            }
+            if (_joiningHold.Elapsed <= JoiningPeerTickHoldBudget)
+                return true;
+            if (!_joiningHoldExpired)
+            {
+                _joiningHoldExpired = true;
+                Diagnostics.ProductionLog.LogWarning(
+                    "[join-hold] a peer has been joining for longer than "
+                    + JoiningPeerTickHoldBudget.TotalMinutes + " minutes; the"
+                    + " host resumes without it.");
+            }
+            return false;
         }
 
         public bool IsCanonicalLive

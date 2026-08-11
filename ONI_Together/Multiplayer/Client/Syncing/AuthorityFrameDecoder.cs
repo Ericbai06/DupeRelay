@@ -54,6 +54,13 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 _executions);
         }
 
+        /// <summary>
+        /// The envelope codec this decoder verifies against, so a caller holding
+        /// raw canonical frame bytes -- the snapshot transfer's journal backlog
+        /// -- can produce the envelope Decode expects without a second catalog.
+        /// </summary>
+        public AuthorityFrameEnvelopeCodec Envelope => _codecs.Envelope;
+
         public ClientStepResult Decode(
             CanonicalAuthorityEnvelope envelope,
             ImmutablePayload exactEnvelopeBytes,

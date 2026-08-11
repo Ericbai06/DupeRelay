@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Control;
@@ -115,6 +116,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         private readonly IHostGenerationAdmissionFactsSource _facts;
         private readonly ISnapshotTransferVerifier _transfers;
+        private readonly IHostJournalBacklogSource _backlog;
         private readonly INativeCarrierDirectory _carriers;
         private readonly INativeTransportSender _sender;
         private readonly SnapshotTransferCodec _codec = new SnapshotTransferCodec();
@@ -122,12 +124,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         public NetworkHostSnapshotTransferTransportPort(
             IHostGenerationAdmissionFactsSource facts,
             ISnapshotTransferVerifier transfers,
+            IHostJournalBacklogSource backlog,
             INativeCarrierDirectory carriers,
             INativeTransportSender sender)
         {
             _facts = facts ?? throw new ArgumentNullException(nameof(facts));
             _transfers = transfers
                 ?? throw new ArgumentNullException(nameof(transfers));
+            _backlog = backlog ?? throw new ArgumentNullException(nameof(backlog));
             _carriers = carriers ?? throw new ArgumentNullException(nameof(carriers));
             _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         }
@@ -148,6 +152,20 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 || !_carriers.TryResolveHostPeerCarrier(
                     peer.Source, out NativeTransportCarrier carrier))
                 return false;
+            // The snapshot freezes the world at its prefix anchor; the journal
+            // has moved on since. Both travel together because the joiner cannot
+            // route a loose authority frame until its session runtime exists,
+            // which is minutes away on the far side of the world load.
+            if (!_backlog.TryReadBacklogAfterAnchor(
+                    facts.PublishedArtifact.Snapshot.Manifest.PrefixAnchor,
+                    out IReadOnlyList<ImmutablePayload> backlog))
+            {
+                ProductionLog.LogWarning(
+                    "[snapshot-transfer] the journal backlog behind the snapshot"
+                    + " anchor could not be read, so the joiner could never reach"
+                    + " the host's head.");
+                return false;
+            }
             WirePayload payload;
             try
             {
@@ -155,7 +173,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     WirePayloadCategory.SnapshotTransfer,
                     _codec.Encode(
                         admission.SnapshotTransfer,
-                        facts.PublishedArtifact.Snapshot));
+                        facts.PublishedArtifact.Snapshot,
+                        backlog));
+                ProductionLog.Log(
+                    "[snapshot-transfer] sending the world snapshot with "
+                    + backlog.Count + " journal backlog frame(s) after anchor"
+                    + " frame " + facts.PublishedArtifact.Snapshot.Manifest
+                        .PrefixAnchor.PrefixCommitment.FrameOrdinal + ".");
             }
             // A world larger than the transfer limit is a refusal, not a fault.
             // Both codecs report an oversized snapshot by throwing, and this
