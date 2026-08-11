@@ -285,6 +285,35 @@ namespace ONI_Together.Multiplayer.Host.Joining
             if (token == null) throw new ArgumentNullException(nameof(token));
             CanonicalEpochGeneration generation =
                 authority.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration;
+            // A fresh joiner is handed the snapshot's world and told to replay
+            // the journal from that snapshot's prefix up to the host's current
+            // head. Nothing sends it those frames -- there is no backlog path
+            // on the host at all, only live publication -- so admitting across
+            // a non-empty gap produces a client that loads the world, reaches
+            // ReplayingTail, and waits forever. Measured on hardware: prefix at
+            // frame 1, head at frame 305, and the join simply hung.
+            //
+            // Refusing says so instead. This does not close the gap -- the join
+            // model has to recapture the snapshot at admission the way
+            // RimWorld's Multiplayer does, so that a joiner starts from now
+            // rather than from genesis -- but it turns an unexplained hang into
+            // an answer.
+            if (mode == AdmissionMode.Fresh)
+            {
+                JournalPrefixCommitment anchor =
+                    authority.Snapshot.Manifest.PrefixAnchor.PrefixCommitment;
+                JournalPrefixCommitment head = authority.JournalHead;
+                if (anchor != null && head != null && !head.Equals(anchor))
+                    throw Reject(
+                        "the host cannot serve this joiner: its snapshot anchors at"
+                        + " frame " + anchor.FrameOrdinal + "/seq"
+                        + anchor.LastPublishedCommandSequence
+                        + " while the journal head is at frame " + head.FrameOrdinal
+                        + "/seq" + head.LastPublishedCommandSequence
+                        + ", and no journal backlog is sent to joiners. Host a"
+                        + " session and have the other player join before the"
+                        + " world advances.");
+            }
             ClientAppliedCheckpointIdentity checkpointIdentity =
                 new ClientAppliedCheckpointIdentity(
                     material.Peer,
