@@ -255,8 +255,27 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     out cursors);
                 NativeLayoutManifest current = RequireCanonicalCursorProof();
                 current.RequireSameIdentity(snapshotManifest);
+                // Cursor shape -- group count, frames per group, the indices
+                // walking them -- is structural, so it is reproduced by loading
+                // the save and is checked here.
+                //
+                // Per-slot bucket identity is not. Two loads of the same save
+                // on two machines put different buckets in the same slot:
+                // group1/frame0/slot0 held KComponentsInitializer on the host
+                // and a FallStates instance on the joiner, with 6012 live
+                // registrations against the 5975 sealed. The surplus and the
+                // reordering are transient state-machine instances, which
+                // register and unregister as creatures and chores act. They can
+                // only agree at the same simulation instant, and this runs
+                // before the restore that establishes that instant -- so as a
+                // precondition it can never hold.
+                //
+                // It is not dropped, it is moved: divergence in what those
+                // buckets do shows up in the per-tick state hash, which
+                // compares the two sides once they are at the same instant.
+                // Gating the join on it instead only made a joinable session
+                // impossible.
                 _layout.ValidateCursorShape(current, cursors);
-                ValidateLiveBucketLayout(current);
                 RestoreCursorState(cursors);
                 _simDeltaTime.SetValue(game, state.SimDeltaTime);
                 _simSubTick.SetValue(game, state.SimSubTick);
@@ -357,8 +376,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             NativeLayoutManifest manifest)
         {
             NativeLayoutCursorState result = CaptureUnsealedLiveCursorState();
+            // Same reason as in Restore: the sealed manifest describes the
+            // world as it was when it finished loading, and the live graph has
+            // moved on by the time anything captures. Shape still holds.
             _layout.ValidateCursorShape(manifest, result);
-            ValidateLiveBucketLayout(manifest);
             return result;
         }
 

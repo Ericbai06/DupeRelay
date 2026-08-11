@@ -153,7 +153,14 @@ internal static class ProductionContractTests
         // halves are pinned so neither can quietly go missing.
         Require(transition, "_current = snapshotManifest;");
         Require(simulation, "current.RequireSameIdentity(snapshotManifest);");
-        Require(simulation, "ValidateLiveBucketLayout(current);");
+        // Cursor shape is the structural half of the layout and is reproduced
+        // by loading the save, so it stays a precondition of the restore.
+        // Per-slot bucket identity is not reproducible across two loads --
+        // transient state-machine instances register and unregister as
+        // creatures act -- so it cannot gate a join. Pinning its absence keeps
+        // it from being reinstated without the evidence being revisited.
+        Require(simulation, "_layout.ValidateCursorShape(current, cursors);");
+        RequireAbsent(simulation, "ValidateLiveBucketLayout(current);");
         Require(transition, "public NativeLayoutTransitionScope BeginSuccessor(");
         Require(transition, "public NativeLayoutManifest SealSuccessor(");
         Require(transition, "scope.Consumed");
