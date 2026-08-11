@@ -26,6 +26,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
     public interface ICanonicalNativeSimulationSnapshotPort :
         IReadOnlyStateHashContributor
     {
+        /// <summary>
+        /// False on a joiner that has not executed a native step yet. Capturing
+        /// native state requires a completed step plan, and a world that has
+        /// never stepped has none -- so it also has no native state worth
+        /// rolling back to.
+        /// </summary>
+        bool HasCompletedNativeStepPlan { get; }
         NativeSimulationState CaptureNativeSimulationState();
         void ValidateNativeSimulationState(NativeSimulationState state);
         void RestoreNativeSimulationState(NativeSimulationState state);

@@ -265,6 +265,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             }
         }
 
+        public bool HasCompletedNativeStepPlan
+        {
+            get { lock (_gate) return _currentPlan != null; }
+        }
+
         public NativeSimulationState CaptureNativeSimulationState()
         {
             CanonicalNativeSimulationState state = Capture();

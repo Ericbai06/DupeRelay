@@ -104,8 +104,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             try
             {
                 _pendingCommands.RestorePendingCommands(previous.Pending);
-                _nativeSimulationState.RestoreNativeSimulationState(
-                    previous.NativeSimulationState);
+                if (previous.NativeSimulationState != null)
+                    _nativeSimulationState.RestoreNativeSimulationState(
+                        previous.NativeSimulationState);
                 RestorePreviousRandom(previous.Random);
                 _ticks.Restore(previous.Tick);
             }
@@ -118,10 +119,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             }
         }
 
+        // A rollback point preserves what the restore is about to overwrite. A
+        // joiner's world has never executed a native step, so there is no
+        // completed step plan and nothing to preserve -- demanding one here
+        // failed every join with "Canonical native state has no completed
+        // current plan". Absent is a legitimate previous state, the same way an
+        // unbound random stream already is.
         private NativeSimulationState CaptureNativeSimulationState()
-            => _nativeSimulationState.CaptureNativeSimulationState()
-                ?? throw new InvalidOperationException(
-                    "Native simulation state source returned no state.");
+            => !_nativeSimulationState.HasCompletedNativeStepPlan
+                ? null
+                : _nativeSimulationState.CaptureNativeSimulationState()
+                    ?? throw new InvalidOperationException(
+                        "Native simulation state source returned no state.");
 
         private void RestorePreviousRandom(ImmutablePayload previousRandom)
         {
