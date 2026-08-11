@@ -53,7 +53,10 @@ internal static class NativeLayoutLiveGraphContractTests
 
         Require(transition, "BindLiveManifestProvider(");
         Require(transition, "RequireLiveManifestProviderLocked");
-        Require(transition, "live.RequireSameIdentity(snapshotManifest);");
+        // The joiner adopts the host layout here and is held to it in Restore,
+        // after its world has spawned -- see ProductionContractTests.
+        Require(transition, "_current = snapshotManifest;");
+        Require(simulation, "current.RequireSameIdentity(snapshotManifest);");
         Require(transition, "Native canonical live bucket graph provider is not bound.");
         RequireAbsent(transition, "BindFreshTransaction");
         RequireAbsent(transition, "NativeLayoutProducerTransaction");

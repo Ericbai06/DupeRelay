@@ -147,7 +147,13 @@ internal static class ProductionContractTests
             "A fresh Native layout can only be reused for the exact sealed generation.");
         Require(transition, "public NativeLayoutManifest RequireClientLayout(");
         Require(transition, "Client native layout identity is not exact.");
-        Require(transition, "live.RequireSameIdentity(snapshotManifest);");
+        // A joiner adopts the host's layout at assembly time -- its own world
+        // is still inside the snapshot, unloaded -- and the live graph is held
+        // to that layout later, in Restore, once the world has spawned. Both
+        // halves are pinned so neither can quietly go missing.
+        Require(transition, "_current = snapshotManifest;");
+        Require(simulation, "current.RequireSameIdentity(snapshotManifest);");
+        Require(simulation, "ValidateLiveBucketLayout(current);");
         Require(transition, "public NativeLayoutTransitionScope BeginSuccessor(");
         Require(transition, "public NativeLayoutManifest SealSuccessor(");
         Require(transition, "scope.Consumed");

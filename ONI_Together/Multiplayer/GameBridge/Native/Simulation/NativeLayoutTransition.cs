@@ -179,14 +179,24 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 throw new InvalidOperationException("Client native layout identity is not exact.");
             lock (_gate)
             {
-                NativeLayoutManifest live = RequireLiveManifestProviderLocked()(
-                    generation,
-                    snapshotManifest.LayoutEpoch);
-                live.RequireSameIdentity(snapshotManifest);
+                // A joiner adopts the host's layout; it does not prove its own
+                // here. This used to build a live manifest off the client's own
+                // bucket graph and require byte-equality with the snapshot,
+                // which a cold join cannot satisfy by construction: the world
+                // the layout describes arrives inside the snapshot and is not
+                // loaded until after assembly, so the live graph still belongs
+                // to the main menu. That premise only held back when both sides
+                // opened the same save off disk before joining.
+                //
+                // The equality is still enforced, on the path that matters --
+                // NativeCanonicalSimulationStatePort.Restore rebuilds the live
+                // manifest and calls RequireSameIdentity against this same
+                // snapshot manifest once the world has spawned and before any
+                // tick executes.
                 if (_current != null)
-                    ReadCurrentManifestLocked().RequireSameIdentity(snapshotManifest);
+                    _current.RequireSameIdentity(snapshotManifest);
                 _current = snapshotManifest;
-                return live;
+                return snapshotManifest;
             }
         }
 
