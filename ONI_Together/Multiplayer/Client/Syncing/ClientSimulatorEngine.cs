@@ -60,6 +60,15 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             {
                 if (_terminal != null)
                     return _terminal;
+                // A control frame for a tick the loaded world already ran is
+                // history, not work. A joiner's snapshot is captured after its
+                // anchor tick executes, so the completion of that tick is still
+                // in the journal behind the anchor and reaches the client -- it
+                // has to cross the receive cursor to stay contiguous, and the
+                // pending-tick ledger refuses it because it sits one tick behind
+                // the applied receipt.
+                if (IsAlreadyApplied(control))
+                    return ClientStepResult.Of(ClientStepStatus.Duplicate);
                 if (control.IsTickStart)
                 {
                     ClientStepResult preview = _pendingTicks.PreviewArm(
@@ -121,6 +130,16 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                         + exception.GetType().FullName + "."));
                 }
             }
+        }
+
+        private bool IsAlreadyApplied(ReceivedAuthorityFrame control)
+        {
+            long applied = _applyCursor.Receipt.CompletedTick;
+            if (control.IsTickStart)
+                return control.TickStart.Tick <= applied;
+            if (control.IsTickCompletion)
+                return control.TickCompletion.Tick <= applied;
+            return false;
         }
 
         public ClientStepResult BeginTick(

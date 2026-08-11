@@ -274,8 +274,9 @@ namespace ONI_Together.Multiplayer.Client.Joining
         {
             while (_receiver.TryDequeueControl(out ReceivedAuthorityFrame control))
             {
-                if (IsAlreadyInTheSnapshot(control))
-                    continue;
+                // Frames the loaded world already ran are filtered inside
+                // AdmitControl, which is the one place both the tail path and
+                // the live path go through.
                 ClientStepResult step = _simulator.AdmitControl(
                     control,
                     CommandExecutionMode.TailReplay);
@@ -285,31 +286,6 @@ namespace ONI_Together.Multiplayer.Client.Joining
             return ClientStepResult.Of(ClientStepStatus.Accepted);
         }
 
-        /// <summary>
-        /// True for a control frame describing a tick the loaded world has
-        /// already executed.
-        /// </summary>
-        /// <remarks>
-        /// The snapshot is captured after its CUT tick runs, so the joiner's
-        /// applied receipt already sits at that tick. The host retains that
-        /// tick's completion as the first frame past the anchor, and the
-        /// receive cursor must still cross it to reach the head -- but the
-        /// simulator must not see it. Handing it to the pending-tick ledger
-        /// asks for a completion one tick behind the applied receipt, which it
-        /// refuses outright ("Tick completions must follow armed starts in
-        /// exact tick order"), and that refusal is terminal. The host reaches
-        /// the same conclusion from the other side, in
-        /// AuthoritativeCommandJournal.PrepareFirstRestoredFrame.
-        /// </remarks>
-        private bool IsAlreadyInTheSnapshot(ReceivedAuthorityFrame control)
-        {
-            long applied = _simulator.AppliedReceipt.CompletedTick;
-            if (control.IsTickStart)
-                return control.TickStart.Tick <= applied;
-            if (control.IsTickCompletion)
-                return control.TickCompletion.Tick <= applied;
-            return false;
-        }
 
         private TailReplayCheckpoint CreateCheckpoint()
             => new TailReplayCheckpoint(
