@@ -52,6 +52,27 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
             _entries = entries?.ToArray()
                 ?? throw new ArgumentNullException(nameof(entries));
         }
+
+        /// <summary>
+        /// The per-contributor digests behind the combined hash.
+        /// </summary>
+        /// <remarks>
+        /// A desync is reported as one number that does not match another
+        /// number. Which of the four contributors actually moved is the entire
+        /// question, and it is answered by diffing this line between the two
+        /// machines at the same tick.
+        /// </remarks>
+        public string Describe()
+        {
+            var text = new StringBuilder();
+            text.Append("tick=").Append(Tick)
+                .Append(" seq=").Append(LastExecutedSequence)
+                .Append(" combined=").Append(CombinedDigest.ToHex());
+            foreach (StateHashEntry entry in _entries)
+                text.Append(' ').Append(entry.ContributorId)
+                    .Append('=').Append(entry.Digest.ToHex());
+            return text.ToString();
+        }
     }
 
     public sealed class StateHashCollector
@@ -83,6 +104,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
                     $"State hash contributor '{contributor.ContributorId}' is already registered.");
         }
 
+        // Bounded so the diff a desync needs is available without a log that
+        // grows at tick rate for the rest of the session.
+        private const int DescribedSeals = 48;
+        private int _described;
+
         public StateHashSeal Collect(long tick, long lastExecutedSequence)
         {
             if (tick < 0)
@@ -110,11 +136,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
                 canonical.AddRange(id);
                 canonical.AddRange(entry.Digest.ToArray());
             }
-            return new StateHashSeal(
+            var seal = new StateHashSeal(
                 tick,
                 lastExecutedSequence,
                 StableDigest.Sha256(canonical.ToArray()),
                 entries);
+            if (_described < DescribedSeals)
+            {
+                _described++;
+                ONI_Together.Diagnostics.ProductionLog.Log(
+                    "[state-hash] " + seal.Describe());
+            }
+            return seal;
         }
     }
 }
