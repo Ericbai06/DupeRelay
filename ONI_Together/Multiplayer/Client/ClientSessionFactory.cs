@@ -42,13 +42,26 @@ namespace ONI_Together.Multiplayer.Client
         public IClientAppliedCheckpointStore CheckpointStore { get; }
         public IClientNativeWorldRebindPort NativeWorldRebind { get; }
 
+        /// <summary>
+        /// Carries the client's acknowledgement of the Ready handoff back to
+        /// the host, which is what lets the host commit it.
+        /// </summary>
+        public IClientReadyTransportPort ReadyTransport { get; }
+        public ReadyPreparedAckCodec ReadyAckCodec { get; }
+
         public ClientSessionPorts(
             IClientStateHashPortFactory stateHashFactory,
             ISessionRandomStatePort commandRandomState,
             IZeroCommandTickRandomPort zeroCommandRandom,
             IClientAppliedCheckpointStore checkpointStore,
-            IClientNativeWorldRebindPort nativeWorldRebind)
+            IClientNativeWorldRebindPort nativeWorldRebind,
+            IClientReadyTransportPort readyTransport,
+            ReadyPreparedAckCodec readyAckCodec)
         {
+            ReadyTransport = readyTransport
+                ?? throw new ArgumentNullException(nameof(readyTransport));
+            ReadyAckCodec = readyAckCodec
+                ?? throw new ArgumentNullException(nameof(readyAckCodec));
             StateHashFactory = stateHashFactory
                 ?? throw new ArgumentNullException(nameof(stateHashFactory));
             CommandRandomState = commandRandomState
@@ -355,7 +368,9 @@ namespace ONI_Together.Multiplayer.Client
                 start.Epoch.WorldLoadFence,
                 decoder,
                 stateGate,
-                checkpointCoordinator);
+                checkpointCoordinator,
+                _ports.ReadyTransport,
+                _ports.ReadyAckCodec);
         }
 
         internal void CreateCursors(ClientSessionStart start)

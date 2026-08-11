@@ -219,7 +219,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     != authority.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration
                 || tail.CanonicalGeneration != receipt.CanonicalGeneration
                 || receipt.CanonicalGeneration != authority.JournalHead.CanonicalGeneration
-                || !tail.Equals(authority.JournalHead)
+                || !tail.Equals(receipt.RequiredJournalCommitment)
                 || tail.FrameOrdinal < receipt.RequiredJournalCommitment.FrameOrdinal
                 || tail.LastPublishedCommandSequence < receipt.LastExecutedSequence)
                 throw Reject("admission lease lineage is inconsistent.");
@@ -285,34 +285,19 @@ namespace ONI_Together.Multiplayer.Host.Joining
             if (token == null) throw new ArgumentNullException(nameof(token));
             CanonicalEpochGeneration generation =
                 authority.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration;
-            // A fresh joiner is handed the snapshot's world and told to replay
-            // the journal from that snapshot's prefix up to the host's current
-            // head. It covers that distance with the backlog frames that ride in
-            // with the snapshot transfer -- live egress skips a peer at the
-            // Loading stage, so nothing else can carry it. The backlog is bounded
-            // by the client's own journal-frame capacity, and a host that has
-            // outrun it has no way to serve this joiner: refuse rather than admit
-            // a client that would load the world and then sit in ReplayingTail.
-            if (mode == AdmissionMode.Fresh)
-            {
-                JournalPrefixCommitment anchor =
-                    authority.Snapshot.Manifest.PrefixAnchor.PrefixCommitment;
-                JournalPrefixCommitment head = authority.JournalHead;
-                long backlog = anchor == null || head == null
-                    ? 0
-                    : head.FrameOrdinal - anchor.FrameOrdinal;
-                if (backlog < 0
-                    || backlog > SnapshotTransferCodec.MaximumBacklogFrames)
-                    throw Reject(
-                        "the host cannot serve this joiner: its snapshot anchors at"
-                        + " frame " + anchor.FrameOrdinal + "/seq"
-                        + anchor.LastPublishedCommandSequence
-                        + " while the journal head is at frame " + head.FrameOrdinal
-                        + "/seq" + head.LastPublishedCommandSequence
-                        + ", a backlog of " + backlog + " frame(s) against a"
-                        + " transfer limit of "
-                        + SnapshotTransferCodec.MaximumBacklogFrames + ".");
-            }
+            // A fresh joiner's tail target is its own snapshot anchor, not the
+            // host's head. The Ready contract leaves no choice: ReadyHandoffProof
+            // ties its JournalCommitment to the applied receipt, AdmitCommitted
+            // compares that same commitment against the client's receive cursor,
+            // and a joiner cannot advance its applied receipt before it goes Live
+            // -- the dispatch gate skips its simulation loop until then. So the
+            // three can only agree where the cursor never moved, which is the
+            // anchor. Journal the host published past the anchor reaches this
+            // peer after its lease turns Live, as ordinary authority frames.
+            JournalPrefixCommitment tailTarget =
+                mode == AdmissionMode.Fresh
+                    ? material.AppliedReceipt.RequiredJournalCommitment
+                    : authority.JournalHead;
             ClientAppliedCheckpointIdentity checkpointIdentity =
                 new ClientAppliedCheckpointIdentity(
                     material.Peer,
@@ -333,7 +318,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     ? ClientRestoreExecutionKind.ColdNativeSnapshot
                     : ClientRestoreExecutionKind.LiveNativeRebind,
                 checkpointIdentity,
-                authority.JournalHead,
+                tailTarget,
                 lineage);
             return new ClientAdmission(
                 mode,
@@ -347,7 +332,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 material.SnapshotTransfer,
                 material.AppliedReceipt,
                 material.AppliedReceipt.RequiredJournalCommitment,
-                authority.JournalHead,
+                tailTarget,
                 _ports.Capacities,
                 token);
         }

@@ -67,10 +67,15 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     facts.WorldFenceId,
                     verifier,
                     lineage,
+                    // The cursor records what this peer has actually been
+                    // given, which is the snapshot and nothing past it. Setting
+                    // it to the head asserted a delivery that never happened
+                    // and made the host resume from a frame the joiner had no
+                    // way to reach.
                     new TailAcceptedCursor(
                         peer,
                         revision,
-                        request.Authority.JournalHead),
+                        receipt.RequiredJournalCommitment),
                     receipt,
                     facts.SnapshotTransfer);
                 return material.ReadyBinding.LeaseBinding.Equals(leaseBinding);

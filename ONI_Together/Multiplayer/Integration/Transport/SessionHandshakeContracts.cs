@@ -201,6 +201,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         HostAdmissionResult AdmitReconnect(
             ClientReconnect reconnect,
             TrustedTransportBinding source);
+
+        /// <summary>
+        /// Opens the Ready handoff for a peer that has just been admitted.
+        /// </summary>
+        bool TryPrepareReady(ClientAdmission admission);
     }
 
     /// <summary>

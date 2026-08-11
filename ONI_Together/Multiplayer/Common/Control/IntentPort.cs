@@ -207,4 +207,19 @@ namespace ONI_Together.Multiplayer.Common.Control
     {
         bool TrySend(ImmutablePayload canonicalEnvelopeBytes);
     }
+
+    /// <summary>
+    /// Carries the client's leg of the Ready handoff back to the host.
+    /// </summary>
+    /// <remarks>
+    /// The host had no way to hear it. Ready is a four-step handshake -- the
+    /// host prepares, the client acknowledges, the host commits, the client
+    /// admits -- and only the two host-to-client legs were ever sent, so
+    /// PrepareReady, AcknowledgeReady and CommitReady all sat on the host with
+    /// no caller and every join stopped at "awaiting ReadyCommitted".
+    /// </remarks>
+    public interface IClientReadyTransportPort
+    {
+        bool TrySend(ImmutablePayload canonicalMessageBytes);
+    }
 }

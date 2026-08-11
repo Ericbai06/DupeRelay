@@ -267,6 +267,41 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         }
     }
 
+    public sealed class NetworkClientReadyTransportPort : IClientReadyTransportPort
+    {
+        private readonly IAuthenticatedTransportDirectory _connections;
+        private readonly INativeCarrierDirectory _carriers;
+        private readonly INativeTransportSender _sender;
+
+        public NetworkClientReadyTransportPort(
+            IAuthenticatedTransportDirectory connections,
+            INativeCarrierDirectory carriers,
+            INativeTransportSender sender)
+        {
+            _connections = connections
+                ?? throw new ArgumentNullException(nameof(connections));
+            _carriers = carriers ?? throw new ArgumentNullException(nameof(carriers));
+            _sender = sender ?? throw new ArgumentNullException(nameof(sender));
+        }
+
+        public bool TrySend(ImmutablePayload canonicalMessageBytes)
+        {
+            if (canonicalMessageBytes == null
+                || !_connections.TryResolveClientHost(
+                    out AuthenticatedTransportConnection host)
+                || !AuthenticatedCarrierResolver.TryResolveClientHostCarrier(
+                    _carriers, host, out NativeTransportCarrier carrier)
+                || !WirePayload.TryCreate(
+                    WirePayloadCategory.Ready,
+                    canonicalMessageBytes,
+                    out WirePayload payload))
+            {
+                return false;
+            }
+            return _sender.TrySend(carrier, payload);
+        }
+    }
+
     internal static class AuthenticatedCarrierResolver
     {
         internal static bool TryResolveClientHostCarrier(

@@ -274,7 +274,7 @@ internal static class D22AdmissionRestoreContractTests
         RequireAbsent(existing, "StartNativeLoad");
         RequireAbsent(existing, "BeginNativeLoad");
         RequireAbsent(existing, "SaveLoader");
-        string ready = Method(runtime, "PrepareReady");
+        string ready = Method(runtime, "PrepareReadyWithToken");
         RequireOrdered(ready,
             "_tail.TryCaptureFinalCheckpoint(",
             "new ClientPreparedProofBody(",

@@ -105,7 +105,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 new ProductionClientNativeWorldRebindPort(
                     preRoot.Protocol.NativeRuntime.NativeSaveObservations,
                     preRoot.Protocol.NativeRuntime.ActiveWorlds,
-                    state));
+                    state),
+                transport.ClientReadyPort,
+                preRoot.Protocol.Codecs.ReadyPreparedAck);
             var snapshotCapture = new CanonicalSnapshotCaptureSource(
                 preRoot.Protocol.NativeRuntime.SnapshotArtifacts,
                 state);

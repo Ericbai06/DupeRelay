@@ -34,6 +34,10 @@ namespace ONI_Together.Multiplayer.Client
         private readonly SnapshotLoadCoordinator _loader;
         private readonly ClientWorldLoadFence _worldLoadFence;
         private readonly AuthorityFrameDecoder _decoder;
+        private readonly IClientReadyTransportPort _readyTransport;
+        private readonly ReadyPreparedAckCodec _readyAckCodec;
+        private ReadyPreparedMessage _readyPrepared;
+        private bool _readyAcknowledged;
         private bool _nativeLoadStarted;
         private bool _continuationCompleted;
         public CanonicalEpochGeneration CanonicalGeneration
@@ -55,8 +59,14 @@ namespace ONI_Together.Multiplayer.Client
             ClientWorldLoadFence worldLoadFence,
             AuthorityFrameDecoder decoder,
             ClientSessionStateGate stateGate,
-            ClientAppliedCheckpointCoordinator checkpointCoordinator)
+            ClientAppliedCheckpointCoordinator checkpointCoordinator,
+            IClientReadyTransportPort readyTransport,
+            ReadyPreparedAckCodec readyAckCodec)
         {
+            _readyTransport = readyTransport
+                ?? throw new ArgumentNullException(nameof(readyTransport));
+            _readyAckCodec = readyAckCodec
+                ?? throw new ArgumentNullException(nameof(readyAckCodec));
             Epoch = epoch ?? throw new ArgumentNullException(nameof(epoch));
             CommandPlane = commandPlane
                 ?? throw new ArgumentNullException(nameof(commandPlane));
@@ -199,7 +209,15 @@ namespace ONI_Together.Multiplayer.Client
                 return false;
             WorldLoadTransitionResult completed =
                 _worldLoadFence.CompleteTailReplay();
-            return completed.Succeeded;
+            if (!completed.Succeeded) return false;
+            // Only now. The journal the host published past this snapshot's
+            // anchor cannot be replayed before Ready -- the Ready proof ties
+            // the applied receipt, the receive cursor and the tail target to
+            // one commitment, and a joiner cannot advance its receipt until it
+            // is Live. Past this point it is Live, its cursor sits on the
+            // anchor, and these frames extend it exactly as live frames would.
+            ReplayJournalBacklog();
+            return true;
         }
 
         public bool TryReceiveAuthorityEnvelope(
@@ -209,6 +227,21 @@ namespace ONI_Together.Multiplayer.Client
             => _tailBuffer.TryReceive(envelope, exactEnvelopeBytes, binding);
 
         public ClientStepResult PrepareReady()
+            => PrepareReadyWithToken(
+                _readyPrepared?.Token ?? _expectedReadyToken);
+
+        /// <summary>
+        /// Prepares against the token the host issued for this handoff.
+        /// </summary>
+        /// <remarks>
+        /// Not the admission token. The host mints a distinct commit token when
+        /// it prepares -- a different derivation entirely -- and puts that one
+        /// in ReadyCommitted, which AdmitCommitted compares against whatever
+        /// was recorded here. Preparing against the admission token makes that
+        /// comparison fail on a join that is otherwise complete.
+        /// </remarks>
+        private ClientStepResult PrepareReadyWithToken(
+            ReadyCommitToken expectedToken)
         {
             ClientStepResult captured = _tail.TryCaptureFinalCheckpoint(
                 out TailReplayCheckpoint checkpoint);
@@ -231,7 +264,7 @@ namespace ONI_Together.Multiplayer.Client
                 checkpoint.AppliedReceipt,
                 checkpoint.ReceivedCommitment,
                 checkpoint.TailReplayTarget,
-                _expectedReadyToken);
+                expectedToken);
         }
 
 		public void Terminate(string detail)
@@ -269,7 +302,6 @@ namespace ONI_Together.Multiplayer.Client
             if (!_tailBuffer.TryBind(_tail, _decoder, CommandPlane))
                 throw new InvalidOperationException(
                     "tail buffer could not bind after client world validation.");
-            ReplayJournalBacklog();
             PrepareReadyOnceTailIsComplete();
         }
 
@@ -294,18 +326,72 @@ namespace ONI_Together.Multiplayer.Client
                     + " not due; this join cannot complete.");
                 return;
             }
-            ClientStepResult prepared = PrepareReady();
-            if (prepared.IsFailure)
+            TryPrepareAndAcknowledgeReady();
+        }
+
+        /// <summary>
+        /// Answers the host's Ready preparation, once both halves are in hand:
+        /// the tail target covered locally, and the host's ReadyPrepared with
+        /// the commit token this client must echo.
+        /// </summary>
+        /// <remarks>
+        /// Either can land first -- the host prepares while the joiner is still
+        /// loading -- so both arrival points call this and it does nothing
+        /// until both are true.
+        /// </remarks>
+        private void TryPrepareAndAcknowledgeReady()
+        {
+            ReadyPreparedMessage prepared;
+            lock (_loadGate)
+            {
+                if (_readyAcknowledged || _readyPrepared == null
+                    || !_tail.TargetReached)
+                    return;
+                prepared = _readyPrepared;
+                _readyAcknowledged = true;
+            }
+            ClientStepResult result = PrepareReadyWithToken(prepared.Token);
+            if (result.IsFailure)
             {
                 string detail = "Ready preparation failed after tail replay: "
-                    + prepared.Detail;
-                Diagnostics.ProductionLog.LogError("[tail-replay] " + detail);
+                    + result.Detail;
+                Diagnostics.ProductionLog.LogError("[ready] " + detail);
                 Terminate(detail);
-                throw new InvalidOperationException(detail);
+                return;
+            }
+            ImmutablePayload encoded = _readyAckCodec.Encode(
+                new ReadyPreparedAck(
+                    prepared.Proof, prepared.Revision, prepared.Token));
+            if (!_readyTransport.TrySend(encoded))
+            {
+                const string detail =
+                    "the Ready acknowledgement could not be sent to the host.";
+                Diagnostics.ProductionLog.LogError("[ready] " + detail);
+                Terminate(detail);
+                return;
             }
             Diagnostics.ProductionLog.Log(
-                "[tail-replay] Ready prepared; awaiting the host's committed"
-                + " handoff.");
+                "[ready] prepared and acknowledged; awaiting the host's"
+                + " committed handoff.");
+        }
+
+        public bool TryReceiveReadyPrepared(
+            AuthorityReceiveBinding binding,
+            ReadyPreparedMessage message)
+        {
+            if (binding == null) throw new ArgumentNullException(nameof(binding));
+            if (message == null) throw new ArgumentNullException(nameof(message));
+            lock (_loadGate)
+            {
+                if (_readyPrepared != null)
+                    return _readyPrepared.Token.Equals(message.Token);
+                _readyPrepared = message;
+            }
+            Diagnostics.ProductionLog.Log(
+                "[ready] the host's preparation arrived; tailReached="
+                + _tail.TargetReached + ".");
+            TryPrepareAndAcknowledgeReady();
+            return true;
         }
 
         /// <summary>
@@ -324,7 +410,6 @@ namespace ONI_Together.Multiplayer.Client
             int replayed = 0;
             foreach (ImmutablePayload frameBytes in frames)
             {
-                if (_tail.TargetReached) break;
                 if (!_decoder.Envelope.TryDecode(
                         frameBytes,
                         out CanonicalAuthorityEnvelope envelope,
@@ -478,6 +563,15 @@ namespace ONI_Together.Multiplayer.Client
                     && _runtime.TryReceiveReadyCommitted(
                         binding,
                         canonicalMessageBytes);
+        }
+
+        public bool TryReceiveReadyPrepared(
+            AuthorityReceiveBinding binding,
+            ReadyPreparedMessage message)
+        {
+            lock (_gate)
+                return _runtime != null
+                    && _runtime.TryReceiveReadyPrepared(binding, message);
         }
 
         public ClientStepResult PrepareReady()

@@ -42,6 +42,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private readonly AuthorityFrameEnvelopeCodec _authorityCodec;
         private readonly AuthenticatedClientIntentDecoder _clientIntentDecoder;
         private readonly ReadyCommittedMessageCodec _readyCodec;
+        private readonly ReadyPreparedMessageCodec _readyPreparedCodec;
+        private readonly ReadyPreparedAckCodec _readyAckCodec;
         private readonly IAuthorityTransportPort _authorityTransport;
         private readonly ISessionControlIngress _sessionControl;
         private readonly ITrustedProposalIdentityResolver _proposalIdentities;
@@ -145,6 +147,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             _clientIntentDecoder = new AuthenticatedClientIntentDecoder(
                 codecs.ClientIntentEnvelope);
             _readyCodec = codecs.ReadyCommitted;
+            _readyPreparedCodec = codecs.ReadyPrepared;
+            _readyAckCodec = codecs.ReadyPreparedAck;
             _sessionControl = sessionControl
                 ?? throw new ArgumentNullException(nameof(sessionControl));
             _sessionLifecycle = sessionLifecycle
@@ -543,6 +547,37 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 }
                 WorldLoadDispatchGate.FailClosed();
                 return PersistentIngressStatus.Terminal;
+            }
+
+            // The client's leg of the Ready handoff. It shares the Ready wire
+            // category with the two host-to-client messages, so the decoders
+            // discriminate: only one of the three magics can match.
+            if (_readyAckCodec.TryDecode(
+                    immutableWire,
+                    out ReadyPreparedAck acknowledgement,
+                    out _)
+                && acknowledgement != null)
+            {
+                return _planes.Host.TryCommitReady(acknowledgement)
+                    ? PersistentIngressStatus.Applied
+                    : PersistentIngressStatus.Rejected;
+            }
+
+            if (_readyPreparedCodec.TryDecode(
+                    immutableWire,
+                    out ReadyPreparedMessage prepared,
+                    out _)
+                && prepared != null)
+            {
+                if (!_authorityBindings.TryResolveReady(
+                        source,
+                        out AuthorityReceiveBinding preparedBinding)
+                    || preparedBinding == null)
+                    return PersistentIngressStatus.Rejected;
+                return _planes.Client.TryReceiveReadyPrepared(
+                        preparedBinding, prepared)
+                    ? PersistentIngressStatus.Applied
+                    : PersistentIngressStatus.Rejected;
             }
 
             if (_readyCodec.TryDecode(

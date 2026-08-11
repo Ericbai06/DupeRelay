@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ONI_Together.Multiplayer.Client;
+using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.Client.Joining;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Common.Persistence;
@@ -139,7 +140,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private readonly object _gate = new object();
         private CanonicalEpochGeneration? _generation;
         private ISessionAdmissionPort _admissions;
-        private HostAuthorityCoordinator _journalBacklog;
+        private HostAuthorityCoordinator _coordinator;
 
         internal void PrepareGeneration(CanonicalEpochGeneration generation)
         {
@@ -172,11 +173,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 throw new ArgumentNullException(nameof(coordinator));
             lock (_gate)
             {
-                if (!_generation.HasValue || _journalBacklog != null)
+                if (!_generation.HasValue || _coordinator != null)
                     throw new InvalidOperationException(
                         "The  host journal backlog source is not prepared or is"
                         + " already bound.");
-                _journalBacklog = coordinator;
+                _coordinator = coordinator;
             }
         }
 
@@ -187,7 +188,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             frames = null;
             if (anchor == null) return false;
             HostAuthorityCoordinator coordinator;
-            lock (_gate) coordinator = _journalBacklog;
+            lock (_gate) coordinator = _coordinator;
             if (coordinator == null) return false;
             try
             {
@@ -205,6 +206,44 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
         }
 
+        /// <summary>
+        /// Opens the Ready handoff for a peer the host has just admitted.
+        /// </summary>
+        /// <remarks>
+        /// The host can build the joiner's proof itself: the admission already
+        /// fixes its Ready binding, its snapshot, and the receipt the loaded
+        /// world will sit on. Preparing here means the ReadyPrepared message --
+        /// which carries the commit token the client must echo -- is on its way
+        /// while the joiner is still loading, and the client answers as soon as
+        /// its tail is covered.
+        /// </remarks>
+        public bool TryPrepareReady(ClientAdmission admission)
+        {
+            HostAuthorityCoordinator coordinator = ReadCoordinator();
+            if (admission == null || coordinator == null) return false;
+            try
+            {
+                var proof = new ReadyHandoffProof(
+                    admission.Peer,
+                    admission.ReadyBinding,
+                    admission.SnapshotTransfer.Manifest.SnapshotId,
+                    admission.InitialReceipt,
+                    admission.InitialReceipt.RequiredJournalCommitment);
+                coordinator.PrepareReady(
+                    new ReadyPreparationRequest(
+                        proof,
+                        new ReadyHandoffRevision(admission.LeaseRevision.Value)));
+                return true;
+            }
+            catch (InvalidOperationException) { return false; }
+            catch (ArgumentException) { return false; }
+        }
+
+        private HostAuthorityCoordinator ReadCoordinator()
+        {
+            lock (_gate) return _coordinator;
+        }
+
         internal void ReleaseGeneration(CanonicalEpochGeneration generation)
         {
             lock (_gate)
@@ -213,7 +252,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     throw new InvalidOperationException(
                         "Only the exact  host admission generation may release.");
                 _admissions = null;
-                _journalBacklog = null;
+                _coordinator = null;
                 _generation = null;
             }
         }

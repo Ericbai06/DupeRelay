@@ -285,6 +285,18 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                         + " could not be handed to " + Describe(peer.Source) + ".");
                     return SessionControlIngressStatus.Rejected;
                 }
+                // Opens the Ready handoff now so its commit token is already in
+                // flight while the joiner loads. Nothing else opens it, and
+                // without it the joiner covers its tail and then waits on a
+                // ReadyCommitted the host was never asked to produce.
+                if (!_hostAdmissions.TryPrepareReady(result.Admission))
+                {
+                    ProductionLog.LogWarning(
+                        "[session-control] admission refused: the Ready handoff"
+                        + " could not be prepared for "
+                        + Describe(peer.Source) + ".");
+                    return SessionControlIngressStatus.Rejected;
+                }
                 return SessionControlIngressStatus.Applied;
             }
             catch (ArgumentException)

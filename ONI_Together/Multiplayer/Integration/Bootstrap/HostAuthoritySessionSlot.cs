@@ -1,4 +1,5 @@
 using System;
+using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Host;
 using ONI_Together.Multiplayer.Host.Admission;
@@ -180,6 +181,29 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         {
             lock (_gate)
                 return RequireBound().CompleteTick(handle);
+        }
+
+        /// <summary>
+        /// Commits the Ready handoff a joiner has acknowledged, publishing
+        /// ReadyCommitted and promoting its lease to Live.
+        /// </summary>
+        /// <remarks>
+        /// Commit acknowledges as its first step, so the ack needs no separate
+        /// call. A malformed or stale ack refuses that one peer; it must not
+        /// escape into the inbound pump and take the session down.
+        /// </remarks>
+        public bool TryCommitReady(ReadyPreparedAck acknowledgement)
+        {
+            if (acknowledgement == null) return false;
+            HostAuthorityCoordinator coordinator;
+            lock (_gate) coordinator = _coordinator;
+            if (coordinator == null) return false;
+            try
+            {
+                return coordinator.CommitReady(acknowledgement) != null;
+            }
+            catch (InvalidOperationException) { return false; }
+            catch (ArgumentException) { return false; }
         }
 
         internal bool IsCanonicalLive

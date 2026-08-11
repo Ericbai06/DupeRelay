@@ -75,6 +75,11 @@ namespace ONI_Together.Multiplayer.Common.Protocol
                 RegularSchemaVersion,
                 MaximumRegularEnvelopeBytes);
 
+        public static ReadyPreparedAckCodec CreateReadyPreparedAckCodec()
+            => new ReadyPreparedAckCodec(
+                RegularSchemaVersion,
+                MaximumRegularEnvelopeBytes);
+
         public static ReadyCommittedMessageCodec CreateReadyCommittedCodec()
             => new ReadyCommittedMessageCodec(
                 RegularSchemaVersion,

@@ -287,7 +287,11 @@ internal static class ClientSnapshotTailContractTests
         string continuation = Method(runtime, "ContinueAfterWorldSpawned");
         string beginTail = Method(runtime, "BeginTailReplay");
         string ready = Method(runtime, "TryReceiveReadyCommitted");
-        string prepare = Method(runtime, "PrepareReady");
+        // PrepareReady now only chooses the token; the proof is built in
+        // PrepareReadyWithToken. The token has to be the one the host minted
+        // when it prepared this handoff -- the admission token is a different
+        // derivation and ReadyCommitted would never match it.
+        string prepare = Method(runtime, "PrepareReadyWithToken");
 
         RequireOrdered(start,
             "if (_nativeLoadStarted || _continuationCompleted)",
@@ -326,7 +330,8 @@ internal static class ClientSnapshotTailContractTests
             "checkpoint.TailReplayTarget",
             "new ClientPreparedProof(",
             "ClientPreparedProof.ComputeProofDigest(",
-            "return _handoff.Prepare(");
+            "return _handoff.Prepare(",
+            "expectedToken);");
         RequireAbsent(prepare, "CommandPlane.Simulator.AppliedReceipt");
         RequireAbsent(prepare, "CommandPlane.ReceivedCommitment");
         RequireAbsent(prepare, "_tail.TailReplayTarget");

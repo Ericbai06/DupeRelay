@@ -13,6 +13,10 @@ namespace ONI_Together.Multiplayer.Client
             AuthorityReceiveBinding binding,
             ImmutablePayload canonicalMessageBytes);
         ClientStepResult PrepareReady();
+
+        bool TryReceiveReadyPrepared(
+            ONI_Together.Multiplayer.Client.Syncing.AuthorityReceiveBinding binding,
+            ONI_Together.Multiplayer.Common.Control.ReadyPreparedMessage message);
         void EnterTerminal(string detail);
     }
 }

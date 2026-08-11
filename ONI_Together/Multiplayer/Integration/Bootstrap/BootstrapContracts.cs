@@ -115,6 +115,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public AuthorityFrameEnvelopeCodec AuthorityEnvelope { get; }
         public ClientIntentEnvelopeCodec ClientIntentEnvelope { get; }
         public ReadyPreparedMessageCodec ReadyPrepared { get; }
+        public ReadyPreparedAckCodec ReadyPreparedAck { get; }
         public ReadyCommittedMessageCodec ReadyCommitted { get; }
 
         internal ProductionProtocolCodecs(
@@ -124,8 +125,11 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             AuthorityFrameEnvelopeCodec authorityEnvelope,
             ClientIntentEnvelopeCodec clientIntentEnvelope,
             ReadyPreparedMessageCodec readyPrepared,
+            ReadyPreparedAckCodec readyPreparedAck,
             ReadyCommittedMessageCodec readyCommitted)
         {
+            ReadyPreparedAck = readyPreparedAck
+                ?? throw new ArgumentNullException(nameof(readyPreparedAck));
             Command = command ?? throw new ArgumentNullException(nameof(command));
             TickStart = tickStart ?? throw new ArgumentNullException(nameof(tickStart));
             TickCompletion = tickCompletion
@@ -168,6 +172,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
     {
         public IAuthorityTransportPort AuthorityPort { get; }
         public IClientProposalTransportPort ClientProposalPort { get; }
+        public IClientReadyTransportPort ClientReadyPort { get; }
 
         public BootstrapTransport(
             IAuthenticatedTransportDirectory connections,
@@ -185,6 +190,10 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 carriers,
                 sender);
             ClientProposalPort = new NetworkClientProposalTransportPort(
+                connections,
+                carriers,
+                sender);
+            ClientReadyPort = new NetworkClientReadyTransportPort(
                 connections,
                 carriers,
                 sender);

@@ -12,6 +12,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 CanonicalWireProtocol.CreateAuthorityEnvelopeCodec(),
                 CanonicalWireProtocol.CreateClientIntentEnvelopeCodec(),
                 CanonicalWireProtocol.CreateReadyPreparedCodec(),
+                CanonicalWireProtocol.CreateReadyPreparedAckCodec(),
                 CanonicalWireProtocol.CreateReadyCommittedCodec());
     }
 }

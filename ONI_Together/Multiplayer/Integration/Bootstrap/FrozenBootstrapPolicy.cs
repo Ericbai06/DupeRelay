@@ -54,6 +54,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 || codecs.TickCompletion.SchemaVersion != schemaVersion
                 || codecs.ClientIntentEnvelope.SchemaVersion != schemaVersion
                 || codecs.ReadyPrepared.SchemaVersion != schemaVersion
+                || codecs.ReadyPreparedAck.SchemaVersion != schemaVersion
                 || codecs.ReadyCommitted.SchemaVersion != schemaVersion)
             {
                 throw new InvalidOperationException(
@@ -70,6 +71,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 || codecs.ClientIntentEnvelope.MaximumEnvelopeBytes
                     > codecs.AuthorityEnvelope.MaximumFrameBytes
                 || codecs.ReadyPrepared.MaximumMessageBytes
+                    != codecs.ReadyCommitted.MaximumMessageBytes
+                || codecs.ReadyPreparedAck.MaximumMessageBytes
                     != codecs.ReadyCommitted.MaximumMessageBytes)
             {
                 throw new InvalidOperationException(
