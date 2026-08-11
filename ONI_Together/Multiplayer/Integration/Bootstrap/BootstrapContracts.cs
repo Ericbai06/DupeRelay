@@ -51,6 +51,16 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
     public interface IClientRuntimeStatusSource
     {
         ClientRuntimeStatus ReadStatus();
+
+        /// <summary>
+        /// This client's last applied tick receipt, or null when unbound.
+        /// </summary>
+        AppliedSimulationReceipt ReadAppliedReceipt();
+
+        /// <summary>
+        /// How far this client's receive cursor has advanced, or null.
+        /// </summary>
+        JournalPrefixCommitment ReadReceivedCommitment();
     }
 
     public sealed class MultiplayerCommandPlanes

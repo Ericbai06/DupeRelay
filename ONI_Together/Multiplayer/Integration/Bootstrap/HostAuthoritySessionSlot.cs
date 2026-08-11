@@ -180,6 +180,14 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        /// <summary>
+        /// The bound coordinator, or null, for read-only diagnostics.
+        /// </summary>
+        internal HostAuthorityCoordinator ReadCoordinator()
+        {
+            lock (_gate) return _coordinator;
+        }
+
         public HostTickCompletionOutcome CompleteTick(HostTickHandle handle)
         {
             lock (_gate)

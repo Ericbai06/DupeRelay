@@ -574,6 +574,24 @@ namespace ONI_Together.Multiplayer.Client
                     && _runtime.TryReceiveReadyPrepared(binding, message);
         }
 
+        /// <summary>
+        /// This client's last applied tick receipt, or null, for diagnostics.
+        /// </summary>
+        public AppliedSimulationReceipt ReadAppliedReceipt()
+        {
+            lock (_gate)
+                return _runtime?.CommandPlane.Simulator.AppliedReceipt;
+        }
+
+        /// <summary>
+        /// How far this client's receive cursor has advanced, or null.
+        /// </summary>
+        public JournalPrefixCommitment ReadReceivedCommitment()
+        {
+            lock (_gate)
+                return _runtime?.CommandPlane.ReceivedCommitment;
+        }
+
         public ClientStepResult PrepareReady()
         {
             lock (_gate)

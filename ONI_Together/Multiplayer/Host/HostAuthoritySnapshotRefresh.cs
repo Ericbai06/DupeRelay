@@ -27,6 +27,22 @@ namespace ONI_Together.Multiplayer.Host
     public sealed partial class HostAuthorityCoordinator
     {
         /// <summary>
+        /// The host's last applied tick receipt, for read-only diagnostics.
+        /// </summary>
+        public AppliedSimulationReceipt ReadAppliedReceipt()
+        {
+            lock (_gate.SyncRoot) return _hostAppliedReceipt;
+        }
+
+        /// <summary>
+        /// The journal head, for read-only diagnostics.
+        /// </summary>
+        public JournalPrefixCommitment ReadJournalHead()
+        {
+            lock (_gate.SyncRoot) return _journal?.Head?.Commitment;
+        }
+
+        /// <summary>
         /// The anchor a snapshot captured right now would carry, or null when
         /// the published snapshot already describes this exact moment.
         /// </summary>

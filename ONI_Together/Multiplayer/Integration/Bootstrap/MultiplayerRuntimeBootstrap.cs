@@ -40,7 +40,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 _root = configuration.Install();
                 InstallOptionalRuntimeDiagnostics(
                     _root.IntentPort,
-                    _root.SessionActivation);
+                    _root.SessionActivation,
+                    _root);
             }
         }
 
@@ -201,7 +202,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
 
         static partial void InstallOptionalRuntimeDiagnostics(
             IIntentPort intentPort,
-            ISessionActivationPort sessionActivation);
+            ISessionActivationPort sessionActivation,
+            IReadOnlyQueryPort queryPort);
 
         static partial void ResetOptionalRuntimeDiagnostics();
     }

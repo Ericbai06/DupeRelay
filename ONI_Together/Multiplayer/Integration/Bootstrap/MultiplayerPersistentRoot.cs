@@ -26,7 +26,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         Terminal = 4
     }
 
-    public sealed class MultiplayerPersistentRoot :
+    public sealed partial class MultiplayerPersistentRoot :
         IRuntimeStatusPort,
         ICanonicalSnapshotCaptureSource,
         IFreshHostRandomBindingPort,
