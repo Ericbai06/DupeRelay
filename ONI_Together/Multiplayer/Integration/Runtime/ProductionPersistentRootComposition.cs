@@ -153,7 +153,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 new SnapshotGenerationAllocator(),
                 clientReconnectInputsFactory,
                 sessionControlFactory,
-                new ProductionHostSessionRuntimePublicationSlot());
+                new ProductionHostSessionRuntimePublicationSlot(),
+                new ProductionClientWorldBindingSlot());
         }
 
         private static void BindRoot(
@@ -167,6 +168,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             preRoot.Generation.CanonicalWire.BindRoot(root);
             owners.WorldActivation.Bind(root.WorldLoadDispatchGate);
             owners.HostPublication.Bind(root);
+            owners.ClientWorldBinding.Bind(root);
             owners.ClientPublication.Bind(root);
             preRoot.Protocol.NativeRuntime.BindProposalIngress(
                 preRoot.Protocol.Catalogs.Proposals,

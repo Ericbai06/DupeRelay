@@ -1,4 +1,5 @@
 using System;
+using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Host.Admission;
 using ONI_Together.Multiplayer.Host.Genesis;
@@ -19,6 +20,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly HostGenerationAdmissionFactsSlot _hostAdmissionFacts;
         private readonly HostAuthoritySessionSlot _hostSession;
         private readonly ProductionHostSessionRuntimePublicationSlot _hostPublication;
+        private readonly ProductionClientWorldBindingSlot _clientPublication;
         private PublicationReservation _reservation;
         private PublicationBinding _active;
         private bool _terminal;
@@ -29,7 +31,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             HostAuthorityLifecycleBindingSlot hostLifecycle,
             HostGenerationAdmissionFactsSlot hostAdmissionFacts,
             HostAuthoritySessionSlot hostSession,
-            ProductionHostSessionRuntimePublicationSlot hostPublication)
+            ProductionHostSessionRuntimePublicationSlot hostPublication,
+            ProductionClientWorldBindingSlot clientPublication)
         {
             _artifacts = artifacts ?? throw new ArgumentNullException(nameof(artifacts));
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
@@ -43,6 +46,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? throw new ArgumentNullException(nameof(hostSession));
             _hostPublication = hostPublication
                 ?? throw new ArgumentNullException(nameof(hostPublication));
+            _clientPublication = clientPublication
+                ?? throw new ArgumentNullException(nameof(clientPublication));
         }
         public IGenerationPublicationReservation PrepareFreshHost(
             FreshGenerationPublication publication)
@@ -114,7 +119,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     "Client publication requires a current sealed artifact.");
             }
             return Reserve(new PublicationBinding(
-                generation, artifact, publication.LocalAuthority, publication.Runtime));
+                generation, artifact, publication.LocalAuthority, publication.Runtime,
+                clientStart: material.AuthenticatedStart));
         }
         public void ClearExact(CanonicalEpochGeneration generation)
         {
@@ -130,9 +136,15 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 try
                 {
                     if (_active.FreshGenesis == null)
+                    {
                         _hostSession.ResetExact(generation);
+                        if (_active.ClientStart != null)
+                            _clientPublication.ClearExact(generation);
+                    }
                     else
+                    {
                         _hostPublication.ClearExact(generation);
+                    }
                     _transport.ClearExact(generation, _active.Runtime.Control);
                     _localAuthority.Reset();
                     ClearHostPublication(_active);
@@ -179,6 +191,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 bool transportBound = false;
                 bool authorityBound = false;
                 bool hostPublished = false;
+                bool clientPublished = false;
                 try
                 {
                     if (binding.FreshGenesis != null)
@@ -212,6 +225,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                             binding.FreshGenesis.Result.Seed);
                         hostPublished = true;
                     }
+                    else if (binding.ClientStart != null)
+                    {
+                        // The joiner's counterpart to the host publish above.
+                        // This call is what reaches StartNativeLoad and puts
+                        // the transferred world on screen; it goes last in the
+                        // commit so a world load never starts over state that
+                        // is still capable of rolling back.
+                        _clientPublication.Publish(binding.ClientStart);
+                        clientPublished = true;
+                    }
                     if (lifecycle != null)
                         _hostLifecycle.CommitFreshGenesis(
                             lifecycle,
@@ -227,6 +250,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     if (hostPublished)
                     {
                         try { _hostPublication.ClearExact(binding.Generation); }
+                        catch (Exception exception) { rollbackFailure ??= exception; }
+                    }
+                    if (clientPublished)
+                    {
+                        try { _clientPublication.ClearExact(binding.Generation); }
                         catch (Exception exception) { rollbackFailure ??= exception; }
                     }
                     if (authorityBound)
@@ -364,19 +392,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             internal TrustedProposalIdentity LocalAuthority { get; }
             internal GenerationPublicationRuntime Runtime { get; }
             internal FreshGenesisPublicationMaterial FreshGenesis { get; }
+            // A joiner's authenticated start. Publishing it is what loads the
+            // transferred world, so it has to survive as far as Commit.
+            internal ClientSessionStart ClientStart { get; }
             internal HostAuthorityLifecycleBinding HostLifecycle { get; set; }
             internal PublicationBinding(
                 CanonicalEpochGeneration generation,
                 SealedCanonicalArtifact artifact,
                 TrustedProposalIdentity localAuthority,
                 GenerationPublicationRuntime runtime,
-                FreshGenesisPublicationMaterial freshGenesis = null)
+                FreshGenesisPublicationMaterial freshGenesis = null,
+                ClientSessionStart clientStart = null)
             {
                 Generation = generation;
                 Artifact = artifact ?? throw new ArgumentNullException(nameof(artifact));
                 LocalAuthority = localAuthority ?? throw new ArgumentNullException(nameof(localAuthority));
                 Runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
                 FreshGenesis = freshGenesis;
+                ClientStart = clientStart;
             }
         }
 

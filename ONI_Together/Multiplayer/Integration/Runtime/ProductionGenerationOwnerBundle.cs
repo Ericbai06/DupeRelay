@@ -62,6 +62,63 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
     }
 
+    /// <summary>
+    /// The joiner's mirror of <see cref="ProductionHostSessionRuntimePublicationSlot"/>.
+    /// Binding the client session is what reaches ClientRuntimeFactory.Create,
+    /// and through it CreateColdStart and StartNativeLoad -- i.e. it is what
+    /// actually loads the transferred world. Without it a joiner completed its
+    /// whole handshake, received the snapshot, assembled its generation, and
+    /// then sat on the main menu forever.
+    /// </summary>
+    internal sealed class ProductionClientWorldBindingSlot
+    {
+        private readonly object _gate = new object();
+        private MultiplayerPersistentRoot _root;
+        private CanonicalEpochGeneration? _active;
+
+        internal void Bind(MultiplayerPersistentRoot root)
+        {
+            lock (_gate)
+            {
+                if (_root != null)
+                    throw new InvalidOperationException(
+                        "Client session publication root is already bound.");
+                _root = root ?? throw new ArgumentNullException(nameof(root));
+            }
+        }
+
+        internal void Publish(ClientSessionStart start)
+        {
+            if (start == null) throw new ArgumentNullException(nameof(start));
+            lock (_gate)
+            {
+                if (_active.HasValue)
+                    throw new InvalidOperationException(
+                        "A client session is already published.");
+                MultiplayerPersistentRoot root = _root
+                    ?? throw new InvalidOperationException(
+                        "Client session publication root is not bound.");
+                root.BindClientSession(start);
+                _active = start.Epoch.Snapshot.Manifest.PrefixAnchor
+                    .CanonicalGeneration;
+            }
+        }
+
+        internal void ClearExact(CanonicalEpochGeneration generation)
+        {
+            lock (_gate)
+            {
+                if (_active != generation)
+                    throw new InvalidOperationException(
+                        "Only the exact published client session may clear.");
+                (_root ?? throw new InvalidOperationException(
+                    "Client session publication root is not bound."))
+                    .ResetSession();
+                _active = null;
+            }
+        }
+    }
+
     internal sealed class ProductionGenerationOwnerBundle
     {
         private readonly ProductionPreRootComposition _preRoot;
@@ -92,6 +149,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal ProductionSessionControlFactory SessionControlFactory { get; }
         internal ProductionHostSessionRuntimePublicationSlot HostPublication
             { get; }
+        internal ProductionClientWorldBindingSlot ClientWorldBinding { get; }
         internal ProductionSessionLifecycleBridge SessionLifecycle { get; private set; }
 
         internal LifecycleRegistry Lifecycles => _preRoot.Identities.Lifecycles;
@@ -131,7 +189,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             SnapshotGenerationAllocator snapshotGenerations,
             IClientReconnectActivationInputsFactory clientReconnectInputsFactory,
             ProductionSessionControlFactory sessionControlFactory,
-            ProductionHostSessionRuntimePublicationSlot hostPublication)
+            ProductionHostSessionRuntimePublicationSlot hostPublication,
+            ProductionClientWorldBindingSlot clientWorldBinding)
         {
             _preRoot = preRoot ?? throw new ArgumentNullException(nameof(preRoot));
             Planes = planes ?? throw new ArgumentNullException(nameof(planes));
@@ -172,6 +231,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? throw new ArgumentNullException(nameof(sessionControlFactory));
             HostPublication = hostPublication
                 ?? throw new ArgumentNullException(nameof(hostPublication));
+            ClientWorldBinding = clientWorldBinding
+                ?? throw new ArgumentNullException(nameof(clientWorldBinding));
         }
 
         internal void RequireOwnerOf(ProductionPreRootComposition preRoot)

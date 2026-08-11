@@ -155,7 +155,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     owners.HostLifecycle,
                     admissionFacts,
                     owners.HostSession,
-                    owners.HostPublication);
+                    owners.HostPublication,
+                    owners.ClientWorldBinding);
                 var clientActivation =
                     new ProductionClientSnapshotActivationFactory(
                         preRoot.Protocol.NativeRuntime,
