@@ -552,9 +552,19 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
             // The handshake is a pre-generation activity. Once the snapshot has
             // published and the generation activated there is nothing left to
-            // advance, and pumping on regardless throws every frame.
+            // advance, and pumping the handshake on regardless throws every
+            // frame -- but the transport underneath still has to be polled. A
+            // joiner's world is paused after its spawn, so the simulation tick
+            // that would otherwise poll it never runs, and it stops hearing the
+            // host at exactly the point ReadyCommitted is sent.
             if (!bootstrap.IsPreGenerationTransportPhase)
+            {
+                TransportPumpOutcome transportOnly =
+                    bootstrap.TryPumpTransportOnly();
+                if (transportOnly.Result == TransportPumpResult.Faulted)
+                    LatchClientHandshakeFault(transportOnly);
                 return;
+            }
             TransportPumpOutcome outcome = bootstrap.TryPump();
             if (outcome.Result == TransportPumpResult.Faulted)
             {

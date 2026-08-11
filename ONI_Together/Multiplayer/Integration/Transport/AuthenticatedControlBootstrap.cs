@@ -162,6 +162,27 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
         }
 
+        /// <summary>
+        /// Polls the transport without advancing the handshake, which stays
+        /// valid once the generation is active.
+        /// </summary>
+        /// <remarks>
+        /// A joiner's world is paused after its spawn, and once the generation
+        /// activates the only other pump runs from the simulation tick -- which
+        /// a paused world never reaches. Its socket therefore went unpolled at
+        /// exactly the point the host was sending it ReadyCommitted and the
+        /// authority frames after it.
+        /// </remarks>
+        public TransportPumpOutcome TryPumpTransportOnly()
+        {
+            lock (_gate)
+            {
+                if (_state == AuthenticatedControlBootstrapState.Terminal)
+                    return TransportPumpOutcome.Unbound;
+            }
+            return TransportLifecycle.TryPump();
+        }
+
         public TransportPumpOutcome TryPump()
         {
             RequirePreGenerationTransportPhase();
