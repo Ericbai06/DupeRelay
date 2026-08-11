@@ -105,8 +105,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             AuthenticatedAuthorityTransportRequest request,
             AuthorityDeliveryCorrelation correlation)
         {
-            if (!WirePayload.TryCreate(
-                    WirePayloadCategory.Authority,
+            // Derived, not assumed. This egress carries the Ready handoff as
+            // well as authority frames, and declaring everything Authority made
+            // the native framing reject the Ready messages outright.
+            if (!NativeIngress.TryDeriveWireCategory(
+                    request.CanonicalMessage,
+                    out WirePayloadCategory category)
+                || !WirePayload.TryCreate(
+                    category,
                     request.CanonicalMessage,
                     out WirePayload payload))
                 return RecordDeliveryLocked(

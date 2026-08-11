@@ -107,6 +107,26 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 && TryDeriveCategory(body, out WirePayloadCategory derived)
                 && derived == category;
 
+        /// <summary>
+        /// The wire category a canonical body belongs to, read off its own
+        /// codec magic.
+        /// </summary>
+        /// <remarks>
+        /// The egress that dispatches a peer-targeted message cannot assume the
+        /// category: it carries authority frames and Ready handoff messages
+        /// alike, and stamping everything Authority made the framing reject the
+        /// Ready ones -- the body's magic and the declared category disagreed,
+        /// so the send failed before reaching a carrier.
+        /// </remarks>
+        public static bool TryDeriveWireCategory(
+            ONI_Together.Multiplayer.Common.Protocol.ImmutablePayload body,
+            out WirePayloadCategory category)
+        {
+            category = default;
+            return body != null
+                && TryDeriveCategory(body.ToArray(), out category);
+        }
+
         private static bool TryDeriveCategory(
             byte[] body,
             out WirePayloadCategory category)
