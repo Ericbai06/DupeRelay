@@ -126,10 +126,74 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         {
             lock (_gate)
             {
+                ProbeLiveRegistrationGrowthLocked();
                 return _armedPlan == null
                     ? new NativeSimulationInvocation.OrdinaryNativeCall()
                     : new NativeSimulationInvocation.ArmedCanonicalPlan(_armedPlan);
             }
+        }
+
+        // A joiner's deterministic restore runs at Game.OnSpawn and found 873
+        // live sim registrations where the host's snapshot carries 5977, so the
+        // bucket graph is still filling at that point. Every part of the restore
+        // that touches native state depends on it being complete, so the restore
+        // has to move to whichever frame it settles on -- and that frame is a
+        // measurement, not a guess. This probe reports the count over the first
+        // frames after a world spawn and then goes quiet.
+        private int _liveProbeInvocation;
+        private int _liveProbeLastCount = -1;
+
+        internal void BeginLiveRegistrationProbe()
+        {
+            lock (_gate)
+            {
+                _liveProbeInvocation = 0;
+                _liveProbeLastCount = -1;
+            }
+        }
+
+        private void ProbeLiveRegistrationGrowthLocked()
+        {
+            if (_liveProbeInvocation > 600) return;
+            _liveProbeInvocation++;
+            if (_liveProbeInvocation % 20 != 1) return;
+            int count;
+            try { count = CountLiveRegistrations(); }
+            catch (Exception error)
+            {
+                Diagnostics.ProductionLog.Log(
+                    "[live-layout-probe] frame " + _liveProbeInvocation
+                    + " could not be counted: " + error.Message);
+                return;
+            }
+            if (count == _liveProbeLastCount) return;
+            _liveProbeLastCount = count;
+            Diagnostics.ProductionLog.Log(
+                "[live-layout-probe] frame " + _liveProbeInvocation
+                + " live sim registrations=" + count + ".");
+        }
+
+        private int CountLiveRegistrations()
+        {
+            StateMachineUpdater updater = StateMachineUpdater.Instance
+                ?? throw new InvalidOperationException(
+                    "StateMachineUpdater instance is unavailable.");
+            if (!(_simBucketGroups.GetValue(updater) is IList groups))
+                throw new InvalidOperationException(
+                    "Native simulation bucket groups are unavailable.");
+            int total = 0;
+            foreach (object value in groups)
+            {
+                if (!(value is StateMachineUpdater.BucketGroup group)
+                    || !(_bucketFrames.GetValue(group) is IList frames))
+                    continue;
+                foreach (object frame in frames)
+                {
+                    if (frame is IList items)
+                        total += items.Count;
+                }
+            }
+            return total;
         }
 
         public void BeginExecution(SimulationTickLease lease, ref float deltaTime)

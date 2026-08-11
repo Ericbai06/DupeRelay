@@ -268,9 +268,19 @@ internal static class SyncCatalogClassificationTests
             .Where(entry => entry.Kind == SyncEntryKind.Coroutine).ToArray();
         True(coroutines.Length > 0,
             "actual catalog has no production coroutine entry");
-        True(coroutines.All(entry => entry.FullyQualifiedSymbol.Contains(
-                "ProductionSessionActivationOwner.OnUnclaimedWorldSpawned",
-                StringComparison.Ordinal)),
+        // Both entries defer work off a world spawn, which is the only reason
+        // production is allowed a coroutine at all: the host has to begin its
+        // pending activation a frame after an unclaimed load, and a joiner has
+        // to wait for the live bucket graph to finish registering before its
+        // deterministic restore reads it.
+        string[] permittedCoroutines =
+        {
+            "ProductionSessionActivationOwner.OnUnclaimedWorldSpawned",
+            "NativeWorldLifecycleAdapter.GameOnSpawnPostfix",
+        };
+        True(coroutines.All(entry => permittedCoroutines.Any(permitted =>
+                entry.FullyQualifiedSymbol.Contains(
+                    permitted, StringComparison.Ordinal))),
             "actual catalog contains an unexpected active coroutine: " +
             string.Join(", ", coroutines.Select(entry => entry.FullyQualifiedSymbol)));
         True(releaseEntries.All(entry =>

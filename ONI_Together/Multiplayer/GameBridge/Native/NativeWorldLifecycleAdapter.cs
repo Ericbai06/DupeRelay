@@ -94,8 +94,43 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             if (HostGenesisOriginRoles.IsHostGenesisOrigin(
                     completion.Capability.Role))
             {
+                // The host arms here and seals on a later frame, by which time
+                // the bucket graph has long finished registering.
                 adapter._tickFacts.Arm(completion);
+                adapter._completions.OnWorldSpawned(completion);
+                return;
             }
+            // A joiner restores deterministic state inside OnWorldSpawned, and
+            // that restore reads the live bucket graph, which is still filling
+            // on this frame. Wait for it to settle first -- see
+            // NativeLiveBucketGraphSettling for the measurement.
+            Game game = Game.Instance;
+            if (game == null)
+            {
+                Diagnostics.ProductionLog.LogWarning(
+                    "[native-world-load] no Game instance to defer the client"
+                    + " continuation on; restoring on the spawn frame.");
+                adapter._completions.OnWorldSpawned(completion);
+                return;
+            }
+            game.StartCoroutine(
+                ContinueWhenBucketGraphSettles(adapter, completion));
+        }
+
+        private static System.Collections.IEnumerator
+            ContinueWhenBucketGraphSettles(
+                NativeWorldLifecycleAdapter adapter,
+                NativeWorldLoadCompletion completion)
+        {
+            var watch = new NativeLiveBucketGraphSettling.Watch();
+            while (!watch.Sample())
+                yield return null;
+            Diagnostics.ProductionLog.Log(
+                "[native-world-load] live bucket graph settled at "
+                + watch.LastCount + " registrations after " + watch.Frames
+                + " frames" + (watch.BudgetExhausted
+                    ? " (frame budget exhausted)" : string.Empty)
+                + "; continuing the client restore.");
             adapter._completions.OnWorldSpawned(completion);
         }
 
