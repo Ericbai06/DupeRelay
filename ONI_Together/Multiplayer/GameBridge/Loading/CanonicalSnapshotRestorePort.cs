@@ -237,7 +237,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             return observedState.Matches(manifest)
                 ? CanonicalSnapshotValidationResult.Valid
                 : CanonicalSnapshotValidationResult.Failure(
-                    "Deterministic state digests do not match the canonical snapshot.");
+                    "Deterministic state digests do not match the canonical"
+                    + " snapshot. " + observedState.DescribeMismatch(manifest));
         }
     }
 }

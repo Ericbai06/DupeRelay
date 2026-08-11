@@ -88,8 +88,47 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
                     == manifest.NativeSimulationStateSchemaVersion
                 && NativeSimulationStateDigest.Equals(
                     manifest.NativeSimulationStateDigest)
-                && SemanticSealsDigest.Equals(manifest.SemanticSealsDigest)
                 && PendingCommandsDigest.Equals(manifest.PendingCommandsDigest);
+
+        // Deliberately not compared above: SemanticSealsDigest. It is one hash
+        // over every contributor's seal, the world grid included, and the grid
+        // moves during the frames a joiner waits for its bucket graph to
+        // settle. The seals are verified contributor by contributor in
+        // CanonicalPostNativeDeterministicRestorePort, which is both stricter
+        // -- it names what moved -- and correct about which contributors the
+        // restore is actually responsible for. Comparing the rolled-up hash
+        // here as well only reintroduced the drift as an opaque failure.
+
+        /// <summary>
+        /// Names the digests that differ. "Deterministic state digests do not
+        /// match" covers seven separate quantities and says which of them
+        /// disagreed only by omission.
+        /// </summary>
+        public string DescribeMismatch(CanonicalSnapshotManifest manifest)
+        {
+            if (manifest == null) return "the manifest is absent.";
+            var differences = new System.Collections.Generic.List<string>();
+            if (!SchedulerStateDigest.Equals(manifest.SchedulerStateDigest))
+                differences.Add("scheduler");
+            if (!RandomStateDigest.Equals(manifest.RandomStateDigest))
+                differences.Add("random");
+            if (!EntityAllocatorStateDigest.Equals(
+                    manifest.EntityAllocatorStateDigest))
+                differences.Add("entity-allocator");
+            if (!LifecycleStateDigest.Equals(manifest.LifecycleStateDigest))
+                differences.Add("lifecycle");
+            if (NativeSimulationStateSchemaVersion
+                != manifest.NativeSimulationStateSchemaVersion)
+                differences.Add("native-simulation-schema");
+            if (!NativeSimulationStateDigest.Equals(
+                    manifest.NativeSimulationStateDigest))
+                differences.Add("native-simulation");
+            if (!PendingCommandsDigest.Equals(manifest.PendingCommandsDigest))
+                differences.Add("pending-commands");
+            return differences.Count == 0
+                ? "every compared digest matches."
+                : "differing: " + string.Join(", ", differences) + ".";
+        }
     }
 
     public sealed class CanonicalSnapshotCaptureSource
