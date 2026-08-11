@@ -98,15 +98,21 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             if (HostGenesisOriginRoles.IsHostGenesisOrigin(
                     completion.Capability.Role))
             {
-                // The host arms here and seals on a later frame, by which time
-                // the bucket graph has long finished registering.
+                // Arming is a fact about this spawn and belongs on this frame.
+                // The completion itself waits for the graph exactly as a
+                // joiner's does: the host seals its canonical layout inside
+                // OnWorldSpawned, and that seal has to describe the same moment
+                // in a world's life that a joiner will compare against -- the
+                // graph as it stands once this save has finished loading and
+                // before any simulation has advanced. Sealing later, at the
+                // genesis tick, described a world that had already run: every
+                // differing entry between the two sides was a transient state
+                // machine (FlopStates 8 vs 4, InhaleStates 6 vs 3, SweepStates
+                // 3 vs 0) that had come or gone as creatures acted.
                 adapter._tickFacts.Arm(completion);
-                adapter._completions.OnWorldSpawned(completion);
-                return;
             }
-            // A joiner restores deterministic state inside OnWorldSpawned, and
-            // that restore reads the live bucket graph, which is still filling
-            // on this frame. Wait for it to settle first -- see
+            // Both roles read the live bucket graph inside OnWorldSpawned, and
+            // it is still filling on this frame -- see
             // NativeLiveBucketGraphSettling for the measurement.
             Game game = Game.Instance;
             if (game == null)

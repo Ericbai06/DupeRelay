@@ -454,6 +454,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 CanonicalEpochGeneration generation = _hostCanonicalGeneration
                     ?? throw new InvalidOperationException(
                         "Host spawn has no reserved canonical generation.");
+                // Seal the canonical layout here, from the settled just-loaded
+                // graph, rather than letting the genesis pump seal it later.
+                // A joiner compares its own just-loaded graph against this one,
+                // and by the genesis tick the host's world has already run --
+                // creatures have entered and left states and taken their
+                // transient state machines with them. SealFresh caches, so the
+                // genesis pump's call returns this same manifest.
+                _sessions.PrepareFreshHostLayout(generation);
                 _sessions.PrepareFreshHostActivation(
                     new FreshHostSessionActivation(
                         generation,
