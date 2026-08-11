@@ -71,6 +71,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        // Installs the joiner's driver but deliberately stays in Loading. This
+        // used to go straight to Bound at the end of generation assembly, which
+        // is before the joiner's world load has even started: from that moment
+        // every SimEveryTick reached the driver carrying an OrdinaryNativeCall
+        // -- no plan is armed until the host issues one -- and the driver threw
+        // on each frame. Loading answers Skip, which is what a generation whose
+        // world is still loading should do. The host reaches Bound through the
+        // same two steps, BindGenesis then PromoteGenesis, and for the same
+        // reason: nothing may drive a generation that has no world yet.
         internal void BindLoaded(GenerationSimulationAggregate aggregate)
         {
             if (aggregate == null) throw new ArgumentNullException(nameof(aggregate));
@@ -80,6 +89,23 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     GenerationSimulationLoopBindingPhase.Loading,
                     aggregate.CanonicalGeneration);
                 _driver = aggregate.Driver;
+            }
+        }
+
+        internal void PromoteLoaded(
+            CanonicalEpochGeneration generation,
+            GenerationSimulationDriver exactDriver)
+        {
+            if (exactDriver == null)
+                throw new ArgumentNullException(nameof(exactDriver));
+            lock (_gate)
+            {
+                RequirePhaseAndGeneration(
+                    GenerationSimulationLoopBindingPhase.Loading, generation);
+                if (!ReferenceEquals(_driver, exactDriver))
+                    throw new InvalidOperationException(
+                        "Loaded promotion requires the same exact generation driver.");
+                RequireNoActiveLease();
                 _phase = GenerationSimulationLoopBindingPhase.Bound;
             }
         }
@@ -88,8 +114,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         {
             lock (_gate)
             {
+                // Loading belongs here now that a joiner stays in it for the
+                // whole of its world load: a join that fails mid-load has to be
+                // able to terminate.
                 if (_phase is not GenerationSimulationLoopBindingPhase.Genesis
-                    and not GenerationSimulationLoopBindingPhase.Bound)
+                    and not GenerationSimulationLoopBindingPhase.Bound
+                    and not GenerationSimulationLoopBindingPhase.Loading)
                 {
                     throw new InvalidOperationException(
                         "Only an assembled generation may begin termination.");

@@ -368,6 +368,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_state != SessionState.ClientLoading)
                     throw new InvalidOperationException(
                         "Client ReadyCommitted arrived outside ClientLoading.");
+                // The world is up, so the loop slot may finally leave Loading
+                // and let the driver take canonical plans from the host.
+                _sessions.PromoteClientLoaded();
+                Debug.Log(
+                    "[client-activation] world load committed; the generation"
+                    + " loop slot is promoted and the session is live.");
                 SetState(SessionState.ClientLive, "client session is live");
             }
         }

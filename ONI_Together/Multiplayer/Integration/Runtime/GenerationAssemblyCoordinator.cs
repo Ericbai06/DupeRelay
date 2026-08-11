@@ -179,6 +179,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             CanonicalEpochGeneration generation)
             => _nativeLayout.SealFresh(generation);
 
+        /// <summary>
+        /// Moves a joiner's loop slot out of Loading once its world has actually
+        /// loaded. Until this runs the slot answers Skip, which is what keeps
+        /// the driver from being handed unarmed ordinary native calls while the
+        /// world is still coming up.
+        /// </summary>
+        internal void PromoteClientLoaded()
+        {
+            lock (_gate)
+            {
+                GenerationRuntime active = _active
+                    ?? throw new InvalidOperationException(
+                        "No exact generation is active for client promotion.");
+                _loop.PromoteLoaded(
+                    active.CanonicalGeneration, active.Simulation.Driver);
+            }
+        }
+
         public GenerationRuntime AssembleClient(
             ClientAssemblyRequest request,
             IClientSnapshotActivationFactory clientActivation)

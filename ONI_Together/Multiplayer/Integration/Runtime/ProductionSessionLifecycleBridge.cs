@@ -463,6 +463,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             CanonicalEpochGeneration generation)
             => _coordinator.PrepareFreshHostLayout(generation);
 
+        internal void PromoteClientLoaded()
+            => _coordinator.PromoteClientLoaded();
+
         public void TerminateSession()
         {
             lock (_gate)
