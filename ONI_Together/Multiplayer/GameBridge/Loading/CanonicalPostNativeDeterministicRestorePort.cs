@@ -92,7 +92,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
         {
             ImmutablePayload observed = RequireSection(
                 _semanticSeals.CaptureSemanticSeals(), "semantic seals");
-            if (!observed.Equals(expected))
+            // Every contributor the restore actually writes must be reproduced
+            // exactly. The world grid is not one of them -- the save load
+            // restores it, its bytes are already covered by the snapshot's
+            // NativeSaveDigest, and it drifts during the frames a joiner waits
+            // for the bucket graph to settle, which made this pass on one run
+            // and fail on the next with no code change in between.
+            if (!ProductionSemanticSnapshotSealSource
+                    .SealsMatchOnRestoredContributors(expected, observed))
             {
                 throw new InvalidOperationException(
                     "Post-native deterministic restore did not reproduce semantic"

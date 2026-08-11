@@ -139,6 +139,44 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
                 : string.Join("; ", differences) + ".";
         }
 
+        /// <summary>
+        /// The world grid. Loading the save restores it; the deterministic
+        /// restore never writes it, and its digest is already covered by the
+        /// snapshot's NativeSaveDigest. It is also the one seal that moves on
+        /// its own -- a joiner waits several frames for the bucket graph to
+        /// finish registering before restoring, and the grid can change in
+        /// those frames, which made the check pass on one run and fail on the
+        /// next with no code change between them.
+        /// </summary>
+        public const string WorldGridContributorId = "native.world-grid/v1";
+
+        /// <summary>
+        /// Compares seals contributor by contributor, ignoring the ones the
+        /// restore does not itself produce.
+        /// </summary>
+        public static bool SealsMatchOnRestoredContributors(
+            ImmutablePayload expected, ImmutablePayload observed)
+        {
+            if (expected == null || observed == null) return false;
+            if (!TryDecodeSeals(expected, out var left, out _)
+                || !TryDecodeSeals(observed, out var right, out _))
+                return expected.Equals(observed);
+            if (left.Count != right.Count) return false;
+            foreach (KeyValuePair<string, string> entry in left)
+            {
+                if (string.Equals(entry.Key, WorldGridContributorId,
+                        StringComparison.Ordinal))
+                {
+                    if (!right.ContainsKey(entry.Key)) return false;
+                    continue;
+                }
+                if (!right.TryGetValue(entry.Key, out string theirs)
+                    || !string.Equals(entry.Value, theirs, StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+
         private static bool TryDecodeSeals(
             ImmutablePayload payload,
             out Dictionary<string, string> seals,
