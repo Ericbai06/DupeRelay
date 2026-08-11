@@ -12,6 +12,16 @@ namespace ONI_Together.Multiplayer.Host.Joining
         bool TryRead(
             CanonicalEpochGeneration canonicalGeneration,
             out HostGenerationAdmissionFacts facts);
+
+        /// <summary>
+        /// Re-points the bound facts at a snapshot captured later in the same
+        /// generation.
+        /// </summary>
+        void RebindRefreshedSnapshot(
+            CanonicalEpochGeneration canonicalGeneration,
+            ImmutableDigest snapshotCutStateHash,
+            SnapshotTransferIdentity snapshotTransfer,
+            SealedCanonicalArtifact publishedArtifact);
     }
 
     public sealed class SealedHostGenerationEntropy
@@ -60,6 +70,35 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 throw new ArgumentException(
                     "Snapshot transfer must retain the host generation.",
                     nameof(material));
+            }
+            WorldFenceId = SessionControlValues.RequireIdentity(
+                worldFenceId,
+                nameof(worldFenceId));
+        }
+
+        internal HostGenerationAdmissionFacts(
+            CanonicalEpochGeneration canonicalGeneration,
+            SealedHostGenerationEntropy entropy,
+            ImmutableDigest snapshotCutStateHash,
+            SnapshotTransferIdentity snapshotTransfer,
+            SealedCanonicalArtifact publishedArtifact,
+            string worldFenceId)
+        {
+            if (canonicalGeneration.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(canonicalGeneration));
+            CanonicalGeneration = canonicalGeneration;
+            Entropy = entropy ?? throw new ArgumentNullException(nameof(entropy));
+            SnapshotCutStateHash = snapshotCutStateHash
+                ?? throw new ArgumentNullException(nameof(snapshotCutStateHash));
+            SnapshotTransfer = snapshotTransfer
+                ?? throw new ArgumentNullException(nameof(snapshotTransfer));
+            PublishedArtifact = publishedArtifact
+                ?? throw new ArgumentNullException(nameof(publishedArtifact));
+            if (SnapshotTransfer.Manifest.CanonicalGeneration != canonicalGeneration)
+            {
+                throw new ArgumentException(
+                    "Snapshot transfer must retain the host generation.",
+                    nameof(snapshotTransfer));
             }
             WorldFenceId = SessionControlValues.RequireIdentity(
                 worldFenceId,
@@ -131,6 +170,46 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     seed.Position.CanonicalGeneration,
                     material,
                     lifecycle.LifecycleBindingId);
+            }
+        }
+
+        /// <summary>
+        /// Re-points the bound facts at a snapshot captured later in the same
+        /// generation, keeping the sealed entropy and world fence.
+        /// </summary>
+        /// <remarks>
+        /// The facts were bound once, at genesis, because the snapshot was.
+        /// Serving a joiner the state the host is actually in means re-cutting
+        /// that snapshot, and the transfer identity and cut state hash move
+        /// with it. The entropy must not: it seals every token and identifier
+        /// this generation has already issued.
+        /// </remarks>
+        public void RebindRefreshedSnapshot(
+            CanonicalEpochGeneration canonicalGeneration,
+            ImmutableDigest snapshotCutStateHash,
+            SnapshotTransferIdentity snapshotTransfer,
+            SealedCanonicalArtifact publishedArtifact)
+        {
+            if (snapshotCutStateHash == null)
+                throw new ArgumentNullException(nameof(snapshotCutStateHash));
+            if (snapshotTransfer == null)
+                throw new ArgumentNullException(nameof(snapshotTransfer));
+            if (publishedArtifact == null)
+                throw new ArgumentNullException(nameof(publishedArtifact));
+            lock (_gate)
+            {
+                if (_facts == null
+                    || _facts.CanonicalGeneration != canonicalGeneration)
+                    throw new InvalidOperationException(
+                        "host-generation admission facts are not bound to this"
+                        + " canonical generation.");
+                _facts = new HostGenerationAdmissionFacts(
+                    canonicalGeneration,
+                    _facts.Entropy,
+                    snapshotCutStateHash,
+                    snapshotTransfer,
+                    publishedArtifact,
+                    _facts.WorldFenceId);
             }
         }
 

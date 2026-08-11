@@ -114,6 +114,77 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        /// <summary>
+        /// The snapshot generation a refreshed capture must carry.
+        /// </summary>
+        public SnapshotGeneration NextSnapshotGeneration
+        {
+            get
+            {
+                lock (_gate)
+                    return new SnapshotGeneration(
+                        checked(_lastSnapshotGeneration.Value + 1));
+            }
+        }
+
+        /// <summary>
+        /// Drops the published artifact so a fresher capture can take its place.
+        /// </summary>
+        /// <remarks>
+        /// Publication is otherwise once-per-generation, which suits a snapshot
+        /// taken at genesis and never revisited. A joiner has to be admitted
+        /// onto the state the host is in when it knocks, so the artifact is
+        /// re-cut on demand; the generation still only ever moves forward, so
+        /// anything holding the old artifact stops being current.
+        /// </remarks>
+        public bool TryBeginRefresh()
+        {
+            lock (_gate)
+            {
+                if (_state != SealedArtifactLifecycleState.Published
+                    || _published == null)
+                    return false;
+                _published = null;
+                _publishedSnapshotGeneration = default;
+                AdvanceRevision();
+                _state = SealedArtifactLifecycleState.Empty;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Publishes a capture the host took itself, after
+        /// <see cref="TryBeginRefresh"/> cleared the previous one.
+        /// </summary>
+        /// <remarks>
+        /// Deliberately not gated on the capture handoff. That handoff exists
+        /// so exactly one caller can perform the genesis capture; a refresh is
+        /// the host re-cutting its own already-published world for a joiner,
+        /// and routing it through the same one-shot authority would only mean
+        /// handing that authority around.
+        /// </remarks>
+        public SealedCanonicalArtifact PublishRefreshed(
+            CanonicalSnapshot snapshot,
+            SnapshotGeneration snapshotGeneration)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            lock (_gate)
+            {
+                if (_state != SealedArtifactLifecycleState.Empty
+                    || snapshotGeneration.Value <= _lastSnapshotGeneration.Value)
+                    throw new InvalidOperationException(
+                        "A refreshed canonical artifact needs a cleared"
+                        + " lifecycle and a later snapshot generation.");
+                _published = snapshot;
+                _publishedSnapshotGeneration = snapshotGeneration;
+                _lastSnapshotGeneration = snapshotGeneration;
+                AdvanceRevision();
+                _state = SealedArtifactLifecycleState.Published;
+                return new SealedCanonicalArtifact(
+                    this, snapshot, snapshotGeneration, _revision);
+            }
+        }
+
         internal SealedCanonicalArtifact PublishFromHandoff(
             object authority,
             CanonicalSnapshot snapshot,

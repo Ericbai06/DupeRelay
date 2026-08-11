@@ -38,6 +38,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         public ClientSessionCapacities ClientCapacities { get; }
         public IHostGenerationAdmissionFactsSource HostGenerationFacts { get; }
         public ISnapshotTransferVerifier SnapshotTransfers { get; }
+        /// <summary>
+        /// Mints the transfer identity for each re-cut of the served world.
+        /// </summary>
+        public ISnapshotTransferIdentitySource SnapshotTransferIdentities { get; }
         public SealedArtifactTransferHandoff ClientSnapshotTarget { get; }
 
         public AuthenticatedControlBootstrapInputs(
@@ -45,8 +49,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             ClientSessionCapacities clientCapacities,
             IHostGenerationAdmissionFactsSource hostGenerationFacts,
             ISnapshotTransferVerifier snapshotTransfers,
+            ISnapshotTransferIdentitySource snapshotTransferIdentities,
             SealedArtifactTransferHandoff clientSnapshotTarget)
         {
+            SnapshotTransferIdentities = snapshotTransferIdentities
+                ?? throw new ArgumentNullException(nameof(snapshotTransferIdentities));
             WireIngress = wireIngress
                 ?? throw new ArgumentNullException(nameof(wireIngress));
             ClientCapacities = clientCapacities

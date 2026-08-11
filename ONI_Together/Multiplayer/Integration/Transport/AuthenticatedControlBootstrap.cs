@@ -73,6 +73,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 admissionCodec, Connections, TransportLifecycle);
             ClientProjections = new AuthenticatedClientSessionProjectionSlot();
             HostAdmissions = new HostSessionAdmissionSlot();
+            HostAdmissions.BindSnapshotSources(
+                inputs.HostGenerationFacts,
+                inputs.SnapshotTransferIdentities);
             ClientTailBuffer = new ClientTailBuffer(
                 inputs.ClientCapacities.JournalFrames);
             ClientJournalBacklog = new ClientJournalBacklogSlot();

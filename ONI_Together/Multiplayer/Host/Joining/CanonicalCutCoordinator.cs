@@ -243,6 +243,44 @@ namespace ONI_Together.Multiplayer.Host.Joining
             }
         }
 
+        /// <summary>
+        /// Swaps the published snapshot for one captured at the host's current
+        /// execution point, keeping the cut stage exactly where it is.
+        /// </summary>
+        /// <remarks>
+        /// A joiner has to be admitted onto the state the host is in right now:
+        /// the Ready proof compares its receipt field by field against the
+        /// host's own, so a snapshot from genesis can only be served to a host
+        /// that has not run a tick since. This is not a new cut -- no marker is
+        /// journalled and no stage moves -- it re-points the published artifact
+        /// at a later, equally sealed moment.
+        /// </remarks>
+        internal void ReplacePublishedSnapshot(CanonicalSnapshot snapshot)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            lock (_gate)
+            {
+                if (_state != CanonicalCutState.Published
+                    && _state != CanonicalCutState.Live)
+                {
+                    Fail<object>(
+                        "A published snapshot can only be replaced while the"
+                        + " canonical cut is published or live.");
+                }
+                if (_snapshot != null
+                    && !snapshot.Manifest.PrefixAnchor.CanonicalGeneration.Equals(
+                        _snapshot.Manifest.PrefixAnchor.CanonicalGeneration))
+                {
+                    Fail<object>(
+                        "A replacement snapshot must stay in the same canonical"
+                        + " generation.");
+                }
+                _snapshot = snapshot;
+                _revision = new CoordinatorProgressRevision(
+                    checked(_revision.Value + 1));
+            }
+        }
+
         internal void MarkRestoreScheduled(
             CanonicalSnapshot snapshot,
             CanonicalEpochGeneration generation,

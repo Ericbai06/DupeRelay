@@ -141,6 +141,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private CanonicalEpochGeneration? _generation;
         private ISessionAdmissionPort _admissions;
         private HostAuthorityCoordinator _coordinator;
+        private IHostCanonicalSnapshotRefreshSource _captures;
+        private IHostGenerationAdmissionFactsSource _facts;
+        private ISnapshotTransferIdentitySource _transfers;
 
         internal void PrepareGeneration(CanonicalEpochGeneration generation)
         {
@@ -249,6 +252,102 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 ONI_Together.Diagnostics.ProductionLog.LogWarning(
                     "[ready] the Ready proof could not be built: "
                     + error.Message);
+                return false;
+            }
+        }
+
+        public void BindSnapshotSources(
+            IHostGenerationAdmissionFactsSource facts,
+            ISnapshotTransferIdentitySource transfers)
+        {
+            lock (_gate)
+            {
+                _facts = facts ?? throw new ArgumentNullException(nameof(facts));
+                _transfers = transfers
+                    ?? throw new ArgumentNullException(nameof(transfers));
+            }
+        }
+
+        public void BindSnapshotCaptures(
+            IHostCanonicalSnapshotRefreshSource captures)
+        {
+            lock (_gate)
+                _captures = captures
+                    ?? throw new ArgumentNullException(nameof(captures));
+        }
+
+        /// <summary>
+        /// Re-cuts the served snapshot onto the moment the host is in now.
+        /// </summary>
+        /// <remarks>
+        /// The joiner is admitted onto the host's applied receipt and Ready
+        /// compares the two field by field, so a snapshot from genesis can only
+        /// serve a host that has not ticked since. Everything downstream is
+        /// re-pointed together -- the artifact, its transfer identity, the
+        /// admission facts and the published cut -- because a joiner that got
+        /// any two of them from different cuts would fail verification instead
+        /// of loading.
+        /// </remarks>
+        public bool TryRefreshSnapshotForAdmission()
+        {
+            HostAuthorityCoordinator coordinator;
+            IHostCanonicalSnapshotRefreshSource captures;
+            IHostGenerationAdmissionFactsSource facts;
+            ISnapshotTransferIdentitySource transfers;
+            lock (_gate)
+            {
+                coordinator = _coordinator;
+                captures = _captures;
+                facts = _facts;
+                transfers = _transfers;
+            }
+            if (coordinator == null || captures == null
+                || facts == null || transfers == null)
+                return false;
+            try
+            {
+                HostSnapshotRefreshPoint point =
+                    coordinator.ReadSnapshotRefreshPoint();
+                if (point == null) return true;
+                CanonicalEpochGeneration generation =
+                    point.PrefixAnchor.CanonicalGeneration;
+                if (!facts.TryRead(generation, out HostGenerationAdmissionFacts current)
+                    || current?.PublishedArtifact == null)
+                    return false;
+                CanonicalSnapshotManifest served =
+                    current.PublishedArtifact.Snapshot.Manifest;
+                var request = new CanonicalSnapshotCaptureRequest(
+                    served.SnapshotId + "#" + point.PrefixAnchor.MarkerOrdinal,
+                    served.GameBuildId,
+                    point.PrefixAnchor,
+                    served.ProposalRegistryFingerprint,
+                    served.RegistryFingerprint);
+                if (!captures.TryCaptureAndPublishRefreshed(
+                        request, out SealedCanonicalArtifact artifact)
+                    || artifact == null)
+                    return false;
+                SnapshotTransferIdentity transfer =
+                    transfers.CreateExactTransfer(artifact);
+                facts.RebindRefreshedSnapshot(
+                    generation, point.StateHash, transfer, artifact);
+                coordinator.PublishRefreshedSnapshot(artifact.Snapshot);
+                ONI_Together.Diagnostics.ProductionLog.Log(
+                    "[snapshot-refresh] re-cut the served world at tick "
+                    + point.PrefixAnchor.CutTick + " frame "
+                    + point.PrefixAnchor.MarkerOrdinal + ".");
+                return true;
+            }
+            catch (InvalidOperationException error)
+            {
+                ONI_Together.Diagnostics.ProductionLog.LogWarning(
+                    "[snapshot-refresh] the served world could not be re-cut: "
+                    + error.Message);
+                return false;
+            }
+            catch (ArgumentException error)
+            {
+                ONI_Together.Diagnostics.ProductionLog.LogWarning(
+                    "[snapshot-refresh] the re-cut was refused: " + error.Message);
                 return false;
             }
         }

@@ -26,6 +26,16 @@ namespace ONI_Together.Multiplayer.Host.Joining
             }
         }
 
+        /// <summary>
+        /// Mints the transfer identity for the artifact currently being served.
+        /// </summary>
+        /// <remarks>
+        /// Issued once per published artifact rather than once per process. The
+        /// host re-cuts its snapshot when a joiner arrives onto a world that has
+        /// moved on, and each cut needs its own identity; the field keeps
+        /// holding the newest, which is the only one IsExactTransfer should
+        /// accept.
+        /// </remarks>
         public SnapshotTransferIdentity CreateExactTransfer(
             SealedCanonicalArtifact artifact)
         {
@@ -33,9 +43,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 throw new System.ArgumentNullException(nameof(artifact));
             lock (_gate)
             {
-                if (_freshGenesisTransfer != null)
-                    throw new System.InvalidOperationException(
-                        "Fresh-genesis snapshot transfer identity is already issued.");
                 _freshGenesisTransfer = _snapshotTransfers.CreateExactTransfer(artifact);
                 return _freshGenesisTransfer;
             }

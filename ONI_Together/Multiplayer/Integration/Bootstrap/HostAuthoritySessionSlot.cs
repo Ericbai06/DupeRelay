@@ -103,7 +103,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
 
         public void Bind(
             HostAuthorityCoordinator coordinator,
-            CanonicalControlExecutionSlot controlExecution)
+            CanonicalControlExecutionSlot controlExecution,
+            IHostCanonicalSnapshotRefreshSource captures = null)
         {
             if (coordinator == null)
                 throw new ArgumentNullException(nameof(coordinator));
@@ -124,6 +125,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 coordinator.BindCanonicalControlExecution(controlExecution);
                 generation.Admissions.Bind(coordinator.SessionAdmission);
                 generation.Admissions.BindJournalBacklog(coordinator);
+                if (captures != null)
+                    generation.Admissions.BindSnapshotCaptures(captures);
                 _coordinator = coordinator;
                 _observations = observations;
             }

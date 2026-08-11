@@ -196,6 +196,17 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
             try
             {
+                // Before admitting, not after: every piece of admission material
+                // is derived from the served snapshot, so the re-cut has to have
+                // landed by the time the material is minted.
+                if (!_hostAdmissions.TryRefreshSnapshotForAdmission())
+                {
+                    ProductionLog.LogWarning(
+                        "[session-control] hello rejected: the served world could"
+                        + " not be re-cut onto the host's current state for "
+                        + Describe(source));
+                    return SessionControlIngressStatus.Rejected;
+                }
                 SessionControlIngressStatus published =
                     PublishAdmission(_hostAdmissions.AdmitHello(hello, peer), peer);
                 ProductionLog.Log(

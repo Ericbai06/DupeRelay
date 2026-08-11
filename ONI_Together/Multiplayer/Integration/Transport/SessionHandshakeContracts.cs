@@ -4,6 +4,7 @@ using System.Globalization;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.Multiplayer.Integration.Transport
 {
@@ -206,6 +207,22 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         /// Opens the Ready handoff for a peer that has just been admitted.
         /// </summary>
         bool TryPrepareReady(ClientAdmission admission);
+
+        /// <summary>
+        /// Re-cuts the served snapshot onto the host's current execution point,
+        /// if it has moved since the last cut.
+        /// </summary>
+        bool TryRefreshSnapshotForAdmission();
+    }
+
+    /// <summary>
+    /// Captures and publishes a replacement canonical artifact.
+    /// </summary>
+    public interface IHostCanonicalSnapshotRefreshSource
+    {
+        bool TryCaptureAndPublishRefreshed(
+            CanonicalSnapshotCaptureRequest request,
+            out SealedCanonicalArtifact artifact);
     }
 
     /// <summary>

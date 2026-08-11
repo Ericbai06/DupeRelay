@@ -172,6 +172,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         clientCapacities,
                         admissionFacts,
                         issuer,
+                        issuer,
                         clientSnapshotTarget),
                     owners.Artifacts,
                     preRoot.Generation.Control);

@@ -32,7 +32,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         IFreshHostRandomBindingPort,
         IInitialHostArtifactCapturePort,
         IClientSessionRuntimePublication,
-        ICanonicalWireIngress
+        ICanonicalWireIngress,
+        Transport.IHostCanonicalSnapshotRefreshSource
     {
         public const int MaximumWireBytes = 16 * 1024 * 1024;
         public const int MaximumProposalBytes = 1024 * 1024;
@@ -193,6 +194,40 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             => _snapshotCapture.Capture(
                 request ?? throw new ArgumentNullException(nameof(request)));
 
+        /// <summary>
+        /// Captures the live world again and publishes it over the artifact the
+        /// session has been serving.
+        /// </summary>
+        /// <remarks>
+        /// Runs on the game thread: admission is dispatched from the transport
+        /// pump at the top of a simulation tick, before the tick executes, so a
+        /// native save here sees a world that is between ticks and cannot move
+        /// underneath it.
+        /// </remarks>
+        public bool TryCaptureAndPublishRefreshed(
+            CanonicalSnapshotCaptureRequest request,
+            out SealedCanonicalArtifact artifact)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            artifact = null;
+            lock (_sessionGate)
+            {
+                SnapshotGeneration generation =
+                    _sessionArtifacts.NextSnapshotGeneration;
+                CanonicalSnapshotCaptureSections sections =
+                    _snapshotCapture.Capture(request);
+                if (sections == null) return false;
+                CanonicalSnapshot snapshot = CanonicalSnapshot.Create(
+                    request, sections);
+                // Cleared only once the capture succeeded: a failed save must
+                // leave the session still serving the artifact it had.
+                if (!_sessionArtifacts.TryBeginRefresh()) return false;
+                artifact = _sessionArtifacts.PublishRefreshed(
+                    snapshot, generation);
+                return artifact != null;
+            }
+        }
+
         public SealedCanonicalArtifact CaptureAndPublishInitialArtifact(
             CanonicalSnapshotCaptureRequest request,
             SnapshotGeneration snapshotGeneration)
@@ -292,7 +327,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     WorldLoadDispatchGate.BindHostGeneration(
                         seed.Position.CanonicalGeneration);
                     _roles.Bind(MultiplayerRuntimeRole.Host);
-                    _planes.Host.Bind(coordinator, _canonicalControlExecution);
+                    _planes.Host.Bind(
+                        coordinator, _canonicalControlExecution, this);
                 }
                 catch
                 {

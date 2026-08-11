@@ -175,7 +175,20 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     LeaseBinding.FromTrustedConnection(lease.Binding))
                 || !proof.JournalCommitment.Equals(
                     lease.TailAccepted.Commitment)
-                || !proof.JournalCommitment.Equals(authorityJournalHead)
+                // Not equality with the head. A tick's completion frame is
+                // appended after the tick runs, so the head sits one frame past
+                // the commitment that tick's receipt required -- always, from
+                // genesis onward, where the snapshot anchors at J1 while J2 is
+                // already in the journal. Demanding both this and the receipt
+                // match below asked for two frames to be one frame, and no
+                // joiner could ever be admitted to gameplay. What the check is
+                // for survives: the proof still has to sit on the cursor the
+                // host recorded for this peer, and it may not run ahead of the
+                // host's own journal.
+                || proof.JournalCommitment.FrameOrdinal
+                    > authorityJournalHead.FrameOrdinal
+                || proof.JournalCommitment.CanonicalGeneration
+                    != authorityJournalHead.CanonicalGeneration
                 || !actual.Peer.Equals(proof.Peer)
                 || actual.CanonicalGeneration != hostReceipt.CanonicalGeneration
                 || actual.CompletedTick != hostReceipt.CompletedTick
