@@ -113,6 +113,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 adapter._completions.OnWorldSpawned(completion);
                 return;
             }
+            Diagnostics.ProductionLog.Log(
+                "[native-world-load] deferring the client restore until the"
+                + " live bucket graph settles (first reading "
+                + NativeLiveBucketGraphSettling.CountRegistrations() + ").");
             game.StartCoroutine(
                 ContinueWhenBucketGraphSettles(adapter, completion));
         }

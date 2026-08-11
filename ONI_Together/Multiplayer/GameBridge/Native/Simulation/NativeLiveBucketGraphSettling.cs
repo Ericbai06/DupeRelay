@@ -29,9 +29,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         private static readonly FieldInfo SimBucketGroups =
             AccessTools.Field(typeof(StateMachineUpdater), "simBucketGroups");
 
+        // Named to match NativeCanonicalSimulationStatePort exactly. Guessing
+        // "buckets" here silently produced a null FieldInfo, which made every
+        // count unreadable and stalled the joiner on the frame budget instead
+        // of the graph.
         private static readonly FieldInfo BucketFrames =
             AccessTools.Field(
-                typeof(StateMachineUpdater.BucketGroup), "buckets");
+                typeof(StateMachineUpdater.BucketGroup), "bucketFrames");
 
         /// <summary>
         /// Counts every registration currently in the live bucket graph, or -1
