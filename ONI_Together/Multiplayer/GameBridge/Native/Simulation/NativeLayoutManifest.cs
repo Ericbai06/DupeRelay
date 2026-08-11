@@ -317,7 +317,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     + " vs " + other.LayoutEpoch + ".";
             if (Registrations.Count != other.Registrations.Count)
                 return "registration counts differ: " + Registrations.Count
-                    + " vs " + other.Registrations.Count + ".";
+                    + " vs " + other.Registrations.Count + ". "
+                    + DescribeExclusiveKinds(other);
             for (int index = 0; index < Registrations.Count; index++)
             {
                 NativeLayoutRegistration mine = Registrations[index];
@@ -328,6 +329,48 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     + " vs " + DescribeRegistration(theirs) + ".";
             }
             return "registrations agree; the cursor state or schema differs.";
+        }
+
+        /// <summary>
+        /// When the counts differ, the interesting thing is which kinds of
+        /// updater one side has and the other does not. Comparing by bucket
+        /// type collapses thousands of per-entity registrations into a handful
+        /// of names, which is what makes a 35-entry surplus readable.
+        /// </summary>
+        private string DescribeExclusiveKinds(NativeLayoutManifest other)
+        {
+            var mine = new Dictionary<string, int>(StringComparer.Ordinal);
+            var theirs = new Dictionary<string, int>(StringComparer.Ordinal);
+            Tally(Registrations, mine);
+            Tally(other.Registrations, theirs);
+            var differences = new List<string>();
+            foreach (KeyValuePair<string, int> entry in mine)
+            {
+                theirs.TryGetValue(entry.Key, out int count);
+                if (count != entry.Value)
+                    differences.Add(entry.Key + " " + entry.Value + " vs " + count);
+            }
+            foreach (KeyValuePair<string, int> entry in theirs)
+            {
+                if (!mine.ContainsKey(entry.Key))
+                    differences.Add(entry.Key + " 0 vs " + entry.Value);
+            }
+            differences.Sort(StringComparer.Ordinal);
+            return differences.Count == 0
+                ? "every bucket type has the same population."
+                : "by bucket type: " + string.Join("; ", differences) + ".";
+        }
+
+        private static void Tally(
+            IReadOnlyList<NativeLayoutRegistration> registrations,
+            IDictionary<string, int> into)
+        {
+            foreach (NativeLayoutRegistration registration in registrations)
+            {
+                string key = registration.BucketType ?? "<none>";
+                into.TryGetValue(key, out int count);
+                into[key] = count + 1;
+            }
         }
 
         private static string DescribeRegistration(NativeLayoutRegistration value)
