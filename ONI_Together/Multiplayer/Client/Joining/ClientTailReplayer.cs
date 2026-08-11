@@ -163,9 +163,29 @@ namespace ONI_Together.Multiplayer.Client.Joining
                 }
                 if (!transition.IsFailure)
                     _checkpoint = CreateCheckpoint();
+                // Tail replay advances on authority frames from the host, not
+                // on local ticks, so a joiner parked in ReplayingTail is either
+                // already at its target and waiting on the ready handoff, or
+                // waiting for frames that are not arriving. Those are opposite
+                // problems and the state alone does not tell them apart.
+                Diagnostics.ProductionLog.Log(
+                    "[tail-replay] begin: transitioned=" + !transition.IsFailure
+                    + " targetReached=" + _targetReached
+                    + " commitment=" + Describe(_receiver.Commitment)
+                    + " target=" + Describe(_tailReplayTarget)
+                    + (transition.IsFailure
+                        ? " detail=" + transition.Detail : string.Empty)
+                    + ".");
                 return transition;
             }
         }
+
+        private static string Describe(JournalPrefixCommitment commitment)
+            => commitment == null
+                ? "<none>"
+                : "gen" + commitment.CanonicalGeneration.Value
+                    + "/frame" + commitment.FrameOrdinal
+                    + "/seq" + commitment.LastPublishedCommandSequence;
 
         internal ClientTailReplayResult ReplayFrame(
             AuthorityReceiveEnvelope frame)
