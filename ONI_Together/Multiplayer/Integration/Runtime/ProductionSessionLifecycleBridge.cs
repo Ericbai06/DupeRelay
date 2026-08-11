@@ -173,6 +173,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private FreshHostSessionActivation _pendingFreshHost;
         private AuthenticatedControlBootstrap _pendingClientBootstrap;
         private string _lastAwaitingMaterial;
+        private string _lastClientReadyOutcome;
         private TransportPumpOutcome _clientHandshakeFault;
         private GenerationRuntime _activeRuntime;
         private System.Action _hostActivationCommitted;
@@ -587,6 +588,59 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 clientBootstrap = _pendingClientBootstrap;
             }
             PumpClientHandshake(clientBootstrap);
+            PumpClientReadyPreparation();
+        }
+
+        /// <summary>
+        /// Drives a joiner from ReplayingTail to Prepared once its tail replay
+        /// has reached its immutable target.
+        ///
+        /// Nothing did. MultiplayerRuntimeBootstrap.TryPrepareClientReady had
+        /// no callers at all -- the same orphan as TryBindClientSession before
+        /// it -- so a joiner that had finished replaying simply stayed in
+        /// ReplayingTail, and the host was never told it was caught up.
+        ///
+        /// PrepareReady is safe to call before the target is reached:
+        /// TryCaptureFinalCheckpoint fails and nothing transitions. Only the
+        /// first outcome per attempt state is logged, so a joiner waiting for
+        /// frames does not fill the log at frame rate.
+        /// </summary>
+        private void PumpClientReadyPreparation()
+        {
+            if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
+                    out RuntimeSessionStatus status)
+                || status == null
+                || status.Role != MultiplayerRuntimeRole.Client)
+                return;
+            // A joiner whose epoch has gone terminal is not going to prepare
+            // anything, and until this reported it the session sat in
+            // ClientLoading forever -- the epoch was dead and the player was
+            // still watching a loading screen with no failure to show. Say it
+            // once, so the state that matters is visible.
+            if (status.IsClientTerminal)
+            {
+                const string terminal = "epoch is terminal";
+                if (!string.Equals(terminal, _lastClientReadyOutcome,
+                        StringComparison.Ordinal))
+                {
+                    _lastClientReadyOutcome = terminal;
+                    Diagnostics.ProductionLog.LogWarning(
+                        "[client-ready] the client epoch is terminal; this join"
+                        + " will not complete.");
+                }
+                return;
+            }
+            bool prepared = MultiplayerRuntimeBootstrap.TryPrepareClientReady(
+                out ClientStepResult result);
+            string outcome = result == null
+                ? "<none>"
+                : result.Status + (result.IsFailure ? ": " + result.Detail : string.Empty);
+            if (string.Equals(outcome, _lastClientReadyOutcome, StringComparison.Ordinal))
+                return;
+            _lastClientReadyOutcome = outcome;
+            Diagnostics.ProductionLog.Log(
+                "[client-ready] prepare attempt: accepted=" + prepared
+                + " outcome=" + outcome + ".");
         }
 
         private void LatchClientHandshakeFault(TransportPumpOutcome outcome)
