@@ -605,13 +605,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     out _)
                 && prepared != null)
             {
-                if (!_authorityBindings.TryResolveReady(
-                        source,
-                        out AuthorityReceiveBinding preparedBinding)
-                    || preparedBinding == null)
+                // Authenticated by sender, not by a resolved ready binding.
+                // The host prepares the handoff at admission, so this arrives
+                // before the client lease binding exists -- requiring one here
+                // refused the very message that carries the commit token.
+                if (source == null || !source.SenderIsHost)
                     return PersistentIngressStatus.Rejected;
-                return _planes.Client.TryReceiveReadyPrepared(
-                        preparedBinding, prepared)
+                return _planes.Client.TryReceiveReadyPrepared(prepared)
                     ? PersistentIngressStatus.Applied
                     : PersistentIngressStatus.Rejected;
             }
