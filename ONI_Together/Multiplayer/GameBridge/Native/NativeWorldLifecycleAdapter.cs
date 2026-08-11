@@ -80,6 +80,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             // landed, and a leaked depth would mute ambience permanently.
             NativeWorldReloadWindow.Reset();
             NativeWorldLifecycleAdapter adapter = Installed();
+            Diagnostics.ProductionLog.Log(
+                "[live-layout] world spawned with "
+                + NativeLiveBucketGraphSettling.CountRegistrations()
+                + " live sim registrations.");
             Debug.Log("[U8-probe] GameOnSpawnPostfix entered.");
             NativeWorldLoadCompletion completion =
                 adapter._operations.CompleteNativeSpawn();

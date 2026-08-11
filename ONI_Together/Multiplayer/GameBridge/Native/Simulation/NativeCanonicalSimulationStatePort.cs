@@ -446,6 +446,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             if (registrations.Count == 0)
                 throw new InvalidOperationException(
                     "Native live simulation bucket graph has no registrations.");
+            // Every seal and every identity check goes through here, so this
+            // line is what lets the two sides' counts be compared directly
+            // instead of inferred from when a mismatch happens to fire.
+            Diagnostics.ProductionLog.Log(
+                "[live-layout] built manifest for generation "
+                + generation.Value + " epoch " + layoutEpoch + " with "
+                + registrations.Count + " registrations.");
             return new NativeLayoutManifest(
                 FirstpassAssemblySha256,
                 generation,
