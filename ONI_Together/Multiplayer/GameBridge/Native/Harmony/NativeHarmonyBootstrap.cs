@@ -219,6 +219,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             MainMenuEntryPoint.AttachToCurrentMenu();
             RequireRuntime().PreGenerationTicks.PumpActivationAfterGameUpdate();
+            MultiplayerRuntimeBootstrap.PumpSessionTransportFromUpdate();
         }
 
         public static void SteamManagerUpdatePostfix()

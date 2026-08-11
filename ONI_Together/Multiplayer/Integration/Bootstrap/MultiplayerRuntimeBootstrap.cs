@@ -45,6 +45,23 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        /// <summary>
+        /// Polls the session transport every Game.Update.
+        /// </summary>
+        /// <remarks>
+        /// The other two pumps both stand down at the worst moment: the
+        /// handshake pump once the generation activates, and the tick pump
+        /// whenever the world is paused -- which a joiner's world is, from its
+        /// spawn until the Ready handoff completes. Between them the joiner
+        /// stopped hearing the host just as ReadyCommitted was sent.
+        /// </remarks>
+        public static void PumpSessionTransportFromUpdate()
+        {
+            MultiplayerPersistentRoot root;
+            lock (Gate) root = _root;
+            root?.PumpSessionTransportFromUpdate();
+        }
+
         public static bool TryReadRuntimeStatus(
             out RuntimeSessionStatus status)
         {

@@ -68,6 +68,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         internal ISaveArtifactCatalogPort SaveArtifactCatalog { get; private set; }
         internal ISimulationLoopSink GenerationSimulationLoop
             => _simulationLoop;
+
+        /// <summary>
+        /// Polls the session transport from Game.Update, for the stretches when
+        /// no simulation tick runs.
+        /// </summary>
+        internal void PumpSessionTransportFromUpdate()
+            => _simulationLoop.PumpTransportFromUpdate();
         internal IIntentPort IntentPort { get; }
         public RuntimeSessionStatus Read()
         {

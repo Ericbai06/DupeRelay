@@ -101,6 +101,16 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 _transportFaulted = false;
         }
 
+        /// <summary>
+        /// Polls the session transport outside a simulation tick.
+        /// </summary>
+        /// <remarks>
+        /// A joiner's world stays paused from its spawn until the Ready handoff
+        /// completes, so the tick that normally polls never runs and the socket
+        /// goes silent at exactly the point the host sends ReadyCommitted.
+        /// </remarks>
+        internal bool PumpTransportFromUpdate() => PumpTransport();
+
         private bool PumpTransport()
         {
             TransportPumpOutcome fault;
