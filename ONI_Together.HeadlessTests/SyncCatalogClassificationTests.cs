@@ -260,7 +260,7 @@ internal static class SyncCatalogClassificationTests
             .ToArray();
         True(releaseEntries.Length > 0,
             "actual catalog contains no Release entries");
-        Equal(8, releaseEntries.Count(entry =>
+        Equal(9, releaseEntries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch));
         Equal(1, releaseEntries.Count(entry =>
             entry.Kind == SyncEntryKind.EventPublish));
@@ -299,7 +299,10 @@ internal static class SyncCatalogClassificationTests
                 .Where(entry => entry.Variants.All(variant =>
                     variant.Configuration == "Debug"))
                 .All(entry => entry.FullyQualifiedSymbol.StartsWith(
-                    "ONI_Together.DebugTools.", StringComparison.Ordinal)),
+                        "ONI_Together.DebugTools.", StringComparison.Ordinal)
+                    || entry.FullyQualifiedSymbol.StartsWith(
+                        "ONI_Together.Diagnostics.FrameProbe.",
+                        StringComparison.Ordinal)),
             "actual catalog contains an unexpected Debug-only sync entry");
     }
 

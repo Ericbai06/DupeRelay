@@ -47,6 +47,24 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         bool IsBound { get; }
         IDeterministicRandomStream Create(RandomStreamId streamId);
         IDeterministicRandomStream Get(RandomStreamId streamId);
+
+        /// <summary>
+        /// Drops per-tick streams for ticks strictly before <paramref name="tick"/>.
+        /// </summary>
+        /// <remarks>
+        /// A zero-command tick mints one stream per active world and nothing
+        /// ever reads it back -- Get has no callers anywhere in the mod, so a
+        /// tick stream is never drawn from. Its DrawCount stays 0 and its State
+        /// stays the seed, which DeriveSeed derives from the id alone. So the
+        /// whole retained set contributes exactly what the tick number already
+        /// says, while making the every-tick Capture O(elapsed ticks): measured
+        /// at 1.26ms climbing to 14.32ms within 90 seconds.
+        ///
+        /// Host and client both call this from the same place -- the
+        /// commands.Count == 0 branch, with the same lease tick -- so the two
+        /// sides retire in lockstep and their state hashes stay comparable.
+        /// </remarks>
+        int RetireTickStreamsBefore(long tick);
         ImmutablePayload CaptureCanonicalSnapshotState();
         void RestoreCanonicalSnapshotState(ImmutablePayload state);
         void ResetSessionBinding();
@@ -64,6 +82,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
 
         public IDeterministicRandomStream Get(RandomStreamId streamId)
             => RequireBound().Get(streamId);
+
+        public int RetireTickStreamsBefore(long tick)
+            => RequireBound().RetireTickStreamsBefore(tick);
 
         public ImmutablePayload CaptureCanonicalSnapshotState()
         {
@@ -125,6 +146,25 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
             if (!_streams.TryGetValue(streamId, out Stream stream))
                 throw new KeyNotFoundException($"Random stream '{streamId}' is not registered.");
             return stream;
+        }
+
+        internal int RetireTickStreamsBefore(long tick)
+        {
+            if (tick < 0) throw new ArgumentOutOfRangeException(nameof(tick));
+            // Scanning the whole dictionary is fine precisely because this runs
+            // every zero-command tick: the retained set stays at roughly one
+            // entry per active world, so there is nothing to accumulate.
+            List<RandomStreamId> retired = null;
+            foreach (RandomStreamId id in _streams.Keys)
+            {
+                if (id.Kind != RandomStreamKind.Tick || id.SequenceOrTick >= tick)
+                    continue;
+                (retired ??= new List<RandomStreamId>()).Add(id);
+            }
+            if (retired == null) return 0;
+            foreach (RandomStreamId id in retired)
+                _streams.Remove(id);
+            return retired.Count;
         }
 
         public IReadOnlyList<RandomStreamState> Capture()

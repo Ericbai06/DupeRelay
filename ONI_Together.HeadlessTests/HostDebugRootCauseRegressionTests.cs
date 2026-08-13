@@ -42,13 +42,15 @@ public static class HostDebugRootCauseRegressionTests
 
     private static void LoadHeadlessGameReferences()
     {
+        string publicisedAssemblyDirectory = Path.Combine(
+            FindRepositoryRoot(), "PublicisedAssembly");
         foreach (string name in new[]
-                 { "Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll" })
+                 { "Assembly-CSharp_public.dll", "Assembly-CSharp-firstpass_public.dll" })
         {
-            string path = Path.Combine(AppContext.BaseDirectory, name);
+            string path = Path.Combine(publicisedAssemblyDirectory, name);
             if (!File.Exists(path))
                 throw new FileNotFoundException(
-                    "Headless game reference is missing: " + path, path);
+                    "Publicised game reference is missing: " + path, path);
             Assembly.LoadFrom(path);
         }
     }

@@ -172,6 +172,17 @@ internal static class ClientAppliedCheckpointContractTests
         Require(type, ": IClientAppliedCheckpointStore");
         Require(type, "ProductionClientAppliedCheckpointStorePath _paths");
         Require(type, "ClientAppliedCheckpointCodec _codec");
+        // A checkpoint left by a previous session can never pass Commit's
+        // identity CAS -- SnapshotId and SnapshotCommitment are re-cut on every
+        // join -- and Clear refuses to touch a foreign one. Without a discard
+        // path, a machine's second join dies one tick in. The coordinator must
+        // call it at the point the session identity becomes known.
+        string discard = Method(type, "DiscardForeign");
+        Require(discard, "current.Identity.ExactlyEquals(identity)");
+        Require(discard, "DeleteBothSlots();");
+        Require(
+            Source("Multiplayer/Client/Syncing/ClientAppliedCheckpointCoordinator.cs"),
+            "_store.DiscardForeign(_checkpoint.Identity);");
         RequireOrdered(read,
             "bool currentExists = File.Exists(_paths.CurrentPath)",
             "if (currentExists)",

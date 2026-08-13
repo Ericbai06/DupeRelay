@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Client.Syncing;
@@ -48,14 +49,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (generation.Value <= _lastGeneration.Value)
                     throw new InvalidOperationException(
                         "Deterministic-state generations must increase monotonically.");
+                var contributors = new List<IReadOnlyStateHashContributor>
+                {
+                    inputs.RandomState,
+                    inputs.NativeSimulationState,
+                    new LifecycleStateHashContributor(_lifecycles),
+                    _pendingCommands
+                };
+                contributors.AddRange(
+                    inputs.NativeSimulationState.SplitContributors);
                 var collector = new StateHashCollector(
-                    new IReadOnlyStateHashContributor[]
-                    {
-                        inputs.RandomState,
-                        inputs.NativeSimulationState,
-                        new LifecycleStateHashContributor(_lifecycles),
-                        _pendingCommands
-                    });
+                    contributors,
+                    inputs.NativeSimulationState.ObservationContributors);
                 _state = state;
                 _clientHashes = new ProductionClientStateHashPortFactory(collector);
                 _activeGeneration = generation;

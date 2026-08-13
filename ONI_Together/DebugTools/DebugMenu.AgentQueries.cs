@@ -6,6 +6,7 @@ using Newtonsoft.Json.Linq;
 using ONI_Together.DebugTools.AgentControl;
 using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Runtime;
 using ONI_Together.Multiplayer.Integration.Transport.Steamworks;
@@ -17,6 +18,7 @@ namespace ONI_Together.DebugTools
 		internal static readonly IReadOnlyList<string> Names = new[]
 		{
 			"integration_status", "save_artifacts", "session", "replay",
+			"state_hash_seals",
 		};
 
 		internal static AgentControlResponse Execute(
@@ -32,6 +34,7 @@ namespace ONI_Together.DebugTools
 				"save_artifacts" => SaveArtifacts(request),
 				"session" => Session(request),
 				"replay" => Replay(request),
+				"state_hash_seals" => StateHashSeals(request),
 				_ => Fail(request, "unsupported_op", $"Unknown query '{name}'."),
 			};
 		}
@@ -106,6 +109,50 @@ namespace ONI_Together.DebugTools
 				["teardownComplete"] = status.State is
 					SessionState.Idle or SessionState.Terminated,
 				["detail"] = detail,
+			});
+		}
+
+		/// <summary>
+		/// The recent per-tick state-hash seals, per contributor.
+		/// </summary>
+		/// <remarks>
+		/// Read this on both machines after a desync and diff the two at the
+		/// same tick. The wire only carries the combined digest, so this is the
+		/// only way to say which of the four contributors actually diverged --
+		/// and they point at four unrelated causes.
+		/// </remarks>
+		private static AgentControlResponse StateHashSeals(
+			AgentControlRequest request)
+		{
+			// Digests are truncated: a full response of 1024 seals at 5 full
+			// hex digests each would blow the 1MB response cap, and 16 hex
+			// characters is far more than enough to tell two digests apart.
+			const int DigestPrefix = 16;
+			var seals = new JArray();
+			foreach (StateHashSeal seal in StateHashCollector.CaptureRecentSeals())
+			{
+				var contributors = new JObject();
+				foreach (StateHashEntry entry in seal.Entries)
+					contributors[entry.ContributorId] =
+						entry.Digest.ToHex().Substring(0, DigestPrefix);
+				var observations = new JObject();
+				foreach (StateHashEntry entry in seal.Observations)
+					observations[entry.ContributorId] =
+						entry.Digest.ToHex().Substring(0, DigestPrefix);
+				seals.Add(new JObject
+				{
+					["tick"] = seal.Tick,
+					["lastExecutedSequence"] = seal.LastExecutedSequence,
+					["combined"] = seal.CombinedDigest.ToHex()
+						.Substring(0, DigestPrefix),
+					["contributors"] = contributors,
+					["observations"] = observations,
+				});
+			}
+			return AgentControlResponse.Ok(request.Id, request.Operation, new JObject
+			{
+				["count"] = seals.Count,
+				["seals"] = seals,
 			});
 		}
 

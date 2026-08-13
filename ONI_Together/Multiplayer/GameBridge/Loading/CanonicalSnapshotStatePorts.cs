@@ -33,6 +33,25 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
         /// rolling back to.
         /// </summary>
         bool HasCompletedNativeStepPlan { get; }
+
+        /// <summary>
+        /// The native step's scalars as a separate state-hash contributor, so a
+        /// mismatch names which half of native state moved.
+        /// </summary>
+        IReadOnlyStateHashContributor SimStepContributor { get; }
+
+        /// <summary>
+        /// Native state split to field granularity for desync attribution.
+        /// </summary>
+        System.Collections.Generic.IReadOnlyList<IReadOnlyStateHashContributor>
+            SplitContributors { get; }
+
+        /// <summary>
+        /// Recorded on every seal but excluded from the determinism verdict.
+        /// </summary>
+        System.Collections.Generic.IReadOnlyList<IReadOnlyStateHashContributor>
+            ObservationContributors { get; }
+
         NativeSimulationState CaptureNativeSimulationState();
         void ValidateNativeSimulationState(NativeSimulationState state);
         void RestoreNativeSimulationState(NativeSimulationState state);

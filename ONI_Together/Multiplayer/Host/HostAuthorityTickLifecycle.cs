@@ -16,6 +16,7 @@ namespace ONI_Together.Multiplayer.Host
             AuthorityDispatchHandoff handoff;
             try
             {
+                long phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 lock (_gate.SyncRoot)
                 {
                     frozen = _scheduler.PreviewNext(nativeStepPlan);
@@ -29,11 +30,16 @@ namespace ONI_Together.Multiplayer.Host
                     _activeTickHandle = handle;
                 }
                 DispatchOutsideGate(new[] { handoff });
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseTickStart, phaseStart);
+                phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 _ports.Simulation.Simulator.ExecuteCommands(frozen.Execution);
                 if (frozen.Execution.Commands.Count == 0)
                     _ports.Simulation.ZeroCommandRandom.Prepare(
                         frozen.Execution.CanonicalGeneration,
                         frozen.Execution.Tick);
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseExecute, phaseStart);
                 return new HostTickBeginOutcome(handle, frozen.Start, startFrame);
             }
             catch (HostAuthorityTerminalException exception)
@@ -57,8 +63,12 @@ namespace ONI_Together.Multiplayer.Host
             FrozenTickBucket frozen = RequireActiveTick(handle);
             try
             {
+                long phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 ImmutableDigest stateHash = _ports.Simulation.StateHash
                     .ComputeStateHash(frozen.Execution);
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseStateHash, phaseStart);
+                phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 AuthorityDispatchHandoff handoff;
                 HostTickCompletionOutcome outcome;
                 lock (_gate.SyncRoot)
@@ -70,6 +80,14 @@ namespace ONI_Together.Multiplayer.Host
                     _activeTickHandle = null;
                 }
                 DispatchOutsideGate(new[] { handoff });
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseCompletion, phaseStart);
+                // Outside the gate: this can write a log line, and the frame
+                // ordinal it carries is the journal size the decay is fitted
+                // against. A host with no peer dispatches nothing, so this is
+                // the only place the tick rate is observable in a solo session.
+                Diagnostics.RuntimeTelemetry.RecordTick(
+                    outcome.CompletionAuthorityFrame.FrameOrdinal);
                 return outcome;
             }
             catch (HostAuthorityTerminalException exception)

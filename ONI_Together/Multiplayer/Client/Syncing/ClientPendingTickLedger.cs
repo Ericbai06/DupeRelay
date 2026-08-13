@@ -57,6 +57,8 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             {
                 armed = null;
                 return _terminal == null
+                    && _active == null
+                    && _localStateHash == null
                     && _starts.TryGetValue(receipt.CompletedTick + 1, out armed);
             }
         }
@@ -250,8 +252,21 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             if (!Matches(armed.Start, seal))
                 return Fail("Authoritative completion does not match the armed tick start.");
             if (!_localStateHash.Equals(seal.StateHash))
+            {
+                // Name the tick and both digests. Without them a desync is one
+                // unlabelled exception, and the tick number is what makes the
+                // two machines' recorded seals comparable at all.
+                ONI_Together.Diagnostics.ProductionLog.LogWarning(
+                    "[desync] tick=" + tick
+                    + " local=" + _localStateHash.ToHex()
+                    + " authoritative=" + seal.StateHash.ToHex());
+                // Durable: Player.log rotates on the next launch and the seal
+                // ring keeps overwriting while the other side runs on.
+                ONI_Together.Diagnostics.DesyncReport.Write(
+                    tick, _localStateHash.ToHex(), seal.StateHash.ToHex());
                 return Fail(ClientFailureCode.StateHashMismatch,
                     "Local state hash does not match the authoritative tick seal.");
+            }
             matched = new ClientMatchedTick(
                 armed, completion, _localStateHash);
             return ClientStepResult.Of(ClientStepStatus.Ready);

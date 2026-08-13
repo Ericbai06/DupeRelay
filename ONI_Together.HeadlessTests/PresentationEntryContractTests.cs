@@ -17,8 +17,8 @@ internal static class PresentationEntryContractTests
             "Multiplayer/Integration/Presentation/MainMenuEntryPoint.cs");
         string pauseMenu = Source(
             "Multiplayer/Integration/Presentation/PauseMenuEntryPoint.cs");
-        string screen = Source(
-            "Multiplayer/Integration/Presentation/MultiplayerEntryScreen.cs");
+        string dialog = Source(
+            "Multiplayer/Integration/Presentation/MultiplayerLobbyDialog.cs");
 
         Require(catalog, "menu.main-prefab-init");
         Require(catalog, "Signature<MainMenu>(nameof(MainMenu.OnPrefabInit)");
@@ -35,8 +35,8 @@ internal static class PresentationEntryContractTests
         Require(mainMenu, "foreach (KButton existingButton in existingButtons)");
         Require(mainMenu, "multiplayerButton.isInteractable = true;");
         Require(mainMenu, "multiplayerButton.onPointerEnter += MarkMultiplayerButtonEntered;");
-        Require(mainMenu, "multiplayerButton.onClick += MultiplayerEntryScreen.OpenFromMainMenu;");
-        Require(mainMenu, "MultiplayerEntryScreen.OpenFromMainMenu");
+        Require(mainMenu,
+            "multiplayerButton.onClick += MultiplayerLobbyDialog.OpenFromMainMenu;");
         Require(!mainMenu.Contains("GetMethod(", StringComparison.Ordinal),
             "MainMenu entry must not use reflection");
         Require(!mainMenu.Contains("GetNestedType(", StringComparison.Ordinal),
@@ -44,66 +44,21 @@ internal static class PresentationEntryContractTests
 
         Require(pauseMenu, "ConfigureButtonInfosPostfix");
         Require(pauseMenu, "pauseScreen.buttons");
-        Require(pauseMenu, "MultiplayerEntryScreen.OpenFromPauseScreen");
+        Require(pauseMenu, "MultiplayerLobbyDialog.OpenFromPauseScreen");
         Require(!pauseMenu.Contains("GetMethod(", StringComparison.Ordinal),
             "PauseScreen entry must not use reflection");
 
-        Require(screen, "PresentationAssets.TryLoadOnce()");
-        Require(screen, "PresentationAssets.MainScreenPrefab");
-        Require(screen, "Util.KInstantiateUI(");
-        RequireInputPathsAreExact(screen);
-        Require(!screen.Contains("SaveLoader", StringComparison.Ordinal),
-            "Presentation screen must not own save loading");
-        Require(!screen.Contains("SaveGame", StringComparison.Ordinal),
-            "Presentation screen must not own save parsing");
-    }
-
-    private static void RequireInputPathsAreExact(string screen)
-    {
-        string configureInputs = Between(
-            screen,
-            "private void ConfigureInputs()",
-            "private void ShowMainMenu()");
-        Require(configureInputs,
-            "\"HostMenu/LanHosting/IpTarget/Input\"");
-        Require(configureInputs,
-            "\"HostMenu/LanHosting/Port/Input\"");
-        Require(configureInputs,
-            "\"MainMenu/LanJoin/Inputs/IpInput\"");
-        Require(configureInputs.Contains(
-                "\"MainMenu/LanJoin/Inputs/Port\"",
-                StringComparison.Ordinal),
-            "Client LAN port input must use MainMenu/LanJoin/Inputs/Port; "
-            + "PortInput does not exist in the mp_screen prefab.");
-        Require(!screen.Contains(
-                "MainMenu/LanJoin/Inputs/PortInput",
-                StringComparison.Ordinal),
-            "Presentation input paths must not reference missing PortInput.");
-
-        string wireInput = Between(
-            screen,
-            "private FInputField WireInput(",
-            "private void Hide(string path)");
-        Require(wireInput, "GameObject target = FindObject(path);");
-    }
-
-    private static string Between(
-        string source,
-        string startToken,
-        string endToken)
-    {
-        int start = source.IndexOf(startToken, StringComparison.Ordinal);
-        if (start < 0)
-            throw new InvalidOperationException(
-                "Presentation source method boundary is missing: "
-                + startToken);
-        int end = source.IndexOf(endToken, start + startToken.Length,
-            StringComparison.Ordinal);
-        if (end < 0)
-            throw new InvalidOperationException(
-                "Presentation source method boundary is missing: "
-                + startToken + " -> " + endToken);
-        return source.Substring(start, end - start);
+        Require(dialog, "internal static void OpenFromMainMenu() => Open();");
+        Require(dialog, "internal static void OpenFromPauseScreen()");
+        Require(dialog, "var dialog = new PDialog(DialogName)");
+        Require(dialog, ".AddChild(BuildHostSection())");
+        Require(dialog, ".AddChild(BuildJoinSection())");
+        Require(!dialog.Contains("GetMethod(", StringComparison.Ordinal),
+            "Multiplayer dialog must not use reflection");
+        Require(!dialog.Contains("SaveLoader", StringComparison.Ordinal),
+            "Multiplayer dialog must not own save loading");
+        Require(!dialog.Contains("SaveGame", StringComparison.Ordinal),
+            "Multiplayer dialog must not own save parsing");
     }
 
     private static string Source(string relativePath)

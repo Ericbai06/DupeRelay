@@ -469,18 +469,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             }
             if (source == null)
             {
-                ProductionLog.LogWarning(
-                    "[/LiteNet] a message was dropped because no carrier is"
-                    + " registered for peer " + peer.Id + ".");
+                ProductionLog.WarnEverySeconds(
+                    "litenet.no-carrier", 5.0,
+                    () => "[/LiteNet] a message was dropped because no carrier"
+                        + " is registered for peer " + peer.Id + ".");
                 return;
             }
-            ProductionLog.Log(
-                "[/LiteNet] received " + raw.Length + " bytes.");
+            RuntimeTelemetry.RecordReceived(raw.Length);
             CanonicalWireIngressResult ingress = _ingress.Dispatch(raw, source);
             if (ingress == CanonicalWireIngressResult.Rejected)
-                ProductionLog.LogWarning(
-                    "[/LiteNet] a message was rejected by the canonical wire"
-                    + " ingress.");
+                ProductionLog.WarnEverySeconds(
+                    "litenet.rejected", 5.0,
+                    () => "[/LiteNet] a message was rejected by the canonical"
+                        + " wire ingress.");
             if (ingress == CanonicalWireIngressResult.Terminal)
                 ReportTerminal();
         }
@@ -497,9 +498,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             }
             if (!IsExactCarrier(carrier, peer))
             {
-                ProductionLog.LogWarning(
-                    "[/LiteNet] send dropped: the carrier is not exact for its"
-                    + " peer.");
+                ProductionLog.WarnEverySeconds(
+                    "litenet.inexact-carrier", 5.0,
+                    () => "[/LiteNet] send dropped: the carrier is not exact"
+                        + " for its peer.");
                 return false;
             }
             if (!NativeIngress.TryEncode(payload, out byte[] nativeWire))
@@ -509,8 +511,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 // One send, whole. LiteNetLib fragments past the MTU and its
                 // reliable window decides how fast that actually goes out.
                 peer.Send(nativeWire, DeliveryMethod.ReliableOrdered);
-                ProductionLog.Log(
-                    "[/LiteNet] sent " + nativeWire.Length + " bytes.");
+                RuntimeTelemetry.RecordSent(nativeWire.Length);
                 return true;
             }
             catch (Exception exception)

@@ -8,7 +8,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
 {
     internal sealed partial class SteamworksNativeTransportLifecycle
     {
-        private const int MaximumSteamSendBytes = 512 * 1024;
+        private const int MaximumSteamSendBytes =
+            SteamWireTransfer.MaximumMessageBytes;
 
         private void RegisterHostCarrier(HSteamNetConnection connection, ulong senderId)
         {
@@ -40,7 +41,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 Close(connection, "raw-carrier registration rejected");
                 return;
             }
-            lock (_gate) _hostCarriers[connection.m_HSteamNetConnection] = carrier;
+            lock (_gate)
+            {
+                ResetWireReassemblerLocked(connection.m_HSteamNetConnection);
+                _hostCarriers[connection.m_HSteamNetConnection] = carrier;
+            }
         }
 
         private void RegisterClientHostCarrier(
@@ -82,6 +87,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                     carriers.TryRemoveCarrier(carrier.Identity);
                     return;
                 }
+                ResetWireReassemblerLocked(connection.m_HSteamNetConnection);
                 _clientHostCarrier = carrier;
             }
         }
@@ -95,6 +101,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 _hostCarriers.TryGetValue(connection.m_HSteamNetConnection, out carrier);
                 if (carrier != null)
                     _hostCarriers.Remove(connection.m_HSteamNetConnection);
+                ResetWireReassemblerLocked(connection.m_HSteamNetConnection);
                 carriers = _carrierEvents;
             }
             if (carrier != null) carriers?.TryRemoveCarrier(carrier.Identity);
@@ -130,9 +137,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 {
                     return;
                 }
-                if (TryReadBytes(message, out byte[] bytes))
+                if (TryReadBytes(message, out byte[] bytes)
+                    && TryDispatchWireMessage(
+                        message.m_conn, bytes, source,
+                        out CanonicalWireIngressResult ingress))
                 {
-                    CanonicalWireIngressResult ingress = _ingress.Dispatch(bytes, source);
                     if (ingress == CanonicalWireIngressResult.Terminal)
                         ReportTerminal();
                 }
@@ -164,9 +173,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 {
                     return;
                 }
-                if (TryReadBytes(message, out byte[] bytes))
+                if (TryReadBytes(message, out byte[] bytes)
+                    && TryDispatchWireMessage(
+                        message.m_conn, bytes, source,
+                        out CanonicalWireIngressResult ingress))
                 {
-                    CanonicalWireIngressResult ingress = _ingress.Dispatch(bytes, source);
                     if (ingress == CanonicalWireIngressResult.Terminal)
                     {
                         SteamNetConnectionInfo_t info;
@@ -230,6 +241,67 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             bytes = new byte[message.m_cbSize];
             Marshal.Copy(message.m_pData, bytes, 0, message.m_cbSize);
             return true;
+        }
+
+        private bool TryDispatchWireMessage(
+            HSteamNetConnection connection,
+            byte[] message,
+            TrustedTransportIdentity source,
+            out CanonicalWireIngressResult ingress)
+        {
+            ingress = CanonicalWireIngressResult.Rejected;
+            if (!SteamWireTransfer.HasMagic(message))
+            {
+                ingress = _ingress.Dispatch(message, source);
+                return true;
+            }
+            SteamWireReassembler reassembler = WireReassembler(connection);
+            if (!reassembler.TryAccept(message, out byte[] canonicalWire))
+            {
+                if (!reassembler.IsPending) ResetWireReassembler(connection);
+                return false;
+            }
+            ResetWireReassembler(connection);
+            ingress = _ingress.Dispatch(canonicalWire, source);
+            return true;
+        }
+
+        private SteamWireReassembler WireReassembler(HSteamNetConnection connection)
+        {
+            lock (_gate)
+            {
+                uint id = connection.m_HSteamNetConnection;
+                if (!_wireReassemblers.TryGetValue(
+                        id, out SteamWireReassembler reassembler))
+                {
+                    reassembler = new SteamWireReassembler();
+                    _wireReassemblers.Add(id, reassembler);
+                }
+                return reassembler;
+            }
+        }
+
+        private void ResetWireReassembler(HSteamNetConnection connection)
+        {
+            lock (_gate)
+                ResetWireReassemblerLocked(connection.m_HSteamNetConnection);
+        }
+
+        private void ResetWireReassemblerLocked(uint connection)
+        {
+            if (_wireReassemblers.TryGetValue(
+                    connection, out SteamWireReassembler reassembler))
+            {
+                reassembler.Reset();
+                _wireReassemblers.Remove(connection);
+            }
+        }
+
+        private void ResetWireReassemblersLocked()
+        {
+            foreach (SteamWireReassembler reassembler in _wireReassemblers.Values)
+                reassembler.Reset();
+            _wireReassemblers.Clear();
         }
 
         private bool TryGetHostCarrier(

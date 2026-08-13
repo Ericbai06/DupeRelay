@@ -6,6 +6,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 {
     public sealed partial class NativeHarmonyBootstrap
     {
+        internal static long NativeSimEveryTickStamp;
+
         public static bool SimEveryTickPrefix(
             ref float dt,
             out NativeSimEveryTickPatchState __state)
@@ -30,6 +32,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 ?? throw new InvalidOperationException(
                     "Unknown simulation tick start decision.");
             __state = new NativeSimEveryTickPatchState(execute.Lease, null);
+            // Everything after this returns into ONI's own SimEveryTick. That
+            // stretch was never timed, so a 150ms frame could not be split into
+            // "the mod's work" (measured at 2.4ms) and "the game's work".
+            NativeSimEveryTickStamp = System.Diagnostics.Stopwatch.GetTimestamp();
             return true;
         }
     }

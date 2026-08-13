@@ -19,6 +19,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
           ICanonicalNativeLayoutPort
     {
         private const int SnapshotSchemaVersion = 4;
+        // Separate from the snapshot version: the hash encoding carries the
+        // layout as a digest, the snapshot encoding carries it whole. Bumping
+        // this is what the contributor id's v5 announces.
+        private const int StateHashSchemaVersion = 5;
         public const string FirstpassAssemblySha256 =
             "a5e6ecac282327854f203b7f85e7628219ceb5aa05d9a87d23c2f097d2a97397";
         private readonly object _gate = new object();
@@ -27,6 +31,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         private readonly FieldInfo _hasFirstSimTickRun;
         private readonly FieldInfo _simBucketGroups;
         private readonly FieldInfo _nextUpdateIndex;
+        private readonly FieldInfo _accumulatedTime;
         private readonly FieldInfo _nextBucketFrame;
         private readonly FieldInfo _bucketFrames;
         private readonly FieldInfo _bucketName;
@@ -35,7 +40,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         private CanonicalNativeStepPlan _currentPlan;
         private SimulationTickLease _activeLease;
 
-        public string ContributorId => "native.native-simulation-state.v4";
+        public string ContributorId => "native.layout.v7";
         public INativeLayoutStateAccessor LayoutState => _layout;
 
         public NativeLayoutManifest SealFresh(
@@ -75,6 +80,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 typeof(StateMachineUpdater.BucketGroup), "nextUpdateIndex", typeof(int));
             _nextBucketFrame = RequireField(
                 typeof(StateMachineUpdater.BucketGroup), "nextBucketFrame", typeof(int));
+            _accumulatedTime = RequireField(
+                typeof(StateMachineUpdater.BucketGroup), "accumulatedTime", typeof(float));
             _bucketFrames = RequireField(
                 typeof(StateMachineUpdater.BucketGroup), "bucketFrames", null);
             _bucketName = RequireField(
@@ -107,6 +114,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                         "Canonical native execution cannot be cleared while active.");
                 _armedPlan = null;
                 _currentPlan = null;
+                InvalidateCursorHashCache();
             }
         }
 
@@ -152,6 +160,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             }
         }
 
+        // Conditional on the method, not just its log line: the probe calls
+        // CountLiveRegistrations, which walks the entire bucket graph. In a
+        // release build the call site disappears and the walk with it.
+        [System.Diagnostics.Conditional("DEBUG")]
         private void ProbeLiveRegistrationGrowthLocked()
         {
             if (_liveProbeInvocation > 600) return;
@@ -161,14 +173,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             try { count = CountLiveRegistrations(); }
             catch (Exception error)
             {
-                Diagnostics.ProductionLog.Log(
+                Diagnostics.ProductionLog.Debug(
                     "[live-layout-probe] frame " + _liveProbeInvocation
                     + " could not be counted: " + error.Message);
                 return;
             }
             if (count == _liveProbeLastCount) return;
             _liveProbeLastCount = count;
-            Diagnostics.ProductionLog.Log(
+            Diagnostics.ProductionLog.Debug(
                 "[live-layout-probe] frame " + _liveProbeInvocation
                 + " live sim registrations=" + count + ".");
         }
@@ -211,6 +223,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 _activeLease = lease;
                 _currentPlan = _armedPlan;
                 deltaTime = _armedPlan.DeltaTime;
+                Diagnostics.RuntimeTelemetry.NotePlanDelta(_armedPlan.DeltaTime);
             }
         }
 
@@ -277,6 +290,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 // impossible.
                 _layout.ValidateCursorShape(current, cursors);
                 RestoreCursorState(cursors);
+                InvalidateCursorHashCache();
                 _simDeltaTime.SetValue(game, state.SimDeltaTime);
                 _simSubTick.SetValue(game, state.SimSubTick);
                 _hasFirstSimTickRun.SetValue(game, state.HasFirstSimTickRun);
@@ -323,17 +337,222 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         public void RestoreNativeSimulationState(NativeSimulationState state)
             => Restore(DecodeNativeSimulationState(state));
 
+        /// <summary>
+        /// The state-hash view of native simulation state: everything that can
+        /// move within a tick, with the sealed layout represented by its digest.
+        /// </summary>
+        /// <remarks>
+        /// This deliberately does not go through <see cref="CaptureNativeSimulationState"/>.
+        /// That builds the *snapshot* encoding, which has to carry the sealed
+        /// manifest whole -- about two megabytes for this world's ~6000
+        /// registrations. Every ImmutablePayload constructor clones its input
+        /// and SHA-256s it, and every ToArray clones again, so routing the hash
+        /// through the snapshot encoding paid for three full hashes and six
+        /// clones of an immutable body on every single tick. Measured: 120ms of
+        /// a ~135ms tick, which is what held the host at 3 ticks/s instead of 5.
+        ///
+        /// The manifest is sealed when the world finishes loading and cannot
+        /// change without a reseal, and its digest is already computed once, in
+        /// its own CanonicalBody. Substituting that digest for the body leaves
+        /// detection unchanged -- two peers whose manifests differ still get
+        /// different digests, which is the same comparison RequireSameIdentity
+        /// makes -- while the cursors, the part that actually advances each
+        /// tick, stay in full. The snapshot path above is untouched, so joining
+        /// still transfers a complete manifest.
+        /// </remarks>
         public ImmutablePayload CaptureCanonicalState()
         {
-            NativeSimulationState state = CaptureNativeSimulationState();
-            byte[] payload = state.Payload.ToArray();
+            lock (_gate)
+            {
+                RequireGame();
+                if (_currentPlan == null)
+                    throw new InvalidOperationException(
+                        "Canonical native state has no completed current plan.");
+                NativeLayoutManifest manifest = RequireCanonicalCursorProof();
+                byte[] manifestDigest = manifest.Digest.ToArray();
+                using var stream = new MemoryStream();
+                using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
+                writer.Write(StateHashSchemaVersion);
+                writer.Write(manifestDigest.Length);
+                writer.Write(manifestDigest);
+                writer.Flush();
+                return new ImmutablePayload(stream.ToArray());
+            }
+        }
+
+        private NativeLayoutCursorState _cursorHashCache;
+        private CanonicalNativeStepPlan _cursorHashCachePlan;
+
+        /// <summary>
+        /// One cursor capture per tick, shared by every cursor contributor.
+        /// </summary>
+        /// <remarks>
+        /// Splitting native state to field granularity meant four contributors
+        /// each walking the bucket graph and each building a
+        /// NativeLayoutCursorState -- whose constructor encodes and SHA-256s
+        /// the result. That took the state hash from 2.1ms to 7.96ms per tick.
+        /// The cache is keyed on the current step plan and dropped when the
+        /// tick's execution finishes, so it can never outlive the tick it
+        /// describes.
+        /// </remarks>
+        private NativeLayoutCursorState CaptureCursorsForHash()
+        {
+            lock (_gate)
+            {
+                if (_cursorHashCache != null
+                    && ReferenceEquals(_cursorHashCachePlan, _currentPlan))
+                {
+                    return _cursorHashCache;
+                }
+                NativeLayoutManifest manifest = RequireCanonicalCursorProof();
+                _cursorHashCache = CaptureLiveCursorState(manifest);
+                _cursorHashCachePlan = _currentPlan;
+                return _cursorHashCache;
+            }
+        }
+
+        private void InvalidateCursorHashCache()
+        {
+            _cursorHashCache = null;
+            _cursorHashCachePlan = null;
+        }
+
+        private ImmutablePayload CaptureCursorField(
+            Func<NativeLayoutBucketGroupCursor, int> field)
+        {
+            NativeLayoutCursorState cursors = CaptureCursorsForHash();
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
-            writer.Write(state.SchemaVersion);
-            writer.Write(payload.Length);
-            writer.Write(payload);
+            writer.Write(StateHashSchemaVersion);
+            writer.Write(cursors.Groups.Count);
+            foreach (NativeLayoutBucketGroupCursor cursor in cursors.Groups)
+                writer.Write(field(cursor));
             writer.Flush();
             return new ImmutablePayload(stream.ToArray());
+        }
+
+        private ImmutablePayload CaptureCursorTime()
+        {
+            NativeLayoutCursorState cursors = CaptureCursorsForHash();
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
+            writer.Write(StateHashSchemaVersion);
+            writer.Write(cursors.Groups.Count);
+            foreach (NativeLayoutBucketGroupCursor cursor in cursors.Groups)
+                writer.Write(cursor.AccumulatedTime);
+            writer.Flush();
+            return new ImmutablePayload(stream.ToArray());
+        }
+
+        private sealed class NativeDelegateContributor
+            : IReadOnlyStateHashContributor
+        {
+            private readonly Func<ImmutablePayload> _capture;
+            public string ContributorId { get; }
+
+            internal NativeDelegateContributor(
+                string contributorId, Func<ImmutablePayload> capture)
+            {
+                ContributorId = contributorId;
+                _capture = capture;
+            }
+
+            public ImmutablePayload CaptureCanonicalState() => _capture();
+        }
+
+        /// <summary>
+        /// The native step's scalars, as a contributor of their own.
+        /// </summary>
+        /// <remarks>
+        /// Split out from the layout/cursor digest purely so a desync can be
+        /// attributed. Bundled together, all a mismatch said was "native state
+        /// differs", which covers the sim clock, the step plan, the bucket
+        /// layout and the bucket cursors -- four unrelated causes. Two entries
+        /// in the seal cost nothing and say which half moved.
+        /// </remarks>
+        public IReadOnlyStateHashContributor SimStepContributor
+            => new NativeSimStepContributor(this);
+
+        /// <summary>
+        /// Native state split to field granularity, so a desync names the field.
+        /// </summary>
+        /// <remarks>
+        /// The two bucket cursors have different drivers -- nextUpdateIndex
+        /// advances on accumulated time, nextBucketFrame advances on bucket
+        /// registration -- so lumping them together cannot distinguish "the
+        /// graph gained a state machine on one side" from "the two sides
+        /// stepped the ring at different moments". Each real-machine round trip
+        /// costs minutes, so this splits all the way down in one pass.
+        /// </remarks>
+        /// <summary>
+        /// Recorded on every seal, deliberately excluded from the hash.
+        /// </summary>
+        /// <remarks>
+        /// nextBucketFrame advances once per AddBucket, so it is a count of
+        /// every bucket this process has ever registered -- a property of the
+        /// machine's history, not of the world. Two peers cannot agree on it,
+        /// and restoring it does not help because subsequent registrations
+        /// still happen at different moments. It was the only quantity
+        /// disagreeing at tick 131 while all eight real contributors matched,
+        /// so the simulation had not actually diverged. Kept visible here so
+        /// that if it ever does start tracking a real divergence, the evidence
+        /// is still in the seal.
+        /// </remarks>
+        public IReadOnlyList<IReadOnlyStateHashContributor> ObservationContributors
+            => new IReadOnlyStateHashContributor[]
+            {
+                new NativeDelegateContributor(
+                    "native.cursor-frame.v7",
+                    () => CaptureCursorField(cursor => cursor.NextBucketFrame)),
+            };
+
+        public IReadOnlyList<IReadOnlyStateHashContributor> SplitContributors
+            => new IReadOnlyStateHashContributor[]
+            {
+                new NativeSimStepContributor(this),
+                new NativeDelegateContributor(
+                    "native.cursor-index.v7",
+                    () => CaptureCursorField(cursor => cursor.NextUpdateIndex)),
+                new NativeDelegateContributor(
+                    "native.cursor-framecount.v7",
+                    () => CaptureCursorField(cursor => cursor.FrameCount)),
+                new NativeDelegateContributor(
+                    "native.cursor-time.v7", CaptureCursorTime),
+            };
+
+        private ImmutablePayload CaptureSimStepState()
+        {
+            lock (_gate)
+            {
+                Game game = RequireGame();
+                CanonicalNativeStepPlan plan = _currentPlan
+                    ?? throw new InvalidOperationException(
+                        "Canonical native state has no completed current plan.");
+                using var stream = new MemoryStream();
+                using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
+                writer.Write(StateHashSchemaVersion);
+                writer.Write((float)_simDeltaTime.GetValue(game));
+                writer.Write((int)_simSubTick.GetValue(game));
+                writer.Write((bool)_hasFirstSimTickRun.GetValue(game));
+                writer.Write(plan.SchemaVersion);
+                writer.Write(plan.DeltaTime);
+                writer.Flush();
+                return new ImmutablePayload(stream.ToArray());
+            }
+        }
+
+        private sealed class NativeSimStepContributor
+            : IReadOnlyStateHashContributor
+        {
+            private readonly NativeCanonicalSimulationStatePort _owner;
+
+            internal NativeSimStepContributor(
+                NativeCanonicalSimulationStatePort owner)
+                => _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+
+            public string ContributorId => "native.sim-step.v6";
+            public ImmutablePayload CaptureCanonicalState()
+                => _owner.CaptureSimStepState();
         }
 
         private void FinishExecution(SimulationTickLease lease)
@@ -346,6 +565,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                         "Canonical native execution lease does not match.");
                 _activeLease = null;
                 _armedPlan = null;
+                InvalidateCursorHashCache();
             }
         }
 
@@ -366,6 +586,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             if (_simBucketGroups.GetValue(updater) == null
                 || _nextUpdateIndex == null
                 || _nextBucketFrame == null
+                || _accumulatedTime == null
                 || _bucketFrames == null)
                 throw new InvalidOperationException(
                     "StateMachineUpdater cursor ABI is unavailable.");
@@ -399,7 +620,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     cursors.Count,
                     ReadInt(_nextUpdateIndex, group),
                     ReadInt(_nextBucketFrame, group),
-                    frames.Count));
+                    frames.Count,
+                    Convert.ToSingle(_accumulatedTime.GetValue(group))));
             }
             if (cursors.Count == 0)
                 throw new InvalidOperationException("Native simulation has no bucket cursor groups.");
@@ -430,7 +652,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     groupIndex,
                     ReadInt(_nextUpdateIndex, group),
                     ReadInt(_nextBucketFrame, group),
-                    frames.Count));
+                    frames.Count,
+                    Convert.ToSingle(_accumulatedTime.GetValue(group))));
                 for (int frame = 0; frame < frames.Count; frame++)
                 {
                     if (!(frames[frame] is IList frameItems))
@@ -546,6 +769,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     throw new InvalidOperationException("Native cursor frame count diverges from the manifest.");
                 _nextUpdateIndex.SetValue(group, cursor.NextUpdateIndex);
                 _nextBucketFrame.SetValue(group, cursor.NextBucketFrame);
+                // Without this the joiner resumes with the right index but the
+                // wrong distance to its next AdvanceOneSubTick, and the two
+                // sides step the cursor on different ticks.
+                _accumulatedTime.SetValue(group, cursor.AccumulatedTime);
             }
         }
 

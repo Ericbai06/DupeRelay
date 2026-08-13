@@ -297,13 +297,15 @@ namespace ONI_Together.Multiplayer.Client
             ClientEpochTransaction epoch,
             ClientEpochBinding binding)
         {
+            JournalPrefixCommitment expectedJournalEnd =
+                start.Simulation.InitialCheckpoint.ReceivedCommitment;
             var commands = new ScheduledCommandBuffer(
                 binding.CanonicalGeneration,
                 start.Simulation.Capacities.Commands,
                 start.Simulation.InitialCheckpoint.AppliedReceipt);
             var stateGate = new ClientSessionStateGate();
             var cursor = new JournalReceiveCursor(
-                start.Simulation.InitialCheckpoint.ReceivedCommitment,
+                start.Simulation.InitialCheckpoint.PendingJournalTail.BaseCommitment,
                 commands,
                 start.Simulation.Capacities.JournalFrames,
                 stateGate);
@@ -323,6 +325,16 @@ namespace ONI_Together.Multiplayer.Client
                 cursor,
                 decoder,
                 _catalogs.AuthorityCodecs.Envelope);
+            ClientStepResult restored = journal.RestoreExact(
+                start.Simulation.InitialCheckpoint.PendingJournalTail);
+            if (restored == null || restored.Status != ClientStepStatus.Accepted)
+                throw new InvalidOperationException(
+                    restored?.Detail
+                    ?? "Initial client checkpoint journal restore returned no result.");
+            if (!JournalReceiveCursor.CommitmentsEqual(
+                    journal.CurrentCommitment, expectedJournalEnd))
+                throw new InvalidOperationException(
+                    "Initial client checkpoint journal restore ended at the wrong frontier.");
             var checkpointCoordinator = new ClientAppliedCheckpointCoordinator(
                 stateGate,
                 applyCursor,

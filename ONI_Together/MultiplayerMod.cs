@@ -32,6 +32,7 @@ namespace ONI_Together
             new POptions().RegisterOptions(this, typeof(Configuration));
             base.OnLoad(harmony);
 
+            Diagnostics.DesyncReport.BindDirectory(Application.persistentDataPath);
             MultiplayerBootstrapConfiguration configuration =
                 ProductionProcessTopology.CreateConfiguration(
                     harmony,

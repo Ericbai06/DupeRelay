@@ -20,11 +20,29 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         public int NextBucketFrame { get; }
         public int FrameCount { get; }
 
+        /// <summary>
+        /// The bucket group's unspent time, carried with the cursor it drives.
+        /// </summary>
+        /// <remarks>
+        /// NextUpdateIndex does not advance on a tick, it advances when
+        /// accumulatedTime crosses secondsPerSubTick -- decompiled
+        /// StateMachineUpdater.BucketGroup.InternalAdvance does
+        /// `accumulatedTime += dt; while (accumulatedTime >= secondsPerSubTick)
+        /// { AdvanceOneSubTick(...); accumulatedTime -= secondsPerSubTick; }`.
+        /// Restoring the index without the remainder hands the joiner a cursor
+        /// at the right place but a different distance from its next step, so
+        /// the two sides step on different ticks. Measured: identical hashes at
+        /// tick 141, native contributor alone diverging at 142, with the other
+        /// three contributors agreeing at both.
+        /// </remarks>
+        public float AccumulatedTime { get; }
+
         public NativeLayoutBucketGroupCursor(
             int groupIndex,
             int nextUpdateIndex,
             int nextBucketFrame,
-            int frameCount)
+            int frameCount,
+            float accumulatedTime)
         {
             if (groupIndex < 0) throw new ArgumentOutOfRangeException(nameof(groupIndex));
             if (nextUpdateIndex < 0) throw new ArgumentOutOfRangeException(nameof(nextUpdateIndex));
@@ -32,10 +50,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             if (frameCount <= 0) throw new ArgumentOutOfRangeException(nameof(frameCount));
             if (nextBucketFrame >= frameCount)
                 throw new ArgumentOutOfRangeException(nameof(nextBucketFrame));
+            if (float.IsNaN(accumulatedTime) || float.IsInfinity(accumulatedTime))
+                throw new ArgumentOutOfRangeException(nameof(accumulatedTime));
             GroupIndex = groupIndex;
             NextUpdateIndex = nextUpdateIndex;
             NextBucketFrame = nextBucketFrame;
             FrameCount = frameCount;
+            AccumulatedTime = accumulatedTime;
         }
 
         public bool Equals(NativeLayoutBucketGroupCursor other)
@@ -43,17 +64,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 && GroupIndex == other.GroupIndex
                 && NextUpdateIndex == other.NextUpdateIndex
                 && NextBucketFrame == other.NextBucketFrame
-                && FrameCount == other.FrameCount;
+                && FrameCount == other.FrameCount
+                && BitConverter.SingleToInt32Bits(AccumulatedTime)
+                    == BitConverter.SingleToInt32Bits(other.AccumulatedTime);
 
         public override bool Equals(object obj) => Equals(obj as NativeLayoutBucketGroupCursor);
         public override int GetHashCode()
-            => ((GroupIndex * 397) ^ NextUpdateIndex) * 397
-                ^ NextBucketFrame * 397 ^ FrameCount;
+            => (((GroupIndex * 397) ^ NextUpdateIndex) * 397
+                ^ NextBucketFrame * 397 ^ FrameCount) * 397
+                ^ BitConverter.SingleToInt32Bits(AccumulatedTime);
     }
 
     public sealed class NativeLayoutCursorState : IEquatable<NativeLayoutCursorState>
     {
-        public const int SchemaVersion = 4;
+        public const int SchemaVersion = 5;
         private readonly NativeLayoutBucketGroupCursor[] _groups;
         public IReadOnlyList<NativeLayoutBucketGroupCursor> Groups
             => Array.AsReadOnly(_groups);
@@ -90,7 +114,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             for (int index = 0; index < count; index++)
                 groups.Add(new NativeLayoutBucketGroupCursor(
                     reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(),
-                    reader.ReadInt32()));
+                    reader.ReadInt32(), reader.ReadSingle()));
             if (stream.Position != stream.Length)
                 throw new InvalidDataException("native layout cursor payload has trailing bytes.");
             return new NativeLayoutCursorState(groups);
@@ -127,6 +151,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 writer.Write(group.NextUpdateIndex);
                 writer.Write(group.NextBucketFrame);
                 writer.Write(group.FrameCount);
+                writer.Write(group.AccumulatedTime);
             }
             writer.Flush();
             return stream.ToArray();

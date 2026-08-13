@@ -271,7 +271,8 @@ namespace ONI_Together.DebugTools
 			public IReadOnlyList<string> ActionNames => AgentActionCatalog.Names
 				.Concat(SessionActionNames).ToArray();
 			private static readonly string[] SessionActionNames =
-				{ "session.host", "session.join", "session.terminate" };
+				{ "session.host", "session.join", "session.terminate",
+				  "diagnostics.desync_report" };
 
 			public AgentControlResponse Query(
 				AgentControlRequest request, string name, JObject parameters)
@@ -289,6 +290,19 @@ namespace ONI_Together.DebugTools
 			{
 				if (name == "tool.build")
 					return SubmitBuildProposalAction(request, arguments);
+				// Writes the same bundle a desync writes. Exists so that path
+				// is exercised on demand instead of first running during the
+				// incident it is supposed to document.
+				if (name == "diagnostics.desync_report")
+				{
+					Diagnostics.DesyncReport.Write(0, "(manual)", "(manual)");
+					return AgentControlResponse.Ok(
+						request.Id, request.Operation, new JObject
+						{
+							["directory"] = Diagnostics.DesyncReport.Directory
+								?? "(unbound)",
+						});
+				}
 				if (SessionActionNames.Contains(name, StringComparer.Ordinal))
 					return ExecuteSessionAction(request, name, arguments);
 				return AgentControlFailure(
@@ -353,6 +367,18 @@ namespace ONI_Together.DebugTools
 				descriptors.Add(SessionDescriptor(
 					"session.terminate", typeof(ISessionActivationPort),
 					"Terminate the root-owned session through the typed activation port.",
+					new JObject
+					{
+						["type"] = "object",
+						["additionalProperties"] = false,
+						["required"] = new JArray(),
+						["properties"] = new JObject(),
+					}));
+				descriptors.Add(SessionDescriptor(
+					"diagnostics.desync_report",
+					typeof(ISessionActivationPort),
+					"Write the desync diagnostic bundle on demand, so that path"
+					+ " is exercised outside the incident it documents.",
 					new JObject
 					{
 						["type"] = "object",

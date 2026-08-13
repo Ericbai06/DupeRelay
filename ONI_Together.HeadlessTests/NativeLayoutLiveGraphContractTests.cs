@@ -31,7 +31,7 @@ internal static class NativeLayoutLiveGraphContractTests
 
         Require(manifest, "LiveBucketGraph");
         Require(manifest, "public const int SchemaVersion = 3;");
-        Require(manifest, "public const int SchemaVersion = 4;");
+        Require(manifest, "public const int SchemaVersion = 5;");
         Require(manifest, "internal static NativeLayoutRegistration FromLiveBucketGraph(");
         Require(manifest, "public ImmutablePayload CanonicalBody { get; }");
         Require(manifest, "public ImmutableDigest Digest => CanonicalBody.Digest;");
@@ -49,7 +49,19 @@ internal static class NativeLayoutLiveGraphContractTests
         Require(simulation, "CaptureLiveCursorState(");
         Require(simulation, "ValidateLiveBucketLayout(");
         Require(simulation, "private const int SnapshotSchemaVersion = 4;");
-        Require(simulation, "native.native-simulation-state.v4");
+        Require(simulation, "native.layout.v7");
+        Require(simulation, "native.sim-step.v6");
+        Require(simulation, "native.cursor-index.v7");
+        Require(simulation, "native.cursor-frame.v7");
+        // Observation-only: a per-process registration count cannot agree across
+        // machines, and it was the sole disagreement while the simulation matched.
+        Require(simulation, "ObservationContributors");
+        Require(simulation, "native.cursor-time.v7");
+        // The hash path must stay off the snapshot encoding: that one carries
+        // the sealed manifest whole, and hashing it every tick cost 120ms of a
+        // 135ms tick. The digest stands in for the body; the cursors do not.
+        Require(simulation, "private const int StateHashSchemaVersion = 5;");
+        Require(simulation, "byte[] manifestDigest = manifest.Digest.ToArray();");
 
         Require(transition, "BindLiveManifestProvider(");
         Require(transition, "RequireLiveManifestProviderLocked");

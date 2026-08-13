@@ -339,32 +339,67 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 CanonicalEpochGeneration generation = active.CanonicalGeneration;
                 active.ClientActivation?.ClearExact();
                 _loop.BeginTerminating(generation);
-                _loop.ClearExact(generation);
-                _publication.ClearExact(generation);
-                _sessionFactories.ClearExact(generation);
-                try { active.Control.Release(_controlSlot); }
-                finally
+                // Everything from the detach onwards is inside the chain that
+                // guarantees Simulation.Dispose. The two ClearExact calls used
+                // to sit outside it, between detaching the loop slot and the
+                // try that disarms the native plan: a throw from either left
+                // the slot Detached with a plan still armed, which is a state
+                // the tick path cannot survive -- a host rearms its plan after
+                // every execution, so every later frame threw and the session
+                // never recovered. Termination must be able to fail without
+                // stranding the simulation half torn down.
+                Exception primary = null;
+                Release(ref primary, () => _loop.ClearExact(generation));
+                Release(ref primary, () => _publication.ClearExact(generation));
+                Release(ref primary, () => _sessionFactories.ClearExact(generation));
+                Release(ref primary, () => active.Control.Release(_controlSlot));
+                Release(ref primary, () => _activeCommandPlane?.ReleaseUnpublished());
+                Release(ref primary, () => active.Simulation.Dispose());
+                Release(ref primary, () => _bootstraps.ReleaseActive(
+                    active.Control.Bootstrap, generation));
+                _activeCommandPlane = null;
+                _active = null;
+                if (primary != null)
+                    throw primary;
+            }
+        }
+
+        /// <summary>
+        /// Runs one teardown step, keeps the first failure, and always lets the
+        /// remaining steps run.
+        /// </summary>
+        /// <remarks>
+        /// Teardown used to be a nest of try/finally, which has two faults that
+        /// both showed up in one report. A throw from a finally *replaces* the
+        /// exception already in flight, so the message that reached the player
+        /// was whatever the cleanup tripped over last, not what actually went
+        /// wrong: a Cancel that failed inside Control.Release surfaced instead
+        /// as "An active generation must release through its exact control",
+        /// which is only the bootstrap noticing that the release before it had
+        /// not happened. And a step that threw skipped the steps after it,
+        /// stranding the parts they were meant to release.
+        ///
+        /// Every step runs; the first exception is the one reported, because
+        /// the first is the cause and the rest are its consequences.
+        /// </remarks>
+        private static void Release(ref Exception primary, System.Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception error)
+            {
+                if (primary == null)
                 {
-                    try { _activeCommandPlane?.ReleaseUnpublished(); }
-                    finally
-                    {
-                        try { active.Simulation.Dispose(); }
-                        finally
-                        {
-                            try
-                            {
-                                _bootstraps.ReleaseActive(
-                                    active.Control.Bootstrap,
-                                    generation);
-                            }
-                            finally
-                            {
-                                _activeCommandPlane = null;
-                                _active = null;
-                            }
-                        }
-                    }
+                    primary = error;
+                    return;
                 }
+                // Not the cause, but losing it entirely hides a second, real
+                // failure behind the first one.
+                ONI_Together.Diagnostics.ProductionLog.LogWarning(
+                    "[terminate] a later teardown step also failed: "
+                    + error.GetBaseException().Message);
             }
         }
 

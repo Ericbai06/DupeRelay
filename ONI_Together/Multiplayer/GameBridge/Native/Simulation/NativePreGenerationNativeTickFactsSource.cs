@@ -154,7 +154,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     // HostLoading forever, so say which of the two silences it
                     // is: not armed yet, or armed and being fed zero deltas.
                     if (_ordinaryInvocationOrdinal % 200 == 1)
-                        Diagnostics.ProductionLog.Log(
+                        Diagnostics.ProductionLog.Debug(
                             "[pre-generation] tick " + _ordinaryInvocationOrdinal
                             + " ignored in state " + _state + " (dt=" + deltaTime
                             + ").");

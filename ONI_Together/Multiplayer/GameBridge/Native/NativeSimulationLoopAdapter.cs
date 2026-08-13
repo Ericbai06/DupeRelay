@@ -66,26 +66,67 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             }
         }
 
+        // ClearActive runs in a finally on both paths. Without it, a sink that
+        // throws on the way out strands _activeLease forever, and every later
+        // BeginSimEveryTick fails the "already has an active lease" check. That
+        // is not a contained failure: the throw escapes Game.Update, so the
+        // Update postfix -- which is what polls the transport -- stops running
+        // and the socket goes dead. Measured on a joiner that desynced at tick
+        // 6294: one ClientSimulationTerminalException, then the same
+        // InvalidOperationException 15452 times and no packet ever read again.
+        // A desync has to stay a reportable failure, not become a silent stall.
         public void CompleteSimEveryTick(SimulationTickLease lease)
         {
             ISimulationLoopSink sink = RequireActive(lease);
-            sink.Complete(lease);
-            _nativeState.CompleteExecution(lease);
-            if (sink is INativeExecutionCompletionPort completion)
-                completion.CompleteNativeExecution(lease);
-            ClearActive(lease);
+            bool nativeClosed = false;
+            try
+            {
+                sink.Complete(lease);
+                _nativeState.CompleteExecution(lease);
+                nativeClosed = true;
+                if (sink is INativeExecutionCompletionPort completion)
+                    completion.CompleteNativeExecution(lease);
+            }
+            catch
+            {
+                if (!nativeClosed)
+                    TryAbortNativeExecution(lease);
+                throw;
+            }
+            finally
+            {
+                ClearActive(lease);
+            }
         }
 
         public void AbortSimEveryTick(
             SimulationTickLease lease,
             Exception error)
         {
+            if (error == null) throw new ArgumentNullException(nameof(error));
             ISimulationLoopSink sink = RequireActive(lease);
-            sink.Abort(
-                lease,
-                error ?? throw new ArgumentNullException(nameof(error)));
-            _nativeState.AbortExecution(lease);
-            ClearActive(lease);
+            try
+            {
+                sink.Abort(lease, error);
+                _nativeState.AbortExecution(lease);
+            }
+            finally
+            {
+                ClearActive(lease);
+            }
+        }
+
+        private void TryAbortNativeExecution(SimulationTickLease lease)
+        {
+            try
+            {
+                _nativeState.AbortExecution(lease);
+            }
+            catch
+            {
+                // Completion's original failure is the actionable cause. If
+                // cleanup also fails, replacing it would hide that cause.
+            }
         }
 
         public void ExecuteArmedCanonicalInvocation(
@@ -120,13 +161,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             try
             {
                 Harmony.NativeHarmonyBootstrap.InvokeOriginalSimEveryTick(deltaTime);
-                CompleteSimEveryTick(execute.Lease);
             }
             catch (Exception error)
             {
                 AbortSimEveryTick(execute.Lease, error);
                 throw;
             }
+            CompleteSimEveryTick(execute.Lease);
         }
 
         private ISimulationLoopSink RequireActive(SimulationTickLease lease)

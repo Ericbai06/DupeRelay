@@ -111,6 +111,11 @@ internal static partial class Program
             }
         }
 
+        if (args.Length > 0 && string.Equals(args[0],
+                "client-pending-tick-no-rearm-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientPendingTickNoRearmTests.RunCli();
+
         if (args.Length > 0 && string.Equals(
                 args[0], "release-audit-fixture",
                 StringComparison.OrdinalIgnoreCase))
@@ -120,6 +125,21 @@ internal static partial class Program
         if (args.Length > 0 && string.Equals(args[0], "tick-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return TickLifecycleContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "state-hash-observation-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return StateHashObservationContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "native-simulation-lease-cleanup-red",
+                StringComparison.OrdinalIgnoreCase))
+            return NativeSimulationLeaseCleanupTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "client-checkpoint-session-regressions-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientCheckpointSessionRegressionTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0], "journal-contract-red",
                 StringComparison.OrdinalIgnoreCase))
@@ -277,6 +297,11 @@ internal static partial class Program
                 "rwmt-snapshot-transfer-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return RwmtSnapshotTransferContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "steam-snapshot-fragmentation-red",
+                StringComparison.OrdinalIgnoreCase))
+            return SteamSnapshotFragmentationTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
                 "debug-session-action-contract-red",

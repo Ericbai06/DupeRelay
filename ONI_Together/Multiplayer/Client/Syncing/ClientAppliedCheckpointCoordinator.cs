@@ -35,20 +35,25 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _checkpoint = initialCheckpoint
                 ?? throw new ArgumentNullException(nameof(initialCheckpoint));
+            ClientPendingJournalTail restoredTail = _journal.CaptureAfter(
+                _applyCursor.Receipt.RequiredJournalCommitment);
             if (!_checkpoint.ExactlyEquals(new ClientAppliedCheckpoint(
                     _checkpoint.Identity,
                     _applyCursor.Receipt,
                     _journal.CurrentCommitment,
-                    new ClientPendingJournalTail(
-                        _applyCursor.Receipt.RequiredJournalCommitment,
-                        _journal.CurrentCommitment,
-                        Array.Empty<ImmutablePayload>()),
+                    restoredTail,
                     _checkpoint.Revision)))
             {
                 throw new ArgumentException(
                     "Initial client checkpoint does not match the session frontier.",
                     nameof(initialCheckpoint));
             }
+            // This is where the session's identity becomes known, and the only
+            // point at which a leftover checkpoint from a previous session can
+            // be told apart from one this session may still want to reconnect
+            // through. Without it the first Commit of every second-and-later
+            // join fails its identity CAS and terminalizes the client.
+            _store.DiscardForeign(_checkpoint.Identity);
         }
 
         public ClientAppliedCheckpoint Checkpoint => _checkpoint;

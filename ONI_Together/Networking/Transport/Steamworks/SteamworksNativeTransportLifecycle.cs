@@ -97,6 +97,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
     internal sealed partial class SteamworksNativeTransportLifecycle
         : INativeTransportLifecycle
     {
+        private const int SteamSendBufferBytes =
+            WirePayload.MaximumPayloadBytes + SteamWireTransfer.MaximumMessageBytes;
         private static readonly object ActiveGate = new object();
         private static SteamworksNativeTransportLifecycle _active;
 
@@ -105,6 +107,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         private readonly NativeConnectionGenerationAllocator _connectionGenerations;
         private readonly Dictionary<uint, NativeTransportCarrier> _hostCarriers
             = new Dictionary<uint, NativeTransportCarrier>();
+        private readonly Dictionary<uint, SteamWireReassembler> _wireReassemblers
+            = new Dictionary<uint, SteamWireReassembler>();
         private Callback<SteamNetConnectionStatusChangedCallback_t> _statusCallback;
         private INativeCarrierEventSink _carrierEvents;
         private HSteamListenSocket _listenSocket;
@@ -117,6 +121,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         private NativeTransportFaultDetails _terminalDetails;
         private TransportFaultCause _terminalCause;
         private Exception _terminalException;
+        private ulong _nextWireTransferId;
 
         internal SteamworksNativeTransportLifecycle(
             NativeIngress ingress,
@@ -158,7 +163,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             try
             {
-                SteamNetworkingConfigValue_t[] options = TimeoutOptions(
+                SteamNetworkingConfigValue_t[] options = ConnectionOptions(
                     host.TimeoutMilliseconds);
                 SteamNetworkingUtils.InitRelayNetworkAccess();
                 HSteamListenSocket listen = SteamNetworkingSockets.CreateListenSocketP2P(
@@ -202,7 +207,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             {
                 var identity = new SteamNetworkingIdentity();
                 identity.SetSteamID64(client.HostPlatformId);
-                SteamNetworkingConfigValue_t[] options = TimeoutOptions(
+                SteamNetworkingConfigValue_t[] options = ConnectionOptions(
                     client.TimeoutMilliseconds);
                 SteamNetworkingUtils.InitRelayNetworkAccess();
                 HSteamNetConnection connection = SteamNetworkingSockets.ConnectP2P(
@@ -304,6 +309,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 _terminalException = null;
                 _statusCallback = null;
                 _hostCarriers.Clear();
+                ResetWireReassemblersLocked();
             }
             try
             {
@@ -339,7 +345,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             {
                 return false;
             }
-            return SendCanonical(connection, nativeWire);
+            if (payload.Category != WirePayloadCategory.SnapshotTransfer
+                || nativeWire.Length < MaximumSteamSendBytes)
+                return SendCanonical(connection, nativeWire);
+            ulong transferId = NextWireTransferId();
+            foreach (byte[] frame in SteamWireTransfer.Fragment(nativeWire, transferId))
+            {
+                if (!SendCanonical(connection, frame))
+                    return false;
+            }
+            return true;
         }
 
         private void AbortStart()
@@ -354,16 +369,31 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             finally { Release(); }
         }
 
-        private static SteamNetworkingConfigValue_t[] TimeoutOptions(int milliseconds)
+        private static SteamNetworkingConfigValue_t[] ConnectionOptions(int milliseconds)
         {
-            var options = new SteamNetworkingConfigValue_t[2];
+            var options = new SteamNetworkingConfigValue_t[3];
             options[0].m_eValue = ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutInitial;
             options[0].m_eDataType = ESteamNetworkingConfigDataType.k_ESteamNetworkingConfig_Int32;
             options[0].m_val.m_int32 = milliseconds;
             options[1].m_eValue = ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutConnected;
             options[1].m_eDataType = ESteamNetworkingConfigDataType.k_ESteamNetworkingConfig_Int32;
             options[1].m_val.m_int32 = milliseconds;
+            options[2].m_eValue = ESteamNetworkingConfigValue
+                .k_ESteamNetworkingConfig_SendBufferSize;
+            options[2].m_eDataType = ESteamNetworkingConfigDataType
+                .k_ESteamNetworkingConfig_Int32;
+            options[2].m_val.m_int32 = SteamSendBufferBytes;
             return options;
+        }
+
+        private ulong NextWireTransferId()
+        {
+            lock (_gate)
+            {
+                _nextWireTransferId++;
+                if (_nextWireTransferId == 0) _nextWireTransferId++;
+                return _nextWireTransferId;
+            }
         }
 
         private bool TryClaim(INativeCarrierEventSink carriers)
@@ -429,6 +459,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             else if (ShouldRemoveCarrier(state))
             {
+                ResetWireReassembler(data.m_hConn);
                 ReportTerminal(details);
             }
         }

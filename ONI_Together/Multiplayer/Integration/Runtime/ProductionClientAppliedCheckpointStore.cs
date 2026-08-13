@@ -175,6 +175,42 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        public void DiscardForeign(ClientAppliedCheckpointIdentity identity)
+        {
+            if (identity == null)
+                throw new ArgumentNullException(nameof(identity));
+            lock (_gate)
+            {
+                ClientAppliedCheckpoint current;
+                try
+                {
+                    current = ReadCurrentForCommit();
+                }
+                catch (InvalidDataException)
+                {
+                    // Undecodable is foreign by definition -- it cannot be the
+                    // session we are about to run, and nothing can commit over
+                    // it. Drop it rather than wedge every future join.
+                    current = null;
+                    DeleteBothSlots();
+                    return;
+                }
+                if (current != null && current.Identity.ExactlyEquals(identity))
+                    return;
+                DeleteBothSlots();
+            }
+        }
+
+        private void DeleteBothSlots()
+        {
+            if (File.Exists(_paths.CurrentPath))
+                File.Delete(_paths.CurrentPath);
+            if (File.Exists(_paths.PreviousPath))
+                File.Delete(_paths.PreviousPath);
+            if (File.Exists(_paths.StagingPath))
+                File.Delete(_paths.StagingPath);
+        }
+
         public void Clear(ClientAppliedCheckpointIdentity identity)
         {
             if (identity == null)

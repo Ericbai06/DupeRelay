@@ -191,9 +191,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             if (__state == null)
                 return;
+            // Closes the interval opened in the prefix: this is ONI's own
+            // simulation work, separate from anything the mod does around it.
+            if (__state.SimulationLease != null)
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseNativeSim,
+                    NativeSimEveryTickStamp);
             InstalledCallbackRuntime runtime = RequireRuntime();
             if (__state.SimulationLease != null)
-                runtime.Simulation.CompleteSimEveryTick(__state.SimulationLease);
+            {
+                SimulationTickLease lease = __state.SimulationLease;
+                __state = null;
+                runtime.Simulation.CompleteSimEveryTick(lease);
+                return;
+            }
             if (__state.PreGenerationCapture != null)
                 runtime.PreGenerationTicks.Commit(__state.PreGenerationCapture);
             __state = null;
@@ -215,11 +226,37 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             return __exception;
         }
 
-        public static void GameUpdatePostfix()
+        /// <summary>
+        /// Runs once per rendered frame, so nothing here may scan the scene.
+        /// </summary>
+        /// <remarks>
+        /// This used to call MainMenuEntryPoint.AttachToCurrentMenu, whose
+        /// FindFirstObjectByType&lt;MainMenu&gt; walks every loaded object. Game
+        /// lives in the backend scene and MainMenu in the frontend one, so the
+        /// sweep could never find anything -- it was a full scan of a colony's
+        /// worth of GameObjects, every frame, to return null. It cost ~150ms of
+        /// a 158ms frame and is why the mod dropped the game to 6fps. The menu
+        /// button is installed by the MainMenu.OnPrefabInit postfix, plus one
+        /// AttachToCurrentMenu at patch-install time for a menu that already
+        /// exists; neither needs help from the game loop.
+        /// </remarks>
+        public static void GameUpdatePrefix(out long __state)
         {
-            MainMenuEntryPoint.AttachToCurrentMenu();
+            __state = System.Diagnostics.Stopwatch.GetTimestamp();
+            Diagnostics.RuntimeTelemetry.NoteUpdateStart(__state);
+#if DEBUG
+            Diagnostics.FrameProbe.EnsureInstalled();
+#endif
+        }
+
+        public static void GameUpdatePostfix(long __state)
+        {
+            long ours = System.Diagnostics.Stopwatch.GetTimestamp();
+            Diagnostics.RuntimeTelemetry.RecordFrame();
             RequireRuntime().PreGenerationTicks.PumpActivationAfterGameUpdate();
             MultiplayerRuntimeBootstrap.PumpSessionTransportFromUpdate();
+            Diagnostics.RuntimeTelemetry.RecordOurPostfix(ours);
+            Diagnostics.RuntimeTelemetry.RecordGameUpdate(__state);
         }
 
         public static void SteamManagerUpdatePostfix()
@@ -281,11 +318,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             harmony.CreateReversePatcher(
                 simulationTarget,
                 Method(nameof(ReverseSimEveryTick))).Patch();
-            PatchPostfix(
-                harmony,
+            harmony.Patch(
                 catalog.Get("game.update"),
-                nameof(GameUpdatePostfix),
-                typeof(NativeHarmonyBootstrap));
+                prefix: Method(nameof(GameUpdatePrefix)),
+                postfix: Method(nameof(GameUpdatePostfix)));
             PatchSteamUpdate(harmony, catalog);
             PatchPrefix(harmony, catalog.Get("ambience.late-update"),
                 nameof(WorldReloadQuiesceLateUpdatePrefix),

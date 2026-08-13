@@ -46,6 +46,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
                 || worldIds.Distinct().Count() != worldIds.Length)
                 throw new InvalidOperationException(
                     "Active simulation world set must be nonempty, unique, and nonnegative.");
+            // Retire before minting, so a tick's own streams survive its hash.
+            // Both the host and the client reach this with the same lease tick,
+            // which is what keeps the two retained sets identical.
+            _random.RetireTickStreamsBefore(tick);
             foreach (int worldId in worldIds)
                 _random.Create(RandomStreamId.Tick(
                     canonicalGeneration, worldId, tick));

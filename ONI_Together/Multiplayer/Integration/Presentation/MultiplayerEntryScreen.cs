@@ -124,6 +124,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (_initialized)
                 return;
             _initialized = true;
+            // Before anything is wired: the whole contract in one line, so a
+            // prefab that has drifted is named here instead of surfacing later
+            // as a button that appears to do nothing.
+            ReportPrefabContract();
             SteamLobby.Initialize();
             SteamLobby.SetLobbyReadyHandler(HandleSteamLobbyReady);
             HideUnsupportedControls();
@@ -270,6 +274,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 SetStatus("The multiplayer runtime is not ready.");
                 return;
             }
+            // The screen's decision only ever reached the on-screen status
+            // line, so a crash that followed a host click left no record of
+            // whether the activation was rejected or actually started.
+            ProductionLog.Log(
+                "[entry-screen] host activation artifact=" + _selectedArtifactId
+                + " code=" + outcome.Code + " detail=" + outcome.Detail);
             SetStatus(outcome.Detail);
             RefreshSessionView();
         }
@@ -490,21 +500,127 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private void Hide(string path)
             => SetVisible(path, false);
 
+        /// <summary>
+        /// Shows or hides one node, and says so when the node is not there.
+        /// </summary>
+        /// <remarks>
+        /// This used to no-op in silence on a path that does not resolve, and
+        /// WireButton's warning did not cover it: a panel whose buttons all
+        /// wire correctly can still be left visible next to the panel that
+        /// replaced it, because only the show succeeded and the hide vanished.
+        /// A screen stuck half in one mode and half in another looks like a
+        /// dead button, which is the report this arrived as.
+        /// </remarks>
         private void SetVisible(string path, bool visible)
         {
             GameObject target = FindObject(path);
-            if (target != null)
-                target.SetActive(visible);
+            if (target == null)
+            {
+                ProductionLog.LogWarning(
+                    "Multiplayer UI node is missing, cannot set visible="
+                    + visible + ": " + path);
+                return;
+            }
+            target.SetActive(visible);
+        }
+
+        /// <summary>
+        /// Every node path this screen addresses in the entry prefab.
+        /// </summary>
+        /// <remarks>
+        /// The screen reaches into the prefab by string, so a renamed or moved
+        /// node degrades instead of failing: the wire warns, the show/hide is
+        /// silent, and what the player sees is a button that "does nothing".
+        /// Naming the whole contract in one place lets it be checked against
+        /// the real prefab in one pass, and FindObject asserts membership in
+        /// Debug so a path added to the code but not to this list is caught at
+        /// the call rather than by whoever reports the dead button.
+        /// </remarks>
+        internal static readonly string[] RequiredPrefabPaths =
+        {
+            "TopBar/CloseButton",
+            "TopBar/Label",
+            "MainMenu",
+            "MainMenu/Cancel",
+            "MainMenu/HostGameButton",
+            "MainMenu/JoinViaButtons",
+            "MainMenu/JoinViaButtons/LAN",
+            "MainMenu/JoinViaButtons/Steam",
+            "MainMenu/LanJoin",
+            "MainMenu/LanJoin/Title",
+            "MainMenu/LanJoin/JoinLANButton",
+            "MainMenu/LanJoin/Inputs/IpInput",
+            "MainMenu/LanJoin/Inputs/IpInput/Label",
+            "MainMenu/LanJoin/Inputs/Port",
+            "MainMenu/LobbyCodeJoin",
+            "HostMenu",
+            "HostMenu/Title",
+            "HostMenu/AdditionalSettings",
+            "HostMenu/LobbySize",
+            "HostMenu/SteamHosting",
+            "HostMenu/Buttons/Cancel",
+            "HostMenu/Buttons/StartHosting",
+            "HostMenu/HostViaButtons/LAN",
+            "HostMenu/HostViaButtons/Steam",
+            "HostMenu/LanHosting/IpTarget/Input",
+            "HostMenu/LanHosting/Port/Input",
+            "AdditionalHostSettings",
+            "LobbyList",
+        };
+
+        /// <summary>
+        /// Logs the screen-to-prefab contract once, when the screen is built.
+        /// Warns only when it is broken, so a healthy run stays quiet.
+        /// </summary>
+        private void ReportPrefabContract()
+        {
+            System.Collections.Generic.IReadOnlyList<string> missing =
+                FindMissingPrefabPaths(transform);
+            if (missing.Count == 0) return;
+            ProductionLog.LogWarning(
+                "Multiplayer UI prefab is missing " + missing.Count + " of "
+                + RequiredPrefabPaths.Length + " addressed nodes: "
+                + string.Join(", ", System.Linq.Enumerable.ToArray(missing)));
+        }
+
+        /// <summary>
+        /// Paths in <see cref="RequiredPrefabPaths"/> that the prefab does not
+        /// have. Empty means the screen and the asset still agree.
+        /// </summary>
+        internal static System.Collections.Generic.IReadOnlyList<string>
+            FindMissingPrefabPaths(Transform root)
+        {
+            var missing = new System.Collections.Generic.List<string>();
+            if (root == null) return RequiredPrefabPaths;
+            foreach (string path in RequiredPrefabPaths)
+                if (root.Find(path) == null)
+                    missing.Add(path);
+            return missing;
         }
 
         private GameObject FindObject(string path)
-            => transform.Find(path)?.gameObject;
+        {
+#if DEBUG
+            if (System.Array.IndexOf(RequiredPrefabPaths, path) < 0)
+            {
+                ProductionLog.LogError(
+                    "Multiplayer UI path is not declared in RequiredPrefabPaths, "
+                    + "so nothing checks it against the prefab: " + path);
+            }
+#endif
+            return transform.Find(path)?.gameObject;
+        }
 
         private void SetLabel(string path, string value)
         {
             GameObject target = FindObject(path);
-            if (target != null)
-                SetLabel(target.transform, value);
+            if (target == null)
+            {
+                ProductionLog.LogWarning(
+                    "Multiplayer UI label is missing: " + path);
+                return;
+            }
+            SetLabel(target.transform, value);
         }
 
         private static void SetLabel(Transform root, string value)

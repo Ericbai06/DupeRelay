@@ -101,7 +101,7 @@ internal static class ProductionContractTests
 
         Require(manifest, "public sealed class NativeLayoutManifest");
         Require(manifest, "public const int SchemaVersion = 3;");
-        Require(manifest, "public const int SchemaVersion = 4;");
+        Require(manifest, "public const int SchemaVersion = 5;");
         Require(manifest, "LiveBucketGraph");
         Require(manifest, "FromLiveBucketGraph(");
         Require(manifest, "public ImmutablePayload CanonicalBody { get; }");

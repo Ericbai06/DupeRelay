@@ -36,14 +36,20 @@ namespace ONI_Together.DebugTools
 	{
 		private static DebugMenu _instance;
 
+		// Closed by default in every configuration. It used to open itself in
+		// DEBUG builds, and an open IMGUI window is not free: OnGUI runs at
+		// least twice a frame (Layout and Repaint) in the render phase, and
+		// each pass rebuilt a GUIStyle, recomposed the status string and swept
+		// the scene for a KCanvasScaler. That was 104ms of a 122ms frame --
+		// the whole reason a Debug session ran at 8fps. Shift+F2 opens it.
+		private bool showMenu;
 #if DEBUG
-		private bool showMenu = true;
 		private Rect windowRect = new Rect(520, 10, 360, 280);
 #else
-		private bool showMenu;
 		private Rect windowRect = new Rect(10, 10, 360, 280);
 #endif
 		private Vector2 scrollPosition = Vector2.zero;
+		private static GUIStyle _windowStyle;
 
 		internal static bool TryStartPersistentCoroutine(IEnumerator routine)
 		{
@@ -95,7 +101,9 @@ namespace ONI_Together.DebugTools
 			try
 			{
 				GUI.matrix = ComposeUiScaleMatrix(previousMatrix, GetGameUiScale());
-				GUIStyle windowStyle = new GUIStyle(GUI.skin.window)
+				// Built once: OnGUI runs at least twice per frame, and a style
+				// plus a RectOffset per pass is pure garbage for the collector.
+				GUIStyle windowStyle = _windowStyle ??= new GUIStyle(GUI.skin.window)
 				{
 					padding = new RectOffset(10, 10, 20, 20),
 				};
@@ -108,10 +116,20 @@ namespace ONI_Together.DebugTools
 			}
 		}
 
+		private static KCanvasScaler _cachedScaler;
+
+		/// <summary>
+		/// The scaler is found once and kept. FindAnyObjectByType walks every
+		/// loaded object, and this is called from OnGUI -- twice a frame or
+		/// more -- so on a mature colony the sweep alone cost more than the
+		/// entire frame budget. The reference is refreshed only when Unity
+		/// reports it destroyed, which is what a scene change does to it.
+		/// </summary>
 		internal static float GetGameUiScale()
 		{
-			var scaler = UnityEngine.Object.FindAnyObjectByType<KCanvasScaler>();
-			return scaler != null ? scaler.GetCanvasScale() : 1f;
+			if (_cachedScaler == null)
+				_cachedScaler = UnityEngine.Object.FindAnyObjectByType<KCanvasScaler>();
+			return _cachedScaler != null ? _cachedScaler.GetCanvasScale() : 1f;
 		}
 
 		internal static Matrix4x4 ComposeUiScaleMatrix(

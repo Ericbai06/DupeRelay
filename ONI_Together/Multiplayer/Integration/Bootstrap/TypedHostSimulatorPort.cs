@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Syncing;
@@ -33,15 +34,20 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 activeWorlds ?? throw new ArgumentNullException(nameof(activeWorlds)));
             Lifecycles = lifecycles
                 ?? throw new ArgumentNullException(nameof(lifecycles));
-            StateHash = new StateHashCollector(new IReadOnlyStateHashContributor[]
+            if (nativeSimulationState == null)
+                throw new ArgumentNullException(nameof(nativeSimulationState));
+            if (pendingCommands == null)
+                throw new ArgumentNullException(nameof(pendingCommands));
+            var contributors = new List<IReadOnlyStateHashContributor>
             {
                 RandomState,
-                nativeSimulationState
-                    ?? throw new ArgumentNullException(nameof(nativeSimulationState)),
+                nativeSimulationState,
                 new LifecycleStateHashContributor(Lifecycles),
                 pendingCommands
-                    ?? throw new ArgumentNullException(nameof(pendingCommands))
-            });
+            };
+            contributors.AddRange(nativeSimulationState.SplitContributors);
+            StateHash = new StateHashCollector(
+                contributors, nativeSimulationState.ObservationContributors);
         }
     }
 

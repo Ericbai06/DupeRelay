@@ -57,6 +57,47 @@ namespace ONI_Together.Multiplayer.Host.Simulation
         private SimulationTickLease _activeLease;
         private SimulationTickLease _staleLease;
 
+        /// <summary>
+        /// Wall-clock pacing for canonical ticks.
+        /// </summary>
+        /// <remarks>
+        /// Without this the host runs one canonical tick per rendered frame,
+        /// and the prefix forces dt to the plan's step -- measured 66.7ms -- so
+        /// the simulation advances 66.7ms of game time per frame no matter how
+        /// fast the frames come. At 60fps that is four times real speed.
+        /// Vanilla ONI instead accumulates real time inside SimEveryTick and
+        /// steps about every fourth frame; pacing the plan's own dt against the
+        /// wall clock reproduces that 1x cadence from the outside and leaves
+        /// the intervening frames to render.
+        ///
+        /// This does nothing for frame rate: the tick is 4.2ms of work, so
+        /// suppressing it cannot rescue a slow frame. It was written when the
+        /// frame rate had collapsed onto the tick rate (6.2 fps against 6.20
+        /// ticks/s) and that reading was wrong -- the 154ms the two had in
+        /// common was a per-frame scene scan in GameUpdatePostfix, not the
+        /// tick. With that gone the gate finally fires, for the reason above.
+        ///
+        /// Skip is the same decision the hold gate already returns, so the
+        /// suppressed frames take a path the loop is built for.
+        /// </remarks>
+        /// <summary>
+        /// Used only when a plan carries no step. 200ms is ONI's own cadence.
+        /// </summary>
+        /// <remarks>
+        /// The interval is otherwise the plan's own dt, and that equality is
+        /// what makes the clock right: advancing dt of simulation per dt of
+        /// wall time is 1x speed. A floor was tried here on the theory that
+        /// ticking every frame was dirtying the KAnim batches and inflating
+        /// the render phase. It was not -- halving the tick rate moved render
+        /// by 1ms out of 104 -- and the floor only slowed the world to a third
+        /// of real time. The render cost was an always-open IMGUI debug menu.
+        /// </remarks>
+        private const double FallbackTickIntervalMs = 200.0;
+
+        private readonly System.Diagnostics.Stopwatch _pace =
+            System.Diagnostics.Stopwatch.StartNew();
+        private double _nextStepMs;
+
         public HostSimulationLoop(
             IHostSimulationTickAuthority authority,
             IHostTickHoldGate holdGate)
@@ -79,6 +120,16 @@ namespace ONI_Together.Multiplayer.Host.Simulation
                 var armed = invocation as NativeSimulationInvocation.ArmedCanonicalPlan;
                 if (armed == null)
                     return new SimulationTickStart.Skip();
+                double nowMs = _pace.Elapsed.TotalMilliseconds;
+                if (nowMs < _nextStepMs)
+                    return new SimulationTickStart.Skip();
+                // Clamp forward rather than adding a fixed interval to the due
+                // time: a tick that overruns its budget must not bank debt and
+                // then spend it as a burst of catch-up ticks, which is the same
+                // every-frame stepping this exists to prevent.
+                double intervalMs = armed.Plan.DeltaTime * 1000.0;
+                if (intervalMs <= 0) intervalMs = FallbackTickIntervalMs;
+                _nextStepMs = Math.Max(nowMs, _nextStepMs) + intervalMs;
                 HostTickBeginOutcome outcome = _authority.BeginTick(
                     new HostTickTrigger(armed.Plan));
                 if (!ReferenceEquals(outcome.Start.NativeStepPlan, armed.Plan))

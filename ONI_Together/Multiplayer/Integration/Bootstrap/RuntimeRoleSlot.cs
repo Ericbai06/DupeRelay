@@ -32,6 +32,10 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     throw new InvalidOperationException(
                         "A multiplayer session role is already bound.");
                 _role = role;
+                // Every log line is stamped with this. A two-machine log is
+                // unreadable without knowing which side wrote which line.
+                Diagnostics.ProductionLog.NoteRole(
+                    role.ToString().ToLowerInvariant());
             }
         }
 

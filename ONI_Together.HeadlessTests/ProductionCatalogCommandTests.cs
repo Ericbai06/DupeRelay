@@ -227,7 +227,7 @@ internal static class ProductionCatalogCommandTests
 
         SyncCatalogScan catalog = SyncSurfaceScanner.ScanCatalogVariants(inputs);
         True(catalog.Entries.Count > 0, "actual ONI catalog has no entries");
-        Equal(8, catalog.Entries.Count(entry =>
+        Equal(9, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch));
         Equal(1, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.EventPublish));

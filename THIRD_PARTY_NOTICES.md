@@ -14,7 +14,21 @@ Copyright 2025 Peter Han
 
 Project: <https://github.com/peterhaneve/ONIMods>
 
-Riptide Networking and PLib are licensed under the MIT License:
+## Oxygen_Not_Included_Together — UI asset bundle
+
+Copyright Lyraedan and contributors
+
+Project: <https://github.com/Lyraedan/Oxygen_Not_Included_Together>
+
+`assets/{windows,linux,mac}/oni_mp_ui_assets` is redistributed verbatim from
+that project — the macOS bundle matches theirs at SHA-256 `7a6cd3c9…`, and all
+three platform bundles match theirs byte for byte. Only the asset bundle comes
+from them; the C# that drives it in this mod is original work. This notice was
+added on 2026-08-12, once the match was verified. If the bundle is replaced
+with an original interface, delete this entry together with the files.
+
+Riptide Networking, PLib and Oxygen_Not_Included_Together are licensed under
+the MIT License:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

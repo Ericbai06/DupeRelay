@@ -139,6 +139,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                         "A detached loop slot has no generation to clear.");
                 RequireGeneration(generation);
                 RequireNoActiveLease();
+                // Named with its caller because a detach that leaves the native
+                // port still armed makes every later frame throw "An armed plan
+                // cannot target a detached generation slot", and the throw site
+                // says nothing about which path detached the slot. Detaching is
+                // a once-per-session event, so the stack costs nothing.
+                Diagnostics.ProductionLog.LogWarning(
+                    "[loop-slot] detaching generation=" + generation
+                    + " fromPhase=" + _phase
+                    + " via " + Environment.StackTrace);
                 _driver = null;
                 _genesisPlan = null;
                 _phase = GenerationSimulationLoopBindingPhase.Detached;

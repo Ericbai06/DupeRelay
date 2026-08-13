@@ -278,5 +278,22 @@ namespace ONI_Together.Multiplayer.Common.Persistence
             long expectedRevision,
             ClientAppliedCheckpoint checkpoint);
         void Clear(ClientAppliedCheckpointIdentity identity);
+
+        /// <summary>
+        /// Deletes a stored checkpoint that belongs to a different session,
+        /// keeping one that matches <paramref name="identity"/>.
+        /// </summary>
+        /// <remarks>
+        /// A checkpoint exists to survive a reconnect *within* one session, and
+        /// its identity carries SnapshotId and SnapshotCommitment -- both of
+        /// which the host re-cuts on every join. So the stored file is
+        /// guaranteed stale the moment a new session starts, and nothing else
+        /// can remove it: Commit rejects a foreign identity as a CAS failure,
+        /// and Clear refuses to act on one at all. That left every machine
+        /// permanently unable to join after its first join, with the second
+        /// attempt dying one tick in on "Client checkpoint identity CAS
+        /// failed." Keeping a matching identity is what preserves reconnect.
+        /// </remarks>
+        void DiscardForeign(ClientAppliedCheckpointIdentity identity);
     }
 }

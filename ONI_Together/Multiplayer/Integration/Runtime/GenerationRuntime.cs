@@ -59,8 +59,21 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_activeLease != null)
                     throw new InvalidOperationException(
                         "A generation simulation lease is already active.");
-                if (invocation is not NativeSimulationInvocation.ArmedCanonicalPlan armed
-                    || !_nativePlans.IsExactArmed(armed.Plan))
+                // No plan armed yet is an ordinary state, not a fault: the
+                // joiner arms its next tick from Game.Update's postfix, and
+                // that postfix also polls the transport. Throwing here escaped
+                // Game.Update, so the postfix never ran -- which meant the next
+                // plan was never armed either, and the socket was never read.
+                // The client sat live, terminal-free and completely deaf, with
+                // this exception repeating every frame. Skip lets Update finish
+                // so the postfix can arm the next tick and drain the socket.
+                //
+                // A plan that is present but not the exact armed one is still a
+                // fault, and still throws -- matching HostSimulationLoop, which
+                // skips on a missing plan and checks exactness separately.
+                if (invocation is not NativeSimulationInvocation.ArmedCanonicalPlan armed)
+                    return new SimulationTickStart.Skip();
+                if (!_nativePlans.IsExactArmed(armed.Plan))
                 {
                     throw new InvalidOperationException(
                         "A generation simulation requires its exact armed native plan.");
