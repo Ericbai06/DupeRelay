@@ -441,7 +441,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     TerminateAfterFault(outcome);
                     return outcome;
                 }
-                if (AdvanceClientAfterPump())
+                if (outcome.Result == TransportPumpResult.Pumped
+                    && AdvanceClientAfterPump())
                     return outcome;
                 TerminateAfterFault(null);
                 return TransportPumpOutcome.Faulted(

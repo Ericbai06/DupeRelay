@@ -121,7 +121,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             multiplayerButton.isInteractable = true;
             multiplayerButton.ClearOnClick();
             multiplayerButton.onPointerEnter += MarkMultiplayerButtonEntered;
-            multiplayerButton.onClick += MultiplayerEntryScreen.OpenFromMainMenu;
+            multiplayerButton.onClick += MultiplayerLobbyDialog.OpenFromMainMenu;
             multiplayerButton.gameObject.AddComponent<MultiplayerButtonBindingMarker>();
             if (newGameButton != null)
                 multiplayerButton.transform.SetSiblingIndex(

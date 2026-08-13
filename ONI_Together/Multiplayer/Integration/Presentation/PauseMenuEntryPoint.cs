@@ -36,7 +36,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 insertionIndex,
                 new KModalButtonMenu.ButtonInfo(
                     label,
-                    new UnityAction(MultiplayerEntryScreen.OpenFromPauseScreen)));
+                    new UnityAction(MultiplayerLobbyDialog.OpenFromPauseScreen)));
             pauseScreen.buttons = buttonInfos.ToArray();
         }
     }
