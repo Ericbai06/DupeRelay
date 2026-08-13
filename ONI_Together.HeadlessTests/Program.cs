@@ -269,6 +269,11 @@ internal static partial class Program
             return SteamPreGenerationAdmissionIngressContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
+                "steam-lobby-ui-flow-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return SteamLobbyUiFlowContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
                 "rwmt-snapshot-transfer-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return RwmtSnapshotTransferContractTests.RunCli();

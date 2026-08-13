@@ -168,13 +168,44 @@ internal static class ClientSessionActivationContractTests
             "ClientSessionActivationAdvanceResult.Unarmed");
 
         string pump = Method(control, "TryPump");
-        RequireOrdered(pump,
-            "result == TransportPumpResult.Pumped && AdvanceClientAfterPump()",
-            "return result;",
-            "if (result == TransportPumpResult.Unbound)",
-            "return result;",
-            "Terminate();",
-            "return TransportPumpResult.Faulted;");
+        PumpReturnsExistingOutcomesBeforeClientAdvance(pump);
+        PumpAdvancesOnlyPumpedOutcome(pump);
+    }
+
+    private static void PumpReturnsExistingOutcomesBeforeClientAdvance(
+        string pump)
+    {
+        RequireExpectedOrdered(
+            [
+                "TransportPumpOutcome outcome = TransportLifecycle.TryPump();",
+                "if (outcome.Result == TransportPumpResult.Unbound)",
+                "return outcome;",
+                "if (outcome.Result == TransportPumpResult.Faulted)",
+                "ReportTransportFault(outcome);",
+                "TerminateAfterFault(outcome);",
+                "return outcome;",
+            ],
+            pump);
+    }
+
+    private static void PumpAdvancesOnlyPumpedOutcome(string pump)
+    {
+        RequireExpectedOrdered(
+            [
+                "if (outcome.Result == TransportPumpResult.Pumped",
+                "&& AdvanceClientAfterPump())",
+                "return outcome;",
+                "TerminateAfterFault(null);",
+                "return TransportPumpOutcome.Faulted(",
+                "TransportFaultCause.ClientAdvanceRejectedAfterPump);",
+            ],
+            pump);
+        RequireExpectedAbsent("if (AdvanceClientAfterPump())", pump);
+        RequireExpectedAbsent(
+            "result == TransportPumpResult.Pumped "
+            + "&& AdvanceClientAfterPump()",
+            pump);
+        RequireExpectedAbsent("return TransportPumpResult.Faulted;", pump);
     }
 
     private static string Source(string relativePath)
@@ -225,6 +256,29 @@ internal static class ClientSessionActivationContractTests
         {
             int current = source.IndexOf(token, previous + 1,
                 StringComparison.Ordinal);
+            if (current < 0)
+                throw Failure("missing or out-of-order source token: " + token);
+            previous = current;
+        }
+    }
+
+    private static void RequireExpectedAbsent(
+        string expectedAbsent,
+        string actual)
+    {
+        if (actual.Contains(expectedAbsent, StringComparison.Ordinal))
+            throw Failure("forbidden source token: " + expectedAbsent);
+    }
+
+    private static void RequireExpectedOrdered(
+        string[] expected,
+        string actual)
+    {
+        int previous = -1;
+        foreach (string token in expected)
+        {
+            int current = actual.IndexOf(
+                token, previous + 1, StringComparison.Ordinal);
             if (current < 0)
                 throw Failure("missing or out-of-order source token: " + token);
             previous = current;
