@@ -8,8 +8,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Abi
 {
     public sealed class NativeGameAbiManifest
     {
-        // 118 since falling-water.update-particles joined the reload quiesce set.
-        public const int ExpectedProtocolTargetCount = 118;
+        // 94 since the 24 unbound dlc.* Harmony targets were retired. They
+        // resolved and entered this manifest, but the only ingress that ever
+        // bound them went with the retired DLC command subsystem.
+        public const int ExpectedProtocolTargetCount = 94;
         public const int ExpectedInfrastructureTargetCount = 4;
         public const string AssemblyCSharpFullName =
             "Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";

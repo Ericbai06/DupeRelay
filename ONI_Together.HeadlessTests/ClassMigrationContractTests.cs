@@ -84,13 +84,26 @@ internal static class ClassMigrationContractTests
     /// against the observation/revision sources it actually needs, not
     /// resurrected from this shell.
     ///
+    /// The 24 <c>dlc.*</c> Harmony target ids in
+    /// <c>NativeHarmonyTargetCatalog.Dlc.cs</c> were retired on 2026-08-18 and
+    /// are pinned here too. They outlived their only consumer: the file
+    /// registered them as ingress targets, <c>ResolveAll()</c> resolved all 24
+    /// against Assembly-CSharp, and they entered <c>NativeGameAbiManifest</c>
+    /// -- but nothing called <c>Bind</c> for any of them once the DLC ingress
+    /// bindings went. Restoring the ids alone would silently reopen the
+    /// admission fingerprint (the manifest feeds <c>ValidateHello</c>) without
+    /// making a single DLC action replicate, so the ids and the partial that
+    /// declared them must come back together with real bindings or not at all.
+    /// Retiring them moved <c>ExpectedProtocolTargetCount</c> 118 -&gt; 94 and
+    /// the manifest fingerprint in
+    /// <c>GenerationOperationalOwnerRuntimeTests.Abi.cs</c>.
+    ///
     /// This does NOT cover DLC *content* support. Active-DLC admission
     /// (<c>ProductionBuildFacts.ActiveDlcIds</c>), save-header DLC gating
     /// (<c>NativeSnapshotArtifactAdapter.DescribeDlc</c> /
-    /// <c>IsCompatableWithCurrentDlcConfiguration</c>), the
-    /// <c>dlc.*</c> Harmony target ids in
-    /// <c>NativeHarmonyTargetCatalog.Dlc.cs</c>, and the <c>dlc.family-*</c>
-    /// fault cases are a different subject and are deliberately untouched.
+    /// <c>IsCompatableWithCurrentDlcConfiguration</c>) and the
+    /// <c>dlc.family-*</c> fault cases are a different subject and are
+    /// deliberately untouched.
     /// </remarks>
     internal static void RetiredDlcCommandSubsystemStaysRetired()
     {
@@ -107,6 +120,13 @@ internal static class ClassMigrationContractTests
                 offenders.Add("directory " + retired);
         }
 
+        const string retiredCatalogPartial =
+            "ONI_Together/Multiplayer/GameBridge/Native/Harmony/"
+            + "NativeHarmonyTargetCatalog.Dlc.cs";
+        if (File.Exists(Path.Combine(
+                root, retiredCatalogPartial.Replace('/', Path.DirectorySeparatorChar))))
+            offenders.Add("file " + retiredCatalogPartial);
+
         // Only the production trees are scanned, so this contract never
         // matches its own marker list.
         foreach (string path in ProductionSources(root))
@@ -120,6 +140,11 @@ internal static class ClassMigrationContractTests
             Match id = RetiredDlcContractId.Match(text);
             if (id.Success)
                 offenders.Add(id.Value + " in " + path.Substring(root.Length + 1));
+            foreach (string targetId in RetiredDlcHarmonyTargetIds)
+            {
+                if (text.Contains('"' + targetId + '"', StringComparison.Ordinal))
+                    offenders.Add(targetId + " in " + path.Substring(root.Length + 1));
+            }
         }
 
         if (offenders.Count > 0)
@@ -135,13 +160,37 @@ internal static class ClassMigrationContractTests
         "DlcExecutionCatalog", "IDlcHostPlanner", "IDlcNativePorts",
         "IDlcTargetPort", "DlcHarmonyIngressBindings",
         "NativeDlcNativePorts", "NativeDlcTargetPort",
+        "RegisterDlcTargets",
+    ];
+
+    /// <summary>
+    /// The 24 Harmony target ids the retired <c>NativeHarmonyTargetCatalog.Dlc</c>
+    /// partial registered. Each one resolved against Assembly-CSharp and entered
+    /// the ABI manifest that <c>ValidateHello</c> compares, while no
+    /// <c>Bind</c> call ever named it.
+    /// </summary>
+    private static readonly string[] RetiredDlcHarmonyTargetIds =
+    [
+        "dlc.bionic.assign", "dlc.bionic.unassign", "dlc.minnow.action",
+        "dlc.fossil-bits.action", "dlc.fossil-minor.action",
+        "dlc.fossil-major.action", "dlc.studyable.action",
+        "dlc.particle-spawner.direction", "dlc.manual-particle.direction",
+        "dlc.particle-redirector.direction", "dlc.set-locker.action",
+        "dlc.poi-tech.action", "dlc.poi-tech.acknowledge",
+        "dlc.cryo-tank.action", "dlc.temporal-tear.fire",
+        "dlc.cluster-filter.location", "dlc.cluster-filter.space",
+        "dlc.remote-dock.future", "dlc.rocket.destination",
+        "dlc.rocket.destination-pad", "dlc.rocket.repeat",
+        "dlc.rocket.return-trip", "dlc.rocket.restrict-grounded",
+        "dlc.geothermal.action",
     ];
 
     /// <summary>
     /// The thirteen retired proposal ids and the fourteen retired commit ids
-    /// all had this exact shape. The live <c>dlc.*</c> Harmony target ids
-    /// (<c>dlc.bionic.assign</c>) and the <c>dlc.family-*</c> fault case ids
-    /// do not, so they are not matched.
+    /// all had this exact shape. The retired Harmony target ids
+    /// (<c>dlc.bionic.assign</c>) do not -- they are pinned by
+    /// <see cref="RetiredDlcHarmonyTargetIds"/> instead -- and neither do the
+    /// live <c>dlc.family-*</c> fault case ids, which this must never match.
     /// </summary>
     private static readonly Regex RetiredDlcContractId = new(
         @"dlc\.[a-z0-9-]+\.(?:proposal|commit)\.v[0-9]+",

@@ -10,10 +10,14 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         "/Users/eric/Library/Application Support/Steam/steamapps/common/" +
         "OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed";
     private const string ExpectedManifestFingerprint =
-        // Rebound 2026-08-10 after AmbienceManager.LateUpdate and
-        // InterfaceTool.LateUpdate joined the exact Native catalog so the reload
-        // window can mute both unchecked Grid readers while the buffers are freed.
-        "native-game-abi-v1:86ad416baf2b795e4ed2f8b15aa06a4f14ff2800c5965c2c39e41381106206dd";
+        // Rebound 2026-08-18 after the 24 unbound dlc.* Harmony targets were
+        // retired: 122 -> 98 targets. The three assembly identities are
+        // unchanged (their MVIDs and SHA-256 are still asserted above), so the
+        // only fingerprint input that moved is the sorted target-entry list.
+        // Previously 86ad416baf2b795e4ed2f8b15aa06a4f14ff2800c5965c2c39e413811
+        // 06206dd, rebound 2026-08-10 when AmbienceManager.LateUpdate and
+        // InterfaceTool.LateUpdate joined the exact Native catalog.
+        "native-game-abi-v1:4f8a1e2a5a9e8b6889d3b82378586641570b02e8c3033a393b92909391518eb2";
 
     private static readonly AssemblyExpectation[] ExpectedAssemblies =
     [
@@ -62,13 +66,13 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         object assemblies = ReadIsolated(manifest, "Assemblies")!;
         string fingerprint = (string)ReadIsolated(manifest, "Fingerprint")!;
 
-        Require((int)ReadIsolated(targets, "Count")! == 122,
-            "installed Steam ABI did not resolve 122/122 targets");
+        Require((int)ReadIsolated(targets, "Count")! == 98,
+            "installed Steam ABI did not resolve 98/98 targets");
         Require((int)ReadIsolated(assemblies, "Count")! == 3,
             "installed Steam ABI did not retain three assembly identities");
         Require(fingerprint == ExpectedManifestFingerprint,
             "installed Steam ABI manifest fingerprint changed: " + fingerprint);
-        Console.WriteLine("INFO steam-abi targets=122/122 assemblies=3 fingerprint="
+        Console.WriteLine("INFO steam-abi targets=98/98 assemblies=3 fingerprint="
             + fingerprint);
     }
 

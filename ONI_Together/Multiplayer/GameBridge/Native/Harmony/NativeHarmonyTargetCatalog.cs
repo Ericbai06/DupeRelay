@@ -39,7 +39,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             catalog.RegisterNativeTargets();
             catalog.RegisterToolTargets();
             catalog.RegisterSocialTargets();
-            catalog.RegisterDlcTargets();
             catalog.RegisterWorldTargets();
             catalog.RegisterInfrastructureTargets();
             catalog.ResolveAll();
@@ -213,7 +212,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         partial void RegisterToolTargets();
         partial void RegisterNativeTargets();
         partial void RegisterSocialTargets();
-        partial void RegisterDlcTargets();
         partial void RegisterWorldTargets();
     }
 }
