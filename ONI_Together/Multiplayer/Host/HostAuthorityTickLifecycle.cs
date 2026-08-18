@@ -52,7 +52,8 @@ namespace ONI_Together.Multiplayer.Host
                 HostAuthorityTerminalException terminal =
                     new HostAuthorityTerminalException(
                         HostAuthorityFailureCode.SimulationFailure,
-                        exception.Message);
+                        exception.Message,
+                        exception);
                 TerminalizeOutsideGate(terminal);
                 throw terminal;
             }
@@ -64,8 +65,14 @@ namespace ONI_Together.Multiplayer.Host
             try
             {
                 long phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                ImmutableDigest stateHash = _ports.Simulation.StateHash
-                    .ComputeStateHash(frozen.Execution);
+                // Only sealing ticks pay for a hash; the client applies the
+                // same rule to the same tick number, so both sides produce
+                // identical completion frames either way.
+                ImmutableDigest stateHash =
+                    Common.Syncing.StateHashCadence.ShouldSeal(frozen.Execution.Tick)
+                        ? _ports.Simulation.StateHash
+                            .ComputeStateHash(frozen.Execution)
+                        : Common.Syncing.StateHashCadence.Unsealed;
                 Diagnostics.RuntimeTelemetry.RecordPhase(
                     Diagnostics.RuntimeTelemetry.PhaseStateHash, phaseStart);
                 phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -100,7 +107,8 @@ namespace ONI_Together.Multiplayer.Host
                 HostAuthorityTerminalException terminal =
                     new HostAuthorityTerminalException(
                         HostAuthorityFailureCode.SimulationFailure,
-                        exception.Message);
+                        exception.Message,
+                        exception);
                 TerminalizeOutsideGate(terminal);
                 throw terminal;
             }

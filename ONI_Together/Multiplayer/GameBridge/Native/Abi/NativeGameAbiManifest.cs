@@ -8,7 +8,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Abi
 {
     public sealed class NativeGameAbiManifest
     {
-        public const int ExpectedProtocolTargetCount = 117;
+        // 118 since falling-water.update-particles joined the reload quiesce set.
+        public const int ExpectedProtocolTargetCount = 118;
         public const int ExpectedInfrastructureTargetCount = 4;
         public const string AssemblyCSharpFullName =
             "Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";

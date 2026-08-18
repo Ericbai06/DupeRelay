@@ -11,3 +11,5 @@ NetworkStatisticsMenu
 DeterministicUnityRandomTrace
 oni_control.py
 [trace] checkpoint
+U8-probe
+MP ENTER

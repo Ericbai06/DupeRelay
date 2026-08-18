@@ -40,6 +40,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 preRoot.Generation.Artifacts,
                 owners.SnapshotCapture,
                 owners.InitialCapture);
+            preRoot.Identities.BindNativeIngressPolicies(root);
             preRoot.Generation.SessionSimulationLoop.Bind(
                 root.GenerationSimulationLoop);
             BindRoot(preRoot, owners, root);
@@ -55,7 +56,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 owners.SnapshotGenerations,
                 preRoot.Identities.WorldLoadCompletions,
                 preRoot.Protocol.NativeRuntime.SnapshotArtifacts,
-                preRoot.Protocol.NativeRuntime.WorldLoads);
+                preRoot.Protocol.NativeRuntime.WorldLoads,
+                new ProductionHostLifecycleRegistryOrigin(
+                    preRoot.Identities.Lifecycles));
             root.BindSessionActivation(activation);
             return root;
         }
@@ -72,6 +75,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             MultiplayerDurableStorageRoot durableStorage)
         {
             if (preRoot == null) throw new ArgumentNullException(nameof(preRoot));
+            // Still required, and still validated here, even though the
+            // checkpoint store -- its last reader -- stopped writing files and
+            // moved into memory. This is the install-scoped root captured once
+            // at the production entry so the whole graph stays constructible
+            // outside a running game; the recovery artifact of RWMT 18.7 is the
+            // next owner that will write under it. Unthreading it now would
+            // only have to be undone.
             if (durableStorage == null)
                 throw new ArgumentNullException(nameof(durableStorage));
             var pendingCommands = preRoot.Protocol.NativeRuntime.PendingIncubations;
@@ -91,9 +101,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 worldLoadLifecycle);
             var hostReloadFence = new HostWorldReloadFence(worldLoadLifecycle);
             var random = new SessionRandomStateSlot();
-            var checkpointStoreOwner = new ProductionClientCheckpointStoreOwner(
-                durableStorage.InstallScopedPath,
-                new ClientAppliedCheckpointCodec());
+            var checkpointStoreOwner = new ProductionClientCheckpointStoreOwner();
             IClientAppliedCheckpointStore checkpointStore = checkpointStoreOwner.Store;
             var clientSessionPorts = new ClientSessionPorts(
                 state,
@@ -102,39 +110,17 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     random,
                     preRoot.Protocol.NativeRuntime.ActiveWorlds),
                 checkpointStore,
-                new ProductionClientNativeWorldRebindPort(
-                    preRoot.Protocol.NativeRuntime.NativeSaveObservations,
-                    preRoot.Protocol.NativeRuntime.ActiveWorlds,
-                    state),
                 transport.ClientReadyPort,
                 preRoot.Protocol.Codecs.ReadyPreparedAck,
-                new ProductionClientLocalWorldResumePort());
+                new ProductionLocalWorldResumePort());
             var snapshotCapture = new CanonicalSnapshotCaptureSource(
                 preRoot.Protocol.NativeRuntime.SnapshotArtifacts,
                 state);
             SealedArtifactCaptureHandoff initialCapture = preRoot.Generation
                 .Artifacts.CreateCaptureHandoff(snapshotCapture);
-            var clientReconnectActivation =
-                new ProductionClientReconnectActivationSlot();
-            var clientPublication =
-                new ProductionClientSessionRuntimePublicationSlot();
-            var clientReconnectInputsFactory =
-                new ProductionClientReconnectActivationInputsFactory(
-                    preRoot.Generation.Artifacts,
-                    preRoot.Protocol.NativeRuntime,
-                    preRoot.Identities.Lifecycles,
-                    state,
-                    preRoot.Protocol.Catalogs.Executions,
-                    preRoot.Protocol.Catalogs.Proposals,
-                    (IClientNativeWorldRebindProof)clientSessionPorts.NativeWorldRebind,
-                    checkpointStore,
-                    worldLoadLifecycle);
             var sessionControlFactory = new ProductionSessionControlFactory(
                 preRoot.Generation.Termination,
-                new NativeTransportFactory(),
-                clientReconnectActivation,
-                clientReconnectInputsFactory,
-                clientPublication);
+                new NativeTransportFactory());
             return new ProductionGenerationOwnerBundle(
                 preRoot,
                 planes,
@@ -150,11 +136,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 initialCapture,
                 new HostWorldActivationPortSlot(),
                 clientSessionPorts,
-                clientReconnectActivation,
-                clientPublication,
                 new FreshHostGenesisIdentityAllocator(),
                 new SnapshotGenerationAllocator(),
-                clientReconnectInputsFactory,
                 sessionControlFactory,
                 new ProductionHostSessionRuntimePublicationSlot(),
                 new ProductionClientWorldBindingSlot());
@@ -172,7 +155,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             owners.WorldActivation.Bind(root.WorldLoadDispatchGate);
             owners.HostPublication.Bind(root);
             owners.ClientWorldBinding.Bind(root);
-            owners.ClientPublication.Bind(root);
             preRoot.Protocol.NativeRuntime.BindProposalIngress(
                 preRoot.Protocol.Catalogs.Proposals,
                 new NativeProposalIntentSink(root.IntentPort));

@@ -51,14 +51,6 @@ namespace ONI_Together.DebugTools
 		private Vector2 scrollPosition = Vector2.zero;
 		private static GUIStyle _windowStyle;
 
-		internal static bool TryStartPersistentCoroutine(IEnumerator routine)
-		{
-			if (routine == null || _instance == null)
-				return false;
-			_instance.StartCoroutine(routine);
-			return true;
-		}
-
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 		public static void Init()
 		{

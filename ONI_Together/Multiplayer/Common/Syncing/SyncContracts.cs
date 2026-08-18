@@ -40,7 +40,14 @@ namespace ONI_Together.Multiplayer.Common.Syncing
     {
         HostOnly = 1,
         AnyReadyPeer = 2,
-        OwningPeer = 3,
+
+        // 3 was OwningPeer: "only the peer that owns this target may command
+        // it". Nothing ever registered it and nothing could decide it -- the
+        // admission seam sees a proposal and a peer, not per-target ownership --
+        // so it could only ever be refused, which made it a trap for anyone who
+        // reached for it. Reintroducing per-target ownership means building that
+        // projection first and giving it a fresh value; 3 stays retired so no
+        // recorded registry fingerprint can be confused with the old meaning.
         ControlPlane = 4
     }
 

@@ -34,9 +34,12 @@ internal static class PresentationEntryContractTests
         Require(mainMenu, "GetComponentsInChildren<KButton>(true)");
         Require(mainMenu, "foreach (KButton existingButton in existingButtons)");
         Require(mainMenu, "multiplayerButton.isInteractable = true;");
-        Require(mainMenu, "multiplayerButton.onPointerEnter += MarkMultiplayerButtonEntered;");
         Require(mainMenu,
             "multiplayerButton.onClick += MultiplayerLobbyDialog.OpenFromMainMenu;");
+        // The button keeps the name the player read. A hover probe used to
+        // overwrite it with an internal literal, and it never came back.
+        Require(!mainMenu.Contains("onPointerEnter", StringComparison.Ordinal),
+            "MainMenu entry must not rewrite its label on hover");
         Require(!mainMenu.Contains("GetMethod(", StringComparison.Ordinal),
             "MainMenu entry must not use reflection");
         Require(!mainMenu.Contains("GetNestedType(", StringComparison.Ordinal),

@@ -20,8 +20,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
         private readonly IHostGenerationAdmissionFactsSource _generationFacts;
         private readonly CanonicalSnapshotTransferVerifier _snapshotTransfers;
         private readonly IHostAuthorityLifecycleBindingProjection _lifecycleBindings;
-        private readonly HashSet<string> _reservedRotations =
-            new HashSet<string>(StringComparer.Ordinal);
         private SnapshotTransferIdentity _freshGenesisTransfer;
 
         public HostAuthorityAdmissionMaterialIssuer(
@@ -52,12 +50,8 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 var revision = new PeerLeaseRevision(1);
                 LeaseBinding leaseBinding = LeaseBinding
                     .FromTrustedConnection(request.Binding);
-                ReconnectCredentialVerifier verifier = CreateVerifier(
-                    request.Hello.ReconnectProof);
-                ReconnectCredentialLineage lineage = CreateLineage(
-                    facts, peer, request.Binding, revision, verifier);
                 ReadyHandoffBinding ready = CreateReadyBinding(
-                    facts, peer, request.Binding, revision, verifier, lineage);
+                    facts, peer, request.Binding, revision);
                 AppliedSimulationReceipt receipt = CreateSnapshotReceipt(
                     peer, request.Authority, facts);
                 material = new PeerAdmissionMaterial(
@@ -65,8 +59,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     revision,
                     ready,
                     facts.WorldFenceId,
-                    verifier,
-                    lineage,
                     // The cursor records what this peer has actually been
                     // given, which is the snapshot and nothing past it. Setting
                     // it to the head asserted a delivery that never happened
@@ -92,124 +84,12 @@ namespace ONI_Together.Multiplayer.Host.Joining
             }
         }
 
-        public bool TryIssueReconnect(
-            ReconnectPeerAdmissionRequest request,
-            out PeerAdmissionMaterial material)
-        {
-            material = null;
-            if (request == null) return false;
-            try
-            {
-                HostPeerAuthorityLease lease = request.ReplacementLease;
-                if (!TryReadFacts(
-                        request.Authority,
-                        out HostGenerationAdmissionFacts facts)
-                    || lease.CredentialLineage.CanonicalGeneration
-                        != facts.CanonicalGeneration
-                    || !lease.ReadyBinding.LeaseBinding.Equals(
-                        LeaseBinding.FromTrustedConnection(lease.Binding))
-                    || !lease.Peer.Equals(lease.TailAccepted.Peer)
-                    || !lease.Peer.Equals(lease.AppliedReceipt.Peer))
-                {
-                    return false;
-                }
-                material = new PeerAdmissionMaterial(
-                    lease.Peer,
-                    lease.LeaseRevision,
-                    lease.ReadyBinding,
-                    facts.WorldFenceId,
-                    lease.CredentialVerifier,
-                    lease.CredentialLineage,
-                    lease.TailAccepted,
-                    lease.AppliedReceipt,
-                    facts.SnapshotTransfer);
-                return true;
-            }
-            catch (ArgumentException)
-            {
-                material = null;
-                return false;
-            }
-            catch (InvalidOperationException)
-            {
-                material = null;
-                return false;
-            }
-        }
-
-        public bool TryReserveRotation(
-            ReconnectCredentialRotationRequest request,
-            out IReconnectCredentialRotationReservation reservation)
-        {
-            reservation = null;
-            if (request?.Claim == null || request.CurrentLease == null)
-                return false;
-            try
-            {
-                HostPeerAuthorityLease current = request.CurrentLease;
-                ONI_Together.Multiplayer.Common.Control.ReconnectClaim claim = request.Claim;
-                if (!claim.Peer.Equals(current.Peer)
-                    || !claim.PreviousBinding.Equals(current.Binding)
-                    || !claim.CredentialLineage.Equals(current.CredentialLineage)
-                    || request.NextRevision.Value != current.LeaseRevision.Value + 1
-                    || !VerifierMatches(
-                        current.CredentialVerifier,
-                        claim.CredentialProof)
-                    || !TryReadFacts(
-                        current.CredentialLineage.CanonicalGeneration,
-                        out HostGenerationAdmissionFacts facts))
-                {
-                    return false;
-                }
-                ReconnectCredentialVerifier verifier = CreateVerifier(
-                    claim.CredentialProof);
-                ReconnectCredentialLineage lineage = CreateLineage(
-                    facts,
-                    current.Peer,
-                    claim.ReplacementBinding,
-                    request.NextRevision,
-                    verifier);
-                ReadyHandoffBinding ready = CreateReadyBinding(
-                    facts,
-                    current.Peer,
-                    claim.ReplacementBinding,
-                    request.NextRevision,
-                    verifier,
-                    lineage);
-                string key = RotationKey(
-                    current.Peer,
-                    current.LeaseRevision,
-                    request.NextRevision,
-                    claim.ReplacementBinding);
-                lock (_gate)
-                {
-                    if (!_reservedRotations.Add(key)) return false;
-                }
-                reservation = new RotationReservation(
-                    this,
-                    key,
-                    new ReconnectCredentialRotation(
-                        verifier,
-                        lineage,
-                        ready));
-                return true;
-            }
-            catch (ArgumentException)
-            {
-                return false;
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
-        }
-
         public ReadyCommitToken Issue(AdmissionReadyTokenRequest request)
         {
             PeerAdmissionMaterial material = request?.Material;
             if (material == null
                 || !TryReadFacts(
-                    material.CredentialLineage.CanonicalGeneration,
+                    material.AppliedReceipt.CanonicalGeneration,
                     out HostGenerationAdmissionFacts facts)
                 || !string.Equals(
                     material.WorldFenceId,
@@ -228,8 +108,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 material.ReadyBinding.CapabilityId,
                 material.ReadyBinding.BarrierOwnerId,
                 material.ReadyBinding.TailOwnerId,
-                material.CredentialVerifier.VerifierDigest.ToHex(),
-                material.CredentialLineage.LineageDigest.ToHex(),
                 material.TailAccepted.Commitment.PrefixDigest.ToHex(),
                 material.AppliedReceipt.StateHash.ToHex(),
                 material.SnapshotTransfer.TransferDigest.ToHex(),
@@ -324,49 +202,11 @@ namespace ONI_Together.Multiplayer.Host.Joining
             }
         }
 
-        private static ReconnectCredentialVerifier CreateVerifier(
-            ReconnectCredentialProof proof)
-            => new ReconnectCredentialVerifier(
-                proof?.OpaqueProof?.Digest
-                ?? throw new ArgumentNullException(nameof(proof)));
-
-        private static bool VerifierMatches(
-            ReconnectCredentialVerifier verifier,
-            ReconnectCredentialProof proof)
-            => verifier != null
-                && proof != null
-                && verifier.VerifierDigest.Equals(proof.OpaqueProof.Digest);
-
-        private static ReconnectCredentialLineage CreateLineage(
-            HostGenerationAdmissionFacts facts,
-            LogicalPeerId peer,
-            ConnectionBinding binding,
-            PeerLeaseRevision revision,
-            ReconnectCredentialVerifier verifier)
-        {
-            return new ReconnectCredentialLineage(
-                facts.CanonicalGeneration,
-                revision,
-                Seal(facts, new[]
-                {
-                    "p13.reconnect-lineage.v1",
-                    peer.Value,
-                    Number(revision.Value),
-                    binding.BindingId,
-                    Number(binding.ConnectionGeneration.Value),
-                    binding.AuthenticatedSenderId,
-                    verifier.VerifierDigest.ToHex(),
-                    facts.WorldFenceId
-                }));
-        }
-
         private static ReadyHandoffBinding CreateReadyBinding(
             HostGenerationAdmissionFacts facts,
             LogicalPeerId peer,
             ConnectionBinding binding,
-            PeerLeaseRevision revision,
-            ReconnectCredentialVerifier verifier,
-            ReconnectCredentialLineage lineage)
+            PeerLeaseRevision revision)
         {
             LeaseBinding lease = LeaseBinding.FromTrustedConnection(binding);
             string[] basis =
@@ -375,8 +215,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 Number(revision.Value),
                 lease.LeaseBindingId,
                 Number(lease.ConnectionGeneration.Value),
-                verifier.VerifierDigest.ToHex(),
-                lineage.LineageDigest.ToHex(),
                 facts.WorldFenceId
             };
             return new ReadyHandoffBinding(
@@ -442,61 +280,8 @@ namespace ONI_Together.Multiplayer.Host.Joining
             return new ImmutableDigest(hmac.ComputeHash(stream.ToArray()));
         }
 
-        private static string RotationKey(
-            LogicalPeerId peer,
-            PeerLeaseRevision current,
-            PeerLeaseRevision next,
-            ConnectionBinding replacement)
-            => string.Concat(
-                peer.Value,
-                "\n",
-                Number(current.Value),
-                "\n",
-                Number(next.Value),
-                "\n",
-                replacement.BindingId,
-                "\n",
-                Number(replacement.ConnectionGeneration.Value));
-
         private static string Number(long value)
             => value.ToString(CultureInfo.InvariantCulture);
 
-        private void ReleaseRotation(string key)
-        {
-            lock (_gate) _reservedRotations.Remove(key);
-        }
-
-        private sealed class RotationReservation
-            : IReconnectCredentialRotationReservation
-        {
-            private HostAuthorityAdmissionMaterialIssuer _owner;
-            private readonly string _key;
-
-            public ReconnectCredentialRotation Rotation { get; }
-
-            internal RotationReservation(
-                HostAuthorityAdmissionMaterialIssuer owner,
-                string key,
-                ReconnectCredentialRotation rotation)
-            {
-                _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-                _key = key ?? throw new ArgumentNullException(nameof(key));
-                Rotation = rotation ?? throw new ArgumentNullException(nameof(rotation));
-            }
-
-            public void CommitAfterLedgerRebind() => Release();
-
-            public void Abort() => Release();
-
-            public void Dispose() => Release();
-
-            private void Release()
-            {
-                HostAuthorityAdmissionMaterialIssuer owner = _owner;
-                if (owner == null) return;
-                _owner = null;
-                owner.ReleaseRotation(_key);
-            }
-        }
     }
 }

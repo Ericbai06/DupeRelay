@@ -89,9 +89,9 @@ internal static class SyncCatalogClassificationTests
             new Dictionary<string, string>
             {
                 ["Shared/KButton.cs"] = KButtonFixture,
-                ["Multiplayer/Integration/Presentation/Lib/Fui/FButton.cs"] =
-                    FButtonFixture,
-                ["Multiplayer/Integration/Presentation/MultiplayerEntryScreen.cs"] =
+                ["Multiplayer/Integration/Presentation/Widgets/LobbyButton.cs"] =
+                    LobbyButtonFixture,
+                ["Multiplayer/Integration/Presentation/MultiplayerLobbyDialog.cs"] =
                     PresentationCallbackFixture,
                 ["Multiplayer/Integration/Transport/Native/Lan/LiteNetNativeTransportLifecycle.cs"] =
                     LiteNetSubscriptionFixture
@@ -104,9 +104,9 @@ internal static class SyncCatalogClassificationTests
                 StringComparison.Ordinal)),
             "LiteNet native transport event subscription was not catalogued");
         True(!subscriptions.Any(entry => EntryText(entry).Contains(
-                "Multiplayer.Integration.Presentation.Lib.Fui.FButton.OnClick",
+                "Multiplayer.Integration.Presentation.Widgets.LobbyButton.OnClick",
                 StringComparison.Ordinal)),
-            "local FButton.OnClick callback was catalogued as EventSubscribe");
+            "local LobbyButton.OnClick callback was catalogued as EventSubscribe");
         True(!subscriptions.Any(entry => EntryText(entry).Contains(
                 "KButton.onClick", StringComparison.Ordinal)),
             "local KButton.onClick callback was catalogued as EventSubscribe");
@@ -123,10 +123,14 @@ internal static class SyncCatalogClassificationTests
         }
         """;
 
-    private const string FButtonFixture = """
-        namespace ONI_Together.Multiplayer.Integration.Presentation.Lib.Fui
+    // Synthetic sources only: the scanner is fed this text directly and never
+    // reads these paths from disk. The shape that matters is a UI widget whose
+    // event lives in a *different* namespace from its subscriber -- that must
+    // still classify as a local callback, not a sync EventSubscribe.
+    private const string LobbyButtonFixture = """
+        namespace ONI_Together.Multiplayer.Integration.Presentation.Widgets
         {
-            public sealed class FButton
+            public sealed class LobbyButton
             {
                 public event System.Action OnClick = delegate { };
             }
@@ -134,12 +138,12 @@ internal static class SyncCatalogClassificationTests
         """;
 
     private const string PresentationCallbackFixture = """
-        using ONI_Together.Multiplayer.Integration.Presentation.Lib.Fui;
+        using ONI_Together.Multiplayer.Integration.Presentation.Widgets;
         namespace ONI_Together.Multiplayer.Integration.Presentation
         {
-            public sealed class MultiplayerEntryScreen
+            public sealed class MultiplayerLobbyDialog
             {
-                public void Bind(FButton button) => button.OnClick += OnClick;
+                public void Bind(LobbyButton button) => button.OnClick += OnClick;
                 public static void OpenFromMainMenu() { }
                 private void OnClick() { }
             }
@@ -148,7 +152,7 @@ internal static class SyncCatalogClassificationTests
                 public static void BindMultiplayerButton(KButton button)
                 {
                     button.onPointerEnter += MarkMultiplayerButtonEntered;
-                    button.onClick += MultiplayerEntryScreen.OpenFromMainMenu;
+                    button.onClick += MultiplayerLobbyDialog.OpenFromMainMenu;
                 }
                 private static void MarkMultiplayerButtonEntered() { }
             }
@@ -242,7 +246,7 @@ internal static class SyncCatalogClassificationTests
     public static void ActualOniCatalogStatusClassification()
     {
         string root = FindRepositoryRoot();
-        string gameLibs = ActualDebugUnitTestBatchFixture.ResolveGameLibs();
+        string gameLibs = ModAssemblyFixture.ResolveGameLibs();
         True(Directory.Exists(gameLibs), $"GameLibsFolder is unavailable: {gameLibs}");
         string project = Path.Combine(root, "ONI_Together", "ONI_Together.csproj");
         IReadOnlyList<SyncVariantInput> inputs = SyncMsBuildProjectLoader.Load(
@@ -289,12 +293,27 @@ internal static class SyncCatalogClassificationTests
                     or SyncEntryKind.EventSubscribe
                     or SyncEntryKind.Coroutine),
             "actual catalog contains an entry outside the current production boundary");
+        // The transport's own carrier events, and one diagnostic that is not a
+        // game event at all: Application.wantsToQuit/quitting is the only hook
+        // that can distinguish a process asked to exit from outside (window
+        // close, AppleScript, SIGTERM) from one that quit itself. Without it a
+        // session whose process is simply gone is indistinguishable in the
+        // evidence from one that deadlocked, and a two-machine run costs ten
+        // minutes per attempt to guess between them.
+        string[] permittedSubscriptions =
+        {
+            "Multiplayer.Integration.Transport.Native.Lan.LiteNetNativeTransportLifecycle",
+            "Diagnostics.ProcessExitTrace",
+        };
         True(releaseEntries
                 .Where(entry => entry.Kind == SyncEntryKind.EventSubscribe)
-                .All(entry => entry.FullyQualifiedSymbol.Contains(
-                    "Multiplayer.Integration.Transport.Native.Lan.LiteNetNativeTransportLifecycle",
-                    StringComparison.Ordinal)),
-            "actual catalog contains an unexpected active event subscription");
+                .All(entry => permittedSubscriptions.Any(permitted =>
+                    entry.FullyQualifiedSymbol.Contains(
+                        permitted, StringComparison.Ordinal))),
+            "actual catalog contains an unexpected active event subscription: "
+            + string.Join(", ", releaseEntries
+                .Where(entry => entry.Kind == SyncEntryKind.EventSubscribe)
+                .Select(entry => entry.FullyQualifiedSymbol)));
         True(catalog.Entries
                 .Where(entry => entry.Variants.All(variant =>
                     variant.Configuration == "Debug"))

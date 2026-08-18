@@ -57,6 +57,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         /// <summary>The chosen save. Tinted, not shouting.</summary>
         internal static Color RowFillSelected => new Color32(214, 168, 186, 255);
 
+        /// <summary>
+        /// A save the current DLC configuration cannot open. Same parchment,
+        /// drained, so the row still reads as a colony that exists.
+        /// </summary>
+        internal static Color RowFillBlocked => new Color32(186, 182, 172, 255);
+
         /// <summary>Panel fill for an inset box.</summary>
         internal static Color Inset => new Color32(30, 35, 48, 255);
 

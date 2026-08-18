@@ -21,12 +21,15 @@ class AgentBridgeScenarioActionTests(unittest.TestCase):
     def test_remote_dig_uses_catalog_then_namespaced_action(self):
         calls = []
 
+        # The bridge exposes the twelve cell tools behind one proposal, the way
+        # the game does. There is no `tool.dig` action and never was, so a
+        # catalog stubbed with one let this pass while the real run was refused.
         def control(target, operation, arguments, timeout=5.0, **_):
             calls.append((target.name, operation, arguments, timeout))
             if operation == "capabilities":
                 return {
                     "actionCatalog": [{
-                        "name": "tool.dig",
+                        "name": "tool.cell_range",
                         "available": True,
                         "unavailableReason": None,
                     }]
@@ -55,9 +58,18 @@ class AgentBridgeScenarioActionTests(unittest.TestCase):
 
         self.assertEqual("scheduled", result["state"])
         self.assertEqual("capabilities", calls[0][1])
-        self.assertEqual("action.tool.dig", calls[1][1])
+        self.assertEqual("action.tool.cell_range", calls[1][1])
         self.assertEqual(
-            {"cell": 95028, "animation_delay": 0},
+            {
+                "action": "dig",
+                "cell_start": 95028,
+                "cell_end": 95028,
+                "distance_from_origin": 0,
+                "animation_delay": 0,
+                "priority_class": "basic",
+                "priority_value": 5,
+                "enabled_filters": [],
+            },
             calls[1][2],
         )
 

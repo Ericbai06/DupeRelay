@@ -281,6 +281,32 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        /// <summary>
+        /// Forgets the snapshot generations of a session that has ended.
+        /// </summary>
+        /// <remarks>
+        /// Snapshot generations only count up inside one host's session; the
+        /// allocator starts over in the next one. This lifecycle outlives the
+        /// session -- it is a process-lifetime slot -- so carrying the previous
+        /// session's high-water mark into the next one made
+        /// <see cref="PublishFromTransferHandoff"/> refuse a perfectly good
+        /// snapshot with "Canonical artifact transfer lacks the exact handoff":
+        /// a client that had joined once could not accept a second world until
+        /// the game was restarted. Same shape as the bucket-cursor desync --
+        /// a per-process counter used as if it were a cross-machine invariant.
+        ///
+        /// Called only from the session reset, where the previous lineage is
+        /// over by definition.
+        /// </remarks>
+        public void ResetTransferLineage()
+        {
+            lock (_gate)
+            {
+                if (_state == SealedArtifactLifecycleState.Published) return;
+                _lastSnapshotGeneration = default;
+            }
+        }
+
         public void Terminate()
         {
             lock (_gate)

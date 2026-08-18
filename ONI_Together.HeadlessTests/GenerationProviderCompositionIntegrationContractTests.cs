@@ -226,10 +226,15 @@ internal static class GenerationProviderCompositionIntegrationContractTests
         string coordinatorTerminate = Method(
             Type(coordinator, "GenerationAssemblyCoordinator"),
             "TerminateSession");
+        // Every release after the detach runs through Release, so one failing
+        // step cannot skip the rest and strand the loop slot detached with a
+        // native plan still armed.
         RequireOrdered(coordinatorTerminate,
             "lock (_gate)", "_loop.BeginTerminating(generation);",
-            "_loop.ClearExact(generation);", "_publication.ClearExact(generation);",
-            "_sessionFactories.ClearExact(generation);", "active.Simulation.Dispose();",
+            "Release(ref primary, () => _loop.ClearExact(generation));",
+            "Release(ref primary, () => _publication.ClearExact(generation));",
+            "Release(ref primary, () => _sessionFactories.ClearExact(generation));",
+            "Release(ref primary, () => active.Simulation.Dispose());",
             "_active = null;");
 
         string slotType = Type(slots, "ProductionGenerationSlots");

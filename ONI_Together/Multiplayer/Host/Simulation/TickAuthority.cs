@@ -46,6 +46,11 @@ namespace ONI_Together.Multiplayer.Host.Simulation
     public interface IHostTickHoldGate
     {
         bool ShouldHoldTicks { get; }
+
+        /// <summary>
+        /// What the slowest live peer allows, or null when nothing is bound.
+        /// </summary>
+        HostPeerPacing ReadPeerPacing();
     }
 
     public sealed class HostSimulationLoop : ISimulationLoopSink
@@ -129,6 +134,7 @@ namespace ONI_Together.Multiplayer.Host.Simulation
                 // every-frame stepping this exists to prevent.
                 double intervalMs = armed.Plan.DeltaTime * 1000.0;
                 if (intervalMs <= 0) intervalMs = FallbackTickIntervalMs;
+                intervalMs = PaceForSlowestPeer(intervalMs);
                 _nextStepMs = Math.Max(nowMs, _nextStepMs) + intervalMs;
                 HostTickBeginOutcome outcome = _authority.BeginTick(
                     new HostTickTrigger(armed.Plan));
@@ -144,6 +150,51 @@ namespace ONI_Together.Multiplayer.Host.Simulation
                 return new SimulationTickStart.Execute(_activeLease);
             }
         }
+
+        /// <summary>
+        /// Stretches one tick's budget to what the slowest live peer can hold.
+        /// </summary>
+        /// <remarks>
+        /// Ported from RimWorld Multiplayer, which does the same two things: it
+        /// floors the tick period at the slowest player's frame time so nobody
+        /// is asked to run faster than they render, and it stretches the period
+        /// further, up to three times, as the worst peer falls behind. The
+        /// clamp keeps a single struggling machine from freezing the session
+        /// outright -- past four times normal the host stops slowing and the
+        /// drowning gate takes over.
+        /// </remarks>
+        private double PaceForSlowestPeer(double intervalMs)
+        {
+            HostPeerPacing pacing;
+            try
+            {
+                pacing = _holdGate.ReadPeerPacing();
+            }
+            catch (Exception)
+            {
+                // Pacing is advisory. It must never be the reason a tick fails.
+                return intervalMs;
+            }
+            if (pacing == null || !pacing.HasFreshReports)
+                return intervalMs;
+            double floorMs = pacing.SlowestFrameMicroseconds / 1000.0;
+            double pacedMs = Math.Max(intervalMs, floorMs);
+            double slowdown = Math.Min(
+                pacing.WorstTicksBehind / (double)TicksBehindPerDoubling, 2.0);
+            pacedMs *= 1.0 + slowdown;
+            double ceilingMs = intervalMs * MaximumPeerSlowdownFactor;
+            return Math.Min(pacedMs, ceilingMs);
+        }
+
+        /// <summary>
+        /// How many ticks behind adds one whole tick period of slowdown.
+        /// </summary>
+        private const long TicksBehindPerDoubling = 60;
+
+        /// <summary>
+        /// The furthest the host will stretch a tick for a slow peer.
+        /// </summary>
+        private const double MaximumPeerSlowdownFactor = 4.0;
 
         public void Complete(SimulationTickLease lease)
         {

@@ -34,6 +34,8 @@ namespace ONI_Together.Multiplayer.Host
         private readonly AuthorityEgressTransaction _egress;
         private readonly HostReadyHandoffService _ready;
         private readonly CanonicalCutCoordinator _cut;
+        private readonly Simulation.HostPeerProgressLedger _peerProgress
+            = new Simulation.HostPeerProgressLedger();
         private readonly AuthorityTerminalFence _terminalFence = new AuthorityTerminalFence();
         private readonly Dictionary<CausalCommitmentId, CausalCommitRecord> _causal
             = new Dictionary<CausalCommitmentId, CausalCommitRecord>();
@@ -51,8 +53,113 @@ namespace ONI_Together.Multiplayer.Host
                 lock (_gate.SyncRoot)
                     return _terminal
                         || _cut.ShouldHoldTicks
-                        || HoldForJoiningPeerLocked();
+                        || HoldForJoiningPeerLocked()
+                        || HoldForDrowningPeerLocked();
             }
+        }
+
+        /// <summary>
+        /// Records what a live client says about its own pace.
+        /// </summary>
+        internal void RecordPeerProgress(
+            Common.Session.ClientProgressReport progress)
+        {
+            if (progress == null) throw new ArgumentNullException(nameof(progress));
+            long tick;
+            lock (_gate.SyncRoot) tick = _scheduler.CurrentTick;
+            _peerProgress.Record(progress, tick);
+        }
+
+        /// <summary>
+        /// Retires everything the host was holding for a peer whose carrier is
+        /// gone.
+        /// </summary>
+        /// <remarks>
+        /// Nothing used to run when a peer left. Its lease stayed at Live, so
+        /// every published frame went on reserving egress for it and its
+        /// accepted-commitment map grew a row per frame forever; its pace
+        /// report stayed in the ledger and went on ageing, and once the
+        /// extrapolation crossed the drowning threshold it stopped the session
+        /// for a machine that was no longer there. Both are per-connection
+        /// records with nothing to protect once the connection is gone -- a
+        /// peer that comes back is admitted afresh under a new lease, which is
+        /// what every join already does.
+        ///
+        /// Tolerant by construction: it is called from a transport callback for
+        /// peers this generation may never have admitted, and losing a peer is
+        /// not a reason to fail a session.
+        /// </remarks>
+        internal void RetirePeer(LogicalPeerId peer)
+        {
+            if (peer == null) return;
+            bool released;
+            lock (_gate.SyncRoot)
+                released = _leases.ReleasePeer(peer);
+            // Unconditional, and not only when a lease was released: a peer
+            // admitted far enough to report its pace but not far enough to hold
+            // a lease would otherwise leave the report behind.
+            _peerProgress.Forget(peer);
+            if (released)
+                Diagnostics.ProductionLog.Log(
+                    "[peer-departure] retired the authority lease and pace"
+                    + " report for peer " + peer.Value + "; it left.");
+        }
+
+        /// <summary>
+        /// The pace the slowest live peer allows, for the tick pacer.
+        /// </summary>
+        public Simulation.HostPeerPacing ReadPeerPacing()
+        {
+            long tick;
+            lock (_gate.SyncRoot) tick = _scheduler.CurrentTick;
+            return _peerProgress.ReadPacing(tick);
+        }
+
+        private Simulation.HostPeerPacing _lastPacing;
+        private bool _drowningHoldAnnounced;
+
+        /// <summary>
+        /// Stands still while any live peer is too far behind to catch up.
+        /// </summary>
+        /// <remarks>
+        /// This is the mechanism RimWorld Multiplayer uses to keep a session
+        /// together: the authoritative clock simply does not advance while a
+        /// player is drowning. Without it the host ran at whatever speed its own
+        /// game asked for -- fast-forward is three times normal -- and a slower
+        /// peer fell behind by tens of ticks a second until its pending ledger
+        /// overflowed and terminated it, about sixteen seconds after the button
+        /// was pressed.
+        /// </remarks>
+        private bool HoldForDrowningPeerLocked()
+        {
+            Simulation.HostPeerPacing pacing =
+                _peerProgress.ReadPacing(_scheduler.CurrentTick);
+            _lastPacing = pacing;
+            Diagnostics.RuntimeTelemetry.NotePeerLag(
+                pacing.HasFreshReports ? pacing.WorstTicksBehind : -1);
+            if (pacing.MayAdvance)
+            {
+                if (_drowningHoldAnnounced)
+                {
+                    Diagnostics.ProductionLog.Log(
+                        "[peer-pace] every peer is back within reach; host ticks"
+                        + " resume.");
+                    _drowningHoldAnnounced = false;
+                }
+                return false;
+            }
+            if (!_drowningHoldAnnounced)
+            {
+                _drowningHoldAnnounced = true;
+                Diagnostics.ProductionLog.Log(
+                    "[peer-pace] holding host ticks: "
+                    + (pacing.AnyDrowning
+                        ? "these peers are too far behind: "
+                            + string.Join(", ", pacing.Drowning)
+                        : "no peer is keeping up")
+                    + " (worst " + pacing.WorstTicksBehind + " ticks behind).");
+            }
+            return true;
         }
 
         /// <summary>
@@ -177,7 +284,8 @@ namespace ONI_Together.Multiplayer.Host
                 var terminal = new HostAuthorityTerminalException(
                     HostAuthorityFailureCode.InvalidStateTransition,
                     "Persisted host authority state could not restore: "
-                    + exception.Message);
+                    + exception.Message,
+                    exception);
                 TerminalizeOutsideGate(terminal);
                 throw terminal;
             }
@@ -209,6 +317,9 @@ namespace ONI_Together.Multiplayer.Host
                 notify = !_terminalTeardownIssued;
                 _terminalTeardownIssued = true;
             }
+            // Nothing paces a session that is over.
+            _peerProgress.Clear();
+            _cut.ReleaseControlExecution();
             if (notify)
                 _ports.Publication.Terminal.TeardownClosedGeneration(
                     _lifecycleBinding);
@@ -374,7 +485,8 @@ namespace ONI_Together.Multiplayer.Host
             {
                 throw new HostAuthorityTerminalException(
                     HostAuthorityFailureCode.QueueRejected,
-                    "Post-gate authority dispatch failed: " + exception.Message);
+                    "Post-gate authority dispatch failed: " + exception.Message,
+                    exception);
             }
         }
 

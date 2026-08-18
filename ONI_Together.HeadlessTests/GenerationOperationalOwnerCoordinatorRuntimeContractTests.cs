@@ -129,7 +129,12 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
             "detached coordinator exposes an active command plane");
         Require(graph.Loop.Phase == GenerationSimulationLoopBindingPhase.Detached,
             "detached coordinator did not keep the loop binding detached");
-        Require(Invoke(graph.Control, "TryPump")?.ToString() == "Unbound",
+        // TryPump answers with a TransportPumpOutcome now, not a bare enum, so
+        // the unbound verdict lives on its Result. Comparing the outcome itself
+        // to "Unbound" compared a type name and passed for every answer.
+        Require(
+            Read(Invoke(graph.Control, "TryPump"), "Result")?.ToString()
+                == "Unbound",
             "detached coordinator installed a process control");
     }
 
@@ -168,7 +173,9 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
 
         Require(graph.Loop.Phase == GenerationSimulationLoopBindingPhase.Detached,
             "terminal rollback did not return the loop binding to detached");
-        Require(Invoke(graph.Control, "TryPump")?.ToString() == "Unbound",
+        Require(
+            Read(Invoke(graph.Control, "TryPump"), "Result")?.ToString()
+                == "Unbound",
             "terminal rollback installed a process control");
         Require(Read(graph.Coordinator, "_active") == null,
             "terminal rollback left an active generation runtime");
@@ -305,9 +312,13 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
         object providerGraphInstance = InvokeStatic(
             providerGraph, "Create", preRoot, owners)!;
         object inputs = Read(providerGraphInstance, "Inputs")!;
+        // The host session slot and the reload fence are owner-bundle members
+        // rather than frozen providers, so the composer takes them directly.
         object composer = Construct(
             ProductionType(RuntimeNamespace + "ProductionGenerationProviderComposer"),
-            generationSlots);
+            generationSlots,
+            Read(owners, "HostSession"),
+            Read(owners, "HostReloadFence"));
         object binding = Invoke(composer, "Compose", inputs)
             ?? throw new InvalidOperationException(
                 "provider composition returned no binding");

@@ -146,8 +146,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport
           ISessionControlIngress
     {
         private readonly object _gate = new object();
-        private readonly HashSet<CanonicalEpochGeneration> _consumedGenerations
-            = new HashSet<CanonicalEpochGeneration>();
+        // ProductionSessionControl does not override equality, so this is
+        // identity, which is exactly the scope of the guard.
+        private readonly HashSet<ProductionSessionControl> _consumedControls
+            = new HashSet<ProductionSessionControl>();
         private ProductionSessionControl _active;
         private ISessionControlIngress _preGeneration;
 
@@ -183,11 +185,18 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 if (_active != null)
                     throw new InvalidOperationException(
                         "A  generation control is already installed.");
-                if (_consumedGenerations.Contains(control.CanonicalGeneration))
+                // What must never happen twice is one control object; the
+                // canonical generation behind it recurs by design. A player who
+                // rejoins the host session they just left arrives on the same
+                // generation -- the host's has not moved -- and a set that
+                // remembered every generation ever installed refused that for
+                // the life of the process. AttachOwner is the real one-shot: it
+                // refuses a control whose ownership is already consumed.
+                if (_consumedControls.Contains(control))
                     throw new InvalidOperationException(
-                        "A consumed  canonical generation cannot be installed again.");
+                        "A consumed  generation control cannot be installed again.");
                 control.AttachOwner(this);
-                _consumedGenerations.Add(control.CanonicalGeneration);
+                _consumedControls.Add(control);
                 _active = control;
             }
         }
@@ -226,11 +235,18 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             return control != null && control.Ingress.TryStartHello(hello);
         }
 
-        public bool TryStartReconnect(ClientReconnect reconnect)
+        /// <summary>
+        /// Silent when no generation is active: a client that is not in a
+        /// session has no pace worth reporting.
+        /// </summary>
+        public void PumpClientProgress(
+            int pendingTickCount,
+            long frameTimeMicroseconds)
         {
             ProductionSessionControl control;
             lock (_gate) control = _active;
-            return control != null && control.Ingress.TryStartReconnect(reconnect);
+            control?.Ingress.PumpClientProgress(
+                pendingTickCount, frameTimeMicroseconds);
         }
 
         public bool InvalidateClient(ConnectionGeneration connectionGeneration)
@@ -286,8 +302,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         internal ClientHandshakeDriver ClientHandshake { get; set; }
         internal SessionControlIngress Ingress { get; set; }
         internal ClientSessionActivationSlot ClientActivation { get; set; }
-        internal ProductionClientReconnectActivationSlot ReconnectActivation { get; set; }
-        internal IClientReconnectActivation ReconnectActivationInstance { get; set; }
         internal IGenerationNativeStepPlanPort NativeStepPlans { get; set; }
     }
 
@@ -300,8 +314,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private bool _terminal;
         private bool _clientActivationOwned;
         private bool _clientActivationCloseIssued;
-        private readonly ProductionClientReconnectActivationSlot _reconnectActivation;
-        private readonly IClientReconnectActivation _reconnectActivationInstance;
 
         public CanonicalEpochGeneration CanonicalGeneration { get; }
         public AuthenticatedControlBootstrap Bootstrap { get; }
@@ -325,7 +337,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         public ClientHandshakeDriver ClientHandshake { get; }
         public SessionControlIngress Ingress { get; }
         internal ClientSessionActivationSlot ClientActivation { get; }
-        internal IClientReconnectActivation ReconnectActivation { get; }
         internal IGenerationNativeStepPlanPort NativeStepPlans { get; }
 
         internal ProductionSessionControl(
@@ -354,12 +365,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             ClientHandshake = components.ClientHandshake;
             Ingress = components.Ingress;
             ClientActivation = components.ClientActivation;
-            _reconnectActivation = components.ReconnectActivation
-                ?? throw new ArgumentNullException(nameof(components.ReconnectActivation));
-            _reconnectActivationInstance = components.ReconnectActivationInstance
-                ?? throw new ArgumentNullException(
-                    nameof(components.ReconnectActivationInstance));
-            ReconnectActivation = _reconnectActivation;
             NativeStepPlans = components.NativeStepPlans
                 ?? throw new ArgumentNullException(nameof(components.NativeStepPlans));
             if (!ReferenceEquals(Connections, Bootstrap.Connections)
@@ -497,8 +502,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 owner = _owner;
             }
             Exception failure = null;
-            try { _reconnectActivationInstance.Close(); }
-            catch (Exception exception) { failure ??= exception; }
             TryCloseClientActivation(ref failure);
             try { _dispatch.TerminateDispatch(); }
             catch (Exception exception) { failure ??= exception; }
@@ -542,8 +545,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                         "Only an exact uninstalled  control may roll back.");
                 _terminal = true;
             }
-            try { _reconnectActivationInstance.Close(); }
-            catch (Exception exception) { failure ??= exception; }
             TryCloseClientActivation(ref failure);
             try { _dispatch.TerminateDispatch(); }
             catch (Exception exception) { failure ??= exception; }
@@ -551,7 +552,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             catch (Exception exception) { failure ??= exception; }
             try
             {
-                _reconnectActivation.ClearExact(_reconnectActivationInstance);
             }
             catch (Exception exception) { failure ??= exception; }
             if (failure != null)
@@ -573,8 +573,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                         "Only the exact control owner may release this generation.");
                 _terminal = true;
             }
-            try { _reconnectActivationInstance.Close(); }
-            catch (Exception exception) { failure ??= exception; }
             TryCloseClientActivation(ref failure);
             try { _dispatch.TerminateDispatch(); }
             catch (Exception exception) { failure ??= exception; }
@@ -597,7 +595,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 try
                 {
-                    _reconnectActivation.ClearExact(_reconnectActivationInstance);
                 }
                 catch (Exception exception)
                 {
@@ -626,7 +623,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 or ClientSessionActivationAdvanceResult.AwaitingHostCarrier;
             if (!activationReady)
                 return false;
-            return ReconnectActivation.TryActivate() || activationReady;
+            return activationReady;
         }
 
         private void TryCloseClientActivation(ref Exception failure)

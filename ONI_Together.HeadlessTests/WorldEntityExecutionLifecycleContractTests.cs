@@ -54,6 +54,12 @@ internal static class WorldEntityExecutionLifecycleContractTests
         string source = Source("Multiplayer/GameBridge/Entity/LifecycleRegistry.cs");
         string registry = Type(source, "LifecycleRegistry");
         RequireOrdered(Method(registry, "RestoreSnapshot"), "State = item.State == LifecycleState.Bound§? LifecycleState.Allocated§RequiresNativeRestoreBinding = item.State == LifecycleState.Bound");
+        // The reset empties the event ledger, so the restored entries have to
+        // be replayed into it or the first re-bind is a Bound with no Admitted
+        // before it -- which the ledger refuses, from inside a spawn callback,
+        // once per re-bound entity.
+        RequireOrdered(Method(registry, "RestoreSnapshot"), "LifecycleEventKind.Reset, null));§foreach (LifecycleSnapshotEntry item in snapshot.Entries)§ReplayRestoredLifecycle(item);");
+        RequireOrdered(Method(registry, "ReplayRestoredLifecycle"), "LifecycleEventKind.Admitted, item.Identity));§item.State == LifecycleState.Allocated§|| item.State == LifecycleState.Bound)§return;§LifecycleEventKind.Bound, item.Identity));§LifecycleEventKind.Retired, item.Identity));§item.State == LifecycleState.Retired)§return;§LifecycleEventKind.Tombstoned, item.Identity));");
         RequireOrdered(Method(registry, "Bind"), "RequireExactBinding(entry, observedBinding);§if (entry.State != LifecycleState.Allocated)§if (entry.RequiresNativeRestoreBinding)§throw new InvalidOperationException(§entry.State = LifecycleState.Bound");
         RequireOrdered(Method(registry, "BindAfterNativeRestore"), "RequireExactBinding(entry, observedBinding);§if (entry.State != LifecycleState.Allocated§|| !entry.RequiresNativeRestoreBinding)§entry.RequiresNativeRestoreBinding = false;§entry.State = LifecycleState.Bound");
         RequireOrdered(Method(registry, "Lookup", "SyncTargetId"), "entry.Identity.Revision != target.LifecycleRevision§entry.Identity.Descriptor.WorldId != target.WorldId§entry.Identity.Descriptor.PrefabHash != target.PrefabHash§if (entry.State == LifecycleState.Tombstoned)§return entry.State == LifecycleState.Bound");
@@ -75,7 +81,7 @@ internal static class WorldEntityExecutionLifecycleContractTests
             Type(source, "ProductionClientSnapshotLoaderFactory"), "Create");
         RequireOrdered(
             create,
-            "var deterministic = inputs.State.DeterministicState§as CanonicalDeterministicStatePort§var lifecycleRestore = new ProductionLifecycleSnapshotRestorePort(§inputs.State.Lifecycles§deterministic.CreatePostNativeRestorePort());§var restore = new CanonicalSnapshotRestorePort(§inputs.State.NativeRuntime.WorldLoads§lifecycleRestore);§new ProductionSnapshotLoader(restore)");
+            "var deterministic = inputs.State.DeterministicState§as CanonicalDeterministicStatePort§var lifecycleRestore = new ProductionLifecycleSnapshotRestorePort(§inputs.State.Lifecycles§deterministic.CreatePostNativeRestorePort()§new NativeRestoreIdentityPrefabPort());§var restore = new CanonicalSnapshotRestorePort(§inputs.State.NativeRuntime.WorldLoads§lifecycleRestore);§new ProductionSnapshotLoader(restore)");
 
         source = Source(
             "Multiplayer/GameBridge/Loading/ProductionLifecycleSnapshotRestorePort.cs");
@@ -87,6 +93,58 @@ internal static class WorldEntityExecutionLifecycleContractTests
             "RequirePending(state);§_postNative.RestoreWithoutLifecycleAfterNativeLoad(state);");
         RequireAbsent(restoreAfterNative, "LifecycleRegistry");
         RequireAbsent(restoreAfterNative, "RestoreSnapshot");
+
+        // The restored registry hands every Bound entry back as
+        // Allocated + RequiresNativeRestoreBinding, and only a spawn callback
+        // that finds the host's netId on the loaded object can return it to
+        // Bound. The base game drops a component the prefab does not declare,
+        // so the identity has to be put on the prefab before the load runs --
+        // after it, the bytes are already gone and the seal cannot reproduce.
+        string prepareBeforeNative = Method(
+            Type(source, "ProductionLifecycleSnapshotRestorePort"),
+            "PrepareBeforeNativeLoad");
+        RequireOrdered(
+            prepareBeforeNative,
+            "RestoreOrRevert(restored, previous);§_restoreIdentities.CarryIdentitiesThroughNativeLoad(§ReadRestoreBindingPrefabHashes(restored));§_pendingState = state;");
+        RequireOrdered(
+            Method(
+                Type(source, "ProductionLifecycleSnapshotRestorePort"),
+                "ReadRestoreBindingPrefabHashes"),
+            "entry.State == LifecycleState.Bound§hashes.Add(entry.ExpectedBinding.PrefabHash);");
+
+        source = Source(
+            "Multiplayer/GameBridge/Native/NativeRestoreIdentityPrefabPort.cs");
+        string prefabPort = Type(source, "NativeRestoreIdentityPrefabPort");
+        RequireOrdered(
+            Method(prefabPort, "CarryIdentitiesThroughNativeLoad"),
+            "foreach (KPrefabID prefab in RequirePrefabs())§prefab.PrefabTag.GetHashCode();§Carry(prefab);");
+        RequireOrdered(
+            Method(prefabPort, "Carry"),
+            "prefabObject.GetComponent<NativeIdentity>() != null)§prefabObject.AddComponent<NativeIdentity>();");
+
+        // A host has no snapshot to name the prefabs, so it arms all of them --
+        // otherwise the load skips the ids and the colony's own entities come
+        // back anonymous while the allocator reissues their numbers.
+        source = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionActivationOwner.cs");
+        // Scoped to the type rather than the method: the owner and its nested
+        // state handlers all declare HandleHost, and this sequence occurs once.
+        RequireOrdered(
+            Type(source, "ProductionSessionActivationOwner"),
+            "SessionState.HostLoading,§_restoreIdentities.CarryEveryIdentityThroughNativeLoad();§_worldLoads.Load(");
+
+        // The two loads read the same bytes and mean opposite things by an id
+        // they find in them: a joiner's snapshot is the whole list, a host's
+        // save is the colony's own history.
+        source = Source(
+            "Multiplayer/GameBridge/Native/NativeLifecyclePatchAdapter.cs");
+        string patchAdapter = Type(source, "NativeLifecyclePatchAdapter");
+        RequireOrdered(
+            Method(patchAdapter, "TryReadAdmittedIdentityView"),
+            "_nativeTargets.IsBoundToOther(netId, spawned)§another live object already holds it§_lifecycles.TryGetBindingExpectation(netId, out _, out _, out _))§return true;§_lifecycles.IsSnapshotAuthoritative§the snapshot being restored does not list it§TryAdoptSavedIdentity(spawned, nativeIdentity)");
+        RequireOrdered(
+            Method(patchAdapter, "TryAdoptSavedIdentity"),
+            "(EntityFamily)nativeIdentity.Family;§Enum.IsDefined(typeof(EntityFamily), family)§_lifecycles.Admit(identity);§_lifecycles.Bind(identity, new ExpectedBindingDescriptor(identity));");
 
         source = Source(
             "Multiplayer/GameBridge/Loading/CanonicalPostNativeDeterministicRestorePort.cs");
@@ -114,7 +172,9 @@ internal static class WorldEntityExecutionLifecycleContractTests
         string source = Source("Multiplayer/Client/Syncing/ClientSimulatorEngine.cs");
         string simulator = Type(source, "ClientSimulatorEngine");
         RequireOrdered(Method(simulator, "BeginTick"), "_pendingTicks.TryOpen(§FreezeCommands(§ClientStepResult executed = ExecuteCommands(commands, armed.ExecutionMode);§if (executed.IsFailure)§return ClientStepResult.Of(ClientStepStatus.Ready);");
-        RequireOrdered(Method(simulator, "CompleteTick"), "ClientStateHashResult hash = ComputeStateHash(lease);§_pendingTicks.RecordLocalCompletion(§return matched == null§: ApplyMatch(matched);");
+        // The telemetry stamps sit between these steps; the receipt still has to
+        // follow the hash, and the applied match still has to follow the receipt.
+        RequireOrdered(Method(simulator, "CompleteTick"), "ClientStateHashResult hash = ComputeStateHash(lease);§_pendingTicks.RecordLocalCompletion(§outcome = matched == null§: ApplyMatch(matched);§return outcome;");
         RequireOrdered(Method(simulator, "ApplyMatch"), "ClientStepResult applied = _checkpointCoordinator.ApplyMatchedTick(matched);§if (applied.IsFailure)§return Terminate(applied);§return applied;");
         source = Source("Multiplayer/Client/Syncing/ClientAppliedCheckpointCoordinator.cs");
         string coordinator = Type(source, "ClientAppliedCheckpointCoordinator");

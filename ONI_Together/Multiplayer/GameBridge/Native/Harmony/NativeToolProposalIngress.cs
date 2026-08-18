@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 {
-    internal static class NativeToolProposalIngress
+    internal static partial class NativeToolProposalIngress
     {
         private static long _nextCausalSequence;
         private static readonly BuildingLifecycleProposalCodec Codec = new();

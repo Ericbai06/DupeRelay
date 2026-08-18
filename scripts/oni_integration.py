@@ -33,7 +33,6 @@ from scripts.oni_control_protocol import ControlProtocolError
 from scripts import oni_traffic_evidence
 from scripts.oni_run_evidence import persist_run_evidence
 from scripts.oni_execution_receipts import JsonValue
-from scripts.oni_debug_outcome import unit_tests_ran_in_current_process
 from scripts.oni_receipt_producer import (
     ObservedExecutionReceiptProducer,
     read_execution_digests,
@@ -158,11 +157,23 @@ def _require_action(catalog, name):
 
 def _scenario_action_request(scenario, selector, trigger):
     if scenario == "remote-dig":
-        return "tool.dig", {
-            "cell": selector["cell"],
+        # The bridge exposes the twelve cell tools behind one proposal, the
+        # same way the game does; there is no separate "tool.dig" action and
+        # never was, so this scenario could not run at all.
+        return "tool.cell_range", {
+            "action": "dig",
+            "cell_start": selector["cell"],
+            "cell_end": selector["cell"],
+            "distance_from_origin": 0,
             "animation_delay": 0,
+            "priority_class": "basic",
+            "priority_value": 5,
+            "enabled_filters": [],
         }
     if scenario == "building-lifecycle":
+        # object_layer is not a build argument -- the planner derives it from
+        # the placement -- and the catalog requires the argument set to match
+        # exactly, so sending it refused every run of this scenario.
         return "tool.build", {
             "prefab_id": trigger["prefab"],
             "cell": selector["cell"],
@@ -171,7 +182,6 @@ def _scenario_action_request(scenario, selector, trigger):
             "facade_id": "",
             "priority_class": "basic",
             "priority_value": 5,
-            "object_layer": 0,
         }
     if scenario == "priority":
         return "entity.set_priority", {
@@ -263,15 +273,12 @@ def _endpoint_identity(role, status, dll_hash):
     }
 
 
-def _collect_session_facts(host, client, adapters, failures, facts):
+def _collect_session_facts(host, client, failures, facts):
     identities = {}
     for role, target in (("host", host), ("client", client)):
         try:
             status = get_integration_status(target)
             facts[f"{role}_status"] = status
-            log = adapters[role].read_text(adapters[role].player_log_path())
-            if unit_tests_ran_in_current_process(log):
-                failures.append(f"{role}: restart ONI after unit tests before integration testing")
             identities[role] = _endpoint_identity(
                 role, status, facts[f"{role}_mod_sha256"])
         except Exception as error:
@@ -301,7 +308,7 @@ def preflight(host, client, mcp_url, *, host_adapter=None, client_adapter=None):
     }
     _collect_endpoint_artifacts(host, client, adapters, failures, facts)
     if not failures:
-        _collect_session_facts(host, client, adapters, failures, facts)
+        _collect_session_facts(host, client, failures, facts)
     _collect_mcp(host, mcp_url, failures, facts)
     return {"passed": not failures, "failures": failures, "facts": facts}
 
@@ -404,16 +411,6 @@ class ScenarioRuntime:
 
     def run_scenario_debug_command(self, builder, trigger):
         target_role = trigger["target"]
-        if builder == "reconnect-evidence":
-            capabilities = _control_call(
-                self.targets[target_role], "capabilities", {})
-            actions = capabilities.get("actions", [])
-            if "action.session.join" not in actions:
-                raise ScenarioRuntimeCapabilityError(
-                    "reconnect-world-state: session.join is unavailable")
-            raise ScenarioRuntimeCapabilityError(
-                "reconnect-world-state requires an explicit lobby code; "
-                "use reconnect-client")
         operation, arguments = _scenario_action_request(
             self.state["scenario"], self.state["selector"], trigger)
         _require_action(self._catalog(target_role), operation)

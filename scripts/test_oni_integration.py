@@ -9,12 +9,6 @@ from scripts import test_typed_scenario_evidence as typed_evidence
 
 
 class ScenarioEvaluationTests(unittest.TestCase):
-    def test_unit_test_log_requires_fresh_game_process(self):
-        self.assertTrue(oni_integration.unit_tests_ran_in_current_process(
-            "[UnitTests] Run all: total=566, passed=540, failed=0, notRun=26"))
-        self.assertFalse(oni_integration.unit_tests_ran_in_current_process(
-            "[SyncBacklog] Replay applied for 2"))
-
     def test_remote_dig_rejects_captured_exception(self):
         logs = {
             "host": "[DiggablePacket] dispatched\n",
@@ -325,7 +319,10 @@ class AgentBridgeControlTests(unittest.TestCase):
             target.restart_game(timeout=5)
 
         self.assertIn("osascript", calls[0][0])
-        self.assertEqual(("open 'steam://run/457140'", None), calls[1])
+        # rungameid, not run: the short form hands the launch to Steam's own
+        # resolver, which on a second machine opened the store page instead of
+        # the game.
+        self.assertEqual(('open "steam://rungameid/457140"', None), calls[1])
 
     def test_reconnect_client_parser_requires_explicit_transport(self):
         lan = oni_integration.build_parser().parse_args([
@@ -500,12 +497,6 @@ def complete_typed_logs(scenario, cell=42):
                            f"[BuildCompletePacket] Finalized Tile at cell {cell}\n")
         logs = {role: text.replace('"cell":42', f'"cell":{cell}')
                 for role, text in logs.items()}
-    if scenario == "reconnect-world-state":
-        for role in ("host", "client"):
-            sequence = 3 if role == "host" else 7
-            record = typed_evidence.envelope(scenario, role, "post-reconnect-state", 3, sequence)
-            record["entryId"] = f"sync:{role}-observer"
-            logs[role] += "\n" + typed_evidence.line(record)
     return logs
 
 
@@ -547,11 +538,6 @@ class RealTwoMachineContractTests(unittest.TestCase):
         verdict = oni_integration.evaluate("remote-dig", logs, 42)
         self.assertFalse(verdict["passed"])
         self.assertIn("Diggable.GetConversationTopic", json.dumps(verdict))
-    def test_reconnect_requires_matching_post_reconnect_state_and_hash(self):
-        logs = complete_typed_logs("reconnect-world-state")
-        self.assertTrue(oni_integration.evaluate("reconnect-world-state", logs, None)["passed"])
-        logs = mutate_client_state(logs, "post-reconnect-state", "snapshotGeneration", 4)
-        self.assertFalse(oni_integration.evaluate("reconnect-world-state", logs, None)["passed"])
     def test_soak_verdict_requires_21_equal_zero_lifecycle_records(self):
         record = {domain: True for domain in ("time", "grid", "entity", "world", "storage", "clusterRocket")}
         record["lifecycle"] = dict.fromkeys(("missing", "unexpected", "tombstoned", "unassigned"), 0)

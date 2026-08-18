@@ -90,10 +90,15 @@ internal static class HostCanonicalControlBindingContractTests
         string rootType = Type(root, "MultiplayerPersistentRoot");
         Require(rootType, "private readonly CanonicalControlExecutionSlot");
         Require(rootType, "CanonicalControlExecutionSlot canonicalControlExecution");
+        // The root passes itself as the third argument: it is the snapshot
+        // refresh source the admission path re-cuts through, and binding the
+        // session without it left every joiner admitted onto a snapshot the
+        // host had already ticked past.
         RequireOrdered(
             Method(rootType, "BindHostSession"),
             "coordinator = _planes.HostSessions.Create(seed);",
-            "_planes.Host.Bind(coordinator, _canonicalControlExecution);");
+            "_planes.Host.Bind(",
+            "coordinator, _canonicalControlExecution, this);");
 
         string rootComposition = Source(
             "Multiplayer/Integration/Runtime/ProductionPersistentRootComposition.cs");

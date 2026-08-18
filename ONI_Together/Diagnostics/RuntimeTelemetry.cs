@@ -41,8 +41,11 @@ namespace ONI_Together.Diagnostics
         private static long _frameCount;
         private static long _frameSlowCount;
         private static long _frameWorstMicros;
+        private static long _frameAverageMicros;
+        private static long _peerWorstBehind = -1;
         private static long _lastFrameStamp;
         private static long _journalFrames;
+        private static long _journalFramesObserved;
         private static long _sentCount;
         private static long _sentBytes;
         private static long _receivedCount;
@@ -125,10 +128,39 @@ namespace ONI_Together.Diagnostics
         public static void NotePlanDelta(float seconds)
             => Interlocked.Exchange(ref _planDtMicros, (long)(seconds * 1_000_000f));
 
+        /// <summary>
+        /// The worst lag the host is pacing for, so the back-pressure it
+        /// applies is visible rather than inferred.
+        /// </summary>
+        /// <remarks>
+        /// Without this the only evidence the gate exists is the line it prints
+        /// when it fires; the two peers' tick counters cannot be subtracted,
+        /// because their telemetry windows are not aligned and the skew alone
+        /// is larger than the thresholds being watched.
+        /// </remarks>
+        public static void NotePeerLag(long worstTicksBehind)
+            => Interlocked.Exchange(ref _peerWorstBehind, worstTicksBehind);
+
         public static void RecordTick(long journalFrameOrdinal)
         {
-            Interlocked.Increment(ref _tickCount);
+            Interlocked.Exchange(ref _journalFramesObserved, 1);
             Interlocked.Exchange(ref _journalFrames, journalFrameOrdinal);
+            RecordTick();
+        }
+
+        /// <summary>
+        /// Counts a tick in a process that owns no journal -- a client.
+        /// </summary>
+        /// <remarks>
+        /// The ordinal overload is the host's. A client's nearest number is the
+        /// authority sequence it has executed through, which is a different
+        /// quantity entirely; printing it under `journalFrames` reported a
+        /// 5-figure host journal as a single digit. Left unset, the field is
+        /// omitted rather than shown as zero.
+        /// </remarks>
+        public static void RecordTick()
+        {
+            Interlocked.Increment(ref _tickCount);
             ReportIfWindowElapsed();
         }
 
@@ -211,6 +243,15 @@ namespace ONI_Together.Diagnostics
             long previous = Interlocked.Exchange(ref _lastFrameStamp, now);
             if (previous <= 0) return;
             long micros = (now - previous) * 1_000_000L / Stopwatch.Frequency;
+            // A rolling average the pace report can read at any moment. RimWorld
+            // Multiplayer sends the same figure so its server can run the
+            // session at the slowest player's frame time; halving toward the
+            // newest sample matches its avgFrameTime and keeps one spike from
+            // deciding the pace for everyone.
+            long previousAverage = Interlocked.Read(ref _frameAverageMicros);
+            Interlocked.Exchange(
+                ref _frameAverageMicros,
+                previousAverage <= 0 ? micros : (previousAverage + micros) / 2);
             // 16.7ms is the 60fps budget; count and keep the worst overrun.
             if (micros > 16_700)
             {
@@ -224,6 +265,12 @@ namespace ONI_Together.Diagnostics
             // exactly the baseline the session's fps has to be compared to.
             ReportIfWindowElapsed();
         }
+
+        /// <summary>
+        /// This peer's recent average frame time, for the host's pacing.
+        /// </summary>
+        public static long ReadAverageFrameMicroseconds()
+            => Interlocked.Read(ref _frameAverageMicros);
 
         public static void RecordSent(int bytes)
         {
@@ -306,7 +353,12 @@ namespace ONI_Together.Diagnostics
             return "[telemetry] window=" + elapsedSeconds.ToString("F1") + "s"
                 + " ticks=" + ticks
                 + " (" + (ticks / elapsedSeconds).ToString("F2") + "/s)"
-                + " journalFrames=" + Interlocked.Read(ref _journalFrames)
+                + (Interlocked.Read(ref _journalFramesObserved) == 0
+                    ? string.Empty
+                    : " journalFrames=" + Interlocked.Read(ref _journalFrames))
+                + (Interlocked.Read(ref _peerWorstBehind) < 0
+                    ? string.Empty
+                    : " peerBehind=" + Interlocked.Read(ref _peerWorstBehind))
                 + " | " + ComposePhases(ticks)
                 + " | tx=" + sent + " (" + Kb(sentBytes) + ")"
                 + " rx=" + received + " (" + Kb(receivedBytes) + ")"

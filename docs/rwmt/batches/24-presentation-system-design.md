@@ -2,6 +2,8 @@
 
 > ONI Together RWMT 类设计 · 拆分自 `RWMT_CLASS_DESIGN.md`（2026-08-03）。返回索引：[RWMT_CLASS_DESIGN.md](../../RWMT_CLASS_DESIGN.md)
 > 上一册：[18.48.15 client join 握手下发身份与 host 监听面（设计，2026-08-04）](23-client-join-and-host-listener-design.md)
+>
+> 2026-08-13 状态更新：本文记录的 prefab 迁移方案已停用。当前产品界面由 `MultiplayerLobbyDialog` 直接使用 ONI/PLib 控件构建；旧屏幕、加载器和三平台 UI bundle 已从源码与发布链删除。下文保留为历史设计记录。
 
 本册是 18.48 的子设计，冻结 Presentation 层的 UI 系统形状。本册与 18.48 同属**未实现**状态。
 

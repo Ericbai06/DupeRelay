@@ -203,7 +203,7 @@ internal static class ProductionCatalogCommandTests
     {
         string repositoryRoot = FindRepositoryRoot();
         string gameLibsFolder =
-            ActualDebugUnitTestBatchFixture.ResolveGameLibs();
+            ModAssemblyFixture.ResolveGameLibs();
         string projectPath = Path.Combine(repositoryRoot, "ONI_Together", "ONI_Together.csproj");
         True(File.Exists(projectPath), $"ONI project was not found: {projectPath}");
         True(Directory.Exists(gameLibsFolder),

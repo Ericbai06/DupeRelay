@@ -14,7 +14,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     {
         private readonly object _gate = new object();
         private ProductionSessionControl _active;
-        private CanonicalEpochGeneration _lastGeneration;
 
         internal void Bind(ProductionSessionControl control)
         {
@@ -24,11 +23,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_active != null)
                     throw new InvalidOperationException(
                         "A process transport generation is already bound.");
-                if (control.CanonicalGeneration.Value <= _lastGeneration.Value)
-                    throw new InvalidOperationException(
-                        "Process transport generations must increase monotonically.");
+                // No high-water mark across sessions: the canonical generation
+                // is the host session's counter, and this process can talk to a
+                // different host next time, whose counter starts again at one.
+                // The check above -- one bound control at a time -- is the whole
+                // exclusivity rule, and unlike a high-water mark it is released
+                // when the session it belongs to ends.
                 _active = control;
-                _lastGeneration = control.CanonicalGeneration;
             }
         }
 

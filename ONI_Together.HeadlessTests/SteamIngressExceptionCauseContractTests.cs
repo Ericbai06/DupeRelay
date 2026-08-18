@@ -38,8 +38,16 @@ internal static class SteamIngressExceptionCauseContractTests
             "Multiplayer/Integration/Transport/SessionTransportLifecycleContracts.cs");
         string terminal = Type(source, "NativeTransportTerminalException");
         Require(terminal, "Exception inner");
-        Require(terminal,
-            ": base(\"The  Steam lifecycle observed a terminal callback.\", inner)");
+        // The sentence names whichever transport observed the callback now
+        // that LiteNet raises this too, so the pin is on what has to survive:
+        // the caller's exception reaches the base constructor unchanged.
+        RequireOrdered(
+            terminal,
+            "Exception inner",
+            "string transport = \"Steam\")",
+            ": base(",
+            "lifecycle observed a terminal callback.\",",
+            "inner)");
     }
 
     private static void SessionTransportPublishesOriginalInnerException()
@@ -65,12 +73,15 @@ internal static class SteamIngressExceptionCauseContractTests
         string source = Source(
             "Networking/Transport/Steamworks/"
                 + "SteamworksNativeTransportLifecycle.Carriers.cs");
+        // Cause first: it is ReportTerminal's required leading parameter now,
+        // precisely so a caller cannot omit it and have someone else's failure
+        // reported as a pump throw.
         string client = Method(source, "DispatchClientMessage");
         RequireOrdered(
             client,
             "catch (Exception exception)",
-            "ReadConnectionDetails(message.m_conn)",
             "TransportFaultCause.NativeIngressThrew",
+            "ReadConnectionDetails(message.m_conn)",
             "exception);");
         string host = Method(source, "DispatchHostMessage");
         Require(host, "TransportFaultCause.NativeIngressThrew");
@@ -91,7 +102,7 @@ internal static class SteamIngressExceptionCauseContractTests
             lifecycle.Substring(terminalStart),
             "_terminalException");
         Require(lifecycle, "_terminalException = null");
-        Require(lifecycle, "ReportTerminal(null, TransportFaultCause.NativePumpThrew, exception)");
+        Require(lifecycle, "ReportTerminal(TransportFaultCause.NativePumpThrew, null, exception)");
     }
 
     private static string Source(string relativePath)

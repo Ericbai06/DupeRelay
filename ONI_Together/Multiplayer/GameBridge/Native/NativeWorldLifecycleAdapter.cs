@@ -79,17 +79,23 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             // than Exit: the window is only ever open for the load that just
             // landed, and a leaked depth would mute ambience permanently.
             NativeWorldReloadWindow.Reset();
+            // Whoever asked for this world, the process now has one. Recorded
+            // here rather than on the unclaimed branch alone, because a world
+            // loaded *by* a session is just as loaded as one the player opened,
+            // and the next session's host precondition reads this.
+            Integration.Bootstrap.MultiplayerRuntimeBootstrap.MarkWorldLoaded();
             NativeWorldLifecycleAdapter adapter = Installed();
             Diagnostics.ProductionLog.Log(
                 "[live-layout] world spawned with "
                 + NativeLiveBucketGraphSettling.CountRegistrations()
                 + " live sim registrations.");
-            Debug.Log("[U8-probe] GameOnSpawnPostfix entered.");
+            Diagnostics.ProductionLog.Debug("[native-world-load] Game.OnSpawn entered.");
             NativeWorldLoadCompletion completion =
                 adapter._operations.CompleteNativeSpawn();
             if (completion == null)
             {
-                Debug.Log("[U8-probe] GameOnSpawnPostfix unclaimed completion.");
+                Diagnostics.ProductionLog.Debug(
+                    "[native-world-load] Game.OnSpawn has an unclaimed completion.");
                 if (adapter._completions
                     is IUnclaimedWorldLoadCompletionSink unclaimed)
                     unclaimed.OnUnclaimedWorldSpawned();
@@ -145,6 +151,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 + " frames" + (watch.BudgetExhausted
                     ? " (frame budget exhausted)" : string.Empty)
                 + "; continuing the client restore.");
+            // Before the restore continues, because after it the failure is a
+            // seal digest and this is the sentence that explains it.
+            NativeLifecyclePatchAdapter.ReportEntitiesTheWorldDidNotHandBack();
             adapter._completions.OnWorldSpawned(completion);
         }
 

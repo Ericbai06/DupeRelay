@@ -35,57 +35,18 @@ internal static partial class Program
                 StringComparison.OrdinalIgnoreCase))
             return SaveArtifactCatalogRegressionTests.RunCli(args.Skip(1).ToArray());
 
-        if (args.Length > 0 && string.Equals(args[0], "execution-probe-red",
-                StringComparison.OrdinalIgnoreCase))
-            return SyncExecutionProbeRedSuite.Run();
-
-        if (args.Length > 0 && string.Equals(args[0], "actual-unit-probe-red",
-                StringComparison.OrdinalIgnoreCase))
-            return SyncActualUnitTestExecutionRedSuite.Run();
-
-        if (args.Length > 0 && string.Equals(args[0], "actual-unit-batch-red",
-                StringComparison.OrdinalIgnoreCase))
-            return ActualDebugUnitTestBatchRunnerRedSuite.Run();
-
-        if (args.Length > 0 && string.Equals(args[0], "actual-unit-skip-metadata",
-                StringComparison.OrdinalIgnoreCase))
-            return ActualDebugUnitTestSkipMetadataContractSuite.Run();
-
-        if (args.Length > 0 && string.Equals(args[0],
-                "actual-unit-coverage-digest-red",
-                StringComparison.OrdinalIgnoreCase))
-            return ActualDebugUnitTestCoverageDigestContractSuite.Run();
-
-        if (args.Length > 0 && string.Equals(args[0], "coverage-migrate-red",
-                StringComparison.OrdinalIgnoreCase))
-            return SyncCoverageManifestMigratorRedSuite.Run();
+        // The in-mod DebugTools/UnitTests tree and its UnitTestRegistry were
+        // retired: they tested a packet plane that no longer exists, so 107 of
+        // their 132 files could not compile against the shipped assembly. Every
+        // command that loaded that tree by reflection went with it --
+        // actual-unit-{probe,batch,skip-metadata,coverage-digest,export,
+        // preflight,batch-once,batch-milestone}, coverage-migrate-red and
+        // execution-probe-red. The coverage machinery they fed still stands on
+        // its own fixtures and stays under the default run.
 
         if (args.Length > 0 && string.Equals(args[0], "coverage-migrate",
                 StringComparison.OrdinalIgnoreCase))
             return new SyncCoverageManifestMigrator().RunCli(
-                args, Console.Out, Console.Error);
-
-        if (args.Length > 0 && string.Equals(args[0], "actual-unit-export",
-                StringComparison.OrdinalIgnoreCase))
-            return new ActualDebugUnitTestExporter().RunCli(
-                args, Console.Out, Console.Error);
-
-        if (args.Length > 0 && string.Equals(args[0],
-                ActualDebugUnitTestExecutionCommands.Preflight,
-                StringComparison.OrdinalIgnoreCase))
-            return new ActualDebugUnitTestPreflight().RunCli(
-                args, Console.Out, Console.Error);
-
-        if (args.Length > 0 && string.Equals(args[0],
-                ActualDebugUnitTestExecutionCommands.BatchOnce,
-                StringComparison.OrdinalIgnoreCase))
-            return new ActualDebugUnitTestBatchOnce().RunCli(
-                args, Console.Out, Console.Error);
-
-        if (args.Length > 0 && string.Equals(args[0],
-                ActualDebugUnitTestExecutionCommands.BatchMilestone,
-                StringComparison.OrdinalIgnoreCase))
-            return new ActualDebugUnitTestBatchMilestone().RunCli(
                 args, Console.Out, Console.Error);
 
         if (args.Length > 0 && string.Equals(args[0], "release-audit",
@@ -174,11 +135,6 @@ internal static partial class Program
                 args[0], "client-restore-execution-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return ClientRestoreExecutionContractTests.RunCli();
-
-        if (args.Length > 0 && string.Equals(
-                args[0], "client-native-world-rebind-contract-red",
-                StringComparison.OrdinalIgnoreCase))
-            return ClientNativeWorldRebindContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(
                 args[0], "admission-mode-restore-plan-contract-red",
@@ -292,6 +248,36 @@ internal static partial class Program
                 "steam-lobby-ui-flow-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return SteamLobbyUiFlowContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "multiplayer-lobby-user-visible-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return MultiplayerLobbyUserVisibleContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "multiplayer-lobby-live-refresh-red",
+                StringComparison.OrdinalIgnoreCase))
+            return MultiplayerLobbyUserVisibleContractTests.RunLiveRefreshCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "authority-egress-disconnected-peer-red",
+                StringComparison.OrdinalIgnoreCase))
+            return AuthorityEgressDisconnectedPeerTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "harmony-patch-terminal-containment-red",
+                StringComparison.OrdinalIgnoreCase))
+            return HarmonyPatchTerminalContainmentTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "release-entry-point-hygiene-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ReleaseEntryPointHygieneContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "native-ingress-installation-red",
+                StringComparison.OrdinalIgnoreCase))
+            return NativeIngressInstallationContractTests.RunCli();
 
         if (args.Length > 0 && string.Equals(args[0],
                 "rwmt-snapshot-transfer-contract-red",
@@ -468,16 +454,6 @@ internal static partial class Program
         }
 
         if (args.Length > 0 && string.Equals(args[0],
-                "coverage-migrate-process-red",
-                StringComparison.OrdinalIgnoreCase))
-            return SyncCoverageMigrateProcessRedSuite.Run();
-
-        if (args.Length > 0 && string.Equals(args[0],
-                "tmp-conversion-regression-red",
-                StringComparison.OrdinalIgnoreCase))
-            return TmpConversionRegressionTests.RunCli();
-
-        if (args.Length > 0 && string.Equals(args[0],
                 "multiplayer-localization-registration-red",
                 StringComparison.OrdinalIgnoreCase))
             return MultiplayerLocalizationRegistrationTests.RunCli();
@@ -486,16 +462,6 @@ internal static partial class Program
                 "multiplayer-english-copy-contract-red",
                 StringComparison.OrdinalIgnoreCase))
             return MultiplayerEnglishCopyContractTests.RunCli();
-
-        if (args.Length > 0 && string.Equals(args[0],
-                "finputfield-editable-wiring-contract-red",
-                StringComparison.OrdinalIgnoreCase))
-            return FInputFieldEditableWiringContractTests.RunCli();
-
-        if (args.Length > 0 && string.Equals(args[0],
-                "finputfield-converted-visual-contract-red",
-                StringComparison.OrdinalIgnoreCase))
-            return FInputFieldConvertedVisualContractTests.RunCli();
 
         (string Name, Action Test)[] tests =
         [
@@ -513,8 +479,6 @@ internal static partial class Program
             ("MainMenu and PauseScreen presentation entries are exact and fail closed",
                 PresentationEntryContractTests
                     .MainMenuAndPauseEntriesAreExactAndFailClosed),
-            ("TMP conversion regression preserves the captured owner after destroy",
-                TmpConversionRegressionTests.RunDefault),
             ("multiplayer localization uses whole-assembly PLib registration",
                 MultiplayerLocalizationRegistrationTests
                     .MultiplayerLocalizationUsesAssemblyRegistrationLifecycle),
@@ -562,7 +526,6 @@ internal static partial class Program
             ("catalog records reflection packet registrations", SyncCatalogClassificationTests.CatalogRecordsReflectionPacketRegistrations),
             ("packet registration names do not match fingerprints", SyncCatalogClassificationTests.PacketRegistrationNamesAreExact),
             ("actual ONI catalog has complete status classification", SyncCatalogClassificationTests.ActualOniCatalogStatusClassification),
-            ("skip-capable actual Debug UnitTests require explicit headless metadata", ActualDebugUnitTestSkipMetadataContractTests.Validate),
             ("coverage registry requires stable four-tier IDs", SyncCoverageExecutionReceiptTests.RegistryRequiresStableIdsForAllFourTiers),
             ("coverage registry rejects a missing tier", SyncCoverageExecutionReceiptTests.RegistryRejectsMissingExecutionTier),
             ("coverage receipt JSON is exact and fail closed", SyncCoverageExecutionReceiptTests.ReceiptJsonUsesExactFailClosedSchema),
@@ -671,6 +634,14 @@ internal static partial class Program
                 ClassMigrationContractTests.DlcPlannerRetainsProposalAndCommitConstraints),
             (" Release markers include DebugTools",
                 ClassMigrationContractTests.ReleaseForbiddenMarkersIncludeDebugTools),
+            ("Release entry points survive a host and keep their labels",
+                ReleaseEntryPointHygieneContractTests.VerifyAll),
+            ("Proposal ingress routes are patched into the game",
+                NativeIngressInstallationContractTests.VerifyAll),
+            ("A departed player can rejoin and a refused one is told why",
+                SessionRejoinAndRefusalContractTests.VerifyAll),
+            ("A joiner reproduces the host lifecycle seal, or is told which entry did not",
+                LifecycleRestoreReproductionContractTests.VerifyAll),
         ];
 
         IEnumerable<(string Name, Action Test)> selected = tests;

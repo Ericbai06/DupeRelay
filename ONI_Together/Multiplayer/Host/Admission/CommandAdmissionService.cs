@@ -74,12 +74,20 @@ namespace ONI_Together.Multiplayer.Host.Admission
                 return Reject(CommandRejectionCode.InvalidPayload,
                     string.IsNullOrWhiteSpace(error) ? "Proposal decoder rejected the payload." : error,
                     out rejection);
-            if (!_planners.TryPlan(ingress.Intent.ProposalId, ingress, proposal,
-                authority, reservations, out HostCommandPlan plan))
-                return Reject(CommandRejectionCode.UnknownRegistration,
-                    "Frozen proposal registration has no matching host planner.", out rejection);
+            // Planning runs inside the guard, not outside it. A planner reads
+            // live world state and refuses by throwing -- "this cell is
+            // occupied", "this orientation is not permitted". Outside the
+            // guard those throws left TryPrepare entirely, escaped the
+            // coordinator, and reached the Harmony patch boundary, which
+            // terminates the session: one player placing a building on a cell
+            // another player had just filled took the whole game down instead
+            // of getting their proposal refused.
             try
             {
+                if (!_planners.TryPlan(ingress.Intent.ProposalId, ingress, proposal,
+                    authority, reservations, out HostCommandPlan plan))
+                    return Reject(CommandRejectionCode.UnknownRegistration,
+                        "Frozen proposal registration has no matching host planner.", out rejection);
                 if (TryEncodePlan(ingress, proposalRegistration, plan, authority, out prepared, out rejection))
                     return true;
             }

@@ -24,7 +24,8 @@ the captured repository or any directory below it, before it creates the
 output. Code using the Python API must keep `temp_root` outside the captured
 repository as well.
 
-`freeze-release` requires the fixed five `packages.lock.json` files, every
+`freeze-release` requires the fixed three `packages.lock.json` files
+(`ONI_Together`, `ONI_Together.HeadlessTests`, `Shared`), every
 game DLL referenced by `Directory.Build.props`, and both publicized
 `Assembly-CSharp` DLLs. `manifest.json` records their SHA-256 and size under
 `releaseInputs` with profile `oni-together-release-v1`. Project lock hashes are

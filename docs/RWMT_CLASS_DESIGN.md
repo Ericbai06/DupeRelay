@@ -72,6 +72,7 @@ RimWorld 的 faction、map、UI 或序列化假设。
 | [18.48 UI session entry 的重新裁决与冻结设计（2026-08-04）](rwmt/batches/22-ui-session-entry-design.md) | 重新裁决 18.47.5/18.47.7/18.47.13/18.47.15 四条；主菜单与暂停菜单入口拓扑、Host typed 前置条件、`Terminated` 世界级复位、状态表全格显式化、Presentation 层边界与 118/118 ABI 代价；Host 与 Join 同批交付 |
 | [18.48.15 client join 握手下发身份与 host 监听面（设计，2026-08-04）](rwmt/batches/23-client-join-and-host-listener-design.md) | 握手平面已存在、只缺接线；三处「各自算一遍比对相等」的倒置（host carrier 结构化、lease binding adopt-and-pin、身份由 admission 派生）；host composite lifecycle 补上 LAN 监听面与 epoch 单一来源 |
 | [18.48.16 Presentation UI 系统的冻结设计（2026-08-04）](rwmt/batches/24-presentation-system-design.md) | 既有 UI 框架/bundle/prefab 盘点与迁移裁剪；未交付节点隐藏而非置灰；屏幕拓扑与两场景生命周期；UI 无状态、文案与 port 同源；存档列表经 typed port；`SessionState` 全 8 态可见反馈 |
+| [18.49 client applied checkpoint store 改为进程内存储（改造计划，2026-08-16）](rwmt/batches/25-client-checkpoint-store-in-memory.md) | 每 tick 的 WriteThrough+Flush(true)+Replace 保护的是无路径消费的场景（唯一读者是同进程 live rebind，崩溃后走 Fresh 不读，`ClientReconnect` 生产从未构造）；换 persistent-root 持有的内存 store，CAS/DiscardForeign 语义不变，删文件 store 与 codec，测试与 §18.7 同步；RWMT 对齐表零磁盘 I/O 收口 |
 
 ### 当前状态入口
 

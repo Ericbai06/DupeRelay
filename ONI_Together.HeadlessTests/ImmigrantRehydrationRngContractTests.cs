@@ -27,13 +27,74 @@ internal static class ImmigrantRehydrationRngContractTests
 	private static readonly string[] DeferredControllerCallbacks =
 		{ "CharacterContainer", "CarePackageContainer" };
 
+    private static bool ShipsReshuffleBarriers(AssemblyDefinition mod)
+        => ReshuffleBarriers.Any(barrier => Types(mod.MainModule)
+            .Any(type => type.FullName == barrier.PatchType));
+
+    private static void RequireReshuffleBarriersStayRetired(
+        AssemblyDefinition mod)
+    {
+        string[] survivors = ReshuffleBarriers
+            .Select(barrier => barrier.PatchType)
+            .Where(name => Types(mod.MainModule)
+                .Any(type => type.FullName == name))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        True(survivors.Length == 0,
+            "HARMONY-BIND a retired reshuffle barrier is back without the"
+            + " rest of its family: " + string.Join(", ", survivors));
+        Console.WriteLine(
+            "INFO retired immigrant rehydration: the reshuffle barriers are"
+            + " absent, so there is no prefix binding to check.");
+    }
+
+    private static bool ShipsRetiredPacketPlane(AssemblyDefinition mod)
+        => mod.MainModule.Types.Any(type =>
+            type.FullName.StartsWith(
+                RetiredPacketPlane + "Social.ImmigrantOfferState",
+                StringComparison.Ordinal));
+
+    private static void RequireRetiredPacketPlaneStaysRetired(
+        AssemblyDefinition mod)
+    {
+        string[] survivors = mod.MainModule.Types
+            .Select(type => type.FullName)
+            .Where(name => name.StartsWith(
+                RetiredPacketPlane, StringComparison.Ordinal))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        True(survivors.Length == 0,
+            "RNG-REHYDRATE-0 the retired packet plane is back in the shipped"
+            + " assembly without its rehydration guards: "
+            + string.Join(", ", survivors));
+        Console.WriteLine(
+            "INFO retired immigrant rehydration: the packet plane is absent,"
+            + " so its RNG guards have nothing to hold.");
+    }
+
+    /// <summary>
+    /// The namespace whose absence retires this whole contract.
+    /// </summary>
+    private const string RetiredPacketPlane = "ONI_Together.Networking.Packets.";
+
     internal static void RestoredOfferRehydrationCannotReachRandomGeneration()
     {
-        ActualDebugUnitTestBatchInput input = ActualDebugUnitTestBatchFixture.Load();
+        ModAssemblyInput input = ModAssemblyFixture.Load();
         using var resolver = CreateResolver(input);
-        using var stream = new MemoryStream(input.Assembly.PeImage, writable: false);
+        using var stream = new MemoryStream(input.PeImage, writable: false);
         using AssemblyDefinition mod = AssemblyDefinition.ReadAssembly(stream,
             new ReaderParameters { AssemblyResolver = resolver });
+        // The packet plane this contract guards was deleted, so the traversal
+        // has nothing to walk and the whole suite threw "Sequence contains no
+        // matching element" on its first lookup -- a permanently failing test
+        // that said nothing about the shipped assembly. What is worth holding
+        // is the deletion itself: if the plane ever comes back, so do the RNG
+        // guards below.
+        if (!ShipsRetiredPacketPlane(mod))
+        {
+            RequireRetiredPacketPlaneStaysRetired(mod);
+            return;
+        }
 		RequireInstalledGameAssembly(input, "Assembly-CSharp.dll");
 		RequireInstalledGameAssembly(input, "Assembly-CSharp-firstpass.dll");
 		AnimationGuards guards = RequireAnimationGuards(mod, input, resolver);
@@ -54,11 +115,19 @@ internal static class ImmigrantRehydrationRngContractTests
 
 	internal static void HarmonyReshufflePrefixesBindToInstalledTargetParameters()
 	{
-		ActualDebugUnitTestBatchInput input = ActualDebugUnitTestBatchFixture.Load();
+		ModAssemblyInput input = ModAssemblyFixture.Load();
 		using var resolver = CreateResolver(input);
 		using AssemblyDefinition mod = AssemblyDefinition.ReadAssembly(
-			new MemoryStream(input.Assembly.PeImage, writable: false),
+			new MemoryStream(input.PeImage, writable: false),
 			new ReaderParameters { AssemblyResolver = resolver });
+		// The reshuffle patches went with the packet plane they served, so this
+		// binding check has no prefixes left to bind. Their absence is the
+		// contract now; if any comes back, every barrier is checked again.
+		if (!ShipsReshuffleBarriers(mod))
+		{
+			RequireReshuffleBarriersStayRetired(mod);
+			return;
+		}
 		string path = Path.Combine(input.GameLibsDirectory!, "Assembly-CSharp.dll");
 		using AssemblyDefinition game = AssemblyDefinition.ReadAssembly(path,
 			new ReaderParameters { AssemblyResolver = resolver });
@@ -150,10 +219,10 @@ internal static class ImmigrantRehydrationRngContractTests
 				$"{parameter.Name}:{parameter.ParameterType.FullName}"))})";
 
     private static DefaultAssemblyResolver CreateResolver(
-        ActualDebugUnitTestBatchInput input)
+        ModAssemblyInput input)
     {
         var resolver = new DefaultAssemblyResolver();
-        string root = ActualDebugUnitTestBatchFixture.RepositoryRoot();
+        string root = ModAssemblyFixture.RepositoryRoot();
         resolver.AddSearchDirectory(Path.Combine(
             root, "ONI_Together", "bin", "Debug", "netstandard2.1"));
         resolver.AddSearchDirectory(Path.Combine(
@@ -164,7 +233,7 @@ internal static class ImmigrantRehydrationRngContractTests
     }
 
     private static void RequireInstalledGameAssembly(
-        ActualDebugUnitTestBatchInput input,
+        ModAssemblyInput input,
         string fileName)
     {
         string path = Path.Combine(input.GameLibsDirectory!, fileName);
@@ -243,7 +312,7 @@ internal static class ImmigrantRehydrationRngContractTests
 		=> call.IsDelegateBinding;
 
 	private static void RequireDeferredControllerCallbacks(
-		ActualDebugUnitTestBatchInput input, IAssemblyResolver resolver)
+		ModAssemblyInput input, IAssemblyResolver resolver)
 	{
 		foreach (string type in DeferredControllerCallbacks)
 		{
@@ -308,7 +377,7 @@ internal static class ImmigrantRehydrationRngContractTests
 
 	private static AnimationGuards RequireAnimationGuards(
 		AssemblyDefinition mod,
-		ActualDebugUnitTestBatchInput input,
+		ModAssemblyInput input,
 		IAssemblyResolver resolver)
 	{
 		MethodDefinition offsets = Method(mod,
@@ -413,7 +482,7 @@ internal static class ImmigrantRehydrationRngContractTests
 	}
 
 	private static void RequireQueuedRandomGuard(
-		ActualDebugUnitTestBatchInput input, IAssemblyResolver resolver)
+		ModAssemblyInput input, IAssemblyResolver resolver)
 	{
 		MethodDefinition? method = InstalledMethod(
 			input, resolver, "KAnimControllerBase", "StartQueuedAnim");
@@ -431,7 +500,7 @@ internal static class ImmigrantRehydrationRngContractTests
 	}
 
 	private static MethodDefinition? InstalledMethod(
-		ActualDebugUnitTestBatchInput input,
+		ModAssemblyInput input,
 		IAssemblyResolver resolver,
 		string typeName,
 		string methodName)

@@ -128,8 +128,12 @@ commit 和 publication failure poison。
 且 capability、barrier owner、tail owner 与 credential lineage 一起轮换。commit 前后任一状态均不能
 让旧 binding、旧 credential 或旧 Ready proof 获得 callback 权限。`ReserveReadyCommit` 只接受与
 snapshot identity、journal commitment、`AppliedSimulationReceipt` 精确相等的 proof；成功后才把
-lease 变为 `Live`。`OwningPeer` policy 另需一个 target-ownership projection；没有真实 producer
-时返回拒绝，不能把 `Live` 当成 ownership。
+lease 变为 `Live`。
+
+per-target ownership 这条 policy 已从 `AuthorityPolicy` 移除（原 `OwningPeer = 3`）：admission
+seam 只看得到 proposal 和 peer，看不到目标归属，因此它只可能恒被拒绝，留着反而是个陷阱。要重新
+引入，先建 target-ownership projection，再给它一个新的枚举值——不要复用 3，也不要把 lease 的
+`Live` 当成 ownership。
 
 持久化的 `HostAuthorityReplaySeed` 因而保存 `HostPeerAuthorityLeaseSeed[]`，不再只保存
 `PeerReplayState[]`。每个 seed 至少含 logical peer、完整 binding、credential verifier/lineage、

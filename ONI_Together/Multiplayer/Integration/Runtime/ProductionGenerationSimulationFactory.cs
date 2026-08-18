@@ -86,6 +86,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             GenerationCanonicalStateInputs inputs)
             => Create(inputs);
 
+        /// <summary>
+        /// This factory keeps nothing between generations, so there is nothing
+        /// to release. The slot that wraps it is the one that does.
+        /// </summary>
+        public void ReleaseExact(CanonicalEpochGeneration generation)
+        {
+        }
+
         private ICanonicalDeterministicStatePort Create(
             GenerationCanonicalStateInputs inputs)
         {
@@ -109,6 +117,19 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         ICanonicalDeterministicStatePort CreateClient(
             ClientSnapshotAssemblyMaterial material,
             GenerationCanonicalStateInputs inputs);
+
+        /// <summary>
+        /// Gives the deterministic state of a finished generation back.
+        /// </summary>
+        /// <remarks>
+        /// Without this the process-level slot behind this factory held the
+        /// state of every generation that had ever run, and the only thing that
+        /// released it was the next Bind superseding it. That is state whose
+        /// lifetime is the session, kept in a place whose lifetime is the
+        /// process, which is how a stale generation number outlived the session
+        /// that issued it.
+        /// </remarks>
+        void ReleaseExact(CanonicalEpochGeneration generation);
     }
 
     public sealed class ProductionGenerationSimulationDependencies
@@ -246,6 +267,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ProductionGenerationSimulationDependencies dependencies)
             => _dependencies = dependencies
                 ?? throw new ArgumentNullException(nameof(dependencies));
+
+        /// <summary>
+        /// Releases the deterministic state a finished generation bound.
+        /// </summary>
+        public void ReleaseDeterministicState(CanonicalEpochGeneration generation)
+            => _dependencies.State.DeterministicStates.ReleaseExact(generation);
 
         public GenerationSimulationAggregateOwner CreateFreshOwner(
             FreshHostGenesisOrigin origin,

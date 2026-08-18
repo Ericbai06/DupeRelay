@@ -38,7 +38,6 @@ EXPECTED_SELECTOR_KIND = {
     "entity-lifecycle": "netId",
     "dlc-runtime": "dlc",
     "rocket": "rocket",
-    "reconnect-world-state": "session",
 }
 
 
@@ -51,7 +50,7 @@ def production_runner_api(name):
 
 
 class ScenarioDriverCatalogTests(unittest.TestCase):
-    def test_all_22_specs_bind_callable_production_drivers(self):
+    def test_all_21_specs_bind_callable_production_drivers(self):
         specs = production_contract_api("SCENARIO_EXECUTION_SPECS")
         registry = production_runner_api("DRIVER_REGISTRY")
 
@@ -104,7 +103,7 @@ class ScenarioDriverCatalogTests(unittest.TestCase):
 
     def test_validation_rejects_invalid_debug_command_builder(self):
         specs = copy.deepcopy(production_contract_api("SCENARIO_EXECUTION_SPECS"))
-        specs["reconnect-world-state"]["trigger"] = {
+        specs["building-lifecycle"]["trigger"] = {
             "type": "debug-command",
             "commandBuilder": "arbitrary-json",
         }
@@ -112,7 +111,7 @@ class ScenarioDriverCatalogTests(unittest.TestCase):
         failures = production_contract_api("validate_execution_specs")(specs)
 
         self.assertTrue(
-            any("reconnect-world-state" in failure for failure in failures)
+            any("building-lifecycle" in failure for failure in failures)
         )
 
     def test_validation_rejects_generic_cleanup_string(self):

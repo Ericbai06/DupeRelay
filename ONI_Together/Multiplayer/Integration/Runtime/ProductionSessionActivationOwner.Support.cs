@@ -41,7 +41,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_runtime != null || _sessions.ActiveRuntime != null)
                     _sessions.TerminateSession();
                 else
+                {
                     _bootstrap?.TerminateAttempt();
+                    // The bridge owns the pending-join slot and this path never
+                    // reached TerminateSession, so nothing else frees it.
+                    _sessions.ClearPendingClientAttempt();
+                }
             }
             catch (Exception error)
             {

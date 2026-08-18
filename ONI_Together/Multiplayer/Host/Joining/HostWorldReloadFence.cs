@@ -26,8 +26,17 @@ namespace ONI_Together.Multiplayer.Host.Joining
             WorldLoadTransitionResult result = _lifecycle.TryBegin(
                 WorldLoadLifecycleRole.HostCanonicalReload,
                 snapshotGeneration);
-            if (result.Succeeded)
-                _capability = result.Capability;
+            if (!result.Succeeded)
+                return result;
+            _capability = result.Capability;
+            // A completion belongs to the capability it completed. Carrying the
+            // previous reload's completion into this one is what stopped a
+            // second host in one process: CompleteCanonicalReload handed back
+            // the first reload's object, its OperationGeneration no longer
+            // matched the world that had just spawned, and the activation was
+            // refused as "not exact" -- so nothing was ever armed for the
+            // genesis pump and the host sat in HostLoading for good.
+            _completion = null;
             return result;
         }
 
@@ -47,19 +56,53 @@ namespace ONI_Together.Multiplayer.Host.Joining
 
         public HostCanonicalReloadCompletion CompleteCanonicalReload()
         {
-            if (_completion != null) return _completion;
+            WorldLoadCapability capability = RequireCapability();
+            // Memoised per capability, not per fence: the same reload may ask
+            // twice, a later one must never be answered with an earlier one's
+            // completion.
+            if (_completion != null
+                && ReferenceEquals(_completion.Capability, capability))
+                return _completion;
             WorldLoadTransitionResult result =
-                _lifecycle.TryCompleteCanonicalReload(RequireCapability());
+                _lifecycle.TryCompleteCanonicalReload(capability);
             if (!result.Succeeded)
                 throw new InvalidOperationException(
                     "Host canonical reload could not complete: " + result.Failure);
-            _completion = new HostCanonicalReloadCompletion(
-                this, RequireCapability());
+            _completion = new HostCanonicalReloadCompletion(this, capability);
             return _completion;
         }
 
         public WorldLoadTransitionResult Fail(string detail)
             => _lifecycle.TryFail(RequireCapability(), detail);
+
+        /// <summary>
+        /// Hands the shared world-load lifecycle back to Idle once the session
+        /// that owned this reload has been torn down. Returns the failure
+        /// detail, or an empty string when there is nothing left to release.
+        /// </summary>
+        /// <remarks>
+        /// This fence had no reset at all, so the lifecycle stayed Completed
+        /// for the life of the process: stopping a session freed the session
+        /// itself, and the next host was still refused with "a world-load
+        /// operation must be reset to Idle before another can begin". One host
+        /// per launch, whatever the player did in between.
+        /// </remarks>
+        public string ResetAfterTeardown()
+        {
+            WorldLoadCapability capability = _capability;
+            if (capability == null) return string.Empty;
+            WorldLoadTransitionResult result = _lifecycle.TryReset(
+                capability, transportTeardownComplete: true);
+            // Dropped either way. The shared lifecycle is routinely already back
+            // at Idle by the time a teardown gets here -- the world unload
+            // resets it -- and TryReset then answers "No world-load operation
+            // is active". Keeping the capability on that answer left the fence
+            // still holding a finished operation, and the next host asked it to
+            // complete a reload it had no business completing.
+            _capability = null;
+            _completion = null;
+            return result.Succeeded ? string.Empty : result.Failure;
+        }
 
         private WorldLoadCapability RequireCapability()
             => _capability ?? throw new InvalidOperationException(

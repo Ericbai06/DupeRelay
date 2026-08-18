@@ -172,6 +172,32 @@ namespace ONI_Together.Multiplayer.Common.Session
             }
         }
 
+        /// <summary>
+        /// Returns a finished operation to Idle when its session is torn down
+        /// and the fence that owned its capability is already gone.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="TryReset"/> needs the capability, which only the owning
+        /// fence holds. The host fence grew a ResetAfterTeardown for exactly
+        /// this; the client fence never did and is discarded with its session,
+        /// so a client's completed load left this machine Completed for the
+        /// life of the process and the next join was refused with "a world-load
+        /// operation must be reset to Idle before another can begin" -- one join
+        /// per launch. Only reaches a terminal operation, so it cannot abandon
+        /// one that is still running.
+        /// </remarks>
+        public WorldLoadTransitionResult ResetTerminalAfterSessionTeardown()
+        {
+            lock (_gate)
+            {
+                if (_state.Phase != WorldLoadLifecyclePhase.Completed
+                    && _state.Phase != WorldLoadLifecyclePhase.Failed)
+                    return Failed("The world-load operation is not terminal.");
+                _state = WorldLoadLifecycleState.Idle;
+                return Applied();
+            }
+        }
+
         public bool Matches(WorldLoadLifecycleMatch expected)
         {
             if (expected == null) throw new ArgumentNullException(nameof(expected));

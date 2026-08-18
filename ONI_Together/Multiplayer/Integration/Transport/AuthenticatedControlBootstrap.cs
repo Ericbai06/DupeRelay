@@ -64,15 +64,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             var admissionCodec = new ClientAdmissionCodec(
                 SessionControlProtocol.CurrentSchemaVersion,
                 SessionControlProtocol.MaximumMessageBytes);
-            var reconnectCodec = new ClientReconnectCodec(
-                SessionControlProtocol.CurrentSchemaVersion,
-                SessionControlProtocol.MaximumMessageBytes);
             ClientHandshakeTransport = new NetworkSessionHandshakeTransportPort(
-                helloCodec, reconnectCodec, Connections, TransportLifecycle);
+                helloCodec, Connections, TransportLifecycle);
             HostAdmissionTransport = new NetworkHostSessionControlTransportPort(
                 admissionCodec, Connections, TransportLifecycle);
             ClientProjections = new AuthenticatedClientSessionProjectionSlot();
             HostAdmissions = new HostSessionAdmissionSlot();
+            // Every transport's disconnect reaches the carrier registry; this
+            // is what carries it the rest of the way to the host authority, so
+            // a peer that leaves stops holding a lease and stops pacing ticks.
+            Connections.BindPeerDepartures(HostAdmissions);
             HostAdmissions.BindSnapshotSources(
                 inputs.HostGenerationFacts,
                 inputs.SnapshotTransferIdentities);
@@ -81,7 +82,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             ClientJournalBacklog = new ClientJournalBacklogSlot();
             ClientHandshake = new ClientHandshakeDriver(
                 helloCodec,
-                reconnectCodec,
                 ClientHandshakeTransport,
                 TrustedBindings,
                 Connections,
@@ -106,8 +106,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 inputs.ClientSnapshotTarget,
                 ClientJournalBacklog);
             Ingress = new SessionControlIngress(
-                new SessionControlCodecs(
-                    helloCodec, admissionCodec, reconnectCodec),
+                new SessionControlCodecs(helloCodec, admissionCodec),
                 new HostControlIngressPorts(
                     TrustedBindings, Connections, HostAdmissions,
                     HostSnapshotTransferTransport),

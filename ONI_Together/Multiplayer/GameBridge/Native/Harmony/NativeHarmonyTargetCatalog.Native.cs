@@ -23,6 +23,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 nameof(AmbienceManager.LateUpdate), typeof(void), false));
             RegisterNative("interface-tool.late-update", Signature<InterfaceTool>(
                 nameof(InterfaceTool.LateUpdate), typeof(void), false));
+            // World.LateUpdate drives this, and it walks particle state that
+            // belongs to the world being swapped out. Reloading with liquid in
+            // flight crashed the process natively in
+            // FallingWater:UpdateParticles -- no managed frame of ours on the
+            // stack -- which is what a joiner's second world load hit.
+            RegisterNative("falling-water.update-particles", Signature<FallingWater>(
+                nameof(FallingWater.UpdateParticles), typeof(void), false,
+                typeof(float)));
             RegisterNative("mono.start-coroutine.enumerator", Signature<MonoBehaviour>(
                 nameof(MonoBehaviour.StartCoroutine), typeof(Coroutine), false,
                 typeof(IEnumerator)));

@@ -130,7 +130,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     public interface ISessionHandshakeTransportPort
     {
         bool TrySendHello(ImmutablePayload canonicalHelloBytes);
-        bool TrySendReconnect(ImmutablePayload canonicalReconnectBytes);
+
+        /// <summary>
+        /// Advisory pace report; losing one costs accuracy, not correctness.
+        /// </summary>
+        bool TrySendProgress(ImmutablePayload canonicalProgressBytes);
     }
 
     public interface IHostSessionControlTransportPort
@@ -138,6 +142,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         bool TrySendAdmission(
             TrustedTransportBinding peer,
             ImmutablePayload canonicalAdmissionBytes);
+
+        /// <summary>
+        /// Answers a peer the host will not admit. Carries no admission
+        /// identity, so unlike <see cref="TrySendAdmission"/> it validates only
+        /// that the bytes reach the peer that asked.
+        /// </summary>
+        bool TrySendRefusal(
+            TrustedTransportBinding peer,
+            ImmutablePayload canonicalRefusalBytes);
     }
 
     public enum SessionAdmissionDisposition
@@ -199,10 +212,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             ClientHello hello,
             TrustedTransportBinding source);
 
-        HostAdmissionResult AdmitReconnect(
-            ClientReconnect reconnect,
-            TrustedTransportBinding source);
-
         /// <summary>
         /// Opens the Ready handoff for a peer that has just been admitted.
         /// </summary>
@@ -213,6 +222,27 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         /// if it has moved since the last cut.
         /// </summary>
         bool TryRefreshSnapshotForAdmission();
+
+        /// <summary>
+        /// Records a live client's own report of how far behind it is.
+        /// </summary>
+        /// <remarks>
+        /// Advisory only: it never fails a session, and a host with no reports
+        /// runs exactly as it did before. It exists so the host can refuse to
+        /// outrun a peer it would otherwise disconnect.
+        /// </remarks>
+        void RecordPeerProgress(ClientProgressReport progress);
+
+        /// <summary>
+        /// Retires a peer whose carrier the transport has just lost.
+        /// </summary>
+        /// <remarks>
+        /// The host has no other way to learn a peer is gone: a carrier drop
+        /// only unregistered the connection, and everything keyed on the peer
+        /// -- its authority lease, its accepted-commitment map, its pace report
+        /// -- stayed behind for the rest of the session.
+        /// </remarks>
+        void RetirePeer(LogicalPeerId peer);
     }
 
     /// <summary>

@@ -59,14 +59,15 @@ EXPECTED_STAGE_PATHS = frozenset({
     "ONI_Together.dll",
     "mod.yaml",
     "mod_info.yaml",
-    "assets/windows/oni_mp_ui_assets",
-    "assets/mac/oni_mp_ui_assets",
-    "assets/linux/oni_mp_ui_assets",
     "translations/de.po",
     "translations/de.mo",
     "LICENSE.md",
     "THIRD_PARTY_NOTICES.md",
 })
+EXPECTED_WORKSHOP_INPUTS = tuple(
+    item for item in build.WORKSHOP_STAGE_INPUTS
+    if item[2] in EXPECTED_STAGE_PATHS
+)
 
 
 @dataclass(frozen=True)
@@ -146,7 +147,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
                     {
                         destination
                         for _, _, destination
-                        in build.WORKSHOP_STAGE_INPUTS
+                        in EXPECTED_WORKSHOP_INPUTS
                     },
                     {
                         record["destination"]
@@ -569,7 +570,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
             "workshop/changenote.txt",
             b"Current release metadata\n",
         )
-        for source_name, _, destination in build.WORKSHOP_STAGE_INPUTS:
+        for source_name, _, destination in EXPECTED_WORKSHOP_INPUTS:
             cls._write_source(
                 source_name,
                 f"{label}:{destination}\n".encode("utf-8"),

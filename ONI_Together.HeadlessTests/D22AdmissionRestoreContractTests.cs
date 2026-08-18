@@ -23,288 +23,60 @@ internal static class D22AdmissionRestoreContractTests
 
     internal static void AdmissionModeAndRestorePlanContractsAreFailClosed()
     {
-        SchemaAndDescriptorContract();
-        DescriptorMatrixIsExplicit();
-        PendingAdmissionModeCrossCheck();
-        FreshAndReconnectConstructionAreExplicit();
-        RestorePlanOrderingIsLinearized();
+        OneAdmissionModeSurvives();
         ProductionCheckpointStoreHasOneConcreteRootOwner();
     }
 
-    private static void SchemaAndDescriptorContract()
+    /// <summary>
+    /// The admission/restore matrix used to have two columns. The reconnect one
+    /// was unreachable -- nothing built the ClientReconnect that produced it --
+    /// so the mode, both restore kinds it selected, and the whole live-rebind
+    /// client path it fed are gone. What is pinned now is that they stay gone:
+    /// a single reachable value per axis, and no branch anywhere that selects
+    /// another. An older peer's wire value fails Enum.IsDefined at decode.
+    /// </summary>
+    private static void OneAdmissionModeSurvives()
     {
-        string contracts = Source(
-            "Multiplayer/Common/Session/SessionControlContracts.cs");
-        string protocol = Type(contracts, "SessionControlProtocol");
-        Require(protocol, "CurrentSchemaVersion = 3");
-
-        string modes = Source(
-            "Multiplayer/Common/Session/AdmissionMode.cs");
-        Require(modes, "enum AdmissionMode");
+        string modes = Source("Multiplayer/Common/Session/AdmissionMode.cs");
         Require(modes, "Fresh = 1");
-        Require(modes, "Reconnect = 2");
-        Require(modes, "enum ClientRestoreSourceKind");
         Require(modes, "AdmissionSnapshot = 1");
-        Require(modes, "AppliedCheckpointStore = 2");
-        Require(modes, "enum ClientRestoreExecutionKind");
         Require(modes, "ColdNativeSnapshot = 1");
-        Require(modes, "LiveNativeRebind = 2");
+        foreach (string gone in new[]
+                 { "Reconnect = 2", "AppliedCheckpointStore = 2", "LiveNativeRebind = 2" })
+            RequireAbsent(modes, gone);
 
-        string descriptorSource = Source(
+        // Nothing may name the removed members anywhere in the mod.
+        foreach (string file in new[]
+                 {
+                     "Multiplayer/Common/Session/ClientRestoreDescriptor.cs",
+                     "Multiplayer/Common/Session/SessionControlContracts.cs",
+                     "Multiplayer/Common/Session/SessionControlCodecs.cs",
+                     "Multiplayer/Host/Joining/SessionAdmissionService.cs",
+                     "Multiplayer/Client/Session/ClientRestorePlan.cs",
+                     "Multiplayer/Client/Joining/ClientRestorePlanExecutor.cs",
+                     "Multiplayer/Integration/Transport/ClientHandshakeDriver.cs",
+                     "Multiplayer/Integration/Transport/SessionControlIngress.cs",
+                 })
+        {
+            string source = Source(file);
+            RequireAbsent(source, "AdmissionMode.Reconnect");
+            RequireAbsent(source, "ClientReconnect");
+            RequireAbsent(source, "ReconnectCredential");
+        }
+
+        // The descriptor carries no credential lineage and admits one shape.
+        string descriptor = Source(
             "Multiplayer/Common/Session/ClientRestoreDescriptor.cs");
-        string descriptor = Type(descriptorSource,
-            "ClientRestoreDescriptor");
-        Require(descriptor, "AdmissionMode Mode");
-        Require(descriptor, "ClientRestoreSourceKind SourceKind");
-        Require(descriptor, "ClientRestoreExecutionKind ExecutionKind");
-        Require(descriptor, "ExpectedCheckpointIdentity");
-        Require(descriptor, "TailReplayTarget");
-        Require(descriptor, "ReconnectCredentialLineage");
-
-        string admission = Type(contracts, "ClientAdmission");
-        Require(admission, "AdmissionMode Mode");
-        Require(admission, "ClientRestoreDescriptor RestoreDescriptor");
-        Require(admission, "RestoreDescriptor = restoreDescriptor");
-        Require(admission, "ValidateRestoreDescriptor");
-        Require(admission, "Mode = mode");
-
-        string codec = Source(
-            "Multiplayer/Common/Session/SessionControlCodecs.cs");
-        string writeAdmission = Method(codec, "WriteAdmission");
-        RequireOrdered(writeAdmission,
-            "WriteRestoreDescriptor(writer, admission.RestoreDescriptor)",
-            "WriteString(writer, admission.Peer.Value)");
-        string writeDescriptor = Method(codec, "WriteRestoreDescriptor");
-        RequireOrdered(writeDescriptor,
-            "writer.Write((int)descriptor.Mode)",
-            "writer.Write((int)descriptor.SourceKind)",
-            "writer.Write((int)descriptor.ExecutionKind)",
-            "WriteCheckpointIdentity(",
-            "descriptor.ExpectedCheckpointIdentity",
-            "WriteCommitment(writer, descriptor.TailReplayTarget)");
-        RequireAbsent(writeAdmission, "writer.Write(SessionControlProtocol.CurrentSchemaVersion)");
-    }
-
-    private static void DescriptorMatrixIsExplicit()
-    {
-        string descriptorSource = Source(
-            "Multiplayer/Common/Session/ClientRestoreDescriptor.cs");
-        string descriptor = Type(descriptorSource,
-            "ClientRestoreDescriptor");
-
-        RequireAny(descriptor,
-            "case AdmissionMode.Fresh:",
-            "if (Mode == AdmissionMode.Fresh");
-        RequireAny(descriptor,
-            "case AdmissionMode.Reconnect:",
-            "if (Mode == AdmissionMode.Reconnect");
+        RequireAbsent(descriptor, "ReconnectCredentialLineage");
         Require(descriptor,
-            "ClientRestoreSourceKind.AppliedCheckpointStore");
-        Require(descriptor,
-            "ClientRestoreExecutionKind.LiveNativeRebind");
-        Require(descriptor,
-            "ClientRestoreExecutionKind.ColdNativeSnapshot");
-        Require(descriptor,
-            "ClientRestoreSourceKind.AdmissionSnapshot");
+            "if (SourceKind != ClientRestoreSourceKind.AdmissionSnapshot");
 
-        string validation = Method(descriptor, "Validate");
-        Require(validation, "Mode");
-        Require(validation, "SourceKind");
-        Require(validation, "ExecutionKind");
-        Require(validation, "ExpectedCheckpointIdentity");
-        Require(validation, "TailReplayTarget");
-        RequireOrdered(validation,
-            "if (Mode == AdmissionMode.Fresh)",
-            "else if (Mode == AdmissionMode.Reconnect)");
-        RequireAny(validation,
-            "throw new ArgumentException",
-            "throw new InvalidOperationException");
-    }
-
-    private static void PendingAdmissionModeCrossCheck()
-    {
-        string source = Source(
-            "Multiplayer/Integration/Transport/ClientHandshakeDriver.cs");
-        string driver = Type(source, "ClientHandshakeDriver");
-        string accept = Method(driver, "TryAcceptAdmission");
-
-        RequireOrdered(accept,
-            "HelloPending",
-            "AdmissionMode.Fresh",
-            "ReconnectPending",
-            "AdmissionMode.Reconnect");
-        RequireAny(accept,
-            "return Terminal(",
-            "return HandshakeResult.Terminal(",
-            "TerminalFailure(");
-        RequireAbsent(accept, "mode = AdmissionMode.Fresh");
-        RequireAbsent(accept, "mode = AdmissionMode.Reconnect");
-    }
-
-    private static void FreshAndReconnectConstructionAreExplicit()
-    {
-        string source = Source(
-            "Multiplayer/Host/Joining/SessionAdmissionService.cs");
-        string service = Type(source, "SessionAdmissionService");
-        string admitEntry = Method(service, "Admit");
-        string admit = Method(service, "AttachInitial");
-        string reconnect = Method(service, "ReconnectReserved");
-        string create = Method(service, "CreateAdmission");
-
-        Require(source, "TryIssueInitial");
-        Require(admitEntry, "AttachInitial(");
-        RequireOrdered(admit,
-            "CreateAdmission(",
-            "AdmissionMode.Fresh");
-        RequireOrdered(reconnect,
-            "TryIssueReconnect",
-            "CreateAdmission(",
-            "AdmissionMode.Reconnect");
-        Require(create, "AdmissionMode mode");
-        Require(create, "new ClientRestoreDescriptor(");
-        Require(create, "mode == AdmissionMode.Fresh");
-        Require(create, "ClientRestoreSourceKind.AppliedCheckpointStore");
-        Require(create, "ClientRestoreExecutionKind.LiveNativeRebind");
-        Require(create, "new ClientAdmission(");
-        RequireAbsent(create, "mode = Guess");
-        RequireAbsent(create, "File.Exists");
-        RequireAbsent(create, "lease.Stage");
-    }
-
-    private static void RestorePlanOrderingIsLinearized()
-    {
-        string executorSource = Source(
+        // And the restore executor has one execution path, not a switch.
+        string executor = Source(
             "Multiplayer/Client/Joining/ClientRestorePlanExecutor.cs");
-        string executor = Type(executorSource, "ClientRestorePlanExecutor");
-        string execute = Method(executor, "Execute");
-        RequireOrdered(execute,
-            "plan.AdmissionMode",
-            "ResolveCheckpoint(plan, checkpointStore)",
-            "ValidateForAdmission(",
-            "CreateCursors(",
-            "switch (plan.ExecutionKind)");
-        RequireAny(execute,
-            "case ClientRestoreExecutionKind.ColdNativeSnapshot:",
-            "ClientRestoreExecutionKind.ColdNativeSnapshot =>");
-        RequireAny(execute,
-            "case ClientRestoreExecutionKind.LiveNativeRebind:",
-            "ClientRestoreExecutionKind.LiveNativeRebind =>");
-        RequireAbsent(execute, "Restore(plan.InitialCheckpoint");
-        ResolveCheckpointReadsOnceAndExact(executor);
-
-        string plan = Source(
-            "Multiplayer/Client/Session/ClientRestorePlan.cs");
-        string factory = Type(plan, "ClientRestorePlanFactory");
-        string fresh = Method(factory, "CreateFresh");
-        string reconnect = Method(factory, "CreateReconnect");
-
-        RequireOrdered(fresh,
-            "RequireAdmission(admission, AdmissionMode.Fresh)",
-            "CreateAdmissionCheckpoint(admission)",
-            "checkpoint.Revision != 0",
-            "new ClientRestorePlan(");
-        RequireOrdered(reconnect,
-            "RequireAdmission(admission, AdmissionMode.Reconnect)",
-            "nativeWorldProof",
-            "new ClientRestorePlan(");
-        string checkpoint = Method(factory, "CreateAdmissionCheckpoint");
-        RequireOrdered(checkpoint,
-            "new ClientPendingJournalTail(",
-            "Array.Empty<ImmutablePayload>()",
-            "new ClientAppliedCheckpoint(",
-            "0");
-        RequireAbsent(fresh, "Restore(");
-        RequireAbsent(reconnect, "Restore(");
-
-        string sessionFactory = Source("Multiplayer/Client/ClientSessionFactory.cs");
-        string cold = Method(Type(sessionFactory, "ClientSessionRuntimeFactory"),
-            "CreateColdStart");
-        string live = Method(Type(sessionFactory, "ClientSessionRuntimeFactory"),
-            "CreateLiveRebind");
-        string createRuntime = Method(Type(sessionFactory,
-            "ClientSessionRuntimeFactory"), "CreateRuntime");
-        RequireOrdered(cold,
-            "ValidateCatalogs(start.Epoch.Lease)",
-            "epoch.Prepare(",
-            "ValidateInitialCheckpoint(",
-            "CreateRuntime(start, epoch, binding)",
-            "runtime.StartNativeLoad();");
-        RequireOrdered(createRuntime,
-            "new JournalReceiveCursor(",
-            "new ClientAppliedCheckpointCoordinator(",
-            "new ClientTailReplayer(",
-            "new ClientReadyHandoffService(",
-            "new ClientReadyCommittedReceiver(",
-            "new ClientSessionRuntime(");
-        RequireOrdered(live,
-            "ValidateLiveRebind(start);",
-            "epoch.Prepare(",
-            "_ports.NativeWorldRebind.ValidateExistingWorld(",
-            "new ClientNativeWorldRebindRequest(",
-            "binding,",
-            "start.Epoch.Snapshot,",
-            "start.Simulation.InitialCheckpoint",
-            "CreateRuntime(start, epoch, binding)",
-            "runtime.StartExistingWorldRebind();",
-            "return runtime;");
-        Require(sessionFactory, "ClientRestoreExecutionKind.LiveNativeRebind");
-        RequireAbsent(live, "StartNativeLoad();");
-        RequireAbsent(live, "SaveLoader");
-        RequireAbsent(live, ".Load(");
-        RequireAbsent(live, "CreateColdStart(");
-        RequireAbsent(live, "ClientNativeWorldRebindUnavailableException");
-
-        string runtimeSource = Source("Multiplayer/Client/ClientSessionSlot.cs");
-        string runtime = Type(runtimeSource, "ClientSessionRuntime");
-        string continuation = Method(runtime, "ContinueAfterWorldSpawned");
-        RequireOrdered(continuation,
-            "CompleteAfterNativeSpawn(",
-            "BeginTailReplay()");
-        string existing = Method(runtime, "StartExistingWorldRebind");
-        RequireOrdered(existing,
-            "_worldLoadFence.BeginExistingWorld(",
-            "Epoch.CompleteExistingWorldRebind(",
-            "BeginTailReplay()",
-            "_continuationCompleted = true");
-        string beginTail = Method(runtime, "BeginTailReplay");
-        RequireOrdered(beginTail,
-            "_worldLoadFence.AdvanceToTailReplay()",
-            "_tail.BeginReplay()",
-            "_tailBuffer.TryBind(");
-        RequireAbsent(existing, "StartNativeLoad");
-        RequireAbsent(existing, "BeginNativeLoad");
-        RequireAbsent(existing, "SaveLoader");
-        string ready = Method(runtime, "PrepareReadyWithToken");
-        RequireOrdered(ready,
-            "_tail.TryCaptureFinalCheckpoint(",
-            "new ClientPreparedProofBody(",
-            "_handoff.Prepare(");
-    }
-
-    private static void ResolveCheckpointReadsOnceAndExact(string executor)
-    {
-        string resolve = Method(executor, "ResolveCheckpoint");
-        InvocationExpressionSyntax[] reads = Parse(resolve).DescendantNodes()
-            .OfType<InvocationExpressionSyntax>()
-            .Where(invocation => invocation.Expression.ToString()
-                == "checkpointStore.Read")
-            .ToArray();
-        Require(reads.Length == 1,
-            "ResolveCheckpoint must own exactly one durable checkpoint read");
-        Require(reads[0].ArgumentList.Arguments.Count == 1
-                && reads[0].ArgumentList.Arguments[0].Expression.ToString()
-                    == "plan.ExpectedCheckpointIdentity",
-            "ResolveCheckpoint must read with the exact expected identity");
-        RequireOrdered(resolve,
-            "if (plan.SourceKind != ClientRestoreSourceKind.AppliedCheckpointStore)",
-            "ClientAppliedCheckpoint checkpoint = plan.InitialCheckpoint;",
-            "if (checkpoint != null)",
-            "checkpoint.Identity.ExactlyEquals(",
-            "plan.ExpectedCheckpointIdentity)",
-            "return plan;",
-            "checkpointStore.Read(",
-            "read.Checkpoint.Identity.ExactlyEquals(",
-            "return plan.WithCheckpoint(read.Checkpoint);");
+        Require(executor, "return runtimeFactory.CreateColdStart(initialized);");
+        RequireAbsent(executor, "CreateLiveRebind");
+        RequireAbsent(executor, "ResolveCheckpoint");
     }
 
     private static void ProductionCheckpointStoreHasOneConcreteRootOwner()
@@ -314,8 +86,7 @@ internal static class D22AdmissionRestoreContractTests
         string owner = Type(ownerSource,
             "ProductionClientCheckpointStoreOwner");
         Require(owner, "IClientAppliedCheckpointStore Store");
-        Require(owner, "new ProductionClientAppliedCheckpointStore(");
-        Require(owner, "installScopedPath");
+        Require(owner, "new InMemoryClientAppliedCheckpointStore(");
         RequireAbsent(owner, "NoOp");
         RequireAbsent(owner, "default(IClientAppliedCheckpointStore)");
 
@@ -334,12 +105,12 @@ internal static class D22AdmissionRestoreContractTests
         Require(ownerCount == 1,
             "persistent root must construct one checkpoint store owner");
         RequireAbsent(prepare, "new NoOpClientAppliedCheckpointStore");
-        RequireAbsent(prepare, "new ProductionClientAppliedCheckpointStore(");
+        RequireAbsent(prepare, "new InMemoryClientAppliedCheckpointStore(");
 
         string factory = Source(
             "Multiplayer/Integration/Transport/ProductionSessionFactory.cs");
         Require(factory, "ClientPorts = dependencies.Client.Ports");
-        RequireAbsent(factory, "new ProductionClientAppliedCheckpointStore(");
+        RequireAbsent(factory, "new InMemoryClientAppliedCheckpointStore(");
         RequireAbsent(factory, "new ClientSessionPorts(");
     }
 

@@ -137,15 +137,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal SealedArtifactCaptureHandoff InitialCapture { get; }
         internal HostWorldActivationPortSlot WorldActivation { get; }
         internal ClientSessionPorts ClientPorts { get; }
-        internal ProductionClientReconnectActivationSlot ClientReconnectActivation
-            { get; }
-        internal ProductionClientSessionRuntimePublicationSlot ClientPublication
-            { get; }
         internal FreshHostGenesisIdentityAllocator CanonicalGenerationAllocator
             { get; }
         internal SnapshotGenerationAllocator SnapshotGenerations { get; }
-        internal IClientReconnectActivationInputsFactory ClientReconnectInputsFactory
-            { get; }
         internal ProductionSessionControlFactory SessionControlFactory { get; }
         internal ProductionHostSessionRuntimePublicationSlot HostPublication
             { get; }
@@ -183,11 +177,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             SealedArtifactCaptureHandoff initialCapture,
             HostWorldActivationPortSlot worldActivation,
             ClientSessionPorts clientPorts,
-            ProductionClientReconnectActivationSlot clientReconnectActivation,
-            ProductionClientSessionRuntimePublicationSlot clientPublication,
             FreshHostGenesisIdentityAllocator canonicalGenerationAllocator,
             SnapshotGenerationAllocator snapshotGenerations,
-            IClientReconnectActivationInputsFactory clientReconnectInputsFactory,
             ProductionSessionControlFactory sessionControlFactory,
             ProductionHostSessionRuntimePublicationSlot hostPublication,
             ProductionClientWorldBindingSlot clientWorldBinding)
@@ -217,16 +208,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? throw new ArgumentNullException(nameof(worldActivation));
             ClientPorts = clientPorts
                 ?? throw new ArgumentNullException(nameof(clientPorts));
-            ClientReconnectActivation = clientReconnectActivation
-                ?? throw new ArgumentNullException(nameof(clientReconnectActivation));
-            ClientPublication = clientPublication
-                ?? throw new ArgumentNullException(nameof(clientPublication));
             CanonicalGenerationAllocator = canonicalGenerationAllocator
                 ?? throw new ArgumentNullException(nameof(canonicalGenerationAllocator));
             SnapshotGenerations = snapshotGenerations
                 ?? throw new ArgumentNullException(nameof(snapshotGenerations));
-            ClientReconnectInputsFactory = clientReconnectInputsFactory
-                ?? throw new ArgumentNullException(nameof(clientReconnectInputsFactory));
             SessionControlFactory = sessionControlFactory
                 ?? throw new ArgumentNullException(nameof(sessionControlFactory));
             HostPublication = hostPublication

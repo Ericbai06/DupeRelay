@@ -31,6 +31,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (menu == null || menu.buttonParent == null)
                 return false;
 
+            // The main menu is where an invite gets accepted, so this is where
+            // the Steam join callbacks have to already be listening.
+            MultiplayerLobbyDialog.InstallSteamJoinListener();
+
             string labelText = MultiplayerButtonLabel;
             KButton[] existingButtons = menu.buttonParent
                 .GetComponentsInChildren<KButton>(true)
@@ -71,23 +75,6 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             return true;
         }
 
-        internal static void ShowMultiplayerButtonStatus(string status)
-        {
-            MainMenu menu = UnityEngine.Object.FindFirstObjectByType<MainMenu>();
-            if (menu?.buttonParent == null)
-                return;
-
-            KButton statusButton = menu.buttonParent
-                .GetComponentsInChildren<KButton>(true)
-                .FirstOrDefault(button => string.Equals(
-                    button.gameObject.name,
-                    MultiplayerButtonObjectName,
-                    StringComparison.Ordinal));
-            LocText statusLabel = statusButton?.GetComponentInChildren<LocText>(true);
-            if (statusLabel != null)
-                SetLiteralText(statusLabel, status);
-        }
-
         private static void SetButtonLabels(GameObject buttonObject, string labelText)
         {
             LocText[] labels = buttonObject.GetComponentsInChildren<LocText>(true);
@@ -120,16 +107,11 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
 
             multiplayerButton.isInteractable = true;
             multiplayerButton.ClearOnClick();
-            multiplayerButton.onPointerEnter += MarkMultiplayerButtonEntered;
             multiplayerButton.onClick += MultiplayerLobbyDialog.OpenFromMainMenu;
             multiplayerButton.gameObject.AddComponent<MultiplayerButtonBindingMarker>();
             if (newGameButton != null)
                 multiplayerButton.transform.SetSiblingIndex(
                     newGameButton.transform.GetSiblingIndex());
         }
-
-        private static void MarkMultiplayerButtonEntered()
-            => ShowMultiplayerButtonStatus("MP ENTER");
-
     }
 }

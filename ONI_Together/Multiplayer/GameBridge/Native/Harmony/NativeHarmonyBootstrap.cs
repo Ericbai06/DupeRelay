@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using HarmonyLib;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
 using ONI_Together.Multiplayer.GameBridge.Social;
@@ -90,8 +91,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 worldLifecycle.Install();
                 entityLifecycle.Install();
                 PatchLifecycle(harmony, catalog);
+                NativeHarmonyIngressValidator.BeginProposalPrefixInstallation(harmony);
                 PatchToolProposalIngress(harmony, catalog);
                 PatchSocialProposalIngress(harmony, catalog);
+                NativeHarmonyIngressValidator.ValidateInstalledProposalPrefixes(
+                    harmony,
+                    catalog,
+                    toolIngress.Bindings.Concat(socialIngress.Bindings));
                 PatchNativeSpawnOreCallsites(harmony, catalog);
                 PatchIncubationIngress(harmony, catalog);
                 PatchPresentationEntries(harmony, catalog);
@@ -215,15 +221,24 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             NativeSimEveryTickPatchState __state)
         {
             if (__state == null || __exception == null)
-                return __exception;
-            InstalledCallbackRuntime runtime = RequireRuntime();
-            if (__state.SimulationLease != null)
-                runtime.Simulation.AbortSimEveryTick(
-                    __state.SimulationLease, __exception);
-            if (__state.PreGenerationCapture != null)
-                runtime.PreGenerationTicks.Abort(
-                    __state.PreGenerationCapture, __exception);
-            return __exception;
+                return ContainModTerminalFailure(
+                    __exception, "Game.SimEveryTick");
+            try
+            {
+                InstalledCallbackRuntime runtime = RequireRuntime();
+                if (__state.SimulationLease != null)
+                    runtime.Simulation.AbortSimEveryTick(
+                        __state.SimulationLease, __exception);
+                if (__state.PreGenerationCapture != null)
+                    runtime.PreGenerationTicks.Abort(
+                        __state.PreGenerationCapture, __exception);
+            }
+            catch (Exception cleanupFailure)
+            {
+                LogPatchCleanupFailure("Game.SimEveryTick", cleanupFailure);
+            }
+            return ContainModTerminalFailure(
+                __exception, "Game.SimEveryTick");
         }
 
         /// <summary>
@@ -258,6 +273,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             Diagnostics.RuntimeTelemetry.RecordOurPostfix(ours);
             Diagnostics.RuntimeTelemetry.RecordGameUpdate(__state);
         }
+
+        public static Exception GameUpdateFinalizer(Exception __exception)
+            => ContainModTerminalFailure(__exception, "Game.Update");
 
         public static void SteamManagerUpdatePostfix()
             => MultiplayerRuntimeBootstrap.PumpClientHandshakeBeforeNativeTickCapture();
@@ -321,12 +339,16 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             harmony.Patch(
                 catalog.Get("game.update"),
                 prefix: Method(nameof(GameUpdatePrefix)),
-                postfix: Method(nameof(GameUpdatePostfix)));
+                postfix: Method(nameof(GameUpdatePostfix)),
+                finalizer: Method(nameof(GameUpdateFinalizer)));
             PatchSteamUpdate(harmony, catalog);
             PatchPrefix(harmony, catalog.Get("ambience.late-update"),
                 nameof(WorldReloadQuiesceLateUpdatePrefix),
                 typeof(NativeHarmonyBootstrap));
             PatchPrefix(harmony, catalog.Get("interface-tool.late-update"),
+                nameof(WorldReloadQuiesceLateUpdatePrefix),
+                typeof(NativeHarmonyBootstrap));
+            PatchPrefix(harmony, catalog.Get("falling-water.update-particles"),
                 nameof(WorldReloadQuiesceLateUpdatePrefix),
                 typeof(NativeHarmonyBootstrap));
             PatchPostfix(harmony, catalog.Get("game.on-spawn"),
@@ -387,6 +409,81 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             PatchPrefix(
                 harmony,
+                catalog.Get("tool.attack"),
+                nameof(NativeToolProposalIngress.AttackPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.capture"),
+                nameof(NativeToolProposalIngress.CapturePrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.build"),
+                nameof(NativeToolProposalIngress.BuildPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.utility-build"),
+                nameof(NativeToolProposalIngress.UtilityBuildPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.cancel"),
+                nameof(NativeToolProposalIngress.CancelPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.clear"),
+                nameof(NativeToolProposalIngress.ClearPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.deconstruct"),
+                nameof(NativeToolProposalIngress.DeconstructPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.disinfect"),
+                nameof(NativeToolProposalIngress.DisinfectPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.empty-pipe"),
+                nameof(NativeToolProposalIngress.EmptyPipePrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.harvest"),
+                nameof(NativeToolProposalIngress.HarvestPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.mop"),
+                nameof(NativeToolProposalIngress.MopPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.prioritize"),
+                nameof(NativeToolProposalIngress.PrioritizePrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.copy-settings"),
+                nameof(NativeToolProposalIngress.CopySettingsPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.disconnect"),
+                nameof(NativeToolProposalIngress.DisconnectPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.dig"),
+                nameof(NativeToolProposalIngress.DigPrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
                 catalog.Get("building.queue-deconstruction"),
                 nameof(NativeToolProposalIngress.QueueDeconstructionPrefix),
                 typeof(NativeToolProposalIngress));
@@ -400,6 +497,16 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 catalog.Get("building.cancel-construction"),
                 nameof(NativeToolProposalIngress.CancelConstructionPrefix),
                 typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.move"),
+                nameof(NativeToolProposalIngress.MovePrefix),
+                typeof(NativeToolProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("tool.entity-priority"),
+                nameof(NativeToolProposalIngress.EntityPriorityPrefix),
+                typeof(NativeToolProposalIngress));
         }
 
         private static void PatchSocialProposalIngress(
@@ -408,8 +515,88 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             PatchPrefix(
                 harmony,
+                catalog.Get("social.schedule.add"),
+                nameof(NativeSocialProposalIngress.AddSchedulePrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.assignment"),
+                nameof(NativeSocialProposalIngress.ChangeAssignmentPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
                 catalog.Get("social.schedule.shift"),
                 nameof(NativeSocialProposalIngress.ShiftTimetablePrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.rotate"),
+                nameof(NativeSocialProposalIngress.RotateBlocksPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.duplicate"),
+                nameof(NativeSocialProposalIngress.DuplicateSchedulePrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.delete"),
+                nameof(NativeSocialProposalIngress.DeleteSchedulePrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.delete-click"),
+                nameof(NativeSocialProposalIngress.DeleteClickedPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.duplicate-row"),
+                nameof(NativeSocialProposalIngress.DuplicateTimetableRowPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.remove-row"),
+                nameof(NativeSocialProposalIngress.RemoveTimetableRowPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.name"),
+                nameof(NativeSocialProposalIngress.NameChangedPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.alarm"),
+                nameof(NativeSocialProposalIngress.AlarmClickedPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.paint"),
+                nameof(NativeSocialProposalIngress.PaintBlockPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.schedule.reset"),
+                nameof(NativeSocialProposalIngress.ResetClickedPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.policy.consumable"),
+                nameof(NativeSocialProposalIngress.SetConsumableInfoPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.policy.outfit-items"),
+                nameof(NativeSocialProposalIngress.WriteOutfitItemsPrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.policy.outfit-name"),
+                nameof(NativeSocialProposalIngress.WriteOutfitNamePrefix),
+                typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.policy.outfit-delete"),
+                nameof(NativeSocialProposalIngress.DeleteOutfitPrefix),
                 typeof(NativeSocialProposalIngress));
         }
 
@@ -431,10 +618,21 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             System.Reflection.MethodInfo target,
             string patchName,
             Type patchType = null)
-            => harmony.Patch(
+        {
+            System.Reflection.MethodInfo patch = AccessTools.Method(
+                patchType ?? typeof(NativeHarmonyBootstrap),
+                patchName);
+            if (patch == null)
+                throw new InvalidOperationException(
+                    "Native Harmony prefix method was not found: "
+                    + (patchType ?? typeof(NativeHarmonyBootstrap)).FullName
+                    + "." + patchName);
+            harmony.Patch(target, prefix: new HarmonyMethod(patch));
+            NativeHarmonyIngressValidator.RecordProposalPrefix(
+                harmony,
                 target,
-                prefix: new HarmonyMethod(
-                    AccessTools.Method(patchType ?? typeof(NativeHarmonyBootstrap), patchName)));
+                patch);
+        }
 
         private static void PatchPostfix(
             HarmonyLib.Harmony harmony,

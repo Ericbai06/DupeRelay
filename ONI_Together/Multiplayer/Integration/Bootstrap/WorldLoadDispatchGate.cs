@@ -64,6 +64,17 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             get { lock (_gate) return _phase; }
         }
 
+        /// <summary>
+        /// Whether a colony is loaded in this process right now.
+        /// </summary>
+        /// <remarks>
+        /// A fact about the world, not about a session. It lives on this gate
+        /// only because the gate is what the host precondition reads, and
+        /// session teardown used to clear it -- so ending a session made the
+        /// still-loaded colony invisible and "host the world you already have
+        /// open" answered "host requires a loaded world" for the rest of the
+        /// launch. Only the world going away may clear it.
+        /// </remarks>
         internal bool HasLoadedWorld
         {
             get { lock (_gate) return _worldAvailable; }
@@ -76,6 +87,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 if (_phase != WorldLoadDispatchPhase.Terminal)
                     _worldAvailable = true;
             }
+        }
+
+        /// <summary>The colony is being destroyed; there is no world now.</summary>
+        internal void MarkWorldUnavailable()
+        {
+            lock (_gate) _worldAvailable = false;
         }
 
         internal WorldLoadDispatchStatus CaptureStatus()
@@ -96,12 +113,25 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     return GateDispatchStatus.Quarantined;
                 if (proposal == null)
                     return GateDispatchStatus.Rejected;
-                return _host.TryCommitProposal(proposal, out AuthorityProposalOutcome outcome)
-                    && outcome.IsAccepted
-                    ? GateDispatchStatus.Applied
-                    : GateDispatchStatus.Rejected;
+                if (_host.TryCommitProposal(
+                        proposal, out AuthorityProposalOutcome outcome)
+                    && outcome.IsAccepted)
+                    return GateDispatchStatus.Applied;
+                // The authority's own reason for refusing a player's action
+                // exists only in this outcome; the caller sees the bare enum,
+                // so a refused dig reported "Rejected" and nothing else.
+                Diagnostics.ProductionLog.LogWarning(
+                    "[proposal] the authority refused "
+                    + proposal.Intent.ProposalId.Value + ": "
+                    + DescribeRejection(outcome));
+                return GateDispatchStatus.Rejected;
             }
         }
+
+        private static string DescribeRejection(AuthorityProposalOutcome outcome)
+            => outcome == null
+                ? "the authority returned no outcome"
+                : outcome.Rejection?.ToString() ?? "no rejection was recorded";
 
         internal bool CanRouteHostCanonicalBootstrapTick()
         {
@@ -213,8 +243,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 _phase = WorldLoadDispatchPhase.Quarantined;
                 _generation = null;
                 _hostActivationReserved = false;
-                _worldAvailable = false;
+                // _worldAvailable deliberately survives: see HasLoadedWorld.
             }
+            // The shared lifecycle outlives the session that drove it. A host
+            // hands it back through its own fence; a client's fence is thrown
+            // away with the session, so without this the machine stays
+            // Completed and the next join never gets to begin.
+            _lifecycle.ResetTerminalAfterSessionTeardown();
         }
 
         private GateDispatchStatus EnterTerminalWithoutCallback()

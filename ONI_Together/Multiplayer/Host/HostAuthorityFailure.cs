@@ -21,7 +21,24 @@ namespace ONI_Together.Multiplayer.Host
         public HostAuthorityFailureCode Code { get; }
 
         public HostAuthorityTerminalException(HostAuthorityFailureCode code, string message)
-            : base(message)
+            : this(code, message, null)
+        {
+        }
+
+        /// <summary>
+        /// Always prefer this overload when converting a caught exception. Every
+        /// conversion site used to copy only <c>exception.Message</c>, so the
+        /// exception that actually failed -- its type, its stack, its own inner
+        /// chain -- was gone by the time the patch boundary logged anything. A
+        /// failed build reported "Native entity materialization failed after an
+        /// observable side effect" and nothing whatsoever about which check
+        /// inside it refused.
+        /// </summary>
+        public HostAuthorityTerminalException(
+            HostAuthorityFailureCode code,
+            string message,
+            Exception innerException)
+            : base(message, innerException)
         {
             if (!Enum.IsDefined(typeof(HostAuthorityFailureCode), code))
                 throw new ArgumentOutOfRangeException(nameof(code));

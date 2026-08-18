@@ -89,10 +89,24 @@ namespace ONI_Together.Multiplayer.Host.Joining
 
         internal CanonicalCutCoordinator() { }
 
+        private CanonicalControlExecutionSlot _controlExecution;
+
         internal void BindControlExecution(CanonicalControlExecutionSlot slot)
         {
             if (slot == null) throw new ArgumentNullException(nameof(slot));
             slot.Bind(this);
+            _controlExecution = slot;
+        }
+
+        /// <summary>
+        /// Hands the control-execution slot back when this session ends. The
+        /// binding used to be permanent, so the next host could never bind.
+        /// </summary>
+        internal void ReleaseControlExecution()
+        {
+            CanonicalControlExecutionSlot slot = _controlExecution;
+            _controlExecution = null;
+            slot?.ReleaseExact(this);
         }
 
         internal CanonicalCutPlan Start(

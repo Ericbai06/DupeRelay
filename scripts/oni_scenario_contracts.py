@@ -1,3 +1,38 @@
+"""Parsers for scenario evidence emitted by the mod's debug logging.
+
+BROKEN CHAIN -- READ BEFORE TRUSTING A GREEN RUN
+================================================
+
+The ``[IntegrationEvidence] `` half of this module has no producer.
+
+Its only C# emitter was ``ONI_Together/DebugTools/TypedEvidenceLogCodec.cs``,
+deleted 2026-08-17. That file was never in the compile graph in the first place
+-- ``ONI_Together/ProductionSourceBoundary.props`` never listed it, so it never
+reached the game DLL and the running mod has never printed a single line in
+this format. Deleting it removed dead source, not a working pipeline.
+
+Consequently:
+
+* ``parse_typed_evidence_line`` / ``parse_scenario_evidence`` and everything
+  layered on them (phase maps, provenance checks, admission evidence) are
+  exercised **only against synthetic log strings built inside the tests**.
+  No test feeds them real captured output, because none exists.
+* Those tests passing says the parser is self-consistent. It says nothing
+  about whether live integration evidence can be collected. It currently
+  cannot: real-machine integration forensics through this path is unavailable.
+* Do not read a green ``pytest scripts/`` as evidence that a scenario ran.
+
+The ``[SoakHash]`` parsers in this module are a separate concern and are not
+covered by this notice.
+
+Reconnecting this to a real surface is deliberately out of scope for the
+cleanup that added this note; it is a feature change, not a deletion. The
+surfaces proven to work on real hardware during the two-machine acceptance
+run are ``query replay`` (``lastExecutedSequence``, lockstep across peers) and
+``query state_hash_seals`` (per-tick comparison). Either is a sounder base
+than resurrecting this format.
+"""
+
 import json
 import hashlib
 import math
@@ -5,6 +40,8 @@ import re
 from typing import Final, TypedDict
 
 
+# No C# code emits this prefix; see the module docstring. Tests that parse it
+# are fed synthetic lines.
 INTEGRATION_PREFIX: Final = "[IntegrationEvidence] "
 HASH_PATTERN = re.compile(r"sha256:[0-9a-f]{64}\Z")
 SOAK_COMPARE = re.compile(
@@ -65,7 +102,6 @@ SCENARIOS = {
             "uproot", "toggle", "inventory", "storage", "pickup",
             "deconstruct", "effect", "chat", "cursor", "animation",
             "motion", "entity-lifecycle", "dlc-runtime", "rocket",
-            "reconnect-world-state",
         )
     },
 }
@@ -95,7 +131,6 @@ SCENARIO_SCHEMAS: Final = {
     "entity-lifecycle": ({"netId": "int", "prefab": "str", "worldId": "int"}, {"lifecycleRevision": "int", "active": "bool", "tombstone": "bool"}),
     "dlc-runtime": ({"dlcFamily": "dlc", "prefab": "str", "identity": "str"}, {"stateMachineState": "str", "admissionGeneration": "int"}),
     "rocket": ({"rocketNetId": "int", "padNetId": "int"}, {"destination": "str", "craftPhase": "str", "settingsRevision": "int"}),
-    "reconnect-world-state": ({"peerId": "str"}, {"connectionGeneration": "int", "snapshotGeneration": "int", "grid": "summary", "entity": "summary", "world": "summary", "storage": "summary", "clusterRocket": "summary"}),
 }
 
 ENVELOPE_FIELDS: Final = {
@@ -107,7 +142,7 @@ ACTION_FIELDS: Final = {"actionGeneration", "actionCorrelation", "actionSequence
 ACTION_ENVELOPE_FIELDS: Final = ENVELOPE_FIELDS | ACTION_FIELDS
 PHASES: Final = {
     "host-submit", "client-apply", "client-original-blocked", "revision-accepted",
-    "revision-duplicate", "revision-out-of-order", "final-state", "post-reconnect-state",
+    "revision-duplicate", "revision-out-of-order", "final-state",
 }
 DLCS: Final = {"Aquatic", "Bionic", "Frosty", "Prehistoric", "SpacedOut", "Common"}
 
@@ -137,8 +172,6 @@ def _is_kind(value, kind):
         return value in DLCS
     if kind == "position":
         return isinstance(value, list) and len(value) == 2 and all(_is_kind(item, "number") for item in value)
-    if kind == "summary":
-        return _exact_shape(value, {"count": "int", "hash": "hash"})
     if kind == "blocks":
         return isinstance(value, list) and all(_exact_shape(item, {"start": "int", "group": "str"}) for item in value)
     if kind == "resources":
@@ -275,8 +308,6 @@ def _phase_map(records, failures):
             failures.append(f"{record['phase']} must be emitted by host")
         if record["phase"] in client_only and log_role != "client":
             failures.append(f"{record['phase']} must be emitted by client")
-        if record["phase"] == "post-reconnect-state" and record["scenario"] != "reconnect-world-state":
-            failures.append("post-reconnect-state is only valid for reconnect-world-state")
         sequences[log_role].append(record["sequence"])
         key = (log_role, record["phase"])
         if key in phases:
@@ -382,12 +413,6 @@ def evaluate_scenario_contract(scenario_name, evidence) -> ContractVerdict:
     phases = _phase_map(records, failures)
     failures.extend(_causal_failures(records, phases))
     failures.extend(_final_state_failures(phases))
-    if scenario_name == "reconnect-world-state":
-        failures.extend(_final_state_failures(phases, "post-reconnect-state"))
-        final = phases.get(("host", "final-state"))
-        post = phases.get(("host", "post-reconnect-state"))
-        if final is not None and post is not None and final["state"] != post["state"]:
-            failures.append("post-reconnect state differs from final state")
     return {"passed": not failures, "failures": failures}
 
 

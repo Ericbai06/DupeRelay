@@ -63,6 +63,23 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 return RequireBound().ExecuteRestore(payload, context);
         }
 
+        /// <summary>
+        /// Unbinds the permanent sink installed by <see cref="Bind"/>, which
+        /// otherwise outlived its session: the next host's authority coordinator
+        /// found the slot still bound and its assembly failed closed.
+        /// </summary>
+        public void ReleaseExact(IHostCanonicalControlExecutionSink sink)
+        {
+            if (sink == null) throw new ArgumentNullException(nameof(sink));
+            lock (_gate)
+            {
+                // A temporary binding may already have taken and returned the
+                // slot; only the sink that still owns it clears it.
+                if (!ReferenceEquals(_sink, sink)) return;
+                _sink = null;
+            }
+        }
+
         private IHostCanonicalControlExecutionSink RequireBound()
             => _sink ?? throw new InvalidOperationException(
                 "Canonical control execution is not bound to the host coordinator.");

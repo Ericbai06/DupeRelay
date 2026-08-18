@@ -70,9 +70,20 @@ internal static class SteamLobbyUiFlowContractTests
             ],
             ready,
             "Steam lobby-ready client activation");
-        Require("SteamLobby.SetLobbyReadyHandler(HandleSteamLobbyReady)",
-            Method(root, "Show"),
-            "dialog must bind the Steam lobby-ready handler");
+        // Bound by the installer, not by Show: a Steam invite can make the
+        // lobby ready while no dialog is open, and binding it from Show meant
+        // that join was accepted by Steam and then silently dropped. The
+        // forwarder opens the page first so the join has somewhere to report.
+        Require("SteamLobby.SetLobbyReadyHandler(HandleSteamLobbyReadyFromAnywhere)",
+            Method(root, "InstallSteamJoinListener"),
+            "the join listener must bind the Steam lobby-ready handler");
+        RequireOrdered(
+            [
+                "Open();",
+                "_open?.HandleSteamLobbyReady(hostPlatformId);",
+            ],
+            Method(root, "HandleSteamLobbyReadyFromAnywhere"),
+            "Steam lobby-ready forwarding opens the page before reporting");
     }
 
     private static void VerifySteamLobbyMetadataFlow()

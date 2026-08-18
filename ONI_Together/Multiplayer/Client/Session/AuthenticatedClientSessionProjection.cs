@@ -50,9 +50,8 @@ namespace ONI_Together.Multiplayer.Client.Session
         {
             Admission = admission ?? throw new ArgumentNullException(nameof(admission));
             Lease = lease ?? throw new ArgumentNullException(nameof(lease));
-            if (initialCheckpoint == null && admission?.Mode != AdmissionMode.Reconnect)
-                throw new ArgumentNullException(nameof(initialCheckpoint));
-            InitialCheckpoint = initialCheckpoint;
+            InitialCheckpoint = initialCheckpoint
+                ?? throw new ArgumentNullException(nameof(initialCheckpoint));
             TailReplayTarget = tailReplayTarget
                 ?? throw new ArgumentNullException(nameof(tailReplayTarget));
             Capacities = capacities
@@ -60,27 +59,6 @@ namespace ONI_Together.Multiplayer.Client.Session
             ExpectedReadyToken = expectedReadyToken
                 ?? throw new ArgumentNullException(nameof(expectedReadyToken));
             ValidateAdmission();
-        }
-
-        public AuthenticatedClientSessionProjection(
-            ClientAdmission admission,
-            ClientEpochLease lease,
-            ClientSessionCapacities capacities,
-            ReadyCommitToken expectedReadyToken)
-            : this(
-                admission,
-                lease,
-                null,
-                admission?.TailReplayTarget,
-                capacities,
-                expectedReadyToken)
-        {
-            if (admission == null)
-                throw new ArgumentNullException(nameof(admission));
-            if (admission.Mode != AdmissionMode.Reconnect)
-                throw new ArgumentException(
-                    "Checkpoint-free projection construction is only valid for reconnect.",
-                    nameof(admission));
         }
 
         public AuthenticatedClientSessionPreload CreatePreload(
@@ -93,7 +71,7 @@ namespace ONI_Together.Multiplayer.Client.Session
                 throw new ArgumentOutOfRangeException(nameof(snapshotGeneration));
             if (Admission.Mode != AdmissionMode.Fresh)
                 throw new InvalidOperationException(
-                    "Reconnect admission cannot create a cold snapshot preload.");
+                    "Only a fresh admission can create a cold snapshot preload.");
             ValidateSnapshot(snapshot);
             SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
             if (snapshotGeneration.Value != transfer.SnapshotGeneration.Value)
@@ -114,7 +92,7 @@ namespace ONI_Together.Multiplayer.Client.Session
                 throw new ArgumentNullException(nameof(worldLoadFence));
             if (Admission.Mode != AdmissionMode.Fresh)
                 throw new InvalidOperationException(
-                    "Reconnect admission requires an explicit restore plan.");
+                    "Only a fresh admission can create a cold snapshot start.");
             ValidateSnapshot(snapshot);
             ClientRestorePlan plan = new ClientRestorePlanFactory()
                 .CreateFresh(Admission, snapshot);
@@ -129,57 +107,6 @@ namespace ONI_Together.Multiplayer.Client.Session
                 new ClientSimulationStart(
                     InitialCheckpoint,
                     TailReplayTarget,
-                    Capacities),
-                ExpectedReadyToken,
-                plan);
-        }
-
-        public ClientSessionStart CreateReconnectRebindStart(
-            CanonicalSnapshot snapshot,
-            SnapshotLoadCoordinator loader,
-            ClientWorldLoadFence worldLoadFence,
-            IClientNativeWorldRebindProof nativeWorldProof,
-            IClientAppliedCheckpointStore checkpointStore)
-        {
-            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            if (loader == null) throw new ArgumentNullException(nameof(loader));
-            if (worldLoadFence == null)
-                throw new ArgumentNullException(nameof(worldLoadFence));
-            if (checkpointStore == null)
-                throw new ArgumentNullException(nameof(checkpointStore));
-            if (Admission.Mode != AdmissionMode.Reconnect)
-                throw new InvalidOperationException(
-                    "Fresh admission cannot use a reconnect restore plan.");
-            ValidateSnapshotIdentity(snapshot);
-            ClientRestorePlan plan = new ClientRestorePlanFactory()
-                .CreateReconnect(Admission, snapshot, nativeWorldProof);
-            ClientCheckpointReadResult read = checkpointStore.Read(
-                plan.ExpectedCheckpointIdentity);
-            if (read == null || !read.Found || read.Checkpoint == null)
-                throw new InvalidOperationException(
-                    "The admitted client checkpoint is not available.");
-            plan = plan.WithCheckpoint(read.Checkpoint);
-            ClientEpochTransaction epoch = new ClientEpochTransaction();
-            ClientStepResult prepared = epoch.Prepare(Lease, snapshot);
-            if (prepared.Status != ClientStepStatus.Accepted)
-                throw new InvalidOperationException(
-                    "Client reconnect epoch could not be prepared.");
-            ClientCheckpointRestoreValidator.ValidateForPlan(
-                read.Checkpoint,
-                epoch.Binding,
-                plan.TailReplayTarget,
-                plan.SourceKind,
-                plan.ExecutionKind);
-            return new ClientSessionStart(
-                new ClientEpochStart(
-                    Lease,
-                    snapshot,
-                    Admission.SnapshotTransfer.Manifest.SnapshotGeneration,
-                    loader,
-                    worldLoadFence),
-                new ClientSimulationStart(
-                    read.Checkpoint,
-                    plan.TailReplayTarget,
                     Capacities),
                 ExpectedReadyToken,
                 plan);

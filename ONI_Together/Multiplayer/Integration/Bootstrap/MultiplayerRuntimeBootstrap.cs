@@ -170,6 +170,36 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             root?.ResetSession();
         }
 
+        /// <summary>
+        /// The colony is being destroyed: reset the session and record that this
+        /// process no longer has a world.
+        /// </summary>
+        /// <remarks>
+        /// Separate from <see cref="ResetSession"/> because the two facts have
+        /// different lifetimes and were being conflated. Ending a session does
+        /// not close the colony -- the player is still looking at it -- so a
+        /// teardown that also cleared "a world is loaded" made the running
+        /// colony unhostable for the rest of the launch.
+        /// </remarks>
+        public static void ResetSessionAfterWorldUnload()
+        {
+            MultiplayerPersistentRoot root;
+            lock (Gate)
+                root = _root;
+            if (root == null) return;
+            root.WorldLoadDispatchGate.MarkWorldUnavailable();
+            root.ResetSession();
+        }
+
+        /// <summary>A world finished spawning, whoever asked for it.</summary>
+        public static void MarkWorldLoaded()
+        {
+            MultiplayerPersistentRoot root;
+            lock (Gate)
+                root = _root;
+            root?.WorldLoadDispatchGate.MarkWorldAvailable();
+        }
+
         public static void ReleaseSessionCheckpoint()
         {
             MultiplayerPersistentRoot root;

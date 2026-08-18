@@ -48,9 +48,14 @@ internal static class SteamTransportFaultDetailsContractTests
             Type(contracts, "SessionTransportLifecycle"), "TryPump");
         Require(pump, "NativeTransportTerminalException terminal");
         Require(pump, "terminal.Details");
+        // The typed terminal is answered before the catch-all, so its own cause
+        // and connection details reach the outcome. With the order the other
+        // way round every terminal callback was flattened into
+        // "NativePumpThrew" with nothing attached to say what really died.
         RequireOrdered(pump,
-            "TransportFaultCause.NativePumpThrew",
-            "terminal.Details");
+            "terminal.Cause",
+            "terminal.Details",
+            "TransportFaultCause.NativePumpThrew");
     }
 
     private static void SteamTerminalCallbackCapturesNativeDetails()
@@ -65,7 +70,10 @@ internal static class SteamTransportFaultDetailsContractTests
         Require(lifecycle, "m_info.m_eEndReason");
         Require(lifecycle, "m_info.m_szEndDebug");
         Require(lifecycle, "m_info.m_szConnectionDescription");
-        Require(lifecycle, "ReportTerminal(details)");
+        // The cause is explicit now: a closed carrier is reported as
+        // NativeCarrierClosed rather than defaulting to a pump throw the
+        // reader would then hunt a nonexistent exception for.
+        Require(lifecycle, "TransportFaultCause.NativeCarrierClosed, details);");
         Require(lifecycle, "NativeTransportTerminalException");
 
         string callback = Method(lifecycle, "HandleConnectionStatus");
@@ -75,7 +83,7 @@ internal static class SteamTransportFaultDetailsContractTests
             "data.m_info.m_eEndReason",
             "data.m_info.m_szEndDebug",
             "data.m_info.m_szConnectionDescription",
-            "ReportTerminal(details)");
+            "TransportFaultCause.NativeCarrierClosed, details);");
 
         string pump = Method(lifecycle, "PumpNative");
         Require(pump, "SteamAPI.RunCallbacks();");

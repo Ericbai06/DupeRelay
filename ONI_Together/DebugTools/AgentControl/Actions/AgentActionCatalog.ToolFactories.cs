@@ -5,6 +5,7 @@ using Newtonsoft.Json.Linq;
 using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Build;
+using ONI_Together.Multiplayer.GameBridge.Native.Harmony;
 using ONI_Together.Multiplayer.GameBridge.Tools;
 
 namespace ONI_Together.DebugTools.AgentControl.Actions
@@ -91,10 +92,13 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 			input.WorldId = Grid.WorldIdx[input.Cell];
 			if (input.WorldId == byte.MaxValue)
 				return AgentActionArgs.Fail("args.cell has no loaded world.", out error);
-			if (string.IsNullOrWhiteSpace(input.PrefabId)
-			    || string.IsNullOrWhiteSpace(input.FacadeId))
+			if (string.IsNullOrWhiteSpace(input.PrefabId))
 				return AgentActionArgs.Fail(
-					"Build prefab and facade ids must be nonempty.", out error);
+					"Build prefab id must be nonempty.", out error);
+			// An omitted facade is the ordinary case -- the player's tool sends
+			// the same sentinel through NormalizeFacade. Refusing "" here made
+			// the plainest possible build unreachable from the bridge.
+			input.FacadeId = NativeToolProposalIngress.NormalizeFacade(input.FacadeId);
 			if (input.MaterialTags.Length == 0
 			    || input.MaterialTags.Any(string.IsNullOrWhiteSpace))
 				return AgentActionArgs.Fail(

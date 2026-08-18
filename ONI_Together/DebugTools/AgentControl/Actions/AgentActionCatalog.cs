@@ -14,9 +14,21 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 
 		static AgentActionCatalog()
 		{
-			if (Registered.Length != 1 || ByName.Count != Registered.Length)
+			// The invariant that matters is that every action is addressable:
+			// one entry, and one name per entry. Pinning the *count* as well
+			// meant the catalog could never grow past the single build action
+			// without taking the whole bridge down with a TypeInitialization
+			// failure at first use.
+			if (Registered.Length == 0)
 				throw new InvalidOperationException(
-					"Agent action catalog must contain only the typed build proposal action.");
+					"Agent action catalog must declare at least one action.");
+			if (ByName.Count != Registered.Length)
+				throw new InvalidOperationException(
+					"Agent action catalog declares a duplicate action name.");
+			if (Registered.Any(descriptor =>
+				    string.IsNullOrWhiteSpace(descriptor.Name)))
+				throw new InvalidOperationException(
+					"Agent action catalog declares an unnamed action.");
 		}
 
 		internal static IReadOnlyList<string> Names { get; } =
@@ -24,6 +36,19 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 
 		internal static IReadOnlyList<AgentActionDescriptor> Descriptors { get; } =
 			Array.AsReadOnly(Registered);
+
+		/// <summary>
+		/// The one place that turns an advertised action name into the entry
+		/// that answers it, so registering an action is what makes it callable.
+		/// </summary>
+		internal static bool TryDescribe(
+			string name,
+			out AgentActionDescriptor descriptor)
+		{
+			descriptor = null;
+			return !string.IsNullOrWhiteSpace(name)
+				&& ByName.TryGetValue(name, out descriptor);
+		}
 
 		internal static bool TrySubmitIntent(
 			string name,

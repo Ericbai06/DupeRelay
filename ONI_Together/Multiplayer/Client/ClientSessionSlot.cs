@@ -36,7 +36,7 @@ namespace ONI_Together.Multiplayer.Client
         private readonly AuthorityFrameDecoder _decoder;
         private readonly IClientReadyTransportPort _readyTransport;
         private readonly ReadyPreparedAckCodec _readyAckCodec;
-        private readonly IClientLocalWorldResumePort _localWorldResume;
+        private readonly ILocalWorldResumePort _localWorldResume;
         private ReadyPreparedMessage _readyPrepared;
         private bool _readyAcknowledged;
         private bool _nativeLoadStarted;
@@ -63,7 +63,7 @@ namespace ONI_Together.Multiplayer.Client
             ClientAppliedCheckpointCoordinator checkpointCoordinator,
             IClientReadyTransportPort readyTransport,
             ReadyPreparedAckCodec readyAckCodec,
-            IClientLocalWorldResumePort localWorldResume)
+            ILocalWorldResumePort localWorldResume)
         {
             _readyTransport = readyTransport
                 ?? throw new ArgumentNullException(nameof(readyTransport));
@@ -122,37 +122,6 @@ namespace ONI_Together.Multiplayer.Client
                     Terminate(load.Detail);
                     throw new InvalidOperationException(load.Detail);
                 }
-            }
-        }
-
-        internal void StartExistingWorldRebind()
-        {
-            try
-            {
-                lock (_loadGate)
-                {
-                    if (_nativeLoadStarted || _continuationCompleted)
-                        throw new InvalidOperationException(
-                            "Client existing-world rebind was already started.");
-                    RequireTransition(_worldLoadFence.BeginExistingWorld(
-                        _snapshotGeneration));
-                    ClientStepResult rebound = Epoch.CompleteExistingWorldRebind(
-                        Epoch.Binding);
-                    if (rebound.Status != ClientStepStatus.Applied)
-                        throw new InvalidOperationException(rebound.Detail);
-                    BeginTailReplay();
-                    _continuationCompleted = true;
-                }
-            }
-            catch (Exception exception)
-            {
-                if (_worldLoadFence.Capability != null)
-                    _worldLoadFence.Fail(
-                        "Client existing-world rebind failed.");
-                Terminate(
-                    "Client existing-world rebind failed: "
-                    + exception.GetType().FullName + ".");
-                throw;
             }
         }
 
@@ -225,7 +194,7 @@ namespace ONI_Together.Multiplayer.Client
             // has nobody to press play. Without this it reaches Gameplay and
             // then holds at the tick its snapshot was taken on, because a paused
             // world never calls SimEveryTick.
-            _localWorldResume.ResumeAfterJoin();
+            _localWorldResume.ResumeAfterWorldLoad();
             return true;
         }
 
@@ -623,6 +592,17 @@ namespace ONI_Together.Multiplayer.Client
         {
             lock (_gate)
                 return _runtime?.CommandPlane.Simulator.AppliedReceipt;
+        }
+
+        /// <summary>
+        /// Ticks received but not applied, or -1 when nothing is bound. The
+        /// host reads this through the pace report to decide whether it may
+        /// keep ticking.
+        /// </summary>
+        public int ReadPendingTickCount()
+        {
+            lock (_gate)
+                return _runtime?.CommandPlane.Simulator.PendingTickCount ?? -1;
         }
 
         /// <summary>

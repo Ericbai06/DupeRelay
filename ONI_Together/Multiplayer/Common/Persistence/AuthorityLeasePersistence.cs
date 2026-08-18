@@ -13,7 +13,6 @@ namespace ONI_Together.Multiplayer.Common.Persistence
         Loading = 1,
         ReadyReserved = 2,
         Live = 3,
-        ReconnectReserved = 4,
         Terminal = 5
     }
 
@@ -23,8 +22,6 @@ namespace ONI_Together.Multiplayer.Common.Persistence
         public ConnectionBinding Binding { get; }
         public PeerLeaseRevision LeaseRevision { get; }
         public ReadyHandoffBinding ReadyBinding { get; }
-        public ReconnectCredentialVerifier CredentialVerifier { get; }
-        public ReconnectCredentialLineage CredentialLineage { get; }
         public TailAcceptedCursor TailAccepted { get; }
         public AppliedSimulationReceipt AppliedReceipt { get; }
         public ReadyHandoffRecord ReadyRecord { get; }
@@ -35,8 +32,6 @@ namespace ONI_Together.Multiplayer.Common.Persistence
             ConnectionBinding binding,
             PeerLeaseRevision leaseRevision,
             ReadyHandoffBinding readyBinding,
-            ReconnectCredentialVerifier credentialVerifier,
-            ReconnectCredentialLineage credentialLineage,
             TailAcceptedCursor tailAccepted,
             AppliedSimulationReceipt appliedReceipt,
             ReadyHandoffRecord readyRecord,
@@ -47,15 +42,11 @@ namespace ONI_Together.Multiplayer.Common.Persistence
             if (leaseRevision.Value <= 0) throw new ArgumentOutOfRangeException(nameof(leaseRevision));
             LeaseRevision = leaseRevision;
             ReadyBinding = readyBinding ?? throw new ArgumentNullException(nameof(readyBinding));
-            CredentialVerifier = credentialVerifier
-                ?? throw new ArgumentNullException(nameof(credentialVerifier));
-            CredentialLineage = credentialLineage
-                ?? throw new ArgumentNullException(nameof(credentialLineage));
             TailAccepted = tailAccepted ?? throw new ArgumentNullException(nameof(tailAccepted));
             AppliedReceipt = appliedReceipt ?? throw new ArgumentNullException(nameof(appliedReceipt));
             if (!Enum.IsDefined(typeof(HostPeerLeaseStage), stage))
                 throw new ArgumentOutOfRangeException(nameof(stage));
-            ValidateLineage(peer, leaseRevision, credentialLineage, tailAccepted, appliedReceipt);
+            ValidateLineage(peer, leaseRevision, tailAccepted, appliedReceipt);
             ValidateReadyBinding(binding, leaseRevision, readyBinding);
             ValidateReadyRecord(
                 peer, readyBinding, appliedReceipt, readyRecord, stage);
@@ -79,17 +70,14 @@ namespace ONI_Together.Multiplayer.Common.Persistence
         private static void ValidateLineage(
             LogicalPeerId peer,
             PeerLeaseRevision leaseRevision,
-            ReconnectCredentialLineage credentialLineage,
             TailAcceptedCursor tailAccepted,
             AppliedSimulationReceipt appliedReceipt)
         {
             if (!peer.Equals(tailAccepted.Peer) || !peer.Equals(appliedReceipt.Peer))
                 throw new ArgumentException("Lease peer must own both tail and receipt state.");
-            if (tailAccepted.LeaseRevision != leaseRevision
-                || credentialLineage.LeaseRevision != leaseRevision)
+            if (tailAccepted.LeaseRevision != leaseRevision)
                 throw new ArgumentException("Lease revision must match every retained peer artifact.");
-            if (credentialLineage.CanonicalGeneration != appliedReceipt.CanonicalGeneration
-                || tailAccepted.Commitment.CanonicalGeneration != appliedReceipt.CanonicalGeneration)
+            if (tailAccepted.Commitment.CanonicalGeneration != appliedReceipt.CanonicalGeneration)
                 throw new ArgumentException("Lease artifacts must retain one canonical generation lineage.");
             if (tailAccepted.Commitment.FrameOrdinal
                     < appliedReceipt.RequiredJournalCommitment.FrameOrdinal

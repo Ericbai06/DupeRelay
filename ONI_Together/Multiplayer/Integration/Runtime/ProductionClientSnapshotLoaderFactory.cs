@@ -9,6 +9,7 @@ using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Composition;
 using ONI_Together.Multiplayer.GameBridge.Entity;
 using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Multiplayer.GameBridge.Native;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
 {
@@ -73,7 +74,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     "snapshot restore requires the canonical deterministic state port.");
             var lifecycleRestore = new ProductionLifecycleSnapshotRestorePort(
                 inputs.State.Lifecycles,
-                deterministic.CreatePostNativeRestorePort());
+                deterministic.CreatePostNativeRestorePort(),
+                new NativeRestoreIdentityPrefabPort());
             var restore = new CanonicalSnapshotRestorePort(
                 inputs.State.NativeRuntime.WorldLoads,
                 lifecycleRestore);
@@ -134,7 +136,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (simulation == null) throw new ArgumentNullException(nameof(simulation));
             if (material.Preload.Projection.Admission.Mode != AdmissionMode.Fresh)
                 throw new InvalidOperationException(
-                    "Reconnect admission requires a native-world rebind port.");
+                    "Only a fresh admission can load a client snapshot.");
             if (simulation.CanonicalGeneration != material.CanonicalGeneration)
                 throw new ArgumentException(
                     "Client snapshot activation targets another generation.",

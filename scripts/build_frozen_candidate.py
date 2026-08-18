@@ -72,21 +72,6 @@ SOURCE_EVIDENCE_PATHS = {
 # source path, path under the candidate directory, Workshop stage destination
 WORKSHOP_STAGE_INPUTS = (
     (
-        "ONI_Together/ModAssets/assets/windows/oni_mp_ui_assets",
-        "workshop-inputs/stage/assets/windows/oni_mp_ui_assets",
-        "assets/windows/oni_mp_ui_assets",
-    ),
-    (
-        "ONI_Together/ModAssets/assets/mac/oni_mp_ui_assets",
-        "workshop-inputs/stage/assets/mac/oni_mp_ui_assets",
-        "assets/mac/oni_mp_ui_assets",
-    ),
-    (
-        "ONI_Together/ModAssets/assets/linux/oni_mp_ui_assets",
-        "workshop-inputs/stage/assets/linux/oni_mp_ui_assets",
-        "assets/linux/oni_mp_ui_assets",
-    ),
-    (
         "ONI_Together/ModAssets/translations/de.po",
         "workshop-inputs/stage/translations/de.po",
         "translations/de.po",

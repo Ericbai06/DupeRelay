@@ -26,7 +26,7 @@ internal static class ClientRestoreExecutionContractTests
         FactoryCreateUsesTheValidationExecutor();
         ExecutorReadsAndDispatchesOnce();
         FreshAdmissionIsColdOnly();
-        ReconnectUsesExistingWorldWithoutNativeLoad();
+        TheExistingWorldRebindPathIsGone();
     }
 
     private static void FactoryCreateUsesTheValidationExecutor()
@@ -61,43 +61,26 @@ internal static class ClientRestoreExecutionContractTests
             "if (plan == null) throw new ArgumentNullException(nameof(plan));",
             "if (start == null) throw new ArgumentNullException(nameof(start));",
             "if (runtimeFactory == null)",
-            "if (!Enum.IsDefined(typeof(AdmissionMode), plan.AdmissionMode))",
-            "ClientRestorePlan resolved = ResolveCheckpoint(plan, checkpointStore);");
+            "if (!Enum.IsDefined(typeof(AdmissionMode), plan.AdmissionMode))");
+        // The plan now arrives with its checkpoint already on it: the store
+        // resolution existed for the reconnect source kind, which is gone.
         RequireOrdered(execute,
-            "ClientAppliedCheckpoint checkpoint = resolved.InitialCheckpoint",
+            "ClientAppliedCheckpoint checkpoint = plan.InitialCheckpoint",
             "var epoch = new ClientEpochTransaction();",
             "epoch.Prepare(",
             "ClientCheckpointRestoreValidator.ValidateForAdmission(",
-            "ClientCheckpointRestoreValidator.ValidateForPlan(",
             "ClientSessionStart initialized = start.WithCheckpoint(",
             "runtimeFactory.CreateCursors(initialized);",
-            "switch (plan.ExecutionKind)",
-            "return runtimeFactory.CreateColdStart(initialized);",
-            "return runtimeFactory.CreateLiveRebind(initialized);");
+            "return runtimeFactory.CreateColdStart(initialized);");
 
         Require(CountInvocations(execute, "Read") == 0,
-            "restore executor must delegate checkpoint reading to one resolver");
-        string resolve = Method(Type(source, "ClientRestorePlanExecutor"),
-            "ResolveCheckpoint");
-        RequireOrdered(resolve,
-            "if (plan.SourceKind != ClientRestoreSourceKind.AppliedCheckpointStore)",
-            "ClientAppliedCheckpoint checkpoint = plan.InitialCheckpoint;",
-            "if (checkpoint != null)",
-            "checkpoint.Identity.ExactlyEquals(",
-            "plan.ExpectedCheckpointIdentity)",
-            "return plan;",
-            "checkpointStore.Read(",
-            "plan.ExpectedCheckpointIdentity)",
-            "read.Checkpoint.Identity.ExactlyEquals(",
-            "return plan.WithCheckpoint(read.Checkpoint);");
-        Require(CountInvocations(resolve, "Read") == 1,
-            "checkpoint resolver must read the durable checkpoint exactly once");
+            "restore executor must not read the durable checkpoint itself");
         Require(CountInvocations(execute, "CreateCursors") == 1,
             "restore executor must construct cursor ownership exactly once");
         Require(CountInvocations(execute, "CreateColdStart") == 1,
             "restore executor must have one cold dispatch");
-        Require(CountInvocations(execute, "CreateLiveRebind") == 1,
-            "restore executor must have one live dispatch");
+        Require(CountInvocations(execute, "CreateLiveRebind") == 0,
+            "the live-rebind dispatch was unreachable and is gone");
         RequireAbsent(execute, "runtimeFactory.Create(");
         RequireAbsent(execute, "new ClientSessionRuntimeFactory(");
     }
@@ -107,13 +90,14 @@ internal static class ClientRestoreExecutionContractTests
         string planSource = Source(
             "Multiplayer/Client/Session/ClientRestorePlan.cs");
         string plan = Type(planSource, "ClientRestorePlan");
-        string constructor = Constructor(plan, "nativeWorldProof");
-        RequireOrdered(constructor,
-            "if (admissionMode == AdmissionMode.Fresh",
+        // One shape, asserted unconditionally: the mode that selected any other
+        // was unreachable and is gone, so this is no longer a Fresh-only branch.
+        RequireOrdered(plan,
             "sourceKind != ClientRestoreSourceKind.AdmissionSnapshot",
             "executionKind != ClientRestoreExecutionKind.ColdNativeSnapshot",
-            "initialCheckpoint == null",
-            "reconnectCredentialLineage != null");
+            "initialCheckpoint == null");
+        RequireAbsent(plan, "nativeWorldProof");
+        RequireAbsent(plan, "reconnectCredentialLineage");
 
         string factory = Type(planSource, "ClientRestorePlanFactory");
         string fresh = Method(factory, "CreateFresh");
@@ -142,97 +126,43 @@ internal static class ClientRestoreExecutionContractTests
         RequireAbsent(cold, "CreateLiveRebind(");
     }
 
-    private static void ReconnectUsesExistingWorldWithoutNativeLoad()
-    {
-        string source = Source(
-            "Multiplayer/Client/Session/ClientRestorePlan.cs");
-        string factory = Type(source, "ClientRestorePlanFactory");
-        string reconnect = Method(factory, "CreateReconnect");
-        RequireOrdered(reconnect,
-            "RequireAdmission(admission, AdmissionMode.Reconnect)",
-            "if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));",
-            "if (nativeWorldProof == null)",
-            "new ClientRestorePlan(");
-
-        string sessionSource = Source(
-            "Multiplayer/Client/ClientSessionFactory.cs");
-        string live = Method(Type(sessionSource,
-            "ClientSessionRuntimeFactory"), "CreateLiveRebind");
-        RequireOrdered(live,
-            "if (start == null)",
-            "ValidateLiveRebind(start);",
-            "ClientEpochBinding binding",
-            "_ports.NativeWorldRebind.ValidateExistingWorld(",
-            "new ClientNativeWorldRebindRequest(",
-            "binding,",
-            "start.Epoch.Snapshot,",
-            "start.Simulation.InitialCheckpoint",
-            "runtime.StartExistingWorldRebind();",
-            "return runtime;");
-        RequireAbsent(live, "StartNativeLoad();");
-        RequireAbsent(live, "SaveLoader");
-        RequireAbsent(live, ".Load(");
-        RequireAbsent(live, "CreateColdStart(");
-        RequireAbsent(live, "ClientNativeWorldRebindUnavailableException");
-
-        string runtimeSource = Source(
-            "Multiplayer/Client/ClientSessionSlot.cs");
-        string existing = Method(Type(runtimeSource,
-            "ClientSessionRuntime"), "StartExistingWorldRebind");
-        RequireOrdered(existing,
-            "_worldLoadFence.BeginExistingWorld(",
-            "Epoch.CompleteExistingWorldRebind(",
-            "BeginTailReplay()",
-            "_continuationCompleted = true");
-        string beginTail = Method(Type(runtimeSource,
-            "ClientSessionRuntime"), "BeginTailReplay");
-        RequireOrdered(beginTail,
-            "_worldLoadFence.AdvanceToTailReplay()",
-            "_tail.BeginReplay()",
-            "_tailBuffer.TryBind(");
-        RequireAbsent(existing, "StartNativeLoad");
-        RequireAbsent(existing, "BeginNativeLoad");
-        RequireAbsent(existing, "SaveLoader");
-        RequireAbsent(existing, ".Load(");
-
-        string fenceSource = Source(
-            "Multiplayer/Client/Session/ClientWorldLoadFence.cs");
-        string beginExisting = Method(Type(fenceSource,
-            "ClientWorldLoadFence"), "BeginExistingWorld");
-        RequireOrdered(beginExisting,
-            "_lifecycle.TryBegin(",
-            "WorldLoadLifecycleRole.ClientSnapshot",
-            "_lifecycle.TryMarkWorldLoaded(",
-            "generatedWorld: false",
-            "_lifecycle.TryBeginContinuation(");
-        RequireAbsent(beginExisting, "BeginNativeLoad");
-
-        string epochSource = Source(
-            "Multiplayer/Client/Session/ClientEpochTransaction.cs");
-        string completeExisting = Method(Type(epochSource,
-            "ClientEpochTransaction"), "CompleteExistingWorldRebind");
-        RequireOrdered(completeExisting,
-            "if (binding == null)",
-            "ReferenceEquals(_binding, binding)",
-            "_state != ClientEpochState.Loading",
-            "_state = ClientEpochState.SnapshotValidated",
-            "ClientStepStatus.Applied");
-        RequireAbsent(completeExisting, "CompleteAfterNativeSpawn");
-        RequireAbsent(completeExisting, "BeginNativeLoad");
-
-        string executorSource = Source(
-            "Multiplayer/Client/Joining/ClientRestorePlanExecutor.cs");
-        string execute = Method(Type(executorSource,
-            "ClientRestorePlanExecutor"), "Execute");
-        RequireOrdered(execute,
-            "case ClientRestoreExecutionKind.LiveNativeRebind:",
-            "return runtimeFactory.CreateLiveRebind(initialized);");
-    }
-
     private static int CountInvocations(string source, string methodName)
         => Parse(source).DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Count(node => node.Expression is MemberAccessExpressionSyntax member
                 && member.Name.Identifier.ValueText == methodName);
+
+    /// <summary>
+    /// A joiner used to have a second way in: reuse the already-loaded world
+    /// and rebind natively, taken only by a reconnect admission. Nothing ever
+    /// produced that admission, so the path could not run; it is gone, along
+    /// with the rebind port and proof that existed only to validate it. A cold
+    /// load of the admission snapshot is now the only way a client starts.
+    /// </summary>
+    private static void TheExistingWorldRebindPathIsGone()
+    {
+        string sessionSource = Source(
+            "Multiplayer/Client/ClientSessionFactory.cs");
+        foreach (string gone in new[]
+                 {
+                     "CreateLiveRebind",
+                     "ValidateLiveRebind",
+                     "NativeWorldRebind",
+                     "IClientLiveRebindFactory",
+                 })
+            RequireAbsent(sessionSource, gone);
+
+        string planSource = Source("Multiplayer/Client/Session/ClientRestorePlan.cs");
+        RequireAbsent(planSource, "CreateReconnect");
+        RequireAbsent(planSource, "IClientNativeWorldRebindProof");
+        RequireAbsent(planSource, "NativeWorldProof");
+
+        // The executor runs one path with no switch and no store resolution.
+        string executor = Source(
+            "Multiplayer/Client/Joining/ClientRestorePlanExecutor.cs");
+        Require(executor, "return runtimeFactory.CreateColdStart(initialized);");
+        RequireAbsent(executor, "switch (plan.ExecutionKind)");
+        RequireAbsent(executor, "ResolveCheckpoint");
+    }
 
     private static string Source(string relativePath)
     {

@@ -355,8 +355,19 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 Release(ref primary, () => active.Control.Release(_controlSlot));
                 Release(ref primary, () => _activeCommandPlane?.ReleaseUnpublished());
                 Release(ref primary, () => active.Simulation.Dispose());
+                // The deterministic state slot is process-lived and the state in
+                // it is not. Until this ran, the only thing that ever released a
+                // generation's deterministic state was the next generation
+                // superseding it, which left the slot naming a session that had
+                // already ended.
+                Release(ref primary,
+                    () => _simulations.ReleaseDeterministicState(generation));
                 Release(ref primary, () => _bootstraps.ReleaseActive(
                     active.Control.Bootstrap, generation));
+                // The sealed native layout belongs to the generation being torn
+                // down. Left in place it refused the next session's seal, which
+                // is what limited a launch to one multiplayer session.
+                Release(ref primary, () => _nativeLayout.ResetSessionLayout());
                 _activeCommandPlane = null;
                 _active = null;
                 if (primary != null)
@@ -420,6 +431,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 rollback.Runtime.Control?.ReleaseUninstalled();
             rollback.Runtime.CommandPlane?.ReleaseUnpublished();
             rollback.Runtime.Simulation?.Dispose();
+            _simulations.ReleaseDeterministicState(rollback.Generation);
         }
 
         private void RequireDetached()

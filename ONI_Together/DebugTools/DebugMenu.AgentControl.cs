@@ -124,12 +124,25 @@ namespace ONI_Together.DebugTools
 				request.Operation,
 				AgentControlError.NonRetryable(code, message));
 
-		private static AgentControlResponse SubmitBuildProposalAction(
-			AgentControlRequest request, JObject arguments)
+		/// <summary>
+		/// Submits any catalogued typed action.
+		/// </summary>
+		/// <remarks>
+		/// This used to be a single hand-written arm for <c>tool.build</c>.
+		/// Every other entry the catalog declared -- <c>tool.cell_range</c>, the
+		/// twelve player tools behind it -- was advertised by
+		/// <c>op=capabilities</c> and answered with <c>unknown_action</c>: the
+		/// registration and the dispatch were two separate lists and only one
+		/// of them grew. There is one list now.
+		/// </remarks>
+		private static AgentControlResponse SubmitCatalogAction(
+			AgentControlRequest request,
+			AgentActionDescriptor descriptor,
+			JObject arguments)
 		{
-			string causalKey = "agent-control.build:" + request.Id;
+			string causalKey = "agent-control." + descriptor.Name + ":" + request.Id;
 			if (!AgentActionCatalog.TrySubmitIntent(
-					"tool.build", arguments, causalKey, out string error))
+					descriptor.Name, arguments, causalKey, out string error))
 			{
 				return AgentControlFailure(request, "precondition_failed", error);
 			}
@@ -137,7 +150,7 @@ namespace ONI_Together.DebugTools
 				request.Id, request.Operation, new JObject
 				{
 					["correlation"] = request.Id,
-					["proposalId"] = ToolContractIds.BuildProposal,
+					["proposalId"] = descriptor.ProposalId,
 					["state"] = "queued",
 					["scope"] = "intent_port",
 				});
@@ -288,8 +301,9 @@ namespace ONI_Together.DebugTools
 			public AgentControlResponse Execute(
 				AgentControlRequest request, string name, JObject arguments)
 			{
-				if (name == "tool.build")
-					return SubmitBuildProposalAction(request, arguments);
+				if (AgentActionCatalog.TryDescribe(
+						name, out AgentActionDescriptor descriptor))
+					return SubmitCatalogAction(request, descriptor, arguments);
 				// Writes the same bundle a desync writes. Exists so that path
 				// is exercised on demand instead of first running during the
 				// incident it is supposed to document.

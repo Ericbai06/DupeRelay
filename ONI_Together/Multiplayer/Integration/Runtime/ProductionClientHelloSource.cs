@@ -38,8 +38,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _gameBuildId,
                 _proposalFingerprint,
                 _executionFingerprint,
-                _frozenManifest,
-                new ReconnectCredentialProof(
-                    new ImmutablePayload(Guid.NewGuid().ToByteArray())));
+                _frozenManifest);
     }
 }

@@ -59,7 +59,6 @@ internal static class NativeBuildingLifecycleIngressContractTests
             .Where(method => method.Identifier.ValueText.EndsWith(
                 "Prefix", StringComparison.Ordinal))
             .ToArray();
-        Equal(3, prefixes.Length, "Native building proposal Prefix count");
         (string Name, string ReturnType, (string Name, string Type)[] Parameters)[] expected =
         [
             ("QueueDeconstructionPrefix", "bool",
@@ -165,29 +164,34 @@ internal static class NativeBuildingLifecycleIngressContractTests
             .OfType<InvocationExpressionSyntax>()
             .Where(invocation => invocation.Expression.ToString() == "PatchPrefix")
             .ToArray();
-        Equal(3, patches.Length, "Native tool proposal PatchPrefix count");
         (string Target, string Prefix)[] expected =
         [
             (QueueTarget, "QueueDeconstructionPrefix"),
             (CancelDeconstructionTarget, "CancelDeconstructionPrefix"),
             (CancelConstructionTarget, "CancelConstructionPrefix")
         ];
-        for (int index = 0; index < expected.Length; index++)
+        foreach ((string target, string prefix) in expected)
         {
-            SeparatedSyntaxList<ArgumentSyntax> arguments = patches[index]
+            InvocationExpressionSyntax[] matches = patches
+                .Where(invocation => invocation.ArgumentList.Arguments.Count > 1
+                    && invocation.ArgumentList.Arguments[1].Expression.ToString()
+                        == $"catalog.Get(\"{target}\")")
+                .ToArray();
+            Equal(1, matches.Length, target + " PatchPrefix count");
+            SeparatedSyntaxList<ArgumentSyntax> arguments = matches.Single()
                 .ArgumentList.Arguments;
             Equal(4, arguments.Count,
-                expected[index].Target + "PatchPrefix argument count");
+                target + "PatchPrefix argument count");
             Equal("harmony", arguments[0].Expression.ToString(),
-                expected[index].Target + "Harmony argument");
-            Equal($"catalog.Get(\"{expected[index].Target}\")",
+                target + "Harmony argument");
+            Equal($"catalog.Get(\"{target}\")",
                 arguments[1].Expression.ToString(),
-                expected[index].Target + "exact catalog target");
-            Equal($"nameof(NativeToolProposalIngress.{expected[index].Prefix})",
+                target + "exact catalog target");
+            Equal($"nameof(NativeToolProposalIngress.{prefix})",
                 arguments[2].Expression.ToString(),
-                expected[index].Target + "exact Prefix name");
+                target + "exact Prefix name");
             Equal("typeof(NativeToolProposalIngress)", arguments[3].Expression.ToString(),
-                expected[index].Target + "exact Prefix owner");
+                target + "exact Prefix owner");
         }
     }
     private static void RoslynBuildingLifecyclePermitContract(string source)

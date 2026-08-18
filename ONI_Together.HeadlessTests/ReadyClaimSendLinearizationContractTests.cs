@@ -24,7 +24,6 @@ internal static class ReadyClaimSendLinearizationContractTests
     internal static void ExactAdmissionClaimValidationAndSendOrdering()
     {
         AdmissionConstructsOnePeerAndBindingLineage();
-        ReconnectClaimValidationIsExactBeforeRotation();
         PersistedLeaseAttachRejectsMismatchedSender();
         AdmissionTransportValidatesPeerBindingBeforeSend();
         HostAdmissionSendsBeforePromotion();
@@ -149,45 +148,10 @@ internal static class ReadyClaimSendLinearizationContractTests
             "binding == null",
             "binding.ConnectionGeneration.Value != transport.ConnectionGeneration");
         RequireOrdered(create,
-            "mode == AdmissionMode.Reconnect",
             "new ClientRestoreDescriptor(",
-            "mode == AdmissionMode.Fresh",
             "new ClientAdmission(",
             "material.Peer,",
             "LeaseBinding.FromTrustedConnection(binding)");
-    }
-
-    private static void ReconnectClaimValidationIsExactBeforeRotation()
-    {
-        string service = Source(
-            "Multiplayer/Host/Joining/SessionAdmissionService.cs");
-        string validate = Method(
-            Type(service, "SessionAdmissionService"),
-            "ValidateReconnectRequest");
-        RequireOrdered(validate,
-            "reconnect.Peer.Value",
-            "replacementBinding.AuthenticatedSenderId",
-            "current.Peer.Value",
-            "replacementBinding.AuthenticatedSenderId",
-            "reconnect.PreviousLeaseBinding.Equals(",
-            "LeaseBinding.FromTrustedConnection(current.Binding)",
-            "reconnect.CredentialLineage.Equals(current.CredentialLineage)");
-
-        string ledger = Source(
-            "Multiplayer/Host/Joining/HostPeerAuthorityLeaseLedger.cs");
-        string reserve = Method(
-            Type(ledger, "HostPeerAuthorityLeaseLedger"), "ReserveReconnect");
-        RequireOrdered(reserve,
-            "HostPeerAuthorityLease current = Read(claim.Peer)",
-            "current.Peer.Value",
-            "current.Binding.AuthenticatedSenderId",
-            "claim.Peer.Value",
-            "claim.ReplacementBinding.AuthenticatedSenderId",
-            "current.Binding.Equals(claim.PreviousBinding)",
-            "current.CredentialLineage.Equals(claim.CredentialLineage)",
-            "current.Stage == HostPeerLeaseStage.Terminal",
-            "PeerLeaseRevision nextRevision",
-            "credentials.TryReserveRotation(");
     }
 
     private static void AdmissionTransportValidatesPeerBindingBeforeSend()
@@ -260,8 +224,6 @@ internal static class ReadyClaimSendLinearizationContractTests
             "Multiplayer/Integration/Transport/ClientHandshakeDriver.cs");
         string hello = Method(
             Type(source, "ClientHandshakeDriver"), "TryStartHello");
-        string reconnect = Method(
-            Type(source, "ClientHandshakeDriver"), "TryStartReconnect");
         string accept = Method(
             Type(source, "ClientHandshakeDriver"), "TryAcceptAdmissionLocked");
         string install = Method(
@@ -271,11 +233,6 @@ internal static class ReadyClaimSendLinearizationContractTests
             "if (_state != ClientHandshakeState.Unbound)",
             "_state = ClientHandshakeState.HelloPending",
             "_transport.TrySendHello(encoded)",
-            "_state = ClientHandshakeState.Unbound");
-        RequireOrdered(reconnect,
-            "if (_state != ClientHandshakeState.Unbound)",
-            "_state = ClientHandshakeState.ReconnectPending",
-            "_transport.TrySendReconnect(encoded)",
             "_state = ClientHandshakeState.Unbound");
         RequireOrdered(accept,
             "admission.Mode != pendingMode",

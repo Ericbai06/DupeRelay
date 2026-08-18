@@ -39,6 +39,34 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
         private readonly ILifecycleEventSink _eventSink;
         private readonly Dictionary<long, Entry> _entries = new();
         private bool _poisoned;
+        private bool _snapshotAuthority;
+
+        /// <summary>
+        /// True while a canonical snapshot is the only word on which ids exist.
+        /// </summary>
+        /// <remarks>
+        /// The two loads a session performs read the same kind of bytes and
+        /// mean opposite things by an id they find in them. A joiner restores
+        /// this registry from the host's snapshot before the world loads, so
+        /// the snapshot is the whole truth and an id it does not list is scrap.
+        /// A host opening a colony has an empty registry and only the save to
+        /// go on, so the same id is the colony's own history and taking it back
+        /// is what keeps an entity addressable across sessions.
+        /// </remarks>
+        public bool IsSnapshotAuthoritative
+        {
+            get { return _snapshotAuthority; }
+        }
+
+        public void BeginSnapshotAuthority()
+        {
+            if (_snapshotAuthority)
+                throw new InvalidOperationException(
+                    "Snapshot authority over the lifecycle registry is already held.");
+            _snapshotAuthority = true;
+        }
+
+        public void EndSnapshotAuthority() => _snapshotAuthority = false;
 
         public LifecycleRegistry(
             EntityIdAllocator allocator,
@@ -118,6 +146,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
             _entries.Add(identity.NetId, NewEntry(identity));
             try
             {
+                // Every entity enters here, whether this peer numbered it or
+                // read the number off an authority command. The frontier has to
+                // pass it either way: it is hashed state, and a client that
+                // executed a host-numbered build used to leave its allocator
+                // behind the entity it had just created.
+                _allocator.ObserveAssigned(identity.NetId);
                 _eventSink.Record(new LifecycleEvent(
                     LifecycleEventKind.Admitted, identity));
             }
@@ -266,6 +300,39 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
                 _entries.Add(item.Identity.NetId, entry);
             }
             _eventSink.Record(new LifecycleEvent(LifecycleEventKind.Reset, null));
+            // The reset empties the event ledger, so without this the registry
+            // and the ledger disagree about every entry that survived: the
+            // ledger believes nothing has ever been admitted, and the first
+            // thing a restored entry does -- a spawn re-binding it -- is a Bound
+            // with no Admitted before it, which the ledger refuses. The state
+            // change lands first and the throw escapes the spawn callback, so
+            // it cost an exception per re-bound entity out of KMonoBehaviour's
+            // own OnSpawn while looking like it had worked.
+            foreach (LifecycleSnapshotEntry item in snapshot.Entries)
+                ReplayRestoredLifecycle(item);
+        }
+
+        /// <summary>
+        /// Walks one restored entry back through the transitions that reach its
+        /// state, so the ledger reads the same history the registry does.
+        /// </summary>
+        private void ReplayRestoredLifecycle(LifecycleSnapshotEntry item)
+        {
+            _eventSink.Record(new LifecycleEvent(
+                LifecycleEventKind.Admitted, item.Identity));
+            // A Bound entry comes back awaiting its native re-bind, so the
+            // ledger must stop at Admitted and let that re-bind supply Bound.
+            if (item.State == LifecycleState.Allocated
+                || item.State == LifecycleState.Bound)
+                return;
+            _eventSink.Record(new LifecycleEvent(
+                LifecycleEventKind.Bound, item.Identity));
+            _eventSink.Record(new LifecycleEvent(
+                LifecycleEventKind.Retired, item.Identity));
+            if (item.State == LifecycleState.Retired)
+                return;
+            _eventSink.Record(new LifecycleEvent(
+                LifecycleEventKind.Tombstoned, item.Identity));
         }
 
         public void Reset(EntityIdAllocatorSnapshot allocatorSnapshot)

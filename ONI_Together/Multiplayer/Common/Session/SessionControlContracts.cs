@@ -16,7 +16,22 @@ namespace ONI_Together.Multiplayer.Common.Session
     {
         Hello = 1,
         Admission = 2,
-        Reconnect = 3
+
+        /// <summary>The host's answer to a hello it will not admit.</summary>
+        Refusal = 4,
+
+        /// <summary>
+        /// A live client telling the host how far behind it is and how long its
+        /// frames are taking.
+        /// </summary>
+        /// <remarks>
+        /// Without it the host has no way to know a peer is drowning: it ran
+        /// free at whatever speed the local game asked for, the slower peer fell
+        /// behind by tens of ticks a second, and its pending ledger overflowed
+        /// into a terminal in about sixteen seconds. Pressing fast-forward was
+        /// enough to disconnect everyone slower than the host.
+        /// </remarks>
+        Progress = 5
     }
 
     public interface ISessionControlMessage
@@ -45,7 +60,6 @@ namespace ONI_Together.Multiplayer.Common.Session
         public ProposalRegistryFingerprint ProposalRegistryFingerprint { get; }
         public SyncRegistryFingerprint ExecutionRegistryFingerprint { get; }
         public FrozenManifest FrozenManifest { get; }
-        public ReconnectCredentialProof ReconnectProof { get; }
         public SessionControlDiscriminant Discriminant
             => SessionControlDiscriminant.Hello;
 
@@ -54,8 +68,7 @@ namespace ONI_Together.Multiplayer.Common.Session
             string gameBuildId,
             ProposalRegistryFingerprint proposalRegistryFingerprint,
             SyncRegistryFingerprint executionRegistryFingerprint,
-            FrozenManifest frozenManifest,
-            ReconnectCredentialProof reconnectProof)
+            FrozenManifest frozenManifest)
         {
             if (protocolVersion != ProtocolCompatibility.Current)
                 throw new ArgumentOutOfRangeException(nameof(protocolVersion));
@@ -68,8 +81,6 @@ namespace ONI_Together.Multiplayer.Common.Session
                 ?? throw new ArgumentNullException(nameof(executionRegistryFingerprint));
             FrozenManifest = frozenManifest
                 ?? throw new ArgumentNullException(nameof(frozenManifest));
-            ReconnectProof = reconnectProof
-                ?? throw new ArgumentNullException(nameof(reconnectProof));
         }
     }
 
@@ -303,12 +314,6 @@ namespace ONI_Together.Multiplayer.Common.Session
                 throw new ArgumentException(
                     "Fresh admission must identify the exact snapshot cut.",
                     nameof(InitialReceipt));
-            if (Mode == AdmissionMode.Reconnect
-                && RestoreDescriptor.ReconnectCredentialLineage.LeaseRevision
-                    != LeaseRevision)
-                throw new ArgumentException(
-                    "Reconnect restore lineage must identify the admitted lease revision.",
-                    nameof(RestoreDescriptor));
         }
 
         private static void ValidateTailReplayTarget(
@@ -330,29 +335,64 @@ namespace ONI_Together.Multiplayer.Common.Session
         }
     }
 
-    public sealed class ClientReconnect : ISessionControlMessage
+    public sealed class ClientAdmissionRefusal : ISessionControlMessage
     {
-        public LogicalPeerId Peer { get; }
-        public LeaseBinding PreviousLeaseBinding { get; }
-        public ReconnectCredentialProof CredentialProof { get; }
-        public ReconnectCredentialLineage CredentialLineage { get; }
+        public string Reason { get; }
         public SessionControlDiscriminant Discriminant
-            => SessionControlDiscriminant.Reconnect;
+            => SessionControlDiscriminant.Refusal;
 
-        public ClientReconnect(
+        public ClientAdmissionRefusal(string reason)
+            => Reason = SessionControlValues.RequireIdentity(reason, nameof(reason));
+    }
+
+    /// <summary>
+    /// One live client's pace, as the host needs it to decide whether the
+    /// session may advance.
+    /// </summary>
+    /// <remarks>
+    /// Both fields are integral: this is control-plane data that never reaches
+    /// the simulation, but a canonical codec has no business carrying floats.
+    /// </remarks>
+    public sealed class ClientProgressReport : ISessionControlMessage
+    {
+        /// <summary>The peer this report is about.</summary>
+        public LogicalPeerId Peer { get; }
+
+        /// <summary>
+        /// How many authority ticks this client has received but not yet
+        /// applied.
+        /// </summary>
+        public long TicksBehind { get; }
+
+        /// <summary>
+        /// This client's recent average frame time. The host runs the session
+        /// at the slowest peer's, so a peer that cannot render at 60fps slows
+        /// everyone rather than being dropped.
+        /// </summary>
+        public long FrameTimeMicroseconds { get; }
+
+        public SessionControlDiscriminant Discriminant
+            => SessionControlDiscriminant.Progress;
+
+        public ClientProgressReport(
             LogicalPeerId peer,
-            LeaseBinding previousLeaseBinding,
-            ReconnectCredentialProof credentialProof,
-            ReconnectCredentialLineage credentialLineage)
+            long ticksBehind,
+            long frameTimeMicroseconds)
         {
-            Peer = peer ?? throw new ArgumentNullException(nameof(peer));
-            PreviousLeaseBinding = previousLeaseBinding
-                ?? throw new ArgumentNullException(nameof(previousLeaseBinding));
-            CredentialProof = credentialProof
-                ?? throw new ArgumentNullException(nameof(credentialProof));
-            CredentialLineage = credentialLineage
-                ?? throw new ArgumentNullException(nameof(credentialLineage));
+            if (peer == null) throw new ArgumentNullException(nameof(peer));
+            if (ticksBehind < 0)
+                throw new ArgumentOutOfRangeException(nameof(ticksBehind));
+            if (frameTimeMicroseconds < 0
+                || frameTimeMicroseconds > MaximumFrameTimeMicroseconds)
+                throw new ArgumentOutOfRangeException(
+                    nameof(frameTimeMicroseconds));
+            Peer = peer;
+            TicksBehind = ticksBehind;
+            FrameTimeMicroseconds = frameTimeMicroseconds;
         }
+
+        /// <summary>Ten seconds; anything longer is a hang, not a frame.</summary>
+        public const long MaximumFrameTimeMicroseconds = 10_000_000;
     }
 
     internal static class SessionControlValues

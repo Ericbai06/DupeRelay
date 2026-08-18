@@ -141,6 +141,8 @@ class PlatformAdapterTests(unittest.TestCase):
         with (
             mock.patch.object(oni_target.subprocess, "run") as run,
             mock.patch.object(target, "_wait_for_game_state") as wait,
+            mock.patch.object(
+                target, "_try_wait_for_game_state", return_value=True) as launch,
         ):
             target.restart_game(timeout=7)
 
@@ -152,7 +154,32 @@ class PlatformAdapterTests(unittest.TestCase):
             run.call_args_list[1].args[0],
         )
         wait.assert_any_call(False, 7)
-        wait.assert_any_call(True, 7)
+        # Half the budget on the first launch. A launch that lands there costs
+        # nothing more: quit, open, done.
+        launch.assert_called_once_with(True, 3.5)
+        self.assertEqual(2, len(run.call_args_list))
+
+    def test_macos_restart_recycles_steam_when_the_launch_is_swallowed(self):
+        target = production_api("Target")("local")
+        with (
+            mock.patch.object(oni_target.subprocess, "run") as run,
+            mock.patch.object(target, "_wait_for_game_state") as wait,
+            mock.patch.object(
+                target, "_try_wait_for_game_state", return_value=False),
+        ):
+            target.restart_game(timeout=7)
+
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(
+            2,
+            len([command for command in commands if command[0] == "open"]),
+            "a swallowed steam:// URL has to be opened again after the recycle",
+        )
+        self.assertTrue(
+            any("steam_osx" in " ".join(command) for command in commands),
+            "the second attempt has to recycle Steam, not just retry the URL",
+        )
+        wait.assert_any_call(True, 3.5)
 
     def test_macos_process_detection_matches_exact_game_name(self):
         running = mock.Mock(returncode=0, stdout=b"123\n", stderr=b"")
@@ -261,12 +288,11 @@ class PreflightTests(unittest.TestCase):
 
 
 class TypedTargetSelectorTests(unittest.TestCase):
-    def test_supports_cell_netid_player_session_and_rocket_identity(self):
+    def test_supports_cell_netid_player_and_rocket_identity(self):
         cases = (
             ("remote-dig", {"kind": "cell", "cell": 42}),
             ("door", {"kind": "netId", "netId": 9}),
             ("cursor", {"kind": "player", "playerId": "player:host"}),
-            ("reconnect-world-state", {"kind": "session", "sessionId": "steam:1097"}),
             ("rocket", {"kind": "rocket", "rocketNetId": 14, "padNetId": 15}),
         )
         for scenario, selector in cases:
@@ -288,7 +314,7 @@ class TypedTargetSelectorTests(unittest.TestCase):
 
 
 class ScenarioExecutionSpecTests(unittest.TestCase):
-    def test_all_22_scenarios_have_fixed_native_execution_contracts(self):
+    def test_all_21_scenarios_have_fixed_native_execution_contracts(self):
         specs = production_api("SCENARIO_EXECUTION_SPECS")
 
         self.assertEqual(set(typed_evidence.SCENARIOS), set(specs))

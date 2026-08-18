@@ -171,12 +171,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             ISnapshotArtifactReadPort artifacts)
         {
             byte[] bytes = artifacts.ReadAllBytes(request.Artifact);
-            string path = SaveLoader.GetActiveSaveFilePath();
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                throw new InvalidOperationException(
-                    "Native snapshot loading has no active save file path.");
-            }
+            string path = ResolveSessionSavePath();
             // This whole method returns true the moment the overlay is handed
             // the callback -- the world load itself happens later, off a Unity
             // coroutine -- so a joiner that never leaves the main menu leaves
@@ -193,6 +188,36 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 "[native-world-load] LoadingOverlay.Load returned; awaiting the"
                 + " scene load callback.");
             return true;
+        }
+
+        /// <summary>
+        /// The colony a multiplayer session runs in. Sessions get their own
+        /// save so that neither role loses a colony to the other.
+        /// </summary>
+        /// <remarks>
+        /// This used to write the session world straight onto
+        /// <c>GetActiveSaveFilePath()</c>. For a host that silently rewrote
+        /// the very colony it had just been asked to open; for a joiner it
+        /// dropped somebody else's world onto whichever save the joiner had
+        /// last played, with no copy left behind. Nothing in the load needs
+        /// the player's own file -- the bytes are already in hand -- so the
+        /// session writes to a folder it owns.
+        /// </remarks>
+        private const string SessionColonyName = "ONI Together Session";
+
+        private static string ResolveSessionSavePath()
+        {
+            string prefix = SaveLoader.GetCloudSavePrefix();
+            if (string.IsNullOrWhiteSpace(prefix))
+                prefix = SaveLoader.GetSavePrefixAndCreateFolder();
+            if (string.IsNullOrWhiteSpace(prefix))
+            {
+                throw new InvalidOperationException(
+                    "Native snapshot loading has no save folder to write into.");
+            }
+            string folder = Path.Combine(prefix, SessionColonyName);
+            Directory.CreateDirectory(folder);
+            return Path.Combine(folder, SessionColonyName + ".sav");
         }
 
         private static void LoadSnapshotWorld()

@@ -105,18 +105,46 @@ class Target:
             self._remote(
                 "osascript -e 'tell application \"Oxygen Not Included\" to quit'")
         self._wait_for_game_state(False, timeout)
+        self._open_game()
+        # A wedged Steam client swallows steam:// URLs without a trace (seen
+        # after a disk-full episode: `open` succeeds, content_log records no
+        # App Running, the game never starts). One Steam restart clears it,
+        # so spend half the budget waiting, then recycle Steam and try again
+        # rather than burning the whole timeout on a launch that cannot land.
+        if self._try_wait_for_game_state(True, timeout / 2):
+            return
+        self._restart_steam()
+        self._open_game()
+        self._wait_for_game_state(True, timeout / 2)
+
+    def _open_game(self):
         if self.name == "local":
             subprocess.run(["open", GAME_STEAM_URL], check=True)
         else:
             self._remote(f'open "{GAME_STEAM_URL}"')
-        self._wait_for_game_state(True, timeout)
 
-    def _wait_for_game_state(self, running, timeout):
+    def _restart_steam(self):
+        quit_steam = (
+            "osascript -e 'quit app \"Steam\"' >/dev/null 2>&1; sleep 5; "
+            "pgrep -x steam_osx >/dev/null && { pkill -x steam_osx; sleep 3; }; "
+            "open -a Steam; sleep 25"
+        )
+        if self.name == "local":
+            subprocess.run(["bash", "-c", quit_steam], check=False)
+        else:
+            self._remote(quit_steam)
+
+    def _try_wait_for_game_state(self, running, timeout):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.game_running() == running:
-                return
+                return True
             time.sleep(POLL_INTERVAL)
+        return False
+
+    def _wait_for_game_state(self, running, timeout):
+        if self._try_wait_for_game_state(running, timeout):
+            return
         state = "start" if running else "quit"
         raise RuntimeError(f"{self.name}: ONI did not {state} within {timeout}s")
 

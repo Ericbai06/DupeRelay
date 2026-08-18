@@ -33,6 +33,7 @@ namespace ONI_Together
             base.OnLoad(harmony);
 
             Diagnostics.DesyncReport.BindDirectory(Application.persistentDataPath);
+            Diagnostics.ProcessExitTrace.Install();
             MultiplayerBootstrapConfiguration configuration =
                 ProductionProcessTopology.CreateConfiguration(
                     harmony,
@@ -42,9 +43,7 @@ namespace ONI_Together
             MultiplayerRuntimeBootstrap.Install();
 
 #if DEBUG
-            Debug.Log("[U8-probe] MultiplayerMod.OnLoad before runtime diagnostics.");
             RuntimeDiagnosticsBootstrap.Initialize();
-            Debug.Log("[U8-probe] MultiplayerMod.OnLoad after runtime diagnostics.");
 #endif
         }
 

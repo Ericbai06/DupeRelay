@@ -98,6 +98,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private sealed class ProcessCompositionGraph
         {
             private readonly IProductionNativeRuntime _nativeRuntime;
+            private readonly ProductionProcessIdentityGraph _identities;
             private readonly GenerationSimulationLoopBindingSlot _loop;
             private readonly ProductionSessionLifecycleBridge _sessions;
             private bool _installed;
@@ -107,12 +108,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
 
             private ProcessCompositionGraph(
                 IProductionNativeRuntime nativeRuntime,
+                ProductionProcessIdentityGraph identities,
                 GenerationSimulationLoopBindingSlot loop,
                 ProductionSessionLifecycleBridge sessions,
                 MultiplayerPersistentRoot root)
             {
                 _nativeRuntime = nativeRuntime
                     ?? throw new ArgumentNullException(nameof(nativeRuntime));
+                _identities = identities
+                    ?? throw new ArgumentNullException(nameof(identities));
                 _loop = loop ?? throw new ArgumentNullException(nameof(loop));
                 _sessions = sessions
                     ?? throw new ArgumentNullException(nameof(sessions));
@@ -167,6 +171,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 }
                 return new ProcessCompositionGraph(
                     preRoot.Protocol.NativeRuntime,
+                    preRoot.Identities,
                     preRoot.Generation.Loop,
                     preRoot.Generation.RequireOperationalAssemblyBinding().Lifecycle,
                     root);
@@ -235,16 +240,33 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                         "process-topology.graph-install",
                         "production_graph_install_is_one_shot");
                 _sessions.PrepareAuthenticatedBootstrap();
-                _nativeRuntime.Install(_loop);
-                _installed = true;
+                try
+                {
+                    _nativeRuntime.Install(_loop);
+                    _identities.MarkNativeIngressInstalled();
+                    _installed = true;
+                }
+                catch
+                {
+                    _identities.MarkNativeIngressUninstalled();
+                    _nativeRuntime.Teardown();
+                    throw;
+                }
             }
 
             internal void Teardown()
             {
                 if (!_installed)
                     return;
-                _nativeRuntime.Teardown();
-                _installed = false;
+                _identities.MarkNativeIngressUninstalled();
+                try
+                {
+                    _nativeRuntime.Teardown();
+                }
+                finally
+                {
+                    _installed = false;
+                }
             }
         }
     }

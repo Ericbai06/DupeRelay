@@ -48,8 +48,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 seed.Binding,
                 seed.LeaseRevision,
                 seed.ReadyBinding,
-                seed.CredentialVerifier,
-                seed.CredentialLineage,
                 seed.TailAccepted,
                 seed.AppliedReceipt,
                 seed.ReadyRecord,
@@ -67,6 +65,24 @@ namespace ONI_Together.Multiplayer.Host.Joining
 
         internal bool ContainsPeer(LogicalPeerId peer)
             => peer != null && _leases.ContainsKey(peer);
+
+        /// <summary>
+        /// Drops a peer's lease and everything the ledger keys on that peer.
+        /// </summary>
+        /// <remarks>
+        /// The ledger had no way out at all, so a peer that left held its lease
+        /// for the rest of the host session and every later hello from it was
+        /// refused with "Logical peer already has an active authority lease" --
+        /// a player who went back to the menu could never return. Only
+        /// <see cref="SessionAdmissionService"/> calls this, and only for a
+        /// lease whose connection a newer one has already superseded.
+        /// </remarks>
+        internal bool ReleasePeer(LogicalPeerId peer)
+        {
+            if (peer == null || !_leases.Remove(peer)) return false;
+            _accepted.Remove(peer);
+            return true;
+        }
 
         internal IReadOnlyList<HostPeerAuthorityLease> Snapshot()
         {
@@ -87,8 +103,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     lease.Binding,
                     lease.LeaseRevision,
                     lease.ReadyBinding,
-                    lease.CredentialVerifier,
-                    lease.CredentialLineage,
                     lease.TailAccepted,
                     lease.AppliedReceipt,
                     lease.Ready,
@@ -218,111 +232,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     HostAuthorityFailureCode.ReceiptConflict,
                     "Applied receipt conflicts with the peer authority lease frontier.");
             _leases[peer] = lease.WithApplied(receipt);
-        }
-
-        internal HostPeerReconnectReservation ReserveReconnect(
-            ONI_Together.Multiplayer.Common.Control.ReconnectClaim claim,
-            IReconnectCredentialAuthority credentials)
-        {
-            if (claim == null) throw new ArgumentNullException(nameof(claim));
-            if (credentials == null) throw new ArgumentNullException(nameof(credentials));
-            HostPeerAuthorityLease current = Read(claim.Peer);
-            if (!string.Equals(
-                    current.Peer.Value,
-                    current.Binding.AuthenticatedSenderId,
-                    StringComparison.Ordinal)
-                || !string.Equals(
-                    claim.Peer.Value,
-                    claim.ReplacementBinding.AuthenticatedSenderId,
-                    StringComparison.Ordinal)
-                || !current.Binding.Equals(claim.PreviousBinding)
-                || !current.CredentialLineage.Equals(claim.CredentialLineage)
-                || current.Stage == HostPeerLeaseStage.Terminal)
-                throw new HostAuthorityTerminalException(
-                    HostAuthorityFailureCode.BindingConflict,
-                    "Reconnect claim does not match the current peer authority lease.");
-            if (current.LeaseRevision.Value == long.MaxValue)
-                throw new HostAuthorityTerminalException(
-                    HostAuthorityFailureCode.BindingConflict,
-                    "Peer lease revision overflowed during reconnect.");
-            PeerLeaseRevision nextRevision = new PeerLeaseRevision(
-                current.LeaseRevision.Value + 1);
-            var request = new ReconnectCredentialRotationRequest(
-                claim,
-                current,
-                nextRevision);
-            if (!credentials.TryReserveRotation(
-                    request,
-                    out IReconnectCredentialRotationReservation reservation)
-                || reservation?.Rotation == null)
-                throw new HostAuthorityTerminalException(
-                    HostAuthorityFailureCode.BindingConflict,
-                    "Reconnect credential proof or lineage was rejected.");
-            try
-            {
-                ReconnectCredentialRotation rotation = reservation.Rotation;
-                HostPeerAuthorityLease replacement = current.WithReconnect(
-                    claim.ReplacementBinding,
-                    nextRevision,
-                    rotation.ReadyBinding,
-                    rotation.Verifier,
-                    rotation.Lineage);
-                return new HostPeerReconnectReservation(this, replacement, reservation);
-            }
-            catch
-            {
-                reservation.Abort();
-                reservation.Dispose();
-                throw;
-            }
-        }
-
-        internal HostPeerAuthorityLease CommitReconnect(
-            HostPeerAuthorityLease replacement)
-            => CommitReboundLease(
-                replacement,
-                HostPeerLeaseStage.ReconnectReserved);
-
-        internal HostPeerAuthorityLease CommitReconnectLoading(
-            HostPeerAuthorityLease replacement)
-        {
-            if (replacement == null) throw new ArgumentNullException(nameof(replacement));
-            if (replacement.Stage != HostPeerLeaseStage.ReconnectReserved)
-                throw new HostAuthorityTerminalException(
-                    HostAuthorityFailureCode.BindingConflict,
-                    "Reconnect admission did not retain its exact reserved lease.");
-            return CommitReboundLease(
-                replacement.WithStage(HostPeerLeaseStage.Loading),
-                HostPeerLeaseStage.Loading);
-        }
-
-        private HostPeerAuthorityLease CommitReboundLease(
-            HostPeerAuthorityLease replacement,
-            HostPeerLeaseStage expectedStage)
-        {
-            if (replacement == null) throw new ArgumentNullException(nameof(replacement));
-            HostPeerAuthorityLease current = Read(replacement.Peer);
-            if (replacement.LeaseRevision.CompareTo(current.LeaseRevision) <= 0
-                || current.Binding.ConnectionGeneration.Value == long.MaxValue
-                || replacement.Binding.ConnectionGeneration.Value
-                    != current.Binding.ConnectionGeneration.Value + 1
-                || !string.Equals(
-                    replacement.Peer.Value,
-                    replacement.Binding.AuthenticatedSenderId,
-                    StringComparison.Ordinal)
-                || replacement.Stage != expectedStage)
-                throw new HostAuthorityTerminalException(
-                    HostAuthorityFailureCode.BindingConflict,
-                    "Reconnect reservation is stale or does not rotate the complete lease.");
-            _leases[replacement.Peer] = replacement;
-            _accepted[replacement.Peer] = new Dictionary<long, JournalPrefixCommitment>
-            {
-                [replacement.TailAccepted.Commitment.FrameOrdinal]
-                    = replacement.TailAccepted.Commitment,
-                [replacement.AppliedReceipt.RequiredJournalCommitment.FrameOrdinal]
-                    = replacement.AppliedReceipt.RequiredJournalCommitment
-            };
-            return replacement;
         }
 
         internal HostPeerAuthorityLease ReserveReady(

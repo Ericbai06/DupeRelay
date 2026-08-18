@@ -15,8 +15,6 @@
 	</PropertyGroup>
 
 	<PropertyGroup Condition="'$(MSBuildProjectName)' == 'ONI_Together'
-		Or '$(MSBuildProjectName)' == 'ONI_Together_API'
-		Or '$(MSBuildProjectName)' == 'ONI_Together_DedicatedServer'
 		Or '$(MSBuildProjectName)' == 'ONI_Together.HeadlessTests'
 		Or '$(MSBuildProjectName)' == 'Shared'">
 		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>

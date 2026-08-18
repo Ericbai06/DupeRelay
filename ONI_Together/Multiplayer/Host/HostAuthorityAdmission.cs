@@ -43,11 +43,6 @@ namespace ONI_Together.Multiplayer.Host
                 TrustedTransportIdentity transport)
                 => Execute(() => _service.Admit(hello, transport));
 
-            public ClientAdmission Reconnect(
-                ClientReconnect reconnect,
-                TrustedTransportIdentity transport)
-                => Execute(() => _service.Reconnect(reconnect, transport));
-
             private ClientAdmission Execute(
                 Func<ClientAdmission> action)
             {

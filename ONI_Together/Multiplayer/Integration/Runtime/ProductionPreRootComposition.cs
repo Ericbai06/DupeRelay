@@ -115,6 +115,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal RuntimeRoleSlot Roles { get; }
         internal NativeMutationGate Mutations { get; }
         internal AuthoritativePolicyRevisionPlanningPort PolicyRevisions { get; }
+        internal ProductionNativeProposalIngressPolicy ProposalIngressPolicy
+            { get; }
 
         private ProductionProcessIdentityGraph(
             LifecycleRegistry lifecycles,
@@ -132,6 +134,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             Roles = new RuntimeRoleSlot();
             Mutations = new NativeMutationGate();
             PolicyRevisions = new AuthoritativePolicyRevisionPlanningPort();
+            ProposalIngressPolicy = new ProductionNativeProposalIngressPolicy(
+                Mutations);
         }
 
         internal static ProductionProcessIdentityGraph Create()
@@ -154,9 +158,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 HostSession,
                 new ProductionNativeIncubationIngressPolicy(Mutations),
                 new ProductionNativeSpawnIngressPolicy(Mutations),
-                new ProductionNativeProposalIngressPolicy(Mutations),
+                ProposalIngressPolicy,
                 Mutations,
                 PolicyRevisions);
+
+        internal void BindNativeIngressPolicies(IRuntimeStatusPort runtime)
+        {
+            if (runtime == null)
+                throw new ArgumentNullException(nameof(runtime));
+            ProposalIngressPolicy.Bind(runtime, Roles);
+        }
+
+        internal void MarkNativeIngressInstalled()
+            => ProposalIngressPolicy.MarkInstalled();
+
+        internal void MarkNativeIngressUninstalled()
+            => ProposalIngressPolicy.MarkUninstalled();
 
         internal void BindNative(IProductionNativeRuntime native)
         {

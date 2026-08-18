@@ -11,16 +11,14 @@ ONI_Together/                         # Workshop content directory
 ├── ONI_Together.dll                  # Mod assembly
 ├── mod.yaml                          # title, description, and staticID
 ├── mod_info.yaml                     # ONI loader and compatibility metadata
-├── assets/
-│   ├── windows/oni_mp_ui_assets
-│   ├── mac/oni_mp_ui_assets
-│   └── linux/oni_mp_ui_assets
 ├── translations/
+│   ├── de.po
 │   └── de.mo
-└── archived_versions/                # optional; each child needs mod_info.yaml
+├── LICENSE.md
+└── THIRD_PARTY_NOTICES.md
 ```
 
-The Mod selects `assets/<platform>` at runtime. Steam receives the entire directory as one Workshop item.
+The interface is built from game-native controls, so the Workshop package has no platform-specific UI bundle. Steam receives the entire directory as one Workshop item.
 
 ## ONI metadata and preview image
 

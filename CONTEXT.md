@@ -61,13 +61,9 @@ post-reload semantic seal 后可读取的 cut identity、native save 和精确�
 _Avoid_: Protocol-13 journal、receipt、legacy-to-new conversion
 
 **peer authority lease（Peer Authority Lease）**:
-host 在一个 canonical generation 内对 logical peer 的会话资格记录，包含当前连接资格、重连凭据谱系、
+host 在一个 canonical generation 内对 logical peer 的会话资格记录，包含当前连接资格、
 尾部责任、语义回执和 Ready ownership。
-_Avoid_: player id、plain token、live bool、transport connection
-
-**重连凭据谱系（Reconnect Credential Lineage）**:
-一次 peer rebind 后旧 proof 失效、新 proof 可验证的不可重放资格历史。
-_Avoid_: legacy token、client id、barrier id
+_Avoid_: player id、plain token、live bool、transport connection、重连凭据谱系
 
 **会话随机根（Session Random Root）**:
 一个已加载 colony 的稳定随机起点及其持久化 stream state。
@@ -86,16 +82,21 @@ _Avoid_: single result identity、temporary wrapper identity
 _Avoid_: inherited reflection match、method-name-only hook、executor descriptor
 
 **Admission Mode**:
-session 客户端 admission 的明确入口语义，只有 `Fresh` 和 `Reconnect`。它由 host 在构造
-`ClientAdmission` 时写入，并由客户端 pending handshake 状态交叉校验。
-_Avoid_: 从 lease、旧连接、文件是否存在或日志猜测 Fresh/Reconnect
+session 客户端 admission 的明确入口语义，只有 `Fresh` 一种：每次 join 都是一次全新 admission。
+它由 host 在构造 `ClientAdmission` 时写入，并由客户端 pending handshake 状态交叉校验。
+`Reconnect` 分支连同整棵 reconnect 子树已被删除；旧版本 peer 发来的该值会在 decode 时被
+`Enum.IsDefined` 拒绝，而不是被放行进一个本版本不再实现的模式。
+_Avoid_: 从 lease、旧连接、文件是否存在或日志猜测 admission 模式；把 `Reconnect` 当作仍可达的入口
 
 **Client Restore Plan**:
-客户端一次启动或重连所选择的 source、native 执行路径、checkpoint identity 和 tail target 的不可变计划。
-它区分 admission snapshot 冷启动与 durable checkpoint 的 live-native rebind。
-_Avoid_: 把 host 的 `CanonicalCutCoordinator.RestorePlan` 当成客户端计划，或把 session checkpoint 当 native save
+客户端一次 join 所选择的 source、native 执行路径、checkpoint identity 和 tail target 的不可变计划。
+source 只有 `AdmissionSnapshot`，执行路径只有 `ColdNativeSnapshot`：每次 join 都从 admission snapshot 冷启动。
+`AppliedCheckpointStore` 与 `LiveNativeRebind` 都只在已删除的 reconnect 分支上可达，已随之移除，
+因此不存在"in-process checkpoint 的 live-native rebind"这条路径。
+_Avoid_: 把 host 的 `CanonicalCutCoordinator.RestorePlan` 当成客户端计划，或把 session checkpoint 当 native save；
+把 live-native rebind 当作仍可选的执行路径
 
 **Checkpoint Store Owner**:
-在 production root 中唯一创建并注入 `IClientAppliedCheckpointStore` 的 install-scoped owner。
-它负责路径、codec、生命周期和 atomic replacement 的依赖组合，不提供 default/no-op 实现。
+在 production root 中唯一创建并注入 `IClientAppliedCheckpointStore` 的 owner。
+它持有一个进程生命周期的内存 store，跨 session/generation 存活，不落盘、不提供 default/no-op 实现。
 _Avoid_: 在 session factory 内部临时 new store，或复用 host lease ledger

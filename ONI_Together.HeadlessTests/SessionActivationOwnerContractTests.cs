@@ -180,14 +180,19 @@ internal static class SessionActivationOwnerContractTests
         RequireOrdered(slot,
             "if (request.Kind == NativeWorldLoadKind.GeneratedWorld)",
             "RequireCompletedLoad(request);");
+        // The session world goes to a folder the session owns. Writing it to
+        // the active save path took the host's chosen colony, and on a joiner
+        // took whichever colony that player had last opened.
         RequireOrdered(slot,
             "byte[] bytes = artifacts.ReadAllBytes(request.Artifact);",
-            "string path = SaveLoader.GetActiveSaveFilePath();",
+            "string path = ResolveSessionSavePath();",
             "File.WriteAllBytes(path, bytes);",
             "SaveLoader.SetActiveSaveFilePath(path);",
             "LoadingOverlay.Load(LoadSnapshotWorld);",
             "private static void LoadSnapshotWorld()",
             "SaveLoader.LoadScene();");
+        RequireAbsent(slot, "SaveLoader.GetActiveSaveFilePath()",
+            "Snapshot loading must not write over the player's active save.");
         RequireAbsent(slot, "Time.timeScale = 0f;",
             "Snapshot loading must not freeze the first simulation tick.");
         RequireAbsent(slot, "SaveLoader.Instance.Load(path)",
@@ -264,7 +269,7 @@ internal static class SessionActivationOwnerContractTests
             "Networking/Transport/Steamworks/SteamLobby.cs");
         string debugSession = Source("DebugTools/DebugMenu.AgentSessionActions.cs");
         string presentation = Source(
-            "Multiplayer/Integration/Presentation/MultiplayerEntryScreen.cs");
+            "Multiplayer/Integration/Presentation/MultiplayerLobbyDialog.cs");
 
         RequireOrdered(owner,
             "ushort virtualPort = SteamLobby.CurrentVirtualPort;",

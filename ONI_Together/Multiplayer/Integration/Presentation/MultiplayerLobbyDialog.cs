@@ -17,21 +17,9 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
     /// prefab, and laid out as one page instead of swappable modes.
     /// </summary>
     /// <remarks>
-    /// Two reasons this is not the screen it replaces.
-    ///
-    /// **It owns its own pixels.** The old screen drove `oni_mp_ui_assets`, an
-    /// asset bundle redistributed byte for byte from another project. Building
-    /// the controls in code removes that dependency outright and inherits
-    /// ONI's own fonts and button styling, so the result belongs to the game
-    /// rather than sitting on top of it.
-    ///
-    /// **It has no modes.** The old screen showed one of Host / Join / Steam
-    /// by toggling groups of prefab nodes, so correctness depended on every
-    /// show *and* every hide landing. When a hide silently missed -- a renamed
-    /// node, and nothing logged it -- the player got two half-panels at once
-    /// and a button that looked dead. Here the page is composed once from the
-    /// session's current state: connected shows a session summary, idle shows
-    /// host and join together. Nothing is hidden, so nothing can fail to hide.
+    /// The controls are built in code and inherit ONI's fonts and button
+    /// styling. Idle sessions show host and join together; an active or
+    /// connecting session shows its players and connection state.
     /// </remarks>
     internal sealed partial class MultiplayerLobbyDialog
     {
@@ -55,6 +43,11 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private GameObject _hintLabel;
         private GameObject _statusDot;
         private GameObject _inviteFriendsButton;
+        private GameObject _advancedSettingsPanel;
+        private bool _advancedSettingsExpanded;
+        private GameObject _dialogRoot;
+        private RuntimeSessionStatus _currentStatus;
+        private string _viewSignature;
         private readonly Dictionary<string, GameObject> _rows =
             new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _stars =
@@ -63,6 +56,31 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             new List<SaveArtifactSummary>();
 
         internal static void OpenFromMainMenu() => Open();
+
+        /// <summary>
+        /// Registers the Steam callbacks a friend's "Join Game" arrives on, for
+        /// the life of the process.
+        /// </summary>
+        /// <remarks>
+        /// These used to be installed only while this dialog was open, and the
+        /// ready handler was torn down with it. A player sitting on the main
+        /// menu -- which is exactly where an invite is accepted from -- had the
+        /// join silently dropped: Steam entered the lobby and nothing else
+        /// happened.
+        /// </remarks>
+        internal static void InstallSteamJoinListener()
+        {
+            SteamLobby.Initialize();
+            SteamLobby.SetLobbyReadyHandler(HandleSteamLobbyReadyFromAnywhere);
+        }
+
+        private static void HandleSteamLobbyReadyFromAnywhere(ulong hostPlatformId)
+        {
+            // Show the page the join is about to report into, then hand it the
+            // callback. Open() is idempotent for a live dialog.
+            Open();
+            _open?.HandleSteamLobbyReady(hostPlatformId);
+        }
 
         internal static void OpenFromPauseScreen()
         {
@@ -74,17 +92,26 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         {
             // One at a time: two live copies would race on the same session
             // activation, and the second would silently win.
-            if (_open != null) return;
+            //
+            // A dialog whose realized root is gone is not a live copy. Hosting
+            // loads a world, and the scene load destroys the dialog without
+            // ever running PDialog's close callback; treating that corpse as
+            // live left both entry points silently dead -- no invite, no
+            // status, no way to stop hosting -- for the rest of the process.
+            if (_open != null && _open.IsRealized) return;
+            _open?.Retire();
             _open = new MultiplayerLobbyDialog();
             _open.Show();
         }
 
+        private bool IsRealized => _dialogRoot != null;
+
         private void Show()
         {
             SteamLobby.Initialize();
-            SteamLobby.SetLobbyReadyHandler(HandleSteamLobbyReady);
             LoadArtifacts();
-            bool live = ReadStatus();
+            bool sessionBound = ReadStatus();
+            _viewSignature = BuildViewSignature(_currentStatus);
             var dialog = new PDialog(DialogName)
             {
                 Title = "ONI ONLINE",
@@ -93,13 +120,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 SortKey = 200.0f,
                 DialogClosed = _ => HandleClosed(),
             };
+            dialog.AddOnRealize(AttachRefreshDriver);
             dialog.AddButton(CloseKey, "CLOSE", null, PUITuning.Colors.ButtonBlueStyle);
             dialog.Body.Direction = PanelDirection.Vertical;
             dialog.Body.Alignment = TextAnchor.UpperLeft;
             dialog.Body.Spacing = 8;
             dialog.Body.Margin = new RectOffset(18, 18, 14, 14);
             dialog.Body.AddChild(BuildStatusPanel());
-            if (live)
+            if (sessionBound)
                 dialog.Body.AddChild(BuildSessionSummary());
             else
                 dialog.Body
@@ -121,24 +149,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     FlexSize = Vector2.right,
                 }
                 .AddChild(BuildSaveList())
-                // Bind address, not just a port. It was folded into an
-                // "advanced settings" button that does not exist yet, which
-                // silently pinned every host to 0.0.0.0 -- fine for a plain
-                // LAN, useless for binding one interface, and impossible to
-                // work around from the UI.
-                .AddChild(new PPanel("HostFields")
+                .AddChild(new PButton("AdvancedSettingsToggle")
                 {
-                    Direction = PanelDirection.Horizontal,
-                    Alignment = TextAnchor.MiddleLeft,
-                    Spacing = 10,
-                    FlexSize = Vector2.right,
-                }
-                .AddChild(BuildField(
-                    "Bind", _bindAddress, 240, PTextField.FieldType.Text,
-                    text => _bindAddress = text, flex: true))
-                .AddChild(BuildField(
-                    "Port", _bindPort, 80, PTextField.FieldType.Integer,
-                    text => _bindPort = text, flex: false)))
+                    Text = "ADVANCED SETTINGS",
+                    Color = LobbyTheme.Quiet,
+                    OnClick = _ => ToggleAdvancedSettings(),
+                    Margin = new RectOffset(14, 18, 5, 5),
+                })
+                .AddChild(BuildAdvancedSettings())
                 .AddChild(BuildActions(
                     "HOST", () => StartHosting(steam: false),
                     "HOST VIA STEAM", () => StartHosting(steam: true),
@@ -214,7 +232,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 BackColor = LobbyTheme.Inset,
                 TrackSize = 10.0f,
                 FlexSize = Vector2.right,
-            };
+            }.AddOnRealize(realized =>
+            {
+                var layout = realized.GetComponent<UnityEngine.UI.LayoutElement>()
+                    ?? realized.AddComponent<UnityEngine.UI.LayoutElement>();
+                layout.minHeight = SaveListViewportHeight;
+                layout.preferredHeight = SaveListViewportHeight;
+                layout.flexibleHeight = 0.0f;
+            });
         }
 
         /// <summary>
@@ -223,15 +248,28 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         /// </summary>
         private IUIComponent BuildSessionSummary()
         {
-            MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
-                out RuntimeSessionStatus status);
+            RuntimeSessionStatus status = _currentStatus;
             bool host = status != null
                 && status.Role == MultiplayerRuntimeRole.Host;
+            bool live = status != null && status.IsLive;
+            var players = new PPanel("PlayerList")
+            {
+                Direction = PanelDirection.Vertical,
+                Alignment = TextAnchor.UpperLeft,
+                Spacing = 3,
+                FlexSize = Vector2.right,
+            };
+            if (status != null)
+            {
+                foreach (RuntimeSessionPlayerStatus player in status.Players)
+                    players.AddChild(BuildPlayerRow(player));
+            }
+            int playerCount = status?.Players.Count ?? 0;
             return BuildSection(
-                host ? "HOSTING" : "CONNECTED",
-                host
-                    ? "Other players can join at the address below."
-                    : "You are playing on someone else's colony.",
+                live ? (host ? "HOSTING" : "CONNECTED") : "CONNECTING",
+                live
+                    ? "The colony is running in multiplayer."
+                    : "Waiting for the multiplayer session to become ready.",
                 LobbyTheme.Icon("icon_world", "icon_category_planets", "world"),
                 new PPanel("SessionBody")
                 {
@@ -240,22 +278,65 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     Spacing = 6,
                     FlexSize = Vector2.right,
                 }
-                .AddChild(new PLabel("Endpoint")
+                .AddChild(new PLabel("PlayerCount")
                 {
-                    Text = host
-                        ? "Address  " + _bindAddress + ":" + _bindPort
-                        : "Host  " + _joinAddress + ":" + _joinPort,
+                    Text = playerCount + (playerCount == 1 ? " player" : " players"),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
-                    BackColor = LobbyTheme.Inset,
-                    Margin = new RectOffset(12, 12, 8, 8),
+                    Margin = new RectOffset(4, 4, 0, 2),
                     FlexSize = Vector2.right,
                 })
+                .AddChild(players)
+                .AddChild(BuildLobbyCode(host))
                 .AddChild(BuildSessionActions(host)));
+        }
+
+        /// <summary>
+        /// The host's own lobby code. JOIN A COLONY asks a joiner for exactly
+        /// this number, and until now nothing ever showed it: the host could
+        /// invite through Steam or not at all.
+        /// </summary>
+        private IUIComponent BuildLobbyCode(bool host)
+        {
+            if (!host || !SteamLobby.InLobby)
+                return new PPanel("NoLobbyCode") { FlexSize = Vector2.right };
+            return new PPanel("LobbyCode")
+            {
+                Direction = PanelDirection.Horizontal,
+                Alignment = TextAnchor.MiddleLeft,
+                Spacing = 6,
+                Margin = new RectOffset(4, 4, 2, 2),
+                FlexSize = Vector2.right,
+            }
+            .AddChild(new PLabel("LobbyCodeLabel")
+            {
+                Text = "Lobby code",
+                TextStyle = PUITuning.Fonts.TextLightStyle,
+                TextAlignment = TextAnchor.MiddleLeft,
+                FlexSize = Vector2.right,
+            })
+            .AddChild(new PLabel("LobbyCodeValue")
+            {
+                Text = SteamLobby.CurrentLobby.m_SteamID.ToString(
+                    CultureInfo.InvariantCulture),
+                TextStyle = PUITuning.Fonts.TextLightStyle,
+                TextAlignment = TextAnchor.MiddleRight,
+            });
         }
 
         private void SelectArtifact(string artifactId)
         {
+            // Blocked rows carry no click, so this is the second line of the
+            // same defence rather than the first.
+            if (!TryFindArtifact(artifactId, out SaveArtifactSummary picked)
+                || !picked.IsHostable)
+            {
+                SetStatus("That colony cannot be opened right now.",
+                    picked == null
+                        ? "The save is no longer on disk."
+                        : picked.DisplayName + " " + picked.HostBlockReason + ".");
+                return;
+            }
             _selectedArtifactId = artifactId;
             // The star moves; it does not accumulate. Every row is restamped,
             // including the one being selected, so repeated clicks are inert.
@@ -284,16 +365,25 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         /// and reads as the same words twice over.
         /// </summary>
         private string DescribeArtifact(string artifactId)
+            => TryFindArtifact(artifactId, out SaveArtifactSummary artifact)
+                ? artifact.DisplayName + " \u2014 cycle " + artifact.Cycle
+                : artifactId;
+
+        private bool TryFindArtifact(
+            string artifactId,
+            out SaveArtifactSummary artifact)
         {
-            foreach (SaveArtifactSummary artifact in _artifacts)
+            foreach (SaveArtifactSummary candidate in _artifacts)
             {
                 if (string.Equals(
-                        artifact.ArtifactId, artifactId, StringComparison.Ordinal))
+                        candidate.ArtifactId, artifactId, StringComparison.Ordinal))
                 {
-                    return artifact.DisplayName + " \u2014 cycle " + artifact.Cycle;
+                    artifact = candidate;
+                    return true;
                 }
             }
-            return artifactId;
+            artifact = null;
+            return false;
         }
 
         private void StartHosting(bool steam)
@@ -301,6 +391,19 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (string.IsNullOrWhiteSpace(_selectedArtifactId))
             {
                 SetStatus("Nothing to host yet.", "Pick a colony from the list first.");
+                return;
+            }
+            // The catalog is re-read while the page is open, so a colony that
+            // was selectable a moment ago can stop being one. Nothing past
+            // this point can undo loading a world the game cannot build.
+            if (!TryFindArtifact(_selectedArtifactId, out SaveArtifactSummary chosen)
+                || !chosen.IsHostable)
+            {
+                _selectedArtifactId = null;
+                SetStatus("That colony cannot be opened right now.",
+                    chosen == null
+                        ? "The save is no longer on disk."
+                        : chosen.DisplayName + " " + chosen.HostBlockReason + ".");
                 return;
             }
             if (!TryReadPort(_bindPort, out ushort port))
@@ -333,6 +436,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private void CompleteSteamLobbyHost(HostActivationRequest request)
         {
             SetInviteAvailable(true);
+            // The code a joiner has to type. Log it as well as showing it: a
+            // host reporting a problem can then hand over the one number that
+            // identifies the session.
+            ProductionLog.Log(
+                "[lobby] Steam lobby created: code="
+                + SteamLobby.CurrentLobby.m_SteamID + ".");
             StartHostActivation(request);
         }
 
@@ -353,6 +462,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             SetStatus(Describe(outcome.Code), outcome.Detail);
             if (outcome.Code == SessionActivationOutcomeCode.Rejected)
                 LeaveSteamLobbyAfterHostFailure(request);
+            RefreshSessionView();
         }
 
         private void JoinLan()
@@ -397,6 +507,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 HandleSteamLobbyFailure("The multiplayer runtime is not ready.");
                 return;
             }
+            ProductionLog.Log(
+                "[lobby] Steam lobby ready: code="
+                + SteamLobby.CurrentLobby.m_SteamID + " host=" + hostPlatformId
+                + ".");
             SessionActivationOutcome outcome = activation.TryBeginClient(
                 new ClientActivationRequest(hostPlatformId));
             ProductionLog.Log(
@@ -405,6 +519,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             SetStatus(Describe(outcome.Code), outcome.Detail);
             if (outcome.Code == SessionActivationOutcomeCode.Rejected)
                 SteamLobby.LeaveLobby();
+            RefreshSessionView();
         }
 
         private void OpenSteamFriends()
@@ -448,9 +563,22 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             Activate(activation => activation.TryTerminate());
         }
 
-        private void HandleClosed()
+        private void HandleClosed() => Retire();
+
+        /// <summary>
+        /// Hands back everything this copy owns statically. Reached both from
+        /// PDialog's close callback and from the realized root's OnDestroy, so
+        /// a scene load cannot strand the singleton on a destroyed dialog.
+        /// </summary>
+        internal void Retire()
         {
-            SteamLobby.SetLobbyReadyHandler(null);
+            _dialogRoot = null;
+            // A rebuild retires the old copy after the new one is installed;
+            // only the copy that still owns the slot may clear it.
+            if (!ReferenceEquals(_open, this)) return;
+            // The Steam ready handler is process-wide and installed once at the
+            // main menu, not owned by this dialog. Clearing it here is what made
+            // an accepted invite depend on the page happening to be open.
             _open = null;
         }
 
@@ -476,6 +604,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     "[lobby] activation code=" + outcome.Code
                     + " detail=" + outcome.Detail);
                 SetStatus(Describe(outcome.Code), outcome.Detail);
+                RefreshSessionView();
             }
             catch (Exception error)
             {
@@ -510,27 +639,31 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 _artifacts.Add(artifact);
         }
 
-        /// <summary>Reads the runtime's state into the banner; true if live.</summary>
+        /// <summary>Reads the runtime state; true while a role is bound.</summary>
         private bool ReadStatus()
         {
             if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
                     out RuntimeSessionStatus status))
             {
+                _currentStatus = null;
                 _status = "The multiplayer runtime is not ready.";
                 _hint = string.Empty;
                 return false;
             }
-            if (status.IsLive)
-            {
-                _status = "Connected as " + status.Role + ".";
-                _hint = "The colony is running in multiplayer.";
-                return true;
-            }
+            _currentStatus = status;
             if (status.IsRoleBound)
             {
-                _status = "Connecting as " + status.Role + "…";
-                _hint = "Waiting for the session to come up.";
-                return false;
+                if (status.IsLive)
+                {
+                    _status = "Connected as " + status.Role + ".";
+                    _hint = "The colony is running in multiplayer.";
+                }
+                else
+                {
+                    _status = "Connecting as " + status.Role + "…";
+                    _hint = "Waiting for the session to come up.";
+                }
+                return true;
             }
             _status = "Not connected.";
             _hint = "Choose how you want to play together.";

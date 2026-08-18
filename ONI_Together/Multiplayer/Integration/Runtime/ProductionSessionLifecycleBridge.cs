@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Common.Persistence;
@@ -218,8 +221,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             if (!IsHostActivation(activation))
             {
-                UnityEngine.Debug.LogError(
-                    "[U8-probe] Fresh-host activation rejected before claim: "
+                ProductionLog.LogError(
+                    "Fresh-host activation was rejected before claim: "
                     + DescribeHostActivation(activation));
                 return RuntimeSessionActivationResult.Rejected;
             }
@@ -233,8 +236,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         activation.NativeCompletion,
                         out BootstrapWorldLifecycleEventSink.FreshHostWorldRandomClaim claim))
                 {
-                    UnityEngine.Debug.LogError(
-                        "[U8-probe] Fresh-host activation rejected: exact random fact claim failed.");
+                    ProductionLog.LogError(
+                        "Fresh-host activation was rejected: the exact random fact claim failed.");
                     _clientPreloads.ReleaseAttempt(bootstrap);
                     return RuntimeSessionActivationResult.Rejected;
                 }
@@ -265,14 +268,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                             snapshotGeneration, _hostReloadFence);
                         _hostActivationAwaitingCanonicalLive = true;
                         claim.Commit();
-                        UnityEngine.Debug.Log(
-                            "[U8-probe] Fresh-host activation assembled and claimed.");
+                        ProductionLog.Debug(
+                            "[host] fresh-host activation assembled and claimed.");
                         return RuntimeSessionActivationResult.Applied;
                     }
                     catch (ArgumentException error)
                     {
-                        UnityEngine.Debug.LogError(
-                            "[U8-probe] Fresh-host activation rejected during assembly: "
+                        ProductionLog.LogError(
+                            "Fresh-host activation was rejected during assembly: "
                             + error);
                         ReleaseUnhandedFreshAttempt(
                             bootstrap, genesisClaim, handedToCoordinator);
@@ -280,8 +283,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     }
                     catch (InvalidOperationException error)
                     {
-                        UnityEngine.Debug.LogError(
-                            "[U8-probe] Fresh-host activation rejected during assembly: "
+                        ProductionLog.LogError(
+                            "Fresh-host activation was rejected during assembly: "
                             + error);
                         ReleaseUnhandedFreshAttempt(
                             bootstrap, genesisClaim, handedToCoordinator);
@@ -299,6 +302,26 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     _clientPreloads.PrepareBootstrap();
                 _clientHandshakeFault = null;
                 return bootstrap;
+            }
+        }
+
+        /// <summary>
+        /// Frees the pending-join slot after an attempt that never reached a
+        /// runtime. Does not tear the bootstrap down -- its owner does that.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="TerminateSession"/> clears this slot, but it only runs
+        /// once a runtime exists. A join that failed before that -- refused by
+        /// the host, or timed out waiting for admission -- left the slot armed,
+        /// so the next join threw "A client bootstrap attempt is already
+        /// prepared" and the player had to restart the game to try again.
+        /// </remarks>
+        internal void ClearPendingClientAttempt()
+        {
+            lock (_gate)
+            {
+                _pendingClientBootstrap = null;
+                _clientHandshakeFault = null;
             }
         }
 
@@ -354,6 +377,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal TransportPumpOutcome ClientHandshakeFault
         {
             get { lock (_gate) return _clientHandshakeFault; }
+        }
+
+        internal IReadOnlyList<NativeTransportPlayerStatus> CapturePlayers()
+        {
+            SessionTransportLifecycle transport;
+            lock (_gate)
+            {
+                transport = _activeRuntime?.Control.TransportLifecycle
+                    ?? _pendingClientBootstrap?.TransportLifecycle;
+            }
+            return transport?.CapturePlayers()
+                ?? Array.Empty<NativeTransportPlayerStatus>();
         }
 
         internal void BindHostActivationCommitted(System.Action callback)
@@ -480,9 +515,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public void PrepareFreshHostActivation(
             FreshHostSessionActivation activation)
         {
+            // Four independent facts in one sentence, thrown out of the world
+            // spawn where it strands the host with no session: the values are
+            // the only thing that says which of them disagreed.
             if (!IsHostActivation(activation))
                 throw new ArgumentException(
-                    "Pending fresh-host activation is not exact.",
+                    "Pending fresh-host activation is not exact: "
+                    + DescribeHostActivation(activation)
+                    + ";generation="
+                    + (activation == null
+                        ? "null"
+                        : activation.CanonicalGeneration.Value.ToString(
+                            CultureInfo.InvariantCulture)),
                     nameof(activation));
             lock (_gate)
             {

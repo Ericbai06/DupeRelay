@@ -120,8 +120,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
     /// is exactly what a multi-megabyte world snapshot needs and exactly what this
     /// carrier used to have to fake.
     /// </summary>
-    internal sealed class LiteNetNativeTransportLifecycle
-        : INativeTransportLifecycle
+    internal sealed partial class LiteNetNativeTransportLifecycle
+        : INativeTransportLifecycle, INativeTransportStatusSource
     {
         private static readonly object ActiveGate = new object();
         private static LiteNetNativeTransportLifecycle _active;
@@ -141,6 +141,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         private LiteNetHostTransportConfiguration _hostConfiguration;
         private LiteNetClientTransportConfiguration _clientConfiguration;
         private bool _terminalObserved;
+        private NativeTransportFaultDetails _terminalDetails;
+        private TransportFaultCause _terminalCause = TransportFaultCause.None;
 
         internal LiteNetNativeTransportLifecycle(
             NativeIngress ingress,
@@ -268,26 +270,36 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             NetManager manager;
             lock (_gate)
             {
-                if (_terminalObserved)
-                    throw new InvalidOperationException(
-                        "The LiteNet lifecycle observed a terminal callback.");
+                ThrowIfTerminalLocked();
                 manager = _manager;
             }
             try
             {
                 manager?.PollEvents();
-                lock (_gate)
-                {
-                    if (_terminalObserved)
-                        throw new InvalidOperationException(
-                            "The LiteNet lifecycle observed a terminal callback.");
-                }
+                lock (_gate) ThrowIfTerminalLocked();
             }
-            catch (Exception)
+            catch (NativeTransportTerminalException)
             {
-                ReportTerminal();
                 throw;
             }
+            catch (Exception exception)
+            {
+                ReportTerminal(
+                    TransportFaultCause.NativePumpThrew, null, exception);
+                throw;
+            }
+        }
+
+        private void ThrowIfTerminalLocked()
+        {
+            if (!_terminalObserved) return;
+            throw new NativeTransportTerminalException(
+                _terminalDetails,
+                _terminalCause == TransportFaultCause.None
+                    ? TransportFaultCause.NativePumpThrew
+                    : _terminalCause,
+                null,
+                "LiteNet");
         }
 
         private void StopNative()
@@ -311,6 +323,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 _hostConfiguration = null;
                 _clientConfiguration = null;
                 _hostCarriers.Clear();
+                // Cleared with the rest of the binding, as the Steam lifecycle
+                // clears its own: the terminal flag is now set from a
+                // disconnect callback as well as from the pump, so leaving it
+                // standing would fail the next session on its first pump for a
+                // carrier that closed in the previous one.
+                _terminalObserved = false;
+                _terminalDetails = null;
+                _terminalCause = TransportFaultCause.None;
             }
             try
             {
@@ -436,7 +456,26 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             if (carrier != null) carriers?.TryRemoveCarrier(carrier.Identity);
             ProductionLog.Log(
                 "[/LiteNet/Client] Disconnected: " + info.Reason + ".");
+            // Losing the host is terminal for a client: lockstep has no other
+            // source of authority frames, so without this the world simply
+            // stops advancing and nothing ever tells the player why. The Steam
+            // lifecycle already reports its equivalent carrier loss; this is
+            // the LAN leg of the same fact.
+            ReportTerminal(
+                TransportFaultCause.NativeCarrierClosed,
+                DescribeClientDisconnect(peer, info));
         }
+
+        private static NativeTransportFaultDetails DescribeClientDisconnect(
+            NetPeer peer,
+            DisconnectInfo info)
+            => new NativeTransportFaultDetails(
+                "Disconnected",
+                (int)info.Reason,
+                info.Reason == DisconnectReason.RemoteConnectionClose
+                    ? "the host closed the session"
+                    : info.Reason + " (socket " + info.SocketErrorCode + ")",
+                peer?.ToString());
 
         private void OnHostNetworkReceive(
             NetPeer peer,
@@ -483,7 +522,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                     () => "[/LiteNet] a message was rejected by the canonical"
                         + " wire ingress.");
             if (ingress == CanonicalWireIngressResult.Terminal)
-                ReportTerminal();
+                // Not a pump throw: the ingress DECIDED terminal. The layer
+                // that decided it owns the reason and logs it; this label just
+                // has to stop pointing at the wrong layer.
+                ReportTerminal(TransportFaultCause.NativeIngressTerminal);
         }
 
         private bool TrySend(
@@ -516,7 +558,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             }
             catch (Exception exception)
             {
-                ReportTerminal();
+                ReportTerminal(TransportFaultCause.NativePumpThrew, null, exception);
                 ProductionLog.LogWarning(
                     "[/LiteNet] Native send failed: "
                     + exception.GetBaseException().Message);
@@ -627,9 +669,41 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             }
         }
 
-        private void ReportTerminal()
+        /// <summary>
+        /// Records the first terminal observation, and says what it was.
+        /// </summary>
+        /// <remarks>
+        /// Logged here because here is the only place the first cause exists.
+        /// The pump rethrows what it caught, so the immediate fault does carry
+        /// it -- but once the flag is set, every later pump throws from
+        /// <see cref="ThrowIfTerminalLocked"/> instead, and that is what the
+        /// session reports. A silent flag therefore produced a fault whose
+        /// stack began at the check that noticed it, with the exception that
+        /// actually killed the transport nowhere in the log.
+        /// </remarks>
+        // The cause is deliberately the required first parameter. It used to be
+        // optional and default to NativePumpThrew, so a caller that just wrote
+        // ReportTerminal() reported someone else's failure as a pump throw --
+        // which is exactly how a dead session came to read "NativePumpThrew (no
+        // exception)" when the pump had never run.
+        private void ReportTerminal(
+            TransportFaultCause cause,
+            NativeTransportFaultDetails details = null,
+            Exception exception = null)
         {
-            lock (_gate) _terminalObserved = true;
+            lock (_gate)
+            {
+                if (_terminalObserved) return;
+                _terminalObserved = true;
+                _terminalDetails = details;
+                _terminalCause = cause;
+            }
+            ProductionLog.LogError(
+                "[/LiteNet] the transport went terminal: " + cause
+                + (details == null ? string.Empty : " | " + details)
+                + (exception == null
+                    ? " (no exception)"
+                    : " | " + exception));
         }
     }
 }

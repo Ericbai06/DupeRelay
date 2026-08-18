@@ -27,9 +27,6 @@ EXPECTED_STAGE_COPIES = [
     ("$RELEASE_DLL", "$STAGING_STAGE/ONI_Together.dll"),
     ("$RELEASE_MOD_YAML", "$STAGING_STAGE/mod.yaml"),
     ("$RELEASE_MOD_INFO_YAML", "$STAGING_STAGE/mod_info.yaml"),
-    ("$WINDOWS_ASSET", "$STAGING_STAGE/assets/windows/oni_mp_ui_assets"),
-    ("$MAC_ASSET", "$STAGING_STAGE/assets/mac/oni_mp_ui_assets"),
-    ("$LINUX_ASSET", "$STAGING_STAGE/assets/linux/oni_mp_ui_assets"),
     ("$DE_PO", "$STAGING_STAGE/translations/de.po"),
     ("$DE_MO", "$STAGING_STAGE/translations/de.mo"),
     ("$LICENSE_FILE", "$STAGING_STAGE/LICENSE.md"),
@@ -197,7 +194,7 @@ class DebugToolsReleaseIsolationTests(unittest.TestCase):
         self.assertEqual(EXPECTED_STAGE_COPIES, copies)
         self.assertNotRegex(script, r"\bcp\s+(?:-[A-Za-z]*R|--recursive)")
         self.assertRegex(script, r"find\s+\"\$STAGING_STAGE\"[^\n]*-name '\*\.pdb'")
-        self.assertIn('= 10', script)
+        self.assertIn('= 7', script)
 
         package_tests = PACKAGE_TESTS.read_text(encoding="utf-8-sig")
         self.assertIn("DebugTools", package_tests)

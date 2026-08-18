@@ -118,7 +118,6 @@ namespace ONI_Together.Multiplayer.Host
                 _gate,
                 _configuration,
                 _ports.Admission.Session,
-                _ports.Admission.ReconnectCredentials,
                 leases,
                 ReadAdmissionState,
                 journal.ContainsCommitment,

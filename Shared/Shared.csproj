@@ -7,8 +7,12 @@
 
   <!--
     The  production graph consumes only NetworkingHash.  The legacy
-    Shared/Interfaces/Networking source remains available to the API and
-    dedicated-server projects, but must not enter the merged production DLL.
+    Shared/Interfaces/Networking source has no consumer left: the API and
+    dedicated-server projects that used to compile it were retired, and the
+    surviving files are kept only so Shared/Helpers/PacketRegistrationHelper.cs
+    still compiles in a default (non-boundary) build.  That helper is retained
+    because ONI_Together.HeadlessTests reads its source text by path.  None of
+    it may enter the merged production DLL.
   -->
   <PropertyGroup Condition="'$(ProductionSharedCompileBoundary)' == 'true'">
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>

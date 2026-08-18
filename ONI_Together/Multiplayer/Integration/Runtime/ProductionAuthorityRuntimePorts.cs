@@ -14,7 +14,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 {
     public sealed partial class ProductionAuthorityRuntimePorts :
         ITrustedProposalValidator,
-        IReconnectCredentialAuthority,
         IAuthenticatedAuthorityTransportRegistry,
         IAuthorityTransportOutbox,
         IAuthorityDispatchHandoffDispatcher,
@@ -42,21 +41,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             _publisher = publisher
                 ?? throw new ArgumentNullException(nameof(publisher));
             _issuer = issuer ?? throw new ArgumentNullException(nameof(issuer));
-        }
-
-        public bool TryReserveRotation(
-            ReconnectCredentialRotationRequest request,
-            out IReconnectCredentialRotationReservation reservation)
-        {
-            lock (_gate)
-            {
-                if (_terminal)
-                {
-                    reservation = null;
-                    return false;
-                }
-                return _issuer.TryReserveRotation(request, out reservation);
-            }
         }
 
         public ReadyCommitToken Issue(
@@ -161,10 +145,21 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             if (!ValidAdmissionInput(ingress, registration, authority))
                 return Reject("Proposal admission input is incomplete or unauthenticated.");
-            return registration.AuthorityPolicy == AuthorityPolicy.HostOnly
-                && ingress.Identity.SourcePeer.Equals(LogicalPeerId.HostSystem)
-                    ? null
-                    : Reject("Remote proposal Ready ownership requires the host lease ledger.");
+            // Every player action -- dig, build, cancel, priority, the whole
+            // tool set -- registers as AnyReadyPeer. The old rule admitted a
+            // proposal only when it was HostOnly *and* came from the host, so
+            // it refused all of them, from the host as well as from a client:
+            // no player action of any kind could reach the authority. The peer
+            // itself is already authenticated above, which is what
+            // ValidAdmissionInput resolves a live host-peer connection for.
+            if (registration.AuthorityPolicy == AuthorityPolicy.AnyReadyPeer)
+                return null;
+            // Everything else -- today that is ControlPlane -- stays host-only.
+            return ingress.Identity.SourcePeer.Equals(LogicalPeerId.HostSystem)
+                ? null
+                : Reject(
+                    "A " + registration.AuthorityPolicy
+                    + " proposal cannot come from a remote peer.");
         }
 
         public CommandRejection ValidatePlannedCommand(
@@ -174,18 +169,61 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             PreparedCommand command,
             HostPlanningSnapshot authority)
         {
-            if (executionRegistration == null || command == null
-                || !ValidAdmissionInput(ingress, proposalRegistration, authority)
-                || proposalRegistration.Scope != executionRegistration.Scope
-                || command.Target.Scope != executionRegistration.Scope
-                || proposalRegistration.AuthorityPolicy
-                    != executionRegistration.AuthorityPolicy)
+            // Four independent contracts collapsed into one sentence, and this
+            // is the sentence a player sees when their build or dig is refused.
+            // It has to say which one, or the only way to tell them apart is to
+            // rebuild the mod with a print statement in it.
+            string mismatch = DescribePlannedCommandMismatch(
+                ingress, proposalRegistration, executionRegistration, command,
+                authority);
+            if (mismatch != null)
             {
                 return new CommandRejection(
                     CommandRejectionCode.RegistrationMismatch,
-                    "Proposal and planned command authority contracts differ.");
+                    "Proposal and planned command authority contracts differ: "
+                    + mismatch);
             }
             return Validate(ingress, proposalRegistration, authority);
+        }
+
+        /// <summary>
+        /// The first contract the planned command breaks, or null when it
+        /// breaks none.
+        /// </summary>
+        private string DescribePlannedCommandMismatch(
+            TrustedProposalIngress ingress,
+            IProposalRegistration proposalRegistration,
+            ISyncRegistration executionRegistration,
+            PreparedCommand command,
+            HostPlanningSnapshot authority)
+        {
+            if (executionRegistration == null)
+                return "the planned command has no execution registration";
+            if (command == null)
+                return "the proposal planned no command";
+            if (!ValidAdmissionInput(ingress, proposalRegistration, authority))
+                return "proposal admission input is incomplete or unauthenticated";
+            // A proposal's scope describes what the player selected; an
+            // execution registration's scope describes what one command
+            // targets. They are not the same thing and are not required to
+            // agree: the registry itself pairs the CellRange build proposal
+            // (you drag a rectangle) with the Building build commit (each
+            // command raises one building). Requiring equality here refused
+            // every build in the game -- the registry's own declaration could
+            // never have been satisfied. What actually binds a proposal to its
+            // outputs is AllowedOutputRegistrations, checked by the admission
+            // service; what binds a command to its execution is the target
+            // scope, checked immediately below.
+            if (command.Target.Scope != executionRegistration.Scope)
+                return "target scope " + command.Target.Scope
+                    + " does not match execution scope "
+                    + executionRegistration.Scope;
+            if (proposalRegistration.AuthorityPolicy
+                != executionRegistration.AuthorityPolicy)
+                return "proposal policy " + proposalRegistration.AuthorityPolicy
+                    + " does not match execution policy "
+                    + executionRegistration.AuthorityPolicy;
+            return null;
         }
 
         private bool ValidAdmissionInput(

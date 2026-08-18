@@ -24,10 +24,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
                 || plan.Admission.RestoreDescriptor.Mode != plan.AdmissionMode)
                 throw new InvalidOperationException(
                     "Restore plan admission mode is not exact.");
-
-            ClientRestorePlan resolved = ResolveCheckpoint(plan, checkpointStore);
-
-            ClientAppliedCheckpoint checkpoint = resolved.InitialCheckpoint
+            ClientAppliedCheckpoint checkpoint = plan.InitialCheckpoint
                 ?? throw new InvalidOperationException(
                     "Client restore plan has no initial checkpoint.");
             var epoch = new ClientEpochTransaction();
@@ -37,63 +34,15 @@ namespace ONI_Together.Multiplayer.Client.Joining
             if (prepared.Status != ClientStepStatus.Accepted)
                 throw new InvalidOperationException(
                     "Client restore epoch could not be prepared.");
-            if (resolved.SourceKind == ClientRestoreSourceKind.AdmissionSnapshot)
-                ClientCheckpointRestoreValidator.ValidateForAdmission(
-                    checkpoint,
-                    epoch.Binding,
-                    resolved.TailReplayTarget);
-            else
-                ClientCheckpointRestoreValidator.ValidateForPlan(
-                    checkpoint,
-                    epoch.Binding,
-                    resolved.TailReplayTarget,
-                    resolved.SourceKind,
-                    resolved.ExecutionKind);
+            ClientCheckpointRestoreValidator.ValidateForAdmission(
+                checkpoint,
+                epoch.Binding,
+                plan.TailReplayTarget);
             ClientSessionStart initialized = start.WithCheckpoint(
-                checkpoint, resolved);
+                checkpoint, plan);
             runtimeFactory.CreateCursors(initialized);
-            switch (plan.ExecutionKind)
-            {
-                case ClientRestoreExecutionKind.ColdNativeSnapshot:
-                    return runtimeFactory.CreateColdStart(initialized);
-                case ClientRestoreExecutionKind.LiveNativeRebind:
-                    return runtimeFactory.CreateLiveRebind(initialized);
-            }
-            throw new InvalidOperationException(
-                "Client restore execution kind is not supported.");
+            return runtimeFactory.CreateColdStart(initialized);
         }
 
-        private static ClientRestorePlan ResolveCheckpoint(
-            ClientRestorePlan plan,
-            IClientAppliedCheckpointStore checkpointStore)
-        {
-            if (plan.SourceKind != ClientRestoreSourceKind.AppliedCheckpointStore)
-                return plan;
-            ClientAppliedCheckpoint checkpoint = plan.InitialCheckpoint;
-            if (checkpoint != null)
-            {
-                if (!checkpoint.Identity.ExactlyEquals(
-                        plan.ExpectedCheckpointIdentity))
-                {
-                    throw new InvalidOperationException(
-                        "Reconnect restore plan checkpoint identity is not exact.");
-                }
-                return plan;
-            }
-            if (checkpointStore == null)
-                throw new ArgumentNullException(nameof(checkpointStore));
-            ClientCheckpointReadResult read = checkpointStore.Read(
-                plan.ExpectedCheckpointIdentity);
-            if (read == null || !read.Found || read.Checkpoint == null)
-                throw new InvalidOperationException(
-                    "The admitted client checkpoint is not available.");
-            if (!read.Checkpoint.Identity.ExactlyEquals(
-                    plan.ExpectedCheckpointIdentity))
-            {
-                throw new InvalidOperationException(
-                    "Stored reconnect checkpoint identity is not exact.");
-            }
-            return plan.WithCheckpoint(read.Checkpoint);
-        }
     }
 }

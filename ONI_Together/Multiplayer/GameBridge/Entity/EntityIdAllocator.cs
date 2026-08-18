@@ -62,6 +62,33 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
                 _activeReservation, identities);
         }
 
+        /// <summary>
+        /// Moves the frontier past an id that was assigned elsewhere.
+        /// </summary>
+        /// <remarks>
+        /// The frontier only ever advanced through Reserve/Commit, and only the
+        /// host plans, so a client that executed a build created an entity the
+        /// host had numbered while its own allocator stood still. The allocator
+        /// is part of the hashed simulation state, so the two peers diverged --
+        /// and the client's own snapshot invariant caught it as "allocator state
+        /// must advance beyond every lifecycle entity id" and went terminal.
+        ///
+        /// Monotonic and idempotent, so it is a no-op on the host, where Commit
+        /// has already moved past every id it handed out, and both peers end a
+        /// creation with the same frontier. Callers must be outside a
+        /// reservation; Commit's own guard enforces that.
+        /// </remarks>
+        internal void ObserveAssigned(long netId)
+        {
+            RequireOperational();
+            if (netId <= 0)
+                throw new ArgumentOutOfRangeException(nameof(netId));
+            if (netId == long.MaxValue)
+                throw new OverflowException("Entity id allocator is exhausted.");
+            if (_nextNetId <= netId)
+                _nextNetId = netId + 1;
+        }
+
         public EntityIdAllocatorSnapshot Capture()
         {
             RequireOperational();

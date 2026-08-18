@@ -22,7 +22,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     {
         internal CanonicalEpochGeneration CanonicalGeneration { get; }
         internal IHostAuthoritySessionFactory Host { get; }
-        internal IClientLiveRebindFactory Client { get; }
+        internal IClientSessionRuntimeFactory Client { get; }
         internal ISimulationLoopSink Simulation { get; }
 
         internal GenerationSessionFactories(
@@ -42,12 +42,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     internal sealed class GenerationSessionFactoryPorts
     {
         internal IHostAuthoritySessionFactory Host { get; }
-        internal IClientLiveRebindFactory Client { get; }
+        internal IClientSessionRuntimeFactory Client { get; }
         internal ISimulationLoopSink Simulation { get; }
 
         internal GenerationSessionFactoryPorts(
             IHostAuthoritySessionFactory host,
-            IClientLiveRebindFactory client,
+            IClientSessionRuntimeFactory client,
             ISimulationLoopSink simulation)
         {
             Host = host ?? throw new ArgumentNullException(nameof(host));
@@ -208,7 +208,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
             if (projection.Admission.Mode != AdmissionMode.Fresh)
                 throw new InvalidOperationException(
-                    "Reconnect admission requires a native-world rebind port.");
+                    "Only a fresh admission can load a client snapshot.");
             try
             {
                 preload = projection.CreatePreload(

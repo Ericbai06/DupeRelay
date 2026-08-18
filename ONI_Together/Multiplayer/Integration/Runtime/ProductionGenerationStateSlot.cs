@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Client.Syncing;
 using ONI_Together.Multiplayer.Common.Persistence;
@@ -20,7 +21,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly LifecycleRegistry _lifecycles;
         private readonly IReadOnlyStateHashContributor _pendingCommands;
         private CanonicalEpochGeneration _activeGeneration;
-        private CanonicalEpochGeneration _lastGeneration;
         private ICanonicalDeterministicStatePort _state;
         private ProductionClientStateHashPortFactory _clientHashes;
 
@@ -43,12 +43,27 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (inputs == null) throw new ArgumentNullException(nameof(inputs));
             lock (_gate)
             {
+                // No high-water mark, and no ordering rule at all. A canonical
+                // generation numbers the *host session's* epochs, not this
+                // process's: a launch that hosted three generations of its own
+                // and then joins somebody else's fresh host is handed generation
+                // 1 again, and there is nothing wrong with that. The rule this
+                // replaces read the number as if one counter spanned every
+                // session a launch ever took part in, and refused that join
+                // outright -- unrecoverably, because nothing but a restart could
+                // lower a mark that only ever rose. What is genuinely exclusive
+                // is the *bound* generation, which the supersede below and
+                // ClearExact enforce, and which a teardown gives back.
                 if (_state != null)
-                    throw new InvalidOperationException(
-                        "A generation deterministic state is already bound.");
-                if (generation.Value <= _lastGeneration.Value)
-                    throw new InvalidOperationException(
-                        "Deterministic-state generations must increase monotonically.");
+                {
+                    ProductionLog.Log(
+                        "[generation-state] superseding the unreleased state of"
+                        + " generation " + _activeGeneration.Value
+                        + " with generation " + generation.Value + ".");
+                    _state = null;
+                    _clientHashes = null;
+                    _activeGeneration = default;
+                }
                 var contributors = new List<IReadOnlyStateHashContributor>
                 {
                     inputs.RandomState,
@@ -64,14 +79,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _state = state;
                 _clientHashes = new ProductionClientStateHashPortFactory(collector);
                 _activeGeneration = generation;
-                _lastGeneration = generation;
             }
         }
 
+        /// <summary>
+        /// Releases the slot at the end of the generation that holds it.
+        /// </summary>
+        /// <remarks>
+        /// Tolerant of an already-empty slot on purpose: teardown runs on both
+        /// the ordinary path and every rollback path, and a generation that
+        /// failed before it bound its deterministic state has nothing here to
+        /// release. Refusing that would turn one failure into two.
+        /// </remarks>
         internal void ClearExact(CanonicalEpochGeneration generation)
         {
             lock (_gate)
             {
+                if (_state == null && _activeGeneration == default)
+                    return;
                 if (_state == null || _activeGeneration != generation)
                     throw new InvalidOperationException(
                         "Only the exact active deterministic generation may clear.");
@@ -158,5 +183,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             _slot.Bind(material.CanonicalGeneration, state, inputs);
             return state;
         }
+
+        public void ReleaseExact(CanonicalEpochGeneration generation)
+            => _slot.ClearExact(generation);
     }
 }

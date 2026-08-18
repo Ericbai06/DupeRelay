@@ -6,6 +6,7 @@ using ONI_Together.Multiplayer.Client.Syncing;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Integration.Transport;
@@ -40,7 +41,6 @@ namespace ONI_Together.Multiplayer.Client
         public ISessionRandomStatePort CommandRandomState { get; }
         public IZeroCommandTickRandomPort ZeroCommandRandom { get; }
         public IClientAppliedCheckpointStore CheckpointStore { get; }
-        public IClientNativeWorldRebindPort NativeWorldRebind { get; }
 
         /// <summary>
         /// Carries the client's acknowledgement of the Ready handoff back to
@@ -48,17 +48,16 @@ namespace ONI_Together.Multiplayer.Client
         /// </summary>
         public IClientReadyTransportPort ReadyTransport { get; }
         public ReadyPreparedAckCodec ReadyAckCodec { get; }
-        public IClientLocalWorldResumePort LocalWorldResume { get; }
+        public ILocalWorldResumePort LocalWorldResume { get; }
 
         public ClientSessionPorts(
             IClientStateHashPortFactory stateHashFactory,
             ISessionRandomStatePort commandRandomState,
             IZeroCommandTickRandomPort zeroCommandRandom,
             IClientAppliedCheckpointStore checkpointStore,
-            IClientNativeWorldRebindPort nativeWorldRebind,
             IClientReadyTransportPort readyTransport,
             ReadyPreparedAckCodec readyAckCodec,
-            IClientLocalWorldResumePort localWorldResume)
+            ILocalWorldResumePort localWorldResume)
         {
             ReadyTransport = readyTransport
                 ?? throw new ArgumentNullException(nameof(readyTransport));
@@ -74,8 +73,6 @@ namespace ONI_Together.Multiplayer.Client
                 ?? throw new ArgumentNullException(nameof(zeroCommandRandom));
             CheckpointStore = checkpointStore
                 ?? throw new ArgumentNullException(nameof(checkpointStore));
-            NativeWorldRebind = nativeWorldRebind
-                ?? throw new ArgumentNullException(nameof(nativeWorldRebind));
         }
     }
 
@@ -225,13 +222,8 @@ namespace ONI_Together.Multiplayer.Client
         ClientSessionRuntime Create(ClientSessionStart start);
     }
 
-    public interface IClientLiveRebindFactory : IClientSessionRuntimeFactory
-    {
-        ClientSessionRuntime CreateLiveRebind(ClientSessionStart start);
-    }
-
     public sealed class ClientSessionRuntimeFactory
-        : IClientSessionRuntimeFactory, IClientLiveRebindFactory
+        : IClientSessionRuntimeFactory
     {
         private readonly ClientSessionCatalogs _catalogs;
         private readonly ClientSessionPorts _ports;
@@ -401,69 +393,6 @@ namespace ONI_Together.Multiplayer.Client
                     start.RestorePlan.ExpectedCheckpointIdentity))
                 throw new InvalidOperationException(
                     "Client cursor identity does not match the restore plan.");
-        }
-
-        public ClientSessionRuntime CreateLiveRebind(ClientSessionStart start)
-        {
-            if (start == null) throw new ArgumentNullException(nameof(start));
-            ValidateLiveRebind(start);
-            var epoch = new ClientEpochTransaction();
-            ClientStepResult prepared = epoch.Prepare(
-                start.Epoch.Lease,
-                start.Epoch.Snapshot);
-            if (prepared.Status != ClientStepStatus.Accepted)
-                throw new InvalidOperationException(
-                    "Client existing-world epoch could not be prepared.");
-            ClientEpochBinding binding = epoch.Binding;
-            _ports.NativeWorldRebind.ValidateExistingWorld(
-                new ClientNativeWorldRebindRequest(
-                    binding,
-                    start.Epoch.Snapshot,
-                    start.Simulation.InitialCheckpoint));
-            ClientSessionRuntime runtime = CreateRuntime(start, epoch, binding);
-            runtime.StartExistingWorldRebind();
-            return runtime;
-        }
-
-        private void ValidateLiveRebind(ClientSessionStart start)
-        {
-            ClientRestorePlan plan = start.RestorePlan;
-            if (plan.AdmissionMode != AdmissionMode.Reconnect
-                || plan.SourceKind != ClientRestoreSourceKind.AppliedCheckpointStore
-                || plan.ExecutionKind != ClientRestoreExecutionKind.LiveNativeRebind)
-            {
-                throw new InvalidOperationException(
-                    "Live-native rebind requires the admitted reconnect restore plan.");
-            }
-            ClientAppliedCheckpoint checkpoint = start.Simulation.InitialCheckpoint;
-            if (!checkpoint.Identity.ExactlyEquals(plan.ExpectedCheckpointIdentity)
-                || !ClientAppliedCheckpointIdentity.CommitmentsEqual(
-                    start.TailReplayTarget,
-                    plan.TailReplayTarget))
-            {
-                throw new InvalidOperationException(
-                    "Live-native rebind start does not retain the admitted checkpoint.");
-            }
-            CanonicalSnapshot snapshot = start.Epoch.Snapshot;
-            CanonicalEpochGeneration generation = snapshot.Manifest.PrefixAnchor
-                .CanonicalGeneration;
-            if (generation != checkpoint.Identity.CanonicalGeneration
-                || generation != checkpoint.AppliedReceipt.CanonicalGeneration
-                || generation != checkpoint.ReceivedCommitment.CanonicalGeneration
-                || !start.Epoch.Lease.RegistryFingerprint.Equals(
-                    snapshot.Manifest.RegistryFingerprint)
-                || !start.Epoch.Lease.ProposalRegistryFingerprint.Equals(
-                    snapshot.Manifest.ProposalRegistryFingerprint))
-            {
-                throw new InvalidOperationException(
-                    "Live-native rebind generation or frozen registry identity diverges.");
-            }
-            ValidateCatalogs(start.Epoch.Lease);
-            if (!plan.NativeWorldProof.Matches(start.Epoch.Lease, snapshot))
-            {
-                throw new InvalidOperationException(
-                    "Live-native rebind proof does not identify the authenticated world.");
-            }
         }
 
         private static void ValidateInitialCheckpoint(

@@ -4,8 +4,18 @@ namespace ONI_Together.HeadlessTests;
 
 internal static class FaultDebugOnlyAssemblyTests
 {
-    private const string FaultNamespace = "ONI_Together.DebugTools.";
-
+    // Reference inventory, deliberately unreferenced by any assertion.
+    //
+    // This is the only surviving record of 22 of these 40 ids. The executable
+    // fault plane lives in scripts/oni_fault_execution_specs.py, which carries
+    // just 18 of them (12 "ingame" + 6 "real"); the rest -- work.revision-stale,
+    // the building.*, inventory.* and entity.* families, dlc.fingerprint-mismatch,
+    // and all seven reconnect.* cases -- exist nowhere else in the repository.
+    // The reconnect.* entries name the retired reconnect subsystem and are kept
+    // as history, not as reachable cases.
+    //
+    // Do not delete this to silence an unused-field warning: that discards the
+    // list. Wire it to an assertion or move it into the Python specs first.
     private static readonly string[] ExpectedCaseIds =
     [
         "duplicant.personality-missing", "duplicant.set-minion-before-controller",
@@ -27,20 +37,6 @@ internal static class FaultDebugOnlyAssemblyTests
         "reconnect.connection-stale", "reconnect.snapshot-stale",
         "reconnect.batch-missing", "reconnect.batch-duplicate",
         "reconnect.ack-lost", "reconnect.disconnect-mid-apply"
-    ];
-
-    private static readonly string[] RequiredDebugTypes =
-    [
-        FaultNamespace + "FaultInjectionController",
-        FaultNamespace + "FaultInjectionRegistry",
-        FaultNamespace + "FaultInjectionHandlerRegistry",
-        FaultNamespace + "FaultInjectionUnitySeams",
-        FaultNamespace + "FaultInjectionDriverRegistry",
-        FaultNamespace + "FaultProductionBindingRegistry",
-        FaultNamespace + "FaultUnityBindingRegistry",
-        "ONI_Together.Networking.ProductionFaultInputGates",
-        "ONI_Together.Patches.Duplicant.DiggableStartWorkFaultPatch",
-        "ONI_Together.Patches.World.WorkableStartWorkAuthorityPatch"
     ];
 
     private static readonly string[] ForbiddenReleaseTypeFragments =

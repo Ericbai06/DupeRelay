@@ -42,6 +42,22 @@ namespace ONI_Together.Diagnostics
         /// <summary>Called once per tick from the state-hash collector.</summary>
         public static void NoteTick(long tick) => Interlocked.Exchange(ref _tick, tick);
 
+        /// <summary>
+        /// Drops the stamp when the session that set it ends.
+        /// </summary>
+        /// <remarks>
+        /// The role and the tick are facts about a session, so between sessions
+        /// there is no answer and the stamp has to say so. Keeping the last
+        /// session's values is worse than "?", because it is a confident wrong
+        /// answer on exactly the lines -- a re-host, a role switch -- that
+        /// someone is reading to find out which role was running.
+        /// </remarks>
+        public static void ForgetRoleAndTick()
+        {
+            Volatile.Write(ref _role, "?");
+            Interlocked.Exchange(ref _tick, -1);
+        }
+
         private static string Stamp()
         {
             long tick = Interlocked.Read(ref _tick);

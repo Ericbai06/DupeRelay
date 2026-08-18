@@ -212,6 +212,8 @@ internal static class ClientSnapshotTailContractTests
         string receive = Method(buffer, "TryReceive");
         string release = Method(buffer, "TryReleasePostTail");
         string failure = Method(buffer, "FailLocked");
+        string close = Method(buffer, "CloseLocked");
+        string terminate = Method(buffer, "Terminate");
 
         Require(constructor, "if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));");
         RequireOrdered(bind,
@@ -233,10 +235,22 @@ internal static class ClientSnapshotTailContractTests
             "return FailLocked(",
             "_readyReleased = true;");
         RequireOrdered(failure,
+            "if (_terminal) return false;",
+            "Diagnostics.ProductionLog.LogError(\"[tail-buffer] \" + detail);",
+            "return CloseLocked(detail);");
+        RequireOrdered(close,
             "_terminal = true;",
             "_pending.Clear();",
             "_tail?.Terminate(detail);",
             "_plane?.TerminateSession(detail);");
+        // Closing is not failing. Every caller reaches Terminate through
+        // ClientSessionRuntime.Terminate -- leaving a session, releasing the
+        // checkpoint, or a failure whose own site already logged its cause --
+        // so routing it through FailLocked printed an error for an ordinary
+        // "leave session" click and printed two for every real failure.
+        RequireOrdered(terminate, "CloseLocked(");
+        RequireAbsent(terminate, "FailLocked(");
+        RequireAbsent(close, "LogError");
         Require(bufferedConstructor, "new ImmutablePayload(");
         RequireAbsent(receive, "_plane.TryReceiveAuthorityEnvelope(\n                    envelope");
     }

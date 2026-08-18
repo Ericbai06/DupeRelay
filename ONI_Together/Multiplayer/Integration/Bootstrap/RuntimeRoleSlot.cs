@@ -42,7 +42,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         internal void Reset()
         {
             lock (_gate)
+            {
                 _role = null;
+                // And the stamp with it. A process that has been a client and
+                // is now hosting wrote every line of its host activation under
+                // "[client t22770]" -- a role it no longer had and a tick from a
+                // session that had ended -- which reads as the host having taken
+                // the joiner's branch. Two people lost an afternoon to that.
+                Diagnostics.ProductionLog.ForgetRoleAndTick();
+            }
         }
     }
 }

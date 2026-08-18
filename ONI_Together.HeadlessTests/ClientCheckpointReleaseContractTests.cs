@@ -107,7 +107,7 @@ internal static class ClientCheckpointReleaseContractTests
             "ClientSessionSlot", "Reset"), "ReleaseCheckpoint(");
         RequireAbsent(Method(client,
             "ClientSessionSlot", "EnterTerminal"), "ReleaseCheckpoint(");
-        RequireAbsent(bootstrap, "ProductionClientAppliedCheckpointStore");
+        RequireAbsent(bootstrap, "InMemoryClientAppliedCheckpointStore");
         RequireAbsent(bootstrap, "ProductionClientCheckpointStoreOwner");
         RequireAbsent(bootstrap, "IClientAppliedCheckpointStore");
         RequireAbsent(Method(coordinator,

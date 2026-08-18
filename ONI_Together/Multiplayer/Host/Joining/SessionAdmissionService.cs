@@ -13,7 +13,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
         private readonly AuthorityTransactionGate _gate;
         private readonly HostAuthorityConfiguration _configuration;
         private readonly SessionAdmissionPorts _ports;
-        private readonly IReconnectCredentialAuthority _credentials;
         private readonly HostPeerAuthorityLeaseLedger _leases;
         private readonly Func<AdmissionAuthorityState> _readAuthority;
         private readonly Func<JournalPrefixCommitment, bool> _containsCommitment;
@@ -23,7 +22,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             AuthorityTransactionGate gate,
             HostAuthorityConfiguration configuration,
             SessionAdmissionPorts ports,
-            IReconnectCredentialAuthority credentials,
             HostPeerAuthorityLeaseLedger leases,
             Func<AdmissionAuthorityState> readAuthority,
             Func<JournalPrefixCommitment, bool> containsCommitment,
@@ -33,14 +31,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             _configuration = configuration
                 ?? throw new ArgumentNullException(nameof(configuration));
             _ports = ports ?? throw new ArgumentNullException(nameof(ports));
-            _credentials = credentials
-                ?? throw new ArgumentNullException(nameof(credentials));
-            if (!ReferenceEquals(_ports.Issuer, _credentials))
-            {
-                throw new ArgumentException(
-                    "admission material and reconnect credentials must be one issuer instance.",
-                    nameof(credentials));
-            }
             _leases = leases ?? throw new ArgumentNullException(nameof(leases));
             _readAuthority = readAuthority
                 ?? throw new ArgumentNullException(nameof(readAuthority));
@@ -66,33 +56,45 @@ namespace ONI_Together.Multiplayer.Host.Joining
                         out PeerAdmissionMaterial material))
                     throw Reject("Host admission material was unavailable.");
                 ValidateMaterial(material, binding, authority);
+                ReleaseSupersededLease(material.Peer, binding);
                 if (_leases.ContainsPeer(material.Peer))
                     throw Reject("Logical peer already has an active authority lease.");
                 return AttachInitial(material, binding, authority);
             }
         }
 
-        public ClientAdmission Reconnect(
-            ClientReconnect reconnect,
-            TrustedTransportIdentity transport)
+        /// <summary>
+        /// Drops a standing lease that this very connection has superseded.
+        /// </summary>
+        /// <remarks>
+        /// A peer that leaves takes its carrier with it but left its lease
+        /// behind, and the lease is what the next hello collides with, so
+        /// returning to a host was impossible for the rest of its session.
+        ///
+        /// Connection generations are the proof, not a guess: the host's own
+        /// allocator issues them, and the carrier registry only ever replaces a
+        /// peer's carrier with one carrying a strictly greater generation. A
+        /// hello arriving on a generation above the standing lease's therefore
+        /// belongs to a connection that has already displaced it. Equal or
+        /// lower stays refused -- that is a second live connection claiming a
+        /// peer that is still here, which is the case the check was written for.
+        /// </remarks>
+        private void ReleaseSupersededLease(
+            LogicalPeerId peer,
+            ConnectionBinding binding)
         {
-            if (reconnect == null) throw new ArgumentNullException(nameof(reconnect));
-            lock (_gate.SyncRoot)
-            {
-                _ensureActive.Invoke();
-                ConnectionBinding replacementBinding = ResolveClientBinding(transport);
-                HostPeerAuthorityLease current = _leases.Read(reconnect.Peer);
-                ValidateReconnectRequest(reconnect, current, replacementBinding);
-                var claim = new ONI_Together.Multiplayer.Common.Control.ReconnectClaim(
-                    reconnect.Peer,
-                    current.Binding,
-                    replacementBinding,
-                    reconnect.CredentialProof,
-                    reconnect.CredentialLineage);
-                using (HostPeerReconnectReservation reservation = _leases.ReserveReconnect(
-                    claim, _credentials))
-                    return ReconnectReserved(reconnect, reservation, _readAuthority());
-            }
+            if (!_leases.ContainsPeer(peer)) return;
+            HostPeerAuthorityLease standing = _leases.Read(peer);
+            if (standing.Binding == null
+                || binding.ConnectionGeneration.Value
+                    <= standing.Binding.ConnectionGeneration.Value)
+                return;
+            if (_leases.ReleasePeer(peer))
+                Diagnostics.ProductionLog.Log(
+                    "[session-control] released the superseded lease for peer "
+                    + peer.Value + " (connection generation "
+                    + standing.Binding.ConnectionGeneration.Value + " -> "
+                    + binding.ConnectionGeneration.Value + ").");
         }
 
         private ClientAdmission AttachInitial(
@@ -105,28 +107,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             ClientAdmission admission = CreateAdmission(
                 AdmissionMode.Fresh, material, binding, authority, token);
             _leases.AttachAuthenticatedPeer(lease);
-            return admission;
-        }
-
-        private ClientAdmission ReconnectReserved(
-            ClientReconnect reconnect,
-            HostPeerReconnectReservation reservation,
-            AdmissionAuthorityState authority)
-        {
-            if (!_ports.Issuer.TryIssueReconnect(
-                    new ReconnectPeerAdmissionRequest(
-                        reconnect, reservation.Replacement, authority),
-                    out PeerAdmissionMaterial material))
-                throw Reject("Host reconnect admission material was unavailable.");
-            ValidateReconnectMaterial(material, reservation.Replacement, authority);
-            ReadyCommitToken token = IssueAdmissionToken(material);
-            ClientAdmission admission = CreateAdmission(
-                AdmissionMode.Reconnect,
-                material,
-                reservation.Replacement.Binding,
-                authority,
-                token);
-            reservation.CommitLoading();
             return admission;
         }
 
@@ -193,7 +173,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             ConnectionBinding binding)
             => new HostPeerAuthorityLease(
                 material.Peer, binding, material.LeaseRevision, material.ReadyBinding,
-                material.CredentialVerifier, material.CredentialLineage,
                 material.TailAccepted, material.AppliedReceipt, null,
                 HostPeerLeaseStage.Loading);
 
@@ -214,8 +193,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 || !material.Peer.Equals(material.TailAccepted.Peer)
                 || material.TailAccepted.LeaseRevision != material.LeaseRevision
                 || !material.Peer.Equals(receipt.Peer)
-                || material.CredentialLineage.LeaseRevision != material.LeaseRevision
-                || material.CredentialLineage.CanonicalGeneration
+                || receipt.CanonicalGeneration
                     != authority.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration
                 || tail.CanonicalGeneration != receipt.CanonicalGeneration
                 || receipt.CanonicalGeneration != authority.JournalHead.CanonicalGeneration
@@ -223,43 +201,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 || tail.FrameOrdinal < receipt.RequiredJournalCommitment.FrameOrdinal
                 || tail.LastPublishedCommandSequence < receipt.LastExecutedSequence)
                 throw Reject("admission lease lineage is inconsistent.");
-        }
-
-        private void ValidateReconnectRequest(
-            ClientReconnect reconnect,
-            HostPeerAuthorityLease current,
-            ConnectionBinding replacementBinding)
-        {
-            if (current == null || replacementBinding == null
-                || !string.Equals(
-                    reconnect.Peer.Value,
-                    replacementBinding.AuthenticatedSenderId,
-                    StringComparison.Ordinal)
-                || !string.Equals(
-                    current.Peer.Value,
-                    replacementBinding.AuthenticatedSenderId,
-                    StringComparison.Ordinal)
-                || !reconnect.PreviousLeaseBinding.Equals(
-                    LeaseBinding.FromTrustedConnection(current.Binding))
-                || !reconnect.CredentialLineage.Equals(current.CredentialLineage))
-                throw Reject(
-                    "reconnect does not match the current peer, transport, or lease lineage.");
-        }
-
-        private void ValidateReconnectMaterial(
-            PeerAdmissionMaterial material,
-            HostPeerAuthorityLease replacement,
-            AdmissionAuthorityState authority)
-        {
-            ValidateMaterial(material, replacement.Binding, authority);
-            if (!material.Peer.Equals(replacement.Peer)
-                || material.LeaseRevision != replacement.LeaseRevision
-                || !material.ReadyBinding.Equals(replacement.ReadyBinding)
-                || !material.CredentialVerifier.Equals(replacement.CredentialVerifier)
-                || !material.CredentialLineage.Equals(replacement.CredentialLineage)
-                || !TailEquals(material.TailAccepted, replacement.TailAccepted)
-                || !ReceiptEquals(material.AppliedReceipt, replacement.AppliedReceipt))
-                throw Reject("reconnect material diverges from the reserved host lease.");
         }
 
         private ReadyCommitToken IssueAdmissionToken(
@@ -295,9 +236,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
             // anchor. Journal the host published past the anchor reaches this
             // peer after its lease turns Live, as ordinary authority frames.
             JournalPrefixCommitment tailTarget =
-                mode == AdmissionMode.Fresh
-                    ? material.AppliedReceipt.RequiredJournalCommitment
-                    : authority.JournalHead;
+                material.AppliedReceipt.RequiredJournalCommitment;
             ClientAppliedCheckpointIdentity checkpointIdentity =
                 new ClientAppliedCheckpointIdentity(
                     material.Peer,
@@ -306,20 +245,12 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     material.SnapshotTransfer.Manifest.ProposalRegistryFingerprint,
                     material.SnapshotTransfer.Manifest.ExecutionRegistryFingerprint,
                     material.SnapshotTransfer.Manifest.PrefixAnchor.PrefixCommitment);
-            ReconnectCredentialLineage lineage = mode == AdmissionMode.Reconnect
-                ? material.CredentialLineage
-                : null;
             var descriptor = new ClientRestoreDescriptor(
                 mode,
-                mode == AdmissionMode.Fresh
-                    ? ClientRestoreSourceKind.AdmissionSnapshot
-                    : ClientRestoreSourceKind.AppliedCheckpointStore,
-                mode == AdmissionMode.Fresh
-                    ? ClientRestoreExecutionKind.ColdNativeSnapshot
-                    : ClientRestoreExecutionKind.LiveNativeRebind,
+                ClientRestoreSourceKind.AdmissionSnapshot,
+                ClientRestoreExecutionKind.ColdNativeSnapshot,
                 checkpointIdentity,
-                tailTarget,
-                lineage);
+                tailTarget);
             return new ClientAdmission(
                 mode,
                 descriptor,

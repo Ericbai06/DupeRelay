@@ -14,19 +14,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         : ISessionHandshakeTransportPort
     {
         private readonly ClientHelloCodec _helloCodec;
-        private readonly ClientReconnectCodec _reconnectCodec;
         private readonly INativeCarrierDirectory _carriers;
         private readonly INativeTransportSender _sender;
 
         public NetworkSessionHandshakeTransportPort(
             ClientHelloCodec helloCodec,
-            ClientReconnectCodec reconnectCodec,
             INativeCarrierDirectory carriers,
             INativeTransportSender sender)
         {
             _helloCodec = helloCodec ?? throw new ArgumentNullException(nameof(helloCodec));
-            _reconnectCodec = reconnectCodec
-                ?? throw new ArgumentNullException(nameof(reconnectCodec));
             _carriers = carriers ?? throw new ArgumentNullException(nameof(carriers));
             _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         }
@@ -38,11 +34,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 && TrySendToClientHost(canonicalHelloBytes);
         }
 
-        public bool TrySendReconnect(ImmutablePayload canonicalReconnectBytes)
+        /// <summary>
+        /// Tells the host how far behind this client is.
+        /// </summary>
+        /// <remarks>
+        /// Unlike the handshake messages this is pure advice, sent repeatedly
+        /// and safe to lose: a dropped report costs one interval of pacing
+        /// accuracy, so the caller ignores the result rather than treating a
+        /// missing carrier as a fault.
+        /// </remarks>
+        public bool TrySendProgress(ImmutablePayload canonicalProgressBytes)
         {
-            return canonicalReconnectBytes != null
-                && _reconnectCodec.TryDecode(canonicalReconnectBytes, out _, out _)
-                && TrySendToClientHost(canonicalReconnectBytes);
+            return canonicalProgressBytes != null
+                && TrySendToClientHost(canonicalProgressBytes);
         }
 
         private bool TrySendToClientHost(ImmutablePayload canonicalBytes)
@@ -101,6 +105,24 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 return false;
             }
             return _sender.TrySend(carrier, payload);
+        }
+
+        public bool TrySendRefusal(
+            TrustedTransportBinding peer,
+            ImmutablePayload canonicalRefusalBytes)
+        {
+            if (peer == null || canonicalRefusalBytes == null
+                || !_carriers.TryResolveHostPeerCarrier(
+                    peer.Source,
+                    out NativeTransportCarrier carrier)
+                || !WirePayload.TryCreate(
+                    WirePayloadCategory.SessionControl,
+                    canonicalRefusalBytes,
+                    out WirePayload refusal))
+            {
+                return false;
+            }
+            return _sender.TrySend(carrier, refusal);
         }
     }
 

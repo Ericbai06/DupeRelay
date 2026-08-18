@@ -23,7 +23,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly object _gate = new object();
         private readonly INativeWorldLoadCompletionSink _processSink;
         private CanonicalEpochGeneration _activeGeneration;
-        private CanonicalEpochGeneration _lastGeneration;
         private ClientWorldLoadFence _clientFence;
         private IHostWorldLoadCompletionObserver _hostObserver;
         private IUnclaimedWorldLoadCompletionObserver _unclaimedObserver;
@@ -45,11 +44,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_clientFence != null)
                     throw new InvalidOperationException(
                         "A client world-load completion generation is already bound.");
-                if (generation.Value <= _lastGeneration.Value)
-                    throw new InvalidOperationException(
-                        "Client world-load generations must increase monotonically.");
+                // No high-water mark across sessions: a canonical generation
+                // belongs to the host session that issued it, so a joiner that
+                // has already hosted three of its own is handed generation 1 by
+                // somebody else's fresh host, and that is not a regression. The
+                // check above is the whole exclusivity rule -- one bound fence
+                // at a time -- and it is session-scoped, which this was not.
                 _activeGeneration = generation;
-                _lastGeneration = generation;
                 _clientFence = fence;
             }
         }

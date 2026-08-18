@@ -79,39 +79,75 @@ namespace ONI_Together.Multiplayer.Common.Session
                 out failure);
     }
 
-    public sealed class ClientReconnectCodec
+    public sealed class ClientAdmissionRefusalCodec
     {
         public int SchemaVersion { get; }
         public int MaximumMessageBytes { get; }
 
-        public ClientReconnectCodec(int schemaVersion, int maximumMessageBytes)
+        public ClientAdmissionRefusalCodec(int schemaVersion, int maximumMessageBytes)
         {
             SessionControlWire.ValidateBounds(schemaVersion, maximumMessageBytes);
             SchemaVersion = schemaVersion;
             MaximumMessageBytes = maximumMessageBytes;
         }
 
-        public ImmutablePayload Encode(ClientReconnect reconnect)
+        public ImmutablePayload Encode(ClientAdmissionRefusal refusal)
         {
-            if (reconnect == null) throw new ArgumentNullException(nameof(reconnect));
+            if (refusal == null) throw new ArgumentNullException(nameof(refusal));
             return SessionControlWire.Encode(
-                SessionControlDiscriminant.Reconnect,
+                SessionControlDiscriminant.Refusal,
                 SchemaVersion,
                 MaximumMessageBytes,
-                writer => SessionControlWire.WriteReconnect(writer, reconnect));
+                writer => SessionControlWire.WriteRefusal(writer, refusal));
         }
 
         public bool TryDecode(
             ImmutablePayload canonicalBytes,
-            out ClientReconnect reconnect,
+            out ClientAdmissionRefusal refusal,
             out string failure)
             => SessionControlWire.TryDecode(
                 canonicalBytes,
-                SessionControlDiscriminant.Reconnect,
+                SessionControlDiscriminant.Refusal,
                 SchemaVersion,
                 MaximumMessageBytes,
-                SessionControlWire.ReadReconnect,
-                out reconnect,
+                SessionControlWire.ReadRefusal,
+                out refusal,
+                out failure);
+    }
+
+    public sealed class ClientProgressReportCodec
+    {
+        public int SchemaVersion { get; }
+        public int MaximumMessageBytes { get; }
+
+        public ClientProgressReportCodec(int schemaVersion, int maximumMessageBytes)
+        {
+            SessionControlWire.ValidateBounds(schemaVersion, maximumMessageBytes);
+            SchemaVersion = schemaVersion;
+            MaximumMessageBytes = maximumMessageBytes;
+        }
+
+        public ImmutablePayload Encode(ClientProgressReport progress)
+        {
+            if (progress == null) throw new ArgumentNullException(nameof(progress));
+            return SessionControlWire.Encode(
+                SessionControlDiscriminant.Progress,
+                SchemaVersion,
+                MaximumMessageBytes,
+                writer => SessionControlWire.WriteProgress(writer, progress));
+        }
+
+        public bool TryDecode(
+            ImmutablePayload canonicalBytes,
+            out ClientProgressReport progress,
+            out string failure)
+            => SessionControlWire.TryDecode(
+                canonicalBytes,
+                SessionControlDiscriminant.Progress,
+                SchemaVersion,
+                MaximumMessageBytes,
+                SessionControlWire.ReadProgress,
+                out progress,
                 out failure);
     }
 
@@ -209,10 +245,6 @@ namespace ONI_Together.Multiplayer.Common.Session
             WriteFingerprint(writer, hello.ProposalRegistryFingerprint);
             WriteFingerprint(writer, hello.ExecutionRegistryFingerprint);
             WritePayload(writer, hello.FrozenManifest.Bytes, FrozenManifest.MaximumBytes);
-            WritePayload(
-                writer,
-                hello.ReconnectProof.OpaqueProof,
-                ReconnectCredentialProof.MaximumOpaqueProofBytes);
         }
 
         internal static ClientHello ReadHello(BinaryReader reader)
@@ -223,15 +255,12 @@ namespace ONI_Together.Multiplayer.Common.Session
             SyncRegistryFingerprint executionFingerprint = ReadExecutionFingerprint(reader);
             var frozenManifest = new FrozenManifest(
                 ReadPayload(reader, FrozenManifest.MaximumBytes));
-            var reconnectProof = new ReconnectCredentialProof(ReadPayload(
-                reader, ReconnectCredentialProof.MaximumOpaqueProofBytes));
             return new ClientHello(
                 protocolVersion,
                 gameBuildId,
                 proposalFingerprint,
                 executionFingerprint,
-                frozenManifest,
-                reconnectProof);
+                frozenManifest);
         }
 
         internal static void WriteAdmission(BinaryWriter writer, ClientAdmission admission)
@@ -296,10 +325,6 @@ namespace ONI_Together.Multiplayer.Common.Session
             writer.Write((int)descriptor.ExecutionKind);
             WriteCheckpointIdentity(writer, descriptor.ExpectedCheckpointIdentity);
             WriteCommitment(writer, descriptor.TailReplayTarget);
-            ReconnectCredentialLineage lineage = descriptor.ReconnectCredentialLineage;
-            writer.Write(lineage == null ? FieldAbsent : FieldPresent);
-            if (lineage != null)
-                WriteReconnectLineage(writer, lineage);
         }
 
         private static ClientRestoreDescriptor ReadRestoreDescriptor(
@@ -310,14 +335,8 @@ namespace ONI_Together.Multiplayer.Common.Session
             var executionKind = (ClientRestoreExecutionKind)reader.ReadInt32();
             ClientAppliedCheckpointIdentity expectedIdentity = ReadCheckpointIdentity(reader);
             JournalPrefixCommitment descriptorTail = ReadCommitment(reader);
-            byte lineagePresent = reader.ReadByte();
-            if (lineagePresent > FieldPresent)
-                throw new InvalidDataException("restore lineage presence is invalid.");
-            ReconnectCredentialLineage lineage = lineagePresent == FieldPresent
-                ? ReadReconnectLineage(reader)
-                : null;
             return new ClientRestoreDescriptor(
-                mode, sourceKind, executionKind, expectedIdentity, descriptorTail, lineage);
+                mode, sourceKind, executionKind, expectedIdentity, descriptorTail);
         }
 
         private static void WriteCheckpointIdentity(
@@ -343,47 +362,28 @@ namespace ONI_Together.Multiplayer.Common.Session
                 ReadExecutionFingerprint(reader),
                 ReadCommitment(reader));
 
-        private static void WriteReconnectLineage(
+        internal static void WriteRefusal(
             BinaryWriter writer,
-            ReconnectCredentialLineage lineage)
+            ClientAdmissionRefusal refusal)
+            => WriteString(writer, refusal.Reason);
+
+        internal static ClientAdmissionRefusal ReadRefusal(BinaryReader reader)
+            => new ClientAdmissionRefusal(ReadString(reader));
+
+        internal static void WriteProgress(
+            BinaryWriter writer,
+            ClientProgressReport progress)
         {
-            if (lineage == null) throw new ArgumentNullException(nameof(lineage));
-            writer.Write(lineage.CanonicalGeneration.Value);
-            writer.Write(lineage.LeaseRevision.Value);
-            writer.Write(lineage.LineageDigest.ToArray());
+            WriteString(writer, progress.Peer.Value);
+            writer.Write(progress.TicksBehind);
+            writer.Write(progress.FrameTimeMicroseconds);
         }
 
-        private static ReconnectCredentialLineage ReadReconnectLineage(BinaryReader reader)
-            => new ReconnectCredentialLineage(
-                new CanonicalEpochGeneration(reader.ReadInt64()),
-                new PeerLeaseRevision(reader.ReadInt64()),
-                ReadDigest(reader));
-
-        internal static void WriteReconnect(BinaryWriter writer, ClientReconnect reconnect)
-        {
-            WriteString(writer, reconnect.Peer.Value);
-            WriteLeaseBinding(writer, reconnect.PreviousLeaseBinding);
-            WritePayload(
-                writer,
-                reconnect.CredentialProof.OpaqueProof,
-                ReconnectCredentialProof.MaximumOpaqueProofBytes);
-            writer.Write(reconnect.CredentialLineage.CanonicalGeneration.Value);
-            writer.Write(reconnect.CredentialLineage.LeaseRevision.Value);
-            writer.Write(reconnect.CredentialLineage.LineageDigest.ToArray());
-        }
-
-        internal static ClientReconnect ReadReconnect(BinaryReader reader)
-        {
-            var peer = new LogicalPeerId(ReadString(reader));
-            LeaseBinding binding = ReadLeaseBinding(reader);
-            var proof = new ReconnectCredentialProof(ReadPayload(
-                reader, ReconnectCredentialProof.MaximumOpaqueProofBytes));
-            var lineage = new ReconnectCredentialLineage(
-                new CanonicalEpochGeneration(reader.ReadInt64()),
-                new PeerLeaseRevision(reader.ReadInt64()),
-                ReadDigest(reader));
-            return new ClientReconnect(peer, binding, proof, lineage);
-        }
+        internal static ClientProgressReport ReadProgress(BinaryReader reader)
+            => new ClientProgressReport(
+                new LogicalPeerId(ReadString(reader)),
+                reader.ReadInt64(),
+                reader.ReadInt64());
 
         private static void WriteLeaseBinding(BinaryWriter writer, LeaseBinding binding)
         {

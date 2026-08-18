@@ -202,9 +202,11 @@ scheduled command buffer；`ClientJournalCheckpointSource` 只是它在 gate 内
 
 ### 18.7 store 的持久化合同与崩溃恢复边界
 
-`IClientAppliedCheckpointStore` 是 typed boundary，不规定使用文件、游戏存档或 SQLite；下一批只
-把它用于“当前 native world 仍在内存中的 session/reconnect checkpoint”。生产实现必须提供以下
-语义：
+> 2026-08-16 修订：本节原先规定生产实现必须落盘（staging + flush + 原子替换）。已改为进程内
+> 存储，理由与改法见 [18.49](25-client-checkpoint-store-in-memory.md)。
+
+`IClientAppliedCheckpointStore` 是 typed boundary，不规定使用文件、游戏存档或 SQLite；它只用于
+“当前 native world 仍在内存中的 session/reconnect checkpoint”。生产实现必须提供以下语义：
 
 ```csharp
 ClientCheckpointReadResult Read(ClientAppliedCheckpointIdentity identity);
@@ -212,31 +214,41 @@ ClientCheckpointCommitResult Commit(
     long expectedRevision,
     ClientAppliedCheckpoint checkpoint);
 void Clear(ClientAppliedCheckpointIdentity identity);
+void DiscardForeign(ClientAppliedCheckpointIdentity identity);
 ```
 
-实现必须使用 staging、完整 bytes 校验、可恢复备份和原子替换。写入顺序为：
+**为什么不落盘。** 这个 store 的唯一读者是 live-native rebind：`Restore` 要求 checkpoint 的
+receipt 与活着的 `_applyCursor.Receipt` 逐字段相等，所以只有同一进程、native world 未卸载时产
+生的 checkpoint 才可能被接受。进程崩溃后重进走 Fresh（`AdmissionSnapshot` +
+`ColdNativeSnapshot`），一个字节都不会 `Read`。真正的 cold-start/restart 持久化必须由
+`IClientCanonicalRecoveryArtifactStore` 完成：它只能接收已经由 canonical cut/native save/
+deterministic state capture 产生的 `ClientCanonicalRecoveryArtifact`，并对同一 manifest、native
+save digest、deterministic state digests、prefix anchor 和 pending tail 做原子发布。
+`ClientAppliedCheckpointStore` 与 recovery artifact store 不得共用一个“最后 receipt”字段，也不
+能以 checkpoint store 的成功替代 `SealedArtifactLifecycle` 的 publish proof。当前代码只证明
+host/persistent-root 有 `ICanonicalSnapshotCaptureSource` 方向，尚未证明 client recovery
+artifact 的 production caller。也就是说：checkpoint store 落盘既不被任何路径消费，也不构成
+restart 恢复；把 `fsync` 加回来不会让“进程重启后继续这局”成立。
+
+**内存合同。** 生产实现由 persistent root 持有，生命周期是进程，跨 session/generation 拆建存
+活；它持有至多一个 checkpoint，不做防御性拷贝（`ClientAppliedCheckpoint` 及其成员不可变）。
+CAS 阶梯必须逐条保持：
 
 ```text
-encode exact checkpoint
-  -> write staging bytes
-  -> flush + verify digest/identity/revision
-  -> atomically replace current
-  -> retain previous recoverable backup until next commit is durable
+expectedRevision == long.MaxValue                 -> Rejected
+current != null 且 identity 不等                   -> Rejected（identity CAS failed）
+current 与入参逐字节相等                            -> AlreadyCommitted
+current != null 且 current.Revision != expected    -> Rejected（revision CAS failed）
+current == null 且 expectedRevision != 0           -> Rejected（missing for the requested revision）
+checkpoint.Revision != expectedRevision + 1        -> Rejected（must advance exactly once）
 ```
 
-读取时只能接受 current 或通过同一 checksum 验证的 recoverable backup；current/trial/backup 都
-损坏或 identity 不匹配时 terminal。不得“选一个能读的旧文件”继续，不得通过日志猜测最后成功
-tick，不得把 `Read` 缺失当作初始空 receipt。store 不持有网络发送职责，也不发送 ACK；它只提供
-一个 durable session-checkpoint commit result。这个 result 不能被解释为 native simulation 已
-落盘。
-
-真正的 cold-start/restart 持久化必须由 `IClientCanonicalRecoveryArtifactStore` 完成。它只能接收
-已经由 canonical cut/native save/deterministic state capture 产生的
-`ClientCanonicalRecoveryArtifact`，并对同一 manifest、native save digest、deterministic state
-digests、prefix anchor 和 pending tail 做原子发布。`ClientAppliedCheckpointStore` 与 recovery
-artifact store 不得共用一个“最后 receipt”字段，也不能以 checkpoint store 的成功替代
-`SealedArtifactLifecycle` 的 publish proof。当前代码只证明 host/persistent-root 有
-`ICanonicalSnapshotCaptureSource` 方向，尚未证明 client recovery artifact 的 production caller。
+`Read` 在 identity 不匹配时是 terminal，**不**降级为 `Missing`：不得“选一个能读的旧状态”继续，
+不得通过日志猜测最后成功 tick，不得把 `Read` 缺失当作初始空 receipt。`Clear` 拒绝清除外来
+identity（抛出）；`DiscardForeign` 相反——它是唯一允许丢弃外来 checkpoint 的入口，因为 identity
+里的 SnapshotId/SnapshotCommitment 每次 join 都会被 host 重切，没有它第二次 join 会在第一 tick
+死于 identity CAS。store 不持有网络发送职责，也不发送 ACK；它只提供一个 session-checkpoint
+commit result，这个 result 不能被解释为 native simulation 已落盘。
 
 ### 18.8 session construction、snapshot 与 reconnect
 

@@ -21,6 +21,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private NativeTransportCarrier _clientHostCarrier;
         private AuthenticatedTransportConnection _clientHost;
         private INativeTransportSender _publisher;
+        private IHostPeerDepartureObserver _departures;
 
         internal void BindPublisher(INativeTransportSender publisher)
         {
@@ -31,6 +32,26 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     throw new InvalidOperationException(
                         "authenticated host peer publisher is already bound.");
                 _publisher = publisher;
+            }
+        }
+
+        /// <summary>
+        /// Binds the host side that retires a peer once its carrier is gone.
+        /// </summary>
+        /// <remarks>
+        /// Optional, and deliberately so: a client process registers no host
+        /// peers, and a host that is still booting drops carriers before there
+        /// is any authority to tell.
+        /// </remarks>
+        internal void BindPeerDepartures(IHostPeerDepartureObserver departures)
+        {
+            if (departures == null) throw new ArgumentNullException(nameof(departures));
+            lock (_gate)
+            {
+                if (_departures != null)
+                    throw new InvalidOperationException(
+                        "host peer departure observer is already bound.");
+                _departures = departures;
             }
         }
 
@@ -84,12 +105,28 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public bool TryRemoveCarrier(TrustedTransportIdentity identity)
         {
             if (identity == null) return false;
+            IHostPeerDepartureObserver departures;
+            bool removedHostPeer;
             lock (_gate)
             {
                 if (identity.SenderIsHost)
                     return RemoveClientHostCarrier(identity);
-                return RemoveHostPeerCarrier(identity);
+                removedHostPeer = RemoveHostPeerCarrier(identity);
+                departures = _departures;
             }
+            // Outside the registry lock. Retiring a peer takes the host
+            // authority gate, and that gate's own publish path comes back in
+            // here to resolve carriers -- announcing under both would order the
+            // two locks one way here and the other way there.
+            if (removedHostPeer && departures != null)
+            {
+                // The same spelling admission minted the lease under: the
+                // binding carries this id as its invariant-culture string.
+                departures.PeerDeparted(new LogicalPeerId(
+                    identity.AuthenticatedSenderId.ToString(
+                        CultureInfo.InvariantCulture)));
+            }
+            return removedHostPeer;
         }
 
         public void Clear()

@@ -99,6 +99,9 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             }
         }
 
+        /// <summary>Ticks received but not yet applied.</summary>
+        public int PendingTickCount => _pendingTicks.PendingTickCount;
+
         /// <summary>
         /// Fills the native plan slot with the next tick the client owes, when
         /// the slot is free. Safe to call every frame.
@@ -153,6 +156,11 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 lease = null;
                 if (_terminal != null)
                     return _terminal;
+                // Same phase slots the host stamps, so one telemetry line means
+                // the same thing on both ends of a session. Unstamped, a client
+                // reports a flat 0.00ms per phase and 0.00 ticks/s while it is
+                // in fact keeping up, which reads as a stalled simulation.
+                long phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 ClientStepResult opened = _pendingTicks.TryOpen(
                     _applyCursor.Receipt,
                     out ClientArmedTick armed,
@@ -170,7 +178,12 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                     out IReadOnlyList<ReceivedAuthorityFrame> commands);
                 if (frozen.Status != ClientStepStatus.Ready)
                     return Terminate(frozen);
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseTickStart, phaseStart);
+                phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 ClientStepResult executed = ExecuteCommands(commands, armed.ExecutionMode);
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseExecute, phaseStart);
                 if (executed.IsFailure)
                     return Terminate(executed);
                 if (commands.Count == 0)
@@ -197,25 +210,38 @@ namespace ONI_Together.Multiplayer.Client.Syncing
         {
             if (lease == null)
                 throw new ArgumentNullException(nameof(lease));
+            ClientStepResult outcome;
             using (_stateGate.EnterApply())
             {
                 if (_terminal != null)
                     return _terminal;
+                long phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 ClientStateHashResult hash = ComputeStateHash(lease);
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseStateHash, phaseStart);
                 if (hash == null || !hash.Succeeded)
                     return Terminate(ClientStepResult.Terminal(
                         ClientFailureCode.StateHashFailed,
                         hash == null
                             ? "State hash port returned no result."
                             : hash.FailureDetail));
+                phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 ClientStepResult recorded = _pendingTicks.RecordLocalCompletion(
                     lease, hash.StateHash, out ClientMatchedTick matched);
                 if (recorded.IsFailure)
                     return Terminate(recorded);
-                return matched == null
+                outcome = matched == null
                     ? recorded
                     : ApplyMatch(matched);
+                Diagnostics.RuntimeTelemetry.RecordPhase(
+                    Diagnostics.RuntimeTelemetry.PhaseCompletion, phaseStart);
             }
+            // Outside the gate, as on the host: this can write a log line. The
+            // no-ordinal overload -- a client owns no journal to report a head
+            // for.
+            if (!outcome.IsFailure)
+                Diagnostics.RuntimeTelemetry.RecordTick();
+            return outcome;
         }
 
         public ClientStepResult AbortTick(
@@ -292,6 +318,12 @@ namespace ONI_Together.Multiplayer.Client.Syncing
         private ClientStateHashResult ComputeStateHash(
             SimulationTickLease lease)
         {
+            // Same rule, same tick number, same answer as the host. On a tick
+            // that carries no seal there is nothing to compare, so there is
+            // nothing to compute -- this is twenty-nine ticks in thirty.
+            if (!Common.Syncing.StateHashCadence.ShouldSeal(lease.Tick))
+                return ClientStateHashResult.Success(
+                    Common.Syncing.StateHashCadence.Unsealed);
             try
             {
                 return _stateHash.Compute(
@@ -301,9 +333,32 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             }
             catch (Exception exception)
             {
+                // The type alone says nothing: "threw System.ArgumentException"
+                // is where a client death used to stop, with the argument, the
+                // collector and the stack all discarded. This result becomes a
+                // terminal exception whose Detail is the only record left.
                 return ClientStateHashResult.Failure(
-                    "State hash port threw " + exception.GetType().FullName + ".");
+                    "State hash port threw at tick " + lease.Tick + ": "
+                    + DescribeChain(exception) + " | " + exception);
             }
+        }
+
+        /// <summary>
+        /// "Outer: message &lt;- Inner: message &lt;- ..." on one greppable line.
+        /// </summary>
+        private static string DescribeChain(Exception failure)
+        {
+            var text = new System.Text.StringBuilder();
+            for (Exception current = failure;
+                 current != null;
+                 current = current.InnerException)
+            {
+                if (text.Length > 0) text.Append(" <- ");
+                text.Append(current.GetType().Name)
+                    .Append(": ")
+                    .Append(current.Message);
+            }
+            return text.ToString();
         }
 
         private ClientStepResult Terminate(ClientStepResult failure)

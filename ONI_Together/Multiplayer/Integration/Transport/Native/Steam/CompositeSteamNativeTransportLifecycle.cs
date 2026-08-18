@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ONI_Together.Multiplayer.Integration.Transport;
 using ONI_Together.Multiplayer.Integration.Transport.Native.Lan;
 
@@ -25,7 +26,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
     }
 
     internal sealed class CompositeSteamNativeTransportLifecycle
-        : INativeTransportLifecycle
+        : INativeTransportLifecycle, INativeTransportStatusSource
     {
         private readonly INativeTransportLifecycle _loopback;
         private readonly INativeTransportLifecycle _steam;
@@ -86,5 +87,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         public bool TrySend(NativeTransportCarrier carrier, WirePayload payload)
             => _loopback.TrySend(carrier, payload)
                 || _steam.TrySend(carrier, payload);
+
+        IReadOnlyList<NativeTransportPlayerStatus>
+            INativeTransportStatusSource.CapturePlayers()
+            => ((INativeTransportStatusSource)_steam).CapturePlayers();
     }
 }

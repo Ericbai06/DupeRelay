@@ -82,8 +82,22 @@ internal static class ClientScheduledCommandFrontierContractTests
             "_accepted.Add(item.Frame.FrameOrdinal, item)",
             "_commitment = expected");
         Require(source, "CaptureFramesAfter");
-        Require(source, "private readonly Dictionary<long, ReceivedAuthorityFrame> _lineage");
         Require(source, "internal ClientStepResult CommitApplied(JournalPrefixCommitment appliedCommitment)");
+        // The cursor must not retain applied frames: everything it holds sits
+        // in (_appliedFloor, _commitment], and CommitApplied both trims the
+        // window and advances the floor. A whole-session lineage dictionary
+        // was an unbounded leak scanned by every Boehm collection.
+        RequireAbsent(source, "_lineage");
+        RequireOrdered(source,
+            "if (item.Frame.FrameOrdinal <= _appliedFloor.FrameOrdinal)",
+            "return ClientStepResult.Of(ClientStepStatus.Duplicate);",
+            "if (_accepted.TryGetValue(item.Frame.FrameOrdinal, out ReceivedAuthorityFrame accepted))",
+            "return CheckDuplicate(accepted, item);");
+        RequireOrdered(source,
+            "foreach (long ordinal in completed)",
+            "_accepted.Remove(ordinal);",
+            "if (appliedCommitment.FrameOrdinal > _appliedFloor.FrameOrdinal)",
+            "_appliedFloor = appliedCommitment;");
         RequireAbsent(source, "_executor.Execute");
     }
 

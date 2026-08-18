@@ -67,12 +67,12 @@ internal static class SteamIngressTerminalCauseContractTests
         Require(dispatch, "SteamNetworkingSockets.GetConnectionInfo");
         Require(dispatch, "ReportTerminal(");
         Require(dispatch,
-            "details, TransportFaultCause.NativeIngressTerminal");
+            "TransportFaultCause.NativeIngressTerminal, details");
         RequireOrdered(
             dispatch,
             "SteamNetworkingSockets.GetConnectionInfo",
             "ReportTerminal(",
-            "details, TransportFaultCause.NativeIngressTerminal");
+            "TransportFaultCause.NativeIngressTerminal, details");
 
         string lifecycle = Source(
             "Networking/Transport/Steamworks/"

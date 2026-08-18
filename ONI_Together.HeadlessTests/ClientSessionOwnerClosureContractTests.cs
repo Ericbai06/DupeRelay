@@ -205,10 +205,14 @@ internal static class ClientSessionOwnerClosureContractTests
         string routerType = Type(router, "ProductionWorldLoadCompletionRouter");
         string bind = Method(routerType, "BindClient");
         string clear = Method(routerType, "ClearClientExact");
+        // Strictly older is refused; equal is not. A double-bind is caught by
+        // the live-fence check above, so the only thing an equal generation can
+        // be is a player rejoining a host session whose canonical generation
+        // has not moved -- which the previous "<=" made impossible.
         RequireOrdered(bind,
             "if (fence == null)",
             "if (_clientFence != null)",
-            "if (generation.Value <= _lastGeneration.Value)",
+            "if (generation.Value < _lastGeneration.Value)",
             "_activeGeneration = generation",
             "_clientFence = fence;");
         RequireOrdered(clear,
@@ -234,12 +238,17 @@ internal static class ClientSessionOwnerClosureContractTests
             "rollback.Runtime.Simulation?.Dispose();");
         string terminate = Method(Type(coordinator,
             "GenerationAssemblyCoordinator"), "TerminateSession");
+        // Every step from the loop detach onwards runs through Release, so one
+        // failing step cannot skip the rest: the two ClearExact calls used to
+        // sit outside that chain, and a throw from either left the loop slot
+        // detached with a native plan still armed, which no later tick survives.
         RequireOrdered(terminate,
             "active.ClientActivation?.ClearExact();",
             "_loop.BeginTerminating(generation)",
-            "_loop.ClearExact(generation)",
-            "_sessionFactories.ClearExact(generation)",
-            "active.Simulation.Dispose();");
+            "Exception primary = null;",
+            "Release(ref primary, () => _loop.ClearExact(generation));",
+            "Release(ref primary, () => _sessionFactories.ClearExact(generation));",
+            "Release(ref primary, () => active.Simulation.Dispose());");
     }
 
     private static string Source(string relativePath)

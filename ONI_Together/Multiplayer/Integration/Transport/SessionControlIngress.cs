@@ -21,7 +21,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             TrustedTransportIdentity source);
 
         bool TryStartHello(ClientHello hello);
-        bool TryStartReconnect(ClientReconnect reconnect);
+
+        /// <summary>
+        /// Offers this client's pace to the host; rate-limited internally and
+        /// safe to call every frame.
+        /// </summary>
+        void PumpClientProgress(int pendingTickCount, long frameTimeMicroseconds);
+
         bool InvalidateClient(ConnectionGeneration connectionGeneration);
         void TerminateClient();
     }
@@ -30,16 +36,26 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         internal ClientHelloCodec Hello { get; }
         internal ClientAdmissionCodec Admission { get; }
-        internal ClientReconnectCodec Reconnect { get; }
+
+        /// <summary>
+        /// Derived from the hello's bounds rather than injected, so composition
+        /// keeps one schema for the whole session-control family by construction.
+        /// </summary>
+        internal ClientAdmissionRefusalCodec Refusal { get; }
+
+        /// <summary>Same schema family as the rest, by construction.</summary>
+        internal ClientProgressReportCodec Progress { get; }
 
         public SessionControlCodecs(
             ClientHelloCodec hello,
-            ClientAdmissionCodec admission,
-            ClientReconnectCodec reconnect)
+            ClientAdmissionCodec admission)
         {
             Hello = hello ?? throw new ArgumentNullException(nameof(hello));
             Admission = admission ?? throw new ArgumentNullException(nameof(admission));
-            Reconnect = reconnect ?? throw new ArgumentNullException(nameof(reconnect));
+            Refusal = new ClientAdmissionRefusalCodec(
+                Hello.SchemaVersion, Hello.MaximumMessageBytes);
+            Progress = new ClientProgressReportCodec(
+                Hello.SchemaVersion, Hello.MaximumMessageBytes);
         }
     }
 
@@ -89,7 +105,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private const int SessionControlMagic = 0x53503331;
         private readonly ClientHelloCodec _helloCodec;
         private readonly ClientAdmissionCodec _admissionCodec;
-        private readonly ClientReconnectCodec _reconnectCodec;
+        private readonly ClientAdmissionRefusalCodec _refusalCodec;
+        private readonly ClientProgressReportCodec _progressCodec;
         private readonly ITrustedTransportBindingResolver _bindings;
         private readonly IAdmissionConnectionPromotion _promotions;
         private readonly IHostSessionAdmissionPort _hostAdmissions;
@@ -108,7 +125,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             if (drivers == null) throw new ArgumentNullException(nameof(drivers));
             _helloCodec = codecs.Hello;
             _admissionCodec = codecs.Admission;
-            _reconnectCodec = codecs.Reconnect;
+            _refusalCodec = codecs.Refusal;
+            _progressCodec = codecs.Progress;
             _bindings = host.Bindings;
             _promotions = host.Promotions;
             _hostAdmissions = host.Admissions;
@@ -117,6 +135,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             _client = drivers.Client;
             _clientSnapshotTransfer = drivers.ClientSnapshotTransfer;
         }
+
+        public void PumpClientProgress(
+            int pendingTickCount,
+            long frameTimeMicroseconds)
+            => _client.PumpProgress(pendingTickCount, frameTimeMicroseconds);
 
         public SessionControlIngressStatus TryReceive(
             ImmutablePayload canonicalBytes,
@@ -147,13 +170,87 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 // was still in flight.
                 return _clientSnapshotTransfer.TryFlushPending();
             }
-            if (_reconnectCodec.TryDecode(
-                    canonicalBytes, out ClientReconnect reconnect, out _))
-                return HandleReconnect(reconnect, source);
+            if (_refusalCodec.TryDecode(
+                    canonicalBytes, out ClientAdmissionRefusal refusal, out _))
+                return HandleRefusal(refusal, source);
+            if (_progressCodec.TryDecode(
+                    canonicalBytes, out ClientProgressReport progress, out _))
+                return HandleProgress(progress, source);
             ProductionLog.LogWarning(
                 "[session-control] a framed message carried the session control"
                 + " magic but matched no codec, from " + Describe(source));
             return SessionControlIngressStatus.Terminal;
+        }
+
+        /// <summary>
+        /// Takes a live client's pace report, from that client only.
+        /// </summary>
+        /// <remarks>
+        /// A peer must not be able to report on another peer's behalf: claiming
+        /// someone is drowning would stop the world for everyone, and claiming
+        /// they are keeping up would remove the protection. The authenticated
+        /// sender is the only peer this report may describe.
+        /// </remarks>
+        private SessionControlIngressStatus HandleProgress(
+            ClientProgressReport progress,
+            TrustedTransportIdentity source)
+        {
+            if (!string.Equals(
+                    progress.Peer.Value,
+                    source.AuthenticatedSenderId.ToString(
+                        CultureInfo.InvariantCulture),
+                    StringComparison.Ordinal))
+            {
+                ProductionLog.LogWarning(
+                    "[peer-pace] a progress report named " + progress.Peer.Value
+                    + " but arrived from " + Describe(source) + "; ignoring.");
+                return SessionControlIngressStatus.Rejected;
+            }
+            _hostAdmissions.RecordPeerProgress(progress);
+            return SessionControlIngressStatus.Applied;
+        }
+
+        private SessionControlIngressStatus HandleRefusal(
+            ClientAdmissionRefusal refusal,
+            TrustedTransportIdentity source)
+        {
+            // Only the host refuses. Without this a peer could hand another
+            // peer's client a refusal and end its session.
+            if (!source.SenderIsHost)
+            {
+                ProductionLog.LogWarning(
+                    "[session-control] a refusal was ignored because it did not"
+                    + " come from the host, " + Describe(source));
+                return SessionControlIngressStatus.Rejected;
+            }
+            ProductionLog.LogError(
+                "[session-control] the host refused this join: " + refusal.Reason);
+            _client.Terminate();
+            return SessionControlIngressStatus.Terminal;
+        }
+
+        private void SendRefusal(TrustedTransportBinding peer, string reason)
+        {
+            try
+            {
+                if (!_hostTransport.TrySendRefusal(
+                        peer,
+                        _refusalCodec.Encode(new ClientAdmissionRefusal(
+                            string.IsNullOrWhiteSpace(reason)
+                                ? "the host refused this join."
+                                : reason))))
+                    ProductionLog.LogWarning(
+                        "[session-control] the refusal could not be sent to "
+                        + Describe(peer.Source) + "; it will time out instead.");
+            }
+            catch (Exception error)
+            {
+                // A refusal that cannot be delivered must not take the host
+                // down -- the joiner still has its own admission deadline.
+                ProductionLog.LogWarning(
+                    "[session-control] the refusal could not be encoded for "
+                    + Describe(peer.Source) + ": " + error.Message);
+            }
         }
 
         private static string Describe(TrustedTransportIdentity source)
@@ -167,8 +264,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         public bool TryStartHello(ClientHello hello)
             => _client.TryStartHello(hello);
 
-        public bool TryStartReconnect(ClientReconnect reconnect)
-            => _client.TryStartReconnect(reconnect);
 
         public bool InvalidateClient(ConnectionGeneration connectionGeneration)
             => _client.Invalidate(connectionGeneration);
@@ -205,6 +300,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                         "[session-control] hello rejected: the served world could"
                         + " not be re-cut onto the host's current state for "
                         + Describe(source));
+                    SendRefusal(
+                        peer,
+                        "the host could not re-cut its world for this join.");
                     return SessionControlIngressStatus.Rejected;
                 }
                 SessionControlIngressStatus published =
@@ -230,28 +328,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
         }
 
-        private SessionControlIngressStatus HandleReconnect(
-            ClientReconnect reconnect,
-            TrustedTransportIdentity source)
-        {
-            if (source.SenderIsHost
-                || !_bindings.TryResolveHostPeer(source, out TrustedTransportBinding peer)
-                || peer == null)
-                return SessionControlIngressStatus.Rejected;
-            try
-            {
-                return PublishAdmission(_hostAdmissions.AdmitReconnect(reconnect, peer), peer);
-            }
-            catch (ArgumentException)
-            {
-                return SessionControlIngressStatus.Terminal;
-            }
-            catch (InvalidOperationException)
-            {
-                return SessionControlIngressStatus.Terminal;
-            }
-        }
-
         private SessionControlIngressStatus PublishAdmission(
             HostAdmissionResult result,
             TrustedTransportBinding peer)
@@ -260,11 +336,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 return SessionControlIngressStatus.Terminal;
             if (result.Disposition == SessionAdmissionDisposition.Rejected)
             {
-                // The refusal reason only exists here. Dropping it leaves a
-                // refused joiner with nothing to diagnose from either side.
+                // The refusal reason only exists here, so it is both logged and
+                // answered. Dropping it left a refused joiner connected with
+                // nothing to show the player and no way to tell a refusal from
+                // a slow host.
                 ProductionLog.LogWarning(
                     "[session-control] admission rejected for "
                     + Describe(peer.Source) + ": " + result.Detail);
+                SendRefusal(peer, result.Detail);
                 return SessionControlIngressStatus.Rejected;
             }
             if (result.Disposition != SessionAdmissionDisposition.Accepted
@@ -294,6 +373,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     ProductionLog.LogWarning(
                         "[session-control] admission refused: the world snapshot"
                         + " could not be handed to " + Describe(peer.Source) + ".");
+                    SendRefusal(
+                        peer,
+                        "the host could not hand over the world snapshot.");
                     return SessionControlIngressStatus.Rejected;
                 }
                 // Opens the Ready handoff so its commit token is already in

@@ -10,12 +10,6 @@ namespace ONI_Together.HeadlessTests;
 
 internal static class MultiplayerEnglishCopyContractTests
 {
-    private static readonly string[] PresentationSources =
-    [
-        "Multiplayer/Integration/Presentation/MultiplayerEntryScreen.cs",
-        "Multiplayer/Integration/Presentation/SessionEntryPresenter.cs",
-    ];
-
     internal static int RunCli()
     {
         try
@@ -36,18 +30,34 @@ internal static class MultiplayerEnglishCopyContractTests
     internal static void UserVisibleCopyIsEnglish()
     {
         List<string> violations = [];
-        foreach (string relativePath in PresentationSources)
+        foreach (string relativePath in CurrentPresentationSources())
             violations.AddRange(FindCjkStringLiterals(relativePath));
 
         if (violations.Count == 0)
             return;
 
         throw new InvalidOperationException(
-            "Multiplayer integration entry copy must be English in both "
-            + "MultiplayerEntryScreen and SessionEntryPresenter. Found "
+            "Multiplayer integration entry copy must be English in the "
+            + "current lobby and session presenter. Found "
             + violations.Count
             + " non-English source string(s): "
             + string.Join("; ", violations));
+    }
+
+    private static IEnumerable<string> CurrentPresentationSources()
+    {
+        string root = FindRepositoryRoot();
+        string presentation = Path.Combine(
+            root, "ONI_Together", "Multiplayer", "Integration", "Presentation");
+        IEnumerable<string> lobby = Directory.GetFiles(
+                presentation,
+                "MultiplayerLobbyDialog*.cs",
+                SearchOption.TopDirectoryOnly)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(path => Path.GetRelativePath(
+                Path.Combine(root, "ONI_Together"), path));
+        return lobby.Append(
+            "Multiplayer/Integration/Presentation/SessionEntryPresenter.cs");
     }
 
     private static IEnumerable<string> FindCjkStringLiterals(string relativePath)

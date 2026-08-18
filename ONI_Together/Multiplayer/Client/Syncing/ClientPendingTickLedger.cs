@@ -24,6 +24,15 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             _capacity = capacity;
         }
 
+        /// <summary>
+        /// Ticks this client has been handed but has not applied yet -- exactly
+        /// what the host needs to know to decide whether to wait for it.
+        /// </summary>
+        public int PendingTickCount
+        {
+            get { lock (_gate) return _starts.Count; }
+        }
+
         public ClientStepResult Admit(
             ReceivedAuthorityFrame control,
             CommandExecutionMode mode,

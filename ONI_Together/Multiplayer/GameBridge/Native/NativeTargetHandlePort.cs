@@ -16,8 +16,27 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         [Serialize]
         private long _lifecycleRevision;
 
+        /// <summary>
+        /// The one part of the identity an object cannot be re-measured for.
+        /// </summary>
+        /// <remarks>
+        /// World and prefab are readable off the object itself; the family is a
+        /// classification the mod made when it created the entity, and nothing
+        /// on a loaded GameObject says which materializer raised it. A host
+        /// opening a colony it played before has only the save to go on, so the
+        /// family travels with the id or the entity cannot be taken back.
+        ///
+        /// A save written before this field existed simply has no entry for it
+        /// and deserialises as zero, which is not a defined family -- those ids
+        /// are treated as unreadable and dropped, exactly as they were when the
+        /// whole component was being dropped.
+        /// </remarks>
+        [Serialize]
+        private int _family;
+
         internal long NetId => _netId;
         internal long LifecycleRevision => _lifecycleRevision;
+        internal int Family => _family;
 
         internal void ObserveBinding(EntityLifecycleIdentity identity)
         {
@@ -30,6 +49,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     "Native identity view conflicts with the admitted lifecycle binding.");
             _netId = identity.NetId;
             _lifecycleRevision = identity.Revision;
+            _family = (int)identity.Descriptor.Family;
         }
 
         internal void ClearBinding(EntityLifecycleIdentity identity)
@@ -42,6 +62,27 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     "Native identity view cannot clear a different lifecycle binding.");
             _netId = 0;
             _lifecycleRevision = 0;
+            _family = 0;
+        }
+
+        /// <summary>
+        /// Drops an identity that belongs to a generation this one did not
+        /// inherit.
+        /// </summary>
+        /// <remarks>
+        /// A save keeps whatever ids the session that wrote it had handed out.
+        /// Load that colony into a session whose registry starts empty -- every
+        /// fresh host does -- and those numbers name nothing, while the
+        /// allocator hands the same numbers out again. Two objects then claim
+        /// one id. The view is only ever authoritative for ids the registry
+        /// admits, so an id it does not admit is scrap and is erased here
+        /// rather than passed on into the next snapshot.
+        /// </remarks>
+        internal void ClearUnadmitted()
+        {
+            _netId = 0;
+            _lifecycleRevision = 0;
+            _family = 0;
         }
     }
 
@@ -113,6 +154,21 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         private readonly Dictionary<long, NativeTargetHandle> _handles = new();
         private IncubationCreationScope _incubationCreation;
 
+        /// <summary>
+        /// True when this id already names a different live object.
+        /// </summary>
+        internal bool IsBoundToOther(long netId, GameObject candidate)
+            => _handles.TryGetValue(netId, out NativeTargetHandle handle)
+                && handle.GameObject != null
+                && !handle.GameObject.IsNullOrDestroyed()
+                && !ReferenceEquals(handle.GameObject, candidate);
+
+        /// <summary>True when this id names a live object right now.</summary>
+        internal bool HasLiveHandle(long netId)
+            => _handles.TryGetValue(netId, out NativeTargetHandle handle)
+                && handle.GameObject != null
+                && !handle.GameObject.IsNullOrDestroyed();
+
         internal void ResetForWorldLoad()
         {
             if (_incubationCreation != null)
@@ -164,10 +220,21 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             if (gameObject == null || gameObject.IsNullOrDestroyed())
                 throw new ArgumentNullException(nameof(gameObject));
             var observed = new ExpectedBindingDescriptor(identity);
-            if (gameObject.PrefabID().GetHashCode() != observed.PrefabHash
-                || gameObject.GetMyWorldId() != observed.WorldId)
+            // Two independent facts in one sentence, and this throw is terminal
+            // once the object exists, so the log has to say which one and with
+            // what values -- otherwise the only way to tell a prefab mismatch
+            // from a world mismatch is to rebuild the mod with a print in it.
+            if (gameObject.PrefabID().GetHashCode() != observed.PrefabHash)
                 throw new InvalidOperationException(
-                    "Native object does not match the expected world and prefab binding.");
+                    "Native object prefab does not match the expected binding: "
+                    + "object '" + gameObject.PrefabID()
+                    + "' hash " + gameObject.PrefabID().GetHashCode()
+                    + ", expected hash " + observed.PrefabHash + ".");
+            if (gameObject.GetMyWorldId() != observed.WorldId)
+                throw new InvalidOperationException(
+                    "Native object world does not match the expected binding: "
+                    + "object world " + gameObject.GetMyWorldId()
+                    + ", expected world " + observed.WorldId + ".");
             if (_handles.TryGetValue(identity.NetId, out NativeTargetHandle existing))
             {
                 if (!existing.Binding.Equals(observed)

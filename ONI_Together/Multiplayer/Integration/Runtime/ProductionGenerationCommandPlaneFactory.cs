@@ -174,7 +174,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             => new HostAuthorityPorts(
                 new HostAdmissionPorts(
                     authority,
-                    sessionAdmissions.Issuer,
                     _dependencies.Planners,
                     _dependencies.NativeCapturePlanner,
                     _dependencies.HostSession,

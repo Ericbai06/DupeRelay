@@ -6,7 +6,7 @@ from .oni_scenario_contracts import SCENARIOS
 NATIVE_ACTION_BUILDERS: Final = frozenset(
     f"{scenario}-action"
     for scenario in SCENARIOS
-    if scenario not in {"building-lifecycle", "reconnect-world-state"}
+    if scenario not in {"building-lifecycle"}
 )
 ACTION_PROFILES: Final = {
     "building-config": "toggle-checkbox",
@@ -20,9 +20,7 @@ ACTION_PROFILES: Final = {
     "dlc-runtime": "next-admissible-state-restore",
     "rocket": "next-reachable-boarding-restore",
 }
-DEBUG_COMMAND_BUILDERS: Final = frozenset(
-    {"build:prefab-cell-material", "reconnect-evidence"}
-)
+DEBUG_COMMAND_BUILDERS: Final = frozenset({"build:prefab-cell-material"})
 REGISTERED_DRIVERS: Final = frozenset({"debug-command", "native-action"})
 REGISTERED_CLEANUPS: Final = frozenset({"scenario-cleanup"})
 SPECIAL_TRIGGERS: Final = {
@@ -32,11 +30,6 @@ SPECIAL_TRIGGERS: Final = {
         "target": "host",
         "prefab": "Tile",
         "material": "SandStone",
-    },
-    "reconnect-world-state": {
-        "type": "debug-command",
-        "commandBuilder": "reconnect-evidence",
-        "target": "client",
     },
 }
 SELECTOR_KINDS: Final = {
@@ -61,7 +54,6 @@ SELECTOR_KINDS: Final = {
     "entity-lifecycle": "netId",
     "dlc-runtime": "dlc",
     "rocket": "rocket",
-    "reconnect-world-state": "session",
 }
 
 

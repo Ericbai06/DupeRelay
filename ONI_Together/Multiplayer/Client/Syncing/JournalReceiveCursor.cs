@@ -9,12 +9,17 @@ namespace ONI_Together.Multiplayer.Client.Syncing
     {
         private readonly ClientSessionStateGate _stateGate;
         private readonly Dictionary<long, ReceivedAuthorityFrame> _accepted = new();
-        private readonly Dictionary<long, ReceivedAuthorityFrame> _lineage = new();
-        private readonly JournalPrefixCommitment _initialCommitment;
         private readonly Queue<ReceivedAuthorityFrame> _controlFrames = new();
         private readonly ScheduledCommandBuffer _commands;
         private readonly int _capacity;
         private JournalPrefixCommitment _commitment;
+        // The newest commitment whose frames were applied and trimmed. Frames
+        // at or below this ordinal are gone from _accepted; everything the
+        // cursor still retains sits in (_appliedFloor, _commitment]. Holding
+        // the whole received lineage instead (one dictionary entry per frame,
+        // envelope and canonical bytes included, for the entire session) was
+        // an unbounded leak that Boehm re-scanned on every collection.
+        private JournalPrefixCommitment _appliedFloor;
         private ClientStepResult _terminal;
 
         public JournalReceiveCursor(
@@ -24,7 +29,7 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             ClientSessionStateGate stateGate)
         {
             _commitment = initialCommitment ?? throw new ArgumentNullException(nameof(initialCommitment));
-            _initialCommitment = initialCommitment;
+            _appliedFloor = initialCommitment;
             _commands = commands ?? throw new ArgumentNullException(nameof(commands));
             if (commands.CanonicalGeneration != initialCommitment.CanonicalGeneration)
                 throw new ArgumentException("Receive cursor and command buffer generations differ.", nameof(commands));
@@ -53,7 +58,13 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                     return ClientStepResult.Of(ClientStepStatus.Ignored);
                 if (_terminal != null)
                     return _terminal;
-                if (_lineage.TryGetValue(item.Frame.FrameOrdinal, out ReceivedAuthorityFrame accepted))
+                // At or below the applied floor the frame was already applied
+                // and trimmed; a reliable-ordered transport can only be
+                // redelivering it, and nothing gets applied either way. The
+                // retained window is still checked byte-exactly below.
+                if (item.Frame.FrameOrdinal <= _appliedFloor.FrameOrdinal)
+                    return ClientStepResult.Of(ClientStepStatus.Duplicate);
+                if (_accepted.TryGetValue(item.Frame.FrameOrdinal, out ReceivedAuthorityFrame accepted))
                     return CheckDuplicate(accepted, item);
                 if (item.Frame.FrameOrdinal != _commitment.FrameOrdinal + 1)
                     return Fail(ClientFailureCode.FrameGap, "Authority frame ordinal is not contiguous.");
@@ -78,7 +89,6 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 if (buffered.IsFailure)
                     return Fail(buffered.FailureCode, buffered.Detail);
                 _accepted.Add(item.Frame.FrameOrdinal, item);
-                _lineage.Add(item.Frame.FrameOrdinal, item);
                 _commitment = expected;
                 return ClientStepResult.Of(ClientStepStatus.Accepted);
             }
@@ -167,6 +177,8 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                     .ToArray();
                 foreach (long ordinal in completed)
                     _accepted.Remove(ordinal);
+                if (appliedCommitment.FrameOrdinal > _appliedFloor.FrameOrdinal)
+                    _appliedFloor = appliedCommitment;
                 if (_controlFrames.Count > 0)
                 {
                     var retained = new Queue<ReceivedAuthorityFrame>();
@@ -185,9 +197,9 @@ namespace ONI_Together.Multiplayer.Client.Syncing
 
         private bool IsKnownCommitment(JournalPrefixCommitment commitment)
         {
-            if (commitment.FrameOrdinal == _initialCommitment.FrameOrdinal)
-                return CommitmentsEqual(commitment, _initialCommitment);
-            return _lineage.TryGetValue(
+            if (commitment.FrameOrdinal == _appliedFloor.FrameOrdinal)
+                return CommitmentsEqual(commitment, _appliedFloor);
+            return _accepted.TryGetValue(
                        commitment.FrameOrdinal,
                        out ReceivedAuthorityFrame frame)
                 && CommitmentsEqual(commitment, frame.Frame.Commitment);

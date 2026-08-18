@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Syncing;
@@ -31,7 +32,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         ICanonicalSnapshotCaptureSource,
         IFreshHostRandomBindingPort,
         IInitialHostArtifactCapturePort,
-        IClientSessionRuntimePublication,
         ICanonicalWireIngress,
         Transport.IHostCanonicalSnapshotRefreshSource
     {
@@ -76,11 +76,30 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         internal void PumpSessionTransportFromUpdate()
         {
             _simulationLoop.PumpTransportFromUpdate();
+            // A joiner whose admission never arrives has no tick and no role
+            // yet, so this frame hook is the only thing that can time it out.
+            PollJoinAdmissionDeadline();
             // Before SimEveryTick, not inside it: the native path refuses to
             // call the simulation loop at all without an armed plan.
             if (_roles.TryGet(out MultiplayerRuntimeRole role)
                 && role == MultiplayerRuntimeRole.Client)
+            {
                 _planes.ClientStatus.ArmNextPendingTick();
+                // Tell the host how far behind we are. It cannot see this any
+                // other way, and without it the host runs at whatever speed its
+                // own game asks for and leaves slower peers to overflow.
+                _sessionControl.PumpClientProgress(
+                    _planes.ClientStatus.ReadPendingTickCount(),
+                    Diagnostics.RuntimeTelemetry.ReadAverageFrameMicroseconds());
+            }
+        }
+
+        private void PollJoinAdmissionDeadline()
+        {
+            ISessionActivationPort activation;
+            lock (_sessionGate) activation = SessionActivation;
+            (activation as ProductionSessionActivationOwner)
+                ?.PollAdmissionDeadline();
         }
         internal IIntentPort IntentPort { get; }
         public RuntimeSessionStatus Read()
@@ -102,8 +121,39 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     worldLoad,
                     client,
                     transportFault,
-                    _mutations.Current?.Kind);
+                    _mutations.Current?.Kind,
+                    CapturePlayers(role));
             }
+        }
+
+        private IReadOnlyList<RuntimeSessionPlayerStatus> CapturePlayers(
+            MultiplayerRuntimeRole? role)
+        {
+            if (!role.HasValue)
+                return Array.Empty<RuntimeSessionPlayerStatus>();
+            IReadOnlyList<NativeTransportPlayerStatus> transportPlayers =
+                _sessionLifecycle.CapturePlayers();
+            var players = new List<RuntimeSessionPlayerStatus>(
+                transportPlayers.Count == 0 ? 1 : transportPlayers.Count);
+            foreach (NativeTransportPlayerStatus player in transportPlayers)
+            {
+                players.Add(new RuntimeSessionPlayerStatus(
+                    player.DisplayName,
+                    player.LatencyMs,
+                    player.IsLocal,
+                    player.IsHost,
+                    player.ConnectionState));
+            }
+            if (players.Count == 0)
+            {
+                players.Add(new RuntimeSessionPlayerStatus(
+                    "You",
+                    0,
+                    true,
+                    role == MultiplayerRuntimeRole.Host,
+                    "Connected"));
+            }
+            return players;
         }
 
         internal void BindSessionActivation(ISessionActivationPort activation)
@@ -432,55 +482,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
-        public void Publish(
-            ClientSessionStart start,
-            ClientSessionRuntime runtime)
-        {
-            if (start == null)
-                throw new ArgumentNullException(nameof(start));
-            if (runtime == null)
-                throw new ArgumentNullException(nameof(runtime));
-            if (runtime.CanonicalGeneration
-                    != start.Epoch.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration
-                || start.Simulation.InitialCheckpoint == null
-                || !runtime.CheckpointIdentity.ExactlyEquals(
-                    start.Simulation.InitialCheckpoint.Identity))
-            {
-                throw new ArgumentException(
-                    "Client runtime publication must retain the exact reconnect identity.",
-                    nameof(runtime));
-            }
-            lock (_sessionGate)
-            {
-                EnsureNoSessionRole();
-                if (_random.IsBound)
-                    throw new InvalidOperationException(
-                        "Session random state is already bound.");
-                try
-                {
-                    _random.RestoreCanonicalSnapshotState(
-                        start.Epoch.Snapshot.DeterministicState.RandomState);
-                    if (_authorityBindings is IClientLeaseBindingSink bindingSink)
-                        bindingSink.Bind(start);
-                    WorldLoadDispatchGate.BindClientGeneration(
-                        start.Epoch.Snapshot.Manifest.PrefixAnchor.CanonicalGeneration);
-                    _roles.Bind(MultiplayerRuntimeRole.Client);
-                    _planes.ClientSessions.Bind(runtime);
-                }
-                catch
-                {
-                    runtime.Terminate(
-                        "Client session publication failed before publication.");
-                    if (_authorityBindings is IClientLeaseBindingSink failedBinding)
-                        failedBinding.Reset();
-                    WorldLoadDispatchGate.ResetSession();
-                    _random.ResetSessionBinding();
-                    _roles.Reset();
-                    throw;
-                }
-            }
-        }
-
         public ClientStepResult PrepareClientReady()
         {
             lock (_sessionGate)
@@ -526,6 +527,10 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 _sessionArtifacts.TryInvalidate(
                     artifact.PrefixAnchor.CanonicalGeneration);
             }
+            // After the invalidate, and unconditional: a join that failed before
+            // publishing anything still consumed a snapshot generation from the
+            // host it was talking to, and the next host starts counting again.
+            _sessionArtifacts.ResetTransferLineage();
             _roles.Reset();
         }
 
@@ -576,9 +581,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 if (!_authorityCodec.TryDecode(
                         immutableWire,
                         out CanonicalAuthorityEnvelope envelope,
-                        out _)
+                        out string decodeFailure)
                     || envelope == null)
                 {
+                    ProductionLog.LogError(
+                        "[root-ingress] an authority envelope could not be"
+                        + " decoded; failing closed: "
+                        + (decodeFailure ?? "no failure detail"));
                     WorldLoadDispatchGate.FailClosed();
                     return PersistentIngressStatus.Terminal;
                 }
@@ -595,6 +604,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 {
                     return PersistentIngressStatus.Applied;
                 }
+                // The plane logs which check refused the frame; this line pins
+                // the frame it happened on. Between them a dead session names
+                // its killer instead of surfacing as a generic pump fault.
+                ProductionLog.LogError(
+                    "[root-ingress] authority frame " + envelope.FrameOrdinal
+                    + " was refused by the client session; failing closed.");
                 WorldLoadDispatchGate.FailClosed();
                 return PersistentIngressStatus.Terminal;
             }

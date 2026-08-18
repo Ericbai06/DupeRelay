@@ -12,7 +12,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         Unbound = 1,
         HelloPending = 2,
-        ReconnectPending = 3,
         AdmissionInstalled = 4,
         Terminal = 5
     }
@@ -29,7 +28,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private const string AuthorityConnectionPrefix = "authority-peer:";
         private readonly object _gate = new object();
         private readonly ClientHelloCodec _helloCodec;
-        private readonly ClientReconnectCodec _reconnectCodec;
         private readonly ISessionHandshakeTransportPort _transport;
         private readonly ITrustedTransportBindingResolver _bindings;
         private readonly IAdmissionConnectionPromotion _promotions;
@@ -56,7 +54,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
 
         public ClientHandshakeDriver(
             ClientHelloCodec helloCodec,
-            ClientReconnectCodec reconnectCodec,
             ISessionHandshakeTransportPort transport,
             ITrustedTransportBindingResolver bindings,
             IAdmissionConnectionPromotion promotions,
@@ -64,8 +61,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             AuthenticatedClientSessionProjectionSlot projections)
         {
             _helloCodec = helloCodec ?? throw new ArgumentNullException(nameof(helloCodec));
-            _reconnectCodec = reconnectCodec
-                ?? throw new ArgumentNullException(nameof(reconnectCodec));
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
             _bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
             _promotions = promotions
@@ -112,32 +107,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
         }
 
-        public bool TryStartReconnect(ClientReconnect reconnect)
-        {
-            if (reconnect == null) throw new ArgumentNullException(nameof(reconnect));
-            ImmutablePayload encoded = _reconnectCodec.Encode(reconnect);
-            lock (_gate)
-            {
-                if (_state != ClientHandshakeState.Unbound)
-                    return false;
-                _state = ClientHandshakeState.ReconnectPending;
-                try
-                {
-                    if (_transport.TrySendReconnect(encoded))
-                        return true;
-                }
-                catch
-                {
-                    if (_state == ClientHandshakeState.ReconnectPending)
-                        _state = ClientHandshakeState.Unbound;
-                    throw;
-                }
-                if (_state == ClientHandshakeState.ReconnectPending)
-                    _state = ClientHandshakeState.Unbound;
-                return false;
-            }
-        }
-
         public ClientHandshakeDisposition TryAcceptAdmission(
             ClientAdmission admission,
             TrustedTransportIdentity source)
@@ -149,15 +118,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 if (_state == ClientHandshakeState.Terminal)
                     return ClientHandshakeDisposition.Terminal;
                 if (_state == ClientHandshakeState.HelloPending)
-                {
-                    AdmissionMode pendingMode = AdmissionMode.Fresh;
-                    return TryAcceptAdmissionLocked(admission, source, pendingMode);
-                }
-                if (_state == ClientHandshakeState.ReconnectPending)
-                {
-                    AdmissionMode pendingMode = AdmissionMode.Reconnect;
-                    return TryAcceptAdmissionLocked(admission, source, pendingMode);
-                }
+                    return TryAcceptAdmissionLocked(
+                        admission, source, AdmissionMode.Fresh);
                 return Terminal();
             }
         }
@@ -232,8 +194,60 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
             _state = ClientHandshakeState.AdmissionInstalled;
             _acceptedAuthority = CreateAcceptedAuthority(admission);
+            // The only point this client learns which peer it is.
+            _admittedPeer = admission.Peer;
             return ClientHandshakeDisposition.Applied;
         }
+
+        /// <summary>
+        /// Tells the host this client's pace, at most once per interval.
+        /// </summary>
+        /// <remarks>
+        /// RimWorld Multiplayer sends the same thing on its keep-alive and a
+        /// small frame-time packet; we have no heartbeat to ride, so this is
+        /// self-timed off the frame pump. Everything about it is best-effort:
+        /// no admitted peer yet, no carrier, a send that fails -- all of them
+        /// just mean the host paces on its previous report, which ages out.
+        /// </remarks>
+        internal void PumpProgress(int pendingTickCount, long frameTimeMicroseconds)
+        {
+            if (pendingTickCount < 0) return;
+            LogicalPeerId peer = _admittedPeer;
+            if (peer == null) return;
+            long nowMs = _progressClock.ElapsedMilliseconds;
+            if (nowMs - _progressSentAtMs < ProgressIntervalMs) return;
+            _progressSentAtMs = nowMs;
+            try
+            {
+                _transport.TrySendProgress(_progressCodec.Encode(
+                    new ClientProgressReport(
+                        peer,
+                        pendingTickCount,
+                        Math.Min(
+                            Math.Max(frameTimeMicroseconds, 0),
+                            ClientProgressReport.MaximumFrameTimeMicroseconds))));
+            }
+            catch (Exception)
+            {
+                // Advisory: never a reason to disturb a live session.
+            }
+        }
+
+        /// <summary>
+        /// Roughly six a second, matching RimWorld Multiplayer's keep-alive
+        /// rate. Frequent enough that the host's view is never far stale,
+        /// cheap enough to ignore.
+        /// </summary>
+        private const long ProgressIntervalMs = 160;
+
+        private readonly System.Diagnostics.Stopwatch _progressClock
+            = System.Diagnostics.Stopwatch.StartNew();
+        private readonly ClientProgressReportCodec _progressCodec
+            = new ClientProgressReportCodec(
+                SessionControlProtocol.CurrentSchemaVersion,
+                SessionControlProtocol.MaximumMessageBytes);
+        private long _progressSentAtMs;
+        private LogicalPeerId _admittedPeer;
 
         private static TrustedProposalIdentity CreateAcceptedAuthority(
             ClientAdmission admission)

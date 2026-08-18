@@ -402,9 +402,20 @@ internal static class EntityMaterializerRegistryContractTests
 
         string release = Source(
             "Multiplayer/Integration/Runtime/ProductionPreRootComposition.cs");
-        RequireOrdered(Method(Type(release, "ProductionProtocolGraph"), "Freeze"),
+        // The overload that actually builds the graph. The other two only fill
+        // in a default build-facts capture and control-execution slot and then
+        // delegate here, so this is the single place the catalog can be wired
+        // to anything other than the native runtime's registration sources.
+        RequireOrdered(
+            Overload(
+                Type(release, "ProductionProtocolGraph"),
+                "Freeze",
+                "IProductionNativeRuntime",
+                "ProductionBuildFacts",
+                "CanonicalControlExecutionSlot"),
             "new ProductionCommandCatalog(",
-            "nativeRuntime?.RegistrationSources).Freeze(),");
+            "nativeRuntime?.RegistrationSources,",
+            "controlExecution).Freeze(),");
     }
 
     private static void NativeProductionRuntimeOwnsEntityComposition(
@@ -533,6 +544,32 @@ internal static class EntityMaterializerRegistryContractTests
         if (candidates.Length != 1)
             throw new InvalidOperationException(
                 $"expected one {methodName} method, found {candidates.Length}");
+        return candidates[0].ToFullString();
+    }
+
+    /// <summary>
+    /// Picks one overload by its whole parameter list.
+    /// </summary>
+    /// <remarks>
+    /// The name alone stopped identifying a method once an entry point grew
+    /// convenience overloads, and the first parameter type does not separate
+    /// them when the overloads differ only in what they default. Naming every
+    /// parameter type is the only description that stays exact.
+    /// </remarks>
+    private static string Overload(
+        string type, string methodName, params string[] parameterTypes)
+    {
+        MethodDeclarationSyntax[] candidates = Parse(type).DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Where(method => method.Identifier.ValueText == methodName
+                && method.ParameterList.Parameters
+                    .Select(parameter => parameter.Type?.ToString() ?? string.Empty)
+                    .SequenceEqual(parameterTypes, StringComparer.Ordinal))
+            .ToArray();
+        if (candidates.Length != 1)
+            throw new InvalidOperationException(
+                $"expected one {methodName}({string.Join(", ", parameterTypes)})"
+                + $" method, found {candidates.Length}");
         return candidates[0].ToFullString();
     }
 

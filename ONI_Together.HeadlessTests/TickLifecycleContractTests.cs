@@ -117,7 +117,11 @@ internal static class TickLifecycleContractTests
             "DispatchOutsideGate(new[] { handoff });",
             "_ports.Simulation.Simulator.ExecuteCommands(frozen.Execution);");
         RequireOrdered(complete,
-            ".ComputeStateHash(frozen.Execution);",
+            // No trailing semicolon: the hash is now one branch of the sealing
+            // cadence's ternary. What this pins is the order -- the hash is
+            // computed before the completion is published, whichever branch
+            // produced it.
+            ".ComputeStateHash(frozen.Execution)",
             "PublishTickCompletion(frozen, stateHash, out handoff);",
             "_cut.OnTickCompleted(frozen.Execution, outcome.HostAppliedReceipt);",
             "_activeTick = null;",

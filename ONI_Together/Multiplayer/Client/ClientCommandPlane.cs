@@ -112,6 +112,14 @@ namespace ONI_Together.Multiplayer.Client
         private bool Terminate(ClientStepResult terminal)
         {
             _terminal = terminal;
+            // The wire ingress reduces this result to a bool and the transport
+            // reports that bool as a generic pump fault, so this line is the
+            // only record of which check actually refused the frame. A live
+            // session died at t990 with no trace but "NativePumpThrew (no
+            // exception)" before it existed.
+            ONI_Together.Diagnostics.ProductionLog.LogError(
+                "[client-plane] receive went terminal: " + terminal.FailureCode
+                + ": " + terminal.Detail);
             return false;
         }
     }

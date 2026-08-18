@@ -71,26 +71,6 @@ namespace ONI_Together.Multiplayer.Client.Joining
             }
         }
 
-        public static void ValidateForPlan(
-            ClientAppliedCheckpoint checkpoint,
-            ClientEpochBinding epoch,
-            JournalPrefixCommitment tailReplayTarget,
-            ClientRestoreSourceKind sourceKind,
-            ClientRestoreExecutionKind executionKind)
-        {
-            if (sourceKind == ClientRestoreSourceKind.AdmissionSnapshot
-                && executionKind == ClientRestoreExecutionKind.ColdNativeSnapshot)
-            {
-                ValidateForAdmission(checkpoint, epoch, tailReplayTarget);
-                return;
-            }
-            ValidateCommon(checkpoint, epoch, tailReplayTarget);
-            if (sourceKind != ClientRestoreSourceKind.AppliedCheckpointStore
-                || executionKind != ClientRestoreExecutionKind.LiveNativeRebind)
-                throw new InvalidOperationException(
-                    "Client checkpoint restore source and execution path are not an admitted pair.");
-        }
-
         private static void ValidateCommon(
             ClientAppliedCheckpoint checkpoint,
             ClientEpochBinding epoch,

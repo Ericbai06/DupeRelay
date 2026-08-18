@@ -70,9 +70,7 @@ namespace ONI_Together.Multiplayer.Host
                     "Persisted authority tail does not begin at the exact snapshot cut.");
             foreach (HostPeerAuthorityLeaseSeed lease in AuthorityLeases)
             {
-                if (lease.CredentialLineage.CanonicalGeneration
-                        != journalPrefix.CanonicalGeneration
-                    || lease.TailAccepted.Commitment.CanonicalGeneration
+                if (lease.TailAccepted.Commitment.CanonicalGeneration
                         != journalPrefix.CanonicalGeneration
                     || lease.AppliedReceipt.CanonicalGeneration
                         != journalPrefix.CanonicalGeneration

@@ -60,6 +60,7 @@ internal static class UniqueWorldLoadLifecycleContractTests
             "return _freshHostRandom");
 
         CanonicalReloadStillRequiresEveryOrderedTransition();
+        ASecondCanonicalReloadCompletesAsItself();
     }
 
     private static int CountProductionLifecycleConstructors()
@@ -93,6 +94,61 @@ internal static class UniqueWorldLoadLifecycleContractTests
         Require(fence.CompleteCanonicalReload().Role
                 == WorldLoadLifecycleRole.HostCanonicalReload,
             "Canonical reload did not produce a host completion fact.");
+    }
+
+    /// <summary>
+    /// Hosting twice in one process has to complete as two reloads.
+    /// </summary>
+    /// <remarks>
+    /// The fence memoised its completion for the life of the fence, and its
+    /// teardown reset kept the old capability whenever the shared machine had
+    /// already gone Idle without it -- which is the normal case, because the
+    /// world unload resets that machine. So the second host completed as the
+    /// first one: the operation generation on the completion no longer matched
+    /// the world that had just spawned, the fresh-host activation was refused
+    /// as "not exact" out of Game.OnSpawn, and nothing was ever armed for the
+    /// genesis pump. The host sat in HostLoading with a paused world for the
+    /// rest of the run.
+    /// </remarks>
+    private static void ASecondCanonicalReloadCompletesAsItself()
+    {
+        var lifecycle = new WorldLoadLifecycleStateMachine();
+        var fence = new HostWorldReloadFence(lifecycle);
+        var snapshots = new SnapshotGenerationAllocator();
+
+        WorldLoadOperationGeneration first = DriveOneCanonicalReload(
+            fence, snapshots.Next());
+
+        // The order a real teardown takes: the world unload hands the shared
+        // machine back first, and the fence's own reset then finds nothing left
+        // to release.
+        Require(lifecycle.ResetTerminalAfterSessionTeardown().Succeeded,
+            "Session teardown could not idle the world-load lifecycle.");
+        Require(fence.ResetAfterTeardown().Length != 0,
+            "A fence whose operation is already released should say so.");
+
+        WorldLoadOperationGeneration second = DriveOneCanonicalReload(
+            fence, snapshots.Next());
+
+        Require(first != second,
+            "Two canonical reloads shared one world-load operation generation.");
+        Require(second == fence.Capability.OperationGeneration,
+            "The second canonical reload completed as the first one.");
+    }
+
+    private static WorldLoadOperationGeneration DriveOneCanonicalReload(
+        HostWorldReloadFence fence,
+        SnapshotGeneration snapshot)
+    {
+        Require(fence.Begin(snapshot).Succeeded, "Canonical reload begin failed.");
+        Require(fence.MarkWorldLoaded().Succeeded, "Canonical spawn mark failed.");
+        Require(fence.BeginContinuation().Succeeded,
+            "Canonical continuation begin failed.");
+        Require(fence.AdvanceToReloadQuorum().Succeeded,
+            "Canonical reload quorum transition failed.");
+        Require(fence.AdvanceToTailReplay().Succeeded,
+            "Canonical reload tail transition failed.");
+        return fence.CompleteCanonicalReload().OperationGeneration;
     }
 
     private static string Source(string relativePath)

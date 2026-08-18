@@ -143,13 +143,17 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                         out CanonicalWireIngressResult ingress))
                 {
                     if (ingress == CanonicalWireIngressResult.Terminal)
-                        ReportTerminal();
+                        // The ingress decided terminal; the deciding layer
+                        // logs the reason. This label only has to stop
+                        // pointing at the pump.
+                        ReportTerminal(
+                            TransportFaultCause.NativeIngressTerminal);
                 }
             }
             catch (Exception exception)
             {
                 ReportTerminal(
-                    null, TransportFaultCause.NativeIngressThrew, exception);
+                    TransportFaultCause.NativeIngressThrew, null, exception);
                 ProductionLog.LogWarning(
                     "[/Steam] Native host message rejected: "
                     + exception.GetBaseException().Message);
@@ -188,15 +192,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                             details = CreateFaultDetails(info);
                         }
                         ReportTerminal(
-                            details, TransportFaultCause.NativeIngressTerminal);
+                            TransportFaultCause.NativeIngressTerminal, details);
                     }
                 }
             }
             catch (Exception exception)
             {
                 ReportTerminal(
-                    ReadConnectionDetails(message.m_conn),
                     TransportFaultCause.NativeIngressThrew,
+                    ReadConnectionDetails(message.m_conn),
                     exception);
                 ProductionLog.LogWarning(
                     "[/Steam] Native client message rejected: "

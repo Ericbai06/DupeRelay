@@ -14,9 +14,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             ClientHello hello,
             TrustedTransportIdentity transport);
 
-        ClientAdmission Reconnect(
-            ClientReconnect reconnect,
-            TrustedTransportIdentity transport);
     }
 
     public interface ITrustedTransportBindingResolver
@@ -32,9 +29,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             InitialPeerAdmissionRequest request,
             out PeerAdmissionMaterial material);
 
-        bool TryIssueReconnect(
-            ReconnectPeerAdmissionRequest request,
-            out PeerAdmissionMaterial material);
     }
 
     public interface IAdmissionReadyTokenIssuer
@@ -45,7 +39,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
     public interface IAuthorityAdmissionMaterialIssuer
         : IPeerAdmissionMaterialSource,
           IAdmissionReadyTokenIssuer,
-          IReconnectCredentialAuthority,
           IReadyCommitTokenIssuer
     {
     }
@@ -138,33 +131,12 @@ namespace ONI_Together.Multiplayer.Host.Joining
         }
     }
 
-    public sealed class ReconnectPeerAdmissionRequest
-    {
-        public ClientReconnect Reconnect { get; }
-        public HostPeerAuthorityLease ReplacementLease { get; }
-        public AdmissionAuthorityState Authority { get; }
-
-        public ReconnectPeerAdmissionRequest(
-            ClientReconnect reconnect,
-            HostPeerAuthorityLease replacementLease,
-            AdmissionAuthorityState authority)
-        {
-            Reconnect = reconnect ?? throw new ArgumentNullException(nameof(reconnect));
-            ReplacementLease = replacementLease
-                ?? throw new ArgumentNullException(nameof(replacementLease));
-            Authority = authority
-                ?? throw new ArgumentNullException(nameof(authority));
-        }
-    }
-
     public sealed class PeerAdmissionMaterial
     {
         public LogicalPeerId Peer { get; }
         public PeerLeaseRevision LeaseRevision { get; }
         public ReadyHandoffBinding ReadyBinding { get; }
         public string WorldFenceId { get; }
-        public ReconnectCredentialVerifier CredentialVerifier { get; }
-        public ReconnectCredentialLineage CredentialLineage { get; }
         public TailAcceptedCursor TailAccepted { get; }
         public AppliedSimulationReceipt AppliedReceipt { get; }
         public SnapshotTransferIdentity SnapshotTransfer { get; }
@@ -174,8 +146,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             PeerLeaseRevision leaseRevision,
             ReadyHandoffBinding readyBinding,
             string worldFenceId,
-            ReconnectCredentialVerifier credentialVerifier,
-            ReconnectCredentialLineage credentialLineage,
             TailAcceptedCursor tailAccepted,
             AppliedSimulationReceipt appliedReceipt,
             SnapshotTransferIdentity snapshotTransfer)
@@ -189,10 +159,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             WorldFenceId = SessionControlValues.RequireIdentity(
                 worldFenceId,
                 nameof(worldFenceId));
-            CredentialVerifier = credentialVerifier
-                ?? throw new ArgumentNullException(nameof(credentialVerifier));
-            CredentialLineage = credentialLineage
-                ?? throw new ArgumentNullException(nameof(credentialLineage));
             TailAccepted = tailAccepted
                 ?? throw new ArgumentNullException(nameof(tailAccepted));
             AppliedReceipt = appliedReceipt

@@ -39,7 +39,8 @@ namespace ONI_Together.Multiplayer.Host
             {
                 HostAuthorityTerminalException terminal = new HostAuthorityTerminalException(
                     HostAuthorityFailureCode.InvalidStateTransition,
-                    "Host world activation publication failed: " + exception.Message);
+                    "Host world activation publication failed: " + exception.Message,
+                    exception);
                 TerminalizeOutsideGate(terminal);
                 throw terminal;
             }

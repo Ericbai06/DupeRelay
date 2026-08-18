@@ -15,6 +15,7 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 
 		internal AgentActionDescriptor(
 			string name,
+			string proposalId,
 			Type submissionType,
 			JObject argsSchema,
 			IReadOnlyList<string> requiredArguments,
@@ -22,6 +23,15 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 			AgentIntentFactory intentFactory)
 		{
 			Name = name ?? throw new ArgumentNullException(nameof(name));
+			// Carried per entry rather than read off the one action the bridge
+			// happened to dispatch by hand: the reply names the contract the
+			// caller's proposal was queued under, and a second action with the
+			// first one's contract id in its receipt is a lie.
+			ProposalId = string.IsNullOrWhiteSpace(proposalId)
+				? throw new ArgumentException(
+					"A typed action must name its proposal contract.",
+					nameof(proposalId))
+				: proposalId;
 			SubmissionType = submissionType
 				?? throw new ArgumentNullException(nameof(submissionType));
 			_argsSchema = argsSchema ?? throw new ArgumentNullException(nameof(argsSchema));
@@ -33,6 +43,7 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 		}
 
 		internal string Name { get; }
+		internal string ProposalId { get; }
 		internal Type SubmissionType { get; }
 		internal string SubmissionKind => "ProposalIntent";
 		internal bool Available => true;

@@ -109,8 +109,25 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
         {
             if (_permitIssuer.CurrentContext != null)
                 return HarmonyCallDisposition.SkipOriginal;
-            NativeProposal proposal = capture()
-                ?? throw new InvalidOperationException("Harmony proposal capture returned null.");
+            NativeProposal proposal;
+            try
+            {
+                proposal = capture()
+                    ?? throw new InvalidOperationException(
+                        "Harmony proposal capture returned null.");
+            }
+            catch (Exception failure)
+            {
+                // Capture reads live tool and world state, so it can fail on
+                // an edge the player can reach. Same containment as the submit
+                // below: report and drop, never unwind into the game's tool.
+                Diagnostics.ProductionLog.WarnEverySeconds(
+                    "harmony-ingress.capture." + ingress.TargetId,
+                    5.0,
+                    () => "[harmony-ingress] " + ingress.TargetId
+                        + " could not capture its proposal: " + failure.Message);
+                return HarmonyCallDisposition.SkipOriginal;
+            }
             if (!ingress.TryGetRoute(
                     proposal.ProposalId,
                     out HarmonyIngressRoute route))
@@ -124,7 +141,28 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
                     route.ExecutionRegistrationId))
                 throw new InvalidOperationException(
                     "Harmony ingress execution route is not allowed by its proposal registration.");
-            _proposalSink.Submit(registration, proposal);
+            // Contained, and skipping either way. This runs inside a Harmony
+            // prefix on a vanilla tool method, so an escaping exception is not
+            // a failed action -- it unwinds through ONI's own tool code and
+            // drops the player on the mod-crash screen, which is what a single
+            // rejected dig order did. Skipping keeps the peers identical: the
+            // action reached no simulation, here or anywhere else.
+            try
+            {
+                _proposalSink.Submit(registration, proposal);
+            }
+            catch (Exception failure)
+            {
+                // Throttled, and a warning rather than an error: one drag is
+                // one proposal per cell, and a per-cell Debug.LogError puts ONI
+                // on its "a mod caused an error" screen even though nothing
+                // escaped this method.
+                Diagnostics.ProductionLog.WarnEverySeconds(
+                    "harmony-ingress.submit." + ingress.TargetId,
+                    5.0,
+                    () => "[harmony-ingress] " + ingress.TargetId
+                        + " dropped a proposal: " + failure.Message);
+            }
             return HarmonyCallDisposition.SkipOriginal;
         }
 

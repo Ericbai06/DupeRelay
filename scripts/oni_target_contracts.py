@@ -85,7 +85,7 @@ def validate_multiplayer_preflight(host, client):
 
 SELECTOR_FIELDS: Final = {
     "cell": {"kind", "cell"}, "netId": {"kind", "netId"},
-    "player": {"kind", "playerId"}, "session": {"kind", "sessionId"},
+    "player": {"kind", "playerId"},
     "rocket": {"kind", "rocketNetId", "padNetId"},
     "tech": {"kind", "techId"}, "schedule": {"kind", "scheduleId"},
     "inventory": {"kind"},
@@ -103,7 +103,7 @@ SCENARIO_SELECTOR_KIND: Final = {
     "research": "tech", "schedule": "schedule", "inventory": "inventory",
     "storage": "storage", "pickup": "pickup", "deconstruct": "deconstruct",
     "chat": "sender", "cursor": "player", "dlc-runtime": "dlc",
-    "rocket": "rocket", "reconnect-world-state": "session",
+    "rocket": "rocket",
 }
 
 

@@ -6,8 +6,14 @@ namespace ONI_Together.HeadlessTests;
 
 internal static class CatalogInvocationExtractor
 {
-    private const string LocalFuiNamespace =
-        "ONI_Together.Multiplayer.Integration.Presentation.Lib.Fui";
+    // Escape hatch for in-repo UI widget events, which are local callbacks
+    // rather than sync surface. The bundle-backed Presentation.Lib.Fui
+    // framework this used to name is retired; nothing lives here today, so the
+    // rule currently matches nothing outside test fixtures. Any future in-repo
+    // widget must opt in by living under this namespace -- deliberately narrow,
+    // so a real subscription cannot be masked by accident.
+    private const string LocalUiWidgetNamespace =
+        "ONI_Together.Multiplayer.Integration.Presentation.Widgets";
 
     private static readonly HashSet<string> StateMethods =
     [
@@ -115,8 +121,9 @@ internal static class CatalogInvocationExtractor
             return true;
 
         string declarationNamespace = declaringType.ContainingNamespace.ToDisplayString();
-        return declarationNamespace == LocalFuiNamespace ||
-            declarationNamespace.StartsWith(LocalFuiNamespace + ".", StringComparison.Ordinal);
+        return declarationNamespace == LocalUiWidgetNamespace ||
+            declarationNamespace.StartsWith(
+                LocalUiWidgetNamespace + ".", StringComparison.Ordinal);
     }
 
     private static bool IsDynamicHarmony(IMethodSymbol method)

@@ -209,7 +209,7 @@ verify_published_version()
 	test -d "$version_root" && test ! -L "$version_root" ||
 		fail "Published Workshop version is not a real directory"
 	test "$(find "$version_stage" -type f | wc -l |
-		tr -d '[:space:]')" = 10 ||
+		tr -d '[:space:]')" = 7 ||
 		fail "Published Workshop version has the wrong stage allowlist"
 	test "$(find "$version_root" -type l | wc -l |
 		tr -d '[:space:]')" = 0 ||
@@ -220,12 +220,6 @@ verify_published_version()
 		"$(manifest_value '.artifacts.Release.metadata.modYaml.sha256')"
 	assert_sha256 "$version_stage/mod_info.yaml" \
 		"$(manifest_value '.artifacts.Release.metadata.modInfoYaml.sha256')"
-	assert_sha256 "$version_stage/assets/windows/oni_mp_ui_assets" \
-		"$(workshop_value 'assets/windows/oni_mp_ui_assets' sha256)"
-	assert_sha256 "$version_stage/assets/mac/oni_mp_ui_assets" \
-		"$(workshop_value 'assets/mac/oni_mp_ui_assets' sha256)"
-	assert_sha256 "$version_stage/assets/linux/oni_mp_ui_assets" \
-		"$(workshop_value 'assets/linux/oni_mp_ui_assets' sha256)"
 	assert_sha256 "$version_stage/translations/de.po" \
 		"$(workshop_value 'translations/de.po' sha256)"
 	assert_sha256 "$version_stage/translations/de.mo" \
@@ -446,17 +440,11 @@ FORBIDDEN_MARKER_FILE=$(candidate_path "$FORBIDDEN_MARKER_REL")
 PREVIEW_SOURCE=$(candidate_path "$PREVIEW_SOURCE_REL")
 RELEASE_AUDIT_RESULT=$(candidate_path "$RELEASE_AUDIT_RESULT_REL")
 
-WINDOWS_ASSET_REL=$(workshop_value 'assets/windows/oni_mp_ui_assets' path)
-MAC_ASSET_REL=$(workshop_value 'assets/mac/oni_mp_ui_assets' path)
-LINUX_ASSET_REL=$(workshop_value 'assets/linux/oni_mp_ui_assets' path)
 DE_PO_REL=$(workshop_value 'translations/de.po' path)
 DE_MO_REL=$(workshop_value 'translations/de.mo' path)
 LICENSE_REL=$(workshop_value 'LICENSE.md' path)
 THIRD_PARTY_REL=$(workshop_value 'THIRD_PARTY_NOTICES.md' path)
 
-WINDOWS_ASSET=$(candidate_path "$WINDOWS_ASSET_REL")
-MAC_ASSET=$(candidate_path "$MAC_ASSET_REL")
-LINUX_ASSET=$(candidate_path "$LINUX_ASSET_REL")
 DE_PO=$(candidate_path "$DE_PO_REL")
 DE_MO=$(candidate_path "$DE_MO_REL")
 LICENSE_FILE=$(candidate_path "$LICENSE_REL")
@@ -491,17 +479,10 @@ grep -Fqx 'Current Stage: Protocol 13 migration, PARTIAL / NO-GO' \
 	exit 1
 }
 
-mkdir -p \
-	"$STAGING_STAGE/assets/windows" \
-	"$STAGING_STAGE/assets/mac" \
-	"$STAGING_STAGE/assets/linux" \
-	"$STAGING_STAGE/translations"
+mkdir -p "$STAGING_STAGE/translations"
 cp "$RELEASE_DLL" "$STAGING_STAGE/ONI_Together.dll"
 cp "$RELEASE_MOD_YAML" "$STAGING_STAGE/mod.yaml"
 cp "$RELEASE_MOD_INFO_YAML" "$STAGING_STAGE/mod_info.yaml"
-cp "$WINDOWS_ASSET" "$STAGING_STAGE/assets/windows/oni_mp_ui_assets"
-cp "$MAC_ASSET" "$STAGING_STAGE/assets/mac/oni_mp_ui_assets"
-cp "$LINUX_ASSET" "$STAGING_STAGE/assets/linux/oni_mp_ui_assets"
 cp "$DE_PO" "$STAGING_STAGE/translations/de.po"
 cp "$DE_MO" "$STAGING_STAGE/translations/de.mo"
 cp "$LICENSE_FILE" "$STAGING_STAGE/LICENSE.md"
@@ -516,12 +497,6 @@ assert_sha256 "$STAGING_STAGE/mod.yaml" \
 	"$(manifest_value '.artifacts.Release.metadata.modYaml.sha256')"
 assert_sha256 "$STAGING_STAGE/mod_info.yaml" \
 	"$(manifest_value '.artifacts.Release.metadata.modInfoYaml.sha256')"
-assert_sha256 "$STAGING_STAGE/assets/windows/oni_mp_ui_assets" \
-	"$(workshop_value 'assets/windows/oni_mp_ui_assets' sha256)"
-assert_sha256 "$STAGING_STAGE/assets/mac/oni_mp_ui_assets" \
-	"$(workshop_value 'assets/mac/oni_mp_ui_assets' sha256)"
-assert_sha256 "$STAGING_STAGE/assets/linux/oni_mp_ui_assets" \
-	"$(workshop_value 'assets/linux/oni_mp_ui_assets' sha256)"
 assert_sha256 "$STAGING_STAGE/translations/de.po" \
 	"$(workshop_value 'translations/de.po' sha256)"
 assert_sha256 "$STAGING_STAGE/translations/de.mo" \
@@ -540,17 +515,11 @@ assert_sha256 \
 	--expect-release-dll-sha256 "$EXPECTED_RELEASE_DLL_SHA256" \
 	>/dev/null
 
-test "$(find "$STAGING_STAGE" -type f | wc -l | tr -d '[:space:]')" = 10 || {
-	echo "Workshop stage does not contain the exact 10-file allowlist" >&2
+test "$(find "$STAGING_STAGE" -type f | wc -l | tr -d '[:space:]')" = 7 || {
+	echo "Workshop stage does not contain the exact 7-file allowlist" >&2
 	find "$STAGING_STAGE" -type f -print | LC_ALL=C sort >&2
 	exit 1
 }
-for platform in windows mac linux; do
-	test -s "$STAGING_STAGE/assets/$platform/oni_mp_ui_assets" || {
-		echo "Missing $platform asset bundle" >&2
-		exit 1
-	}
-done
 grep -qx 'staticID: ONI_Together' "$STAGING_STAGE/mod.yaml"
 grep -qx 'minimumSupportedBuild: 744825' "$STAGING_STAGE/mod_info.yaml"
 grep -qx 'version: 1.10.0' "$STAGING_STAGE/mod_info.yaml"

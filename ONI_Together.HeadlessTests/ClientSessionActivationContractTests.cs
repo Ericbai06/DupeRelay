@@ -28,7 +28,7 @@ internal static class ClientSessionActivationContractTests
         string request = Type(source, "ClientSessionActivationRequest");
         string slot = Type(source, "ClientSessionActivationSlot");
 
-        RequestRequiresExactlyOneRoute(request);
+        RequestRequiresAHello(request);
         CarrierFailureTerminates(slot);
         StartFailureTerminates(slot);
         TerminateClientIsTerminalAndDelegated(slot);
@@ -36,19 +36,27 @@ internal static class ClientSessionActivationContractTests
         ProductionControlOwnsAndClosesClientActivation();
     }
 
-    private static void RequestRequiresExactlyOneRoute(string request)
+    /// <summary>
+    /// A join is a Hello, and there is no second way in.
+    /// </summary>
+    /// <remarks>
+    /// This used to demand exactly one of Hello or Reconnect. The reconnect
+    /// route was deleted, so the pin now says the opposite about it: the
+    /// request carries a Hello, nothing may stand in for it, and no Reconnect
+    /// comes back. A pin that still described the removed route only asserted
+    /// that the deletion had not happened.
+    /// </remarks>
+    private static void RequestRequiresAHello(string request)
     {
         Require(request,
             "public INativeClientTransportConfiguration NativeConfiguration");
         Require(request, "public ClientHello Hello { get; }");
-        Require(request, "public ClientReconnect Reconnect { get; }");
+        RequireAbsent(request, "Reconnect");
         string constructor = Constructor(request);
         RequireOrdered(constructor,
             "NativeConfiguration = nativeConfiguration",
-            "if ((hello == null) == (reconnect == null))",
-            "Exactly one external  Hello or Reconnect is required.",
-            "Hello = hello",
-            "Reconnect = reconnect");
+            "throw new ArgumentNullException(nameof(nativeConfiguration))",
+            "Hello = hello ?? throw new ArgumentNullException(nameof(hello))");
         RequireAbsent(constructor, "default(");
         RequireAbsent(constructor, "Fallback");
     }
@@ -70,8 +78,8 @@ internal static class ClientSessionActivationContractTests
     private static void StartFailureTerminates(string slot)
     {
         string start = Method(slot, "Start");
-        Require(start, "_control.TryStartHello(hello)");
-        Require(start, "_control.TryStartReconnect(reconnect)");
+        Require(start, "started = hello != null && _control.TryStartHello(hello);");
+        RequireAbsent(start, "Reconnect");
         Require(start, "catch");
         RequireOrdered(start,
             "catch",
@@ -96,12 +104,15 @@ internal static class ClientSessionActivationContractTests
 
     private static void InvalidAndDuplicateArmTerminates(string slot)
     {
-        string arm = Method(slot, "TryArm", 2);
+        // The arming overload the request delegates to. With one route left,
+        // "exactly one of two" collapses to "the one there is": a second arm
+        // and a missing hello are still both terminal.
+        string arm = Method(slot, "TryArm", 1, "ClientHello");
         RequireOrdered(arm,
             "terminal = _state != ClientSessionActivationState.Unarmed",
-            "|| (hello == null && reconnect == null)",
-            "|| (hello != null && reconnect != null)",
+            "|| hello == null",
             "SetTerminalLocked();");
+        RequireAbsent(arm, "reconnect");
         RequireOrdered(arm,
             "if (terminal) Terminalize();",
             "return !terminal;");
@@ -223,11 +234,16 @@ internal static class ClientSessionActivationContractTests
     private static string Method(
         string type,
         string methodName,
-        int? parameterCount = null)
+        int? parameterCount = null,
+        string? firstParameterType = null)
         => Parse(type).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == methodName
                 && (!parameterCount.HasValue
-                    || method.ParameterList.Parameters.Count == parameterCount.Value))
+                    || method.ParameterList.Parameters.Count == parameterCount.Value)
+                && (firstParameterType == null
+                    || (method.ParameterList.Parameters.Count > 0
+                        && method.ParameterList.Parameters[0].Type?.ToString()
+                            == firstParameterType)))
             .ToFullString();
 
     private static string Constructor(string type)

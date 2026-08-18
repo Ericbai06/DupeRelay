@@ -27,7 +27,7 @@ SCENARIOS: Final[tuple[str, ...]] = (
     "remote-dig", "building-lifecycle", "research", "priority", "schedule",
     "building-config", "door", "uproot", "toggle", "inventory", "storage",
     "pickup", "deconstruct", "effect", "chat", "cursor", "animation", "motion",
-    "entity-lifecycle", "dlc-runtime", "rocket", "reconnect-world-state",
+    "entity-lifecycle", "dlc-runtime", "rocket",
 )
 
 SAMPLES: Final[dict[str, tuple[JsonObject, JsonObject]]] = {
@@ -66,15 +66,6 @@ SAMPLES: Final[dict[str, tuple[JsonObject, JsonObject]]] = {
                     {"stateMachineState": "idle", "admissionGeneration": 2}),
     "rocket": ({"rocketNetId": 14, "padNetId": 15},
                {"destination": "cluster:3", "craftPhase": "Boarding", "settingsRevision": 4}),
-    "reconnect-world-state": (
-        {"peerId": "player:client"},
-        {"connectionGeneration": 2, "snapshotGeneration": 3,
-         "grid": {"count": 100, "hash": "sha256:" + "3" * 64},
-         "entity": {"count": 20, "hash": "sha256:" + "4" * 64},
-         "world": {"count": 2, "hash": "sha256:" + "5" * 64},
-         "storage": {"count": 8, "hash": "sha256:" + "6" * 64},
-         "clusterRocket": {"count": 1, "hash": "sha256:" + "7" * 64}},
-    ),
 }
 
 
@@ -188,7 +179,7 @@ def legacy_generic_logs() -> dict[str, str]:
 
 
 class TypedSchemaTests(unittest.TestCase):
-    def test_catalog_is_exact_22_scenarios(self) -> None:
+    def test_catalog_is_exact_21_scenarios(self) -> None:
         self.assertEqual(SCENARIOS, tuple(contracts.SCENARIO_SCHEMAS))
 
     def test_each_scenario_accepts_its_exact_typed_target_and_state(self) -> None:
@@ -232,7 +223,7 @@ class TypedSchemaTests(unittest.TestCase):
             with self.subTest(resources=resources):
                 self.assertNotEqual([], validator(record))
 
-    def test_nested_schedule_inventory_and_reconnect_fields_are_exact(self) -> None:
+    def test_nested_schedule_and_inventory_fields_are_exact(self) -> None:
         validator = contracts.validate_typed_envelope
         cases: tuple[tuple[str, str, JsonValue], ...] = (
             ("schedule", "blocks", [{"start": 0}]),
@@ -241,9 +232,6 @@ class TypedSchemaTests(unittest.TestCase):
             ("inventory", "resources", [{"tag": "Algae"}]),
             ("inventory", "resources", [{"tag": "Algae", "amount": "ten"}]),
             ("inventory", "resources", [{"tag": "Algae", "amount": 10.0, "unexpected": True}]),
-            ("reconnect-world-state", "grid", {"count": 100}),
-            ("reconnect-world-state", "grid", {"count": "many", "hash": "sha256:" + "3" * 64}),
-            ("reconnect-world-state", "grid", {"count": 100, "hash": "sha256:" + "3" * 64, "unexpected": True}),
         )
         for scenario, field, invalid in cases:
             record = envelope(scenario)

@@ -44,6 +44,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                         artifactId,
                         StringComparison.Ordinal))
                     continue;
+                // The only caller of this is the host path, and a colony the
+                // current DLC configuration cannot open must not reach it --
+                // however it was picked. Loading one crashed the management
+                // menu, and ONI answers that by disabling the mod.
+                if (!record.Summary.IsHostable)
+                {
+                    ProductionLog.LogWarning(
+                        "Refusing to host a save the current DLC configuration"
+                        + " cannot open: " + artifactId + " "
+                        + record.Summary.HostBlockReason + ".");
+                    return false;
+                }
                 identity = record.Identity;
                 return true;
             }
@@ -76,11 +88,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         private static IEnumerable<CatalogRecord> ReadCatalogRecords()
         {
             string root = ResolveSaveRoot();
-#if DEBUG
-            ProductionLog.Log(
-                "[U8-probe] Save catalog root=" + (root ?? "<null>")
+            ProductionLog.Debug(
+                "[save-catalog] root=" + (root ?? "<null>")
                 + " exists=" + (root != null && Directory.Exists(root)));
-#endif
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
                 yield break;
 
@@ -91,28 +101,22 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     root,
                     IncludeAutoSaveArtifacts,
                     SearchOption.AllDirectories);
-#if DEBUG
-                ProductionLog.Log(
-                    "[U8-probe] Save catalog entries="
+                ProductionLog.Debug(
+                    "[save-catalog] entries="
                     + (entries == null ? "<null>" : entries.Count.ToString()));
-#endif
             }
             catch (Exception exception)
             {
-#if DEBUG
-                ProductionLog.LogError(
-                    "[U8-probe] Save catalog enumeration failed: "
+                ProductionLog.LogWarning(
+                    "The save catalog could not be enumerated: "
                     + exception.GetType().FullName + ": " + exception.Message);
-#endif
                 yield break;
             }
 
             foreach (SaveLoader.SaveFileEntry entry in entries)
             {
-#if DEBUG
-                ProductionLog.Log(
-                    "[U8-probe] Save catalog entry=" + (entry.path ?? "<null>"));
-#endif
+                ProductionLog.Debug(
+                    "[save-catalog] entry=" + (entry.path ?? "<null>"));
                 if (TryReadCatalogRecord(entry, root, out CatalogRecord record))
                     yield return record;
             }
@@ -154,30 +158,30 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     ? Path.GetFileNameWithoutExtension(path)
                     : info.baseName;
                 string dlcMarker = DescribeDlc(info.dlcIds);
+                bool hostable = IsHostableUnderCurrentDlc(
+                    info, out string blockReason);
                 var summary = new SaveArtifactSummary(
                     artifactId,
                     displayName,
                     info.numberOfCycles,
                     entry.timeStamp,
-                    dlcMarker);
+                    dlcMarker,
+                    hostable,
+                    blockReason);
                 record = new CatalogRecord(
                     summary,
                     new SaveArtifactIdentity(artifactId, path));
-#if DEBUG
-                ProductionLog.Log(
-                    "[U8-probe] Save catalog parsed artifact=" + artifactId
+                ProductionLog.Debug(
+                    "[save-catalog] parsed artifact=" + artifactId
                     + " cycles=" + info.numberOfCycles);
-#endif
                 return true;
             }
             catch (Exception exception)
             {
-#if DEBUG
-                ProductionLog.LogError(
-                    "[U8-probe] Save catalog parse failed path="
+                ProductionLog.LogWarning(
+                    "A save could not be read into the catalog: path="
                     + (path ?? "<null>") + ": " + exception.GetType().FullName
                     + ": " + exception.Message);
-#endif
                 return false;
             }
         }
@@ -205,6 +209,54 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 }
             }
             return Path.GetFileNameWithoutExtension(path);
+        }
+
+        /// <summary>
+        /// Asks the game the same question its own load screen asks before it
+        /// enables a save's load button.
+        /// </summary>
+        /// <remarks>
+        /// The host list used to offer every colony on disk. Picking one the
+        /// current DLC configuration cannot open loaded it anyway, and
+        /// ManagementMenu.OnPrefabInit threw on content that was not there --
+        /// which ONI reports as a mod crash and answers by switching the mod
+        /// off. The rule belongs to the game, so read it from the game.
+        /// </remarks>
+        private static bool IsHostableUnderCurrentDlc(
+            SaveGame.GameInfo info,
+            out string blockReason)
+        {
+            if (info.IsCompatableWithCurrentDlcConfiguration(
+                    out HashSet<string> toEnable,
+                    out HashSet<string> toDisable))
+            {
+                blockReason = string.Empty;
+                return true;
+            }
+            var parts = new List<string>();
+            foreach (string dlcId in toEnable)
+                parts.Add("enable " + DescribeDlcTitle(dlcId));
+            foreach (string dlcId in toDisable)
+                parts.Add("disable " + DescribeDlcTitle(dlcId));
+            blockReason = parts.Count == 0
+                ? "needs a different DLC setup"
+                : "needs: " + string.Join(", ", parts);
+            return false;
+        }
+
+        private static string DescribeDlcTitle(string dlcId)
+        {
+            if (string.IsNullOrWhiteSpace(dlcId))
+                return "an unknown DLC";
+            try
+            {
+                string title = DlcManager.GetDlcTitleNoFormatting(dlcId);
+                return string.IsNullOrWhiteSpace(title) ? dlcId : title;
+            }
+            catch (Exception)
+            {
+                return dlcId;
+            }
         }
 
         private static string DescribeDlc(List<string> dlcIds)
@@ -299,15 +351,15 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 "ONI_Together_snapshot_" + Guid.NewGuid().ToString("N") + ".sav");
             try
             {
-                ProductionLog.Log(
-                    "[U8-probe] Snapshot capture Save begin activePath="
+                ProductionLog.Debug(
+                    "[snapshot-capture] save begin activePath="
                     + activePath + " temporaryPath=" + temporaryPath);
                 SaveLoader.Instance.Save(temporaryPath);
                 if (!File.Exists(temporaryPath))
                     throw new IOException(
                         "Native snapshot capture did not create its temporary save.");
                 byte[] bytes = File.ReadAllBytes(temporaryPath);
-                ProductionLog.Log("[U8-probe] Snapshot capture bytes read length="
+                ProductionLog.Debug("[snapshot-capture] bytes read length="
                     + bytes.Length);
                 var identity = new SnapshotArtifactIdentity(
                     request.ArtifactId,

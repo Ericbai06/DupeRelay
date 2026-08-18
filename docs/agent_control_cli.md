@@ -113,12 +113,35 @@ python -m scripts.oni_control --target host process restart
 它支持本机 macOS、SSH macOS 和 Windows target。`process quit` 结束游戏进程，
 `session terminate` 结束游戏内会话；两者不会互相替代。
 
+## Player.log 的位置
+
+CLI 的只读 query 只回答会话状态，绝大多数诊断仍要看 `Player.log`。macOS 上它在
+
+```
+~/Library/Logs/Klei/Oxygen Not Included/Player.log
+```
+
+这是 `scripts/oni_target.py` 里的 `LOG_REL` 常量，两机取证都用它。**不要**去
+`~/Library/Application Support/unity.Klei.Oxygen Not Included/` 下面找：那是存档和
+mod 目录（`cloud_save_files/`、`mods/dev/`），没有日志。Windows target 的日志在
+`%USERPROFILE%/AppData/LocalLow/Klei/Oxygen Not Included/Player.log`。
+
+游戏进程消失时，`Player.log` 会先留下 `[process-exit] the application was asked to
+quit` 和它的托管调用栈：调用栈落在 Unity 消息泵里说明退出请求来自进程外（关窗、
+AppleScript `process quit`、SIGTERM），落在 mod 或游戏代码里说明来自进程内。没有这
+一行而日志直接中断，才是真正的硬崩溃。
+
 ## 会话控制边界
 
 当前 Debug AgentBridge 的 capability catalog 由运行时 Debug DLL 返回。源码注册了
 `capabilities`、`screenshot`、`query.integration_status`、`query.replay`、
-`query.session`、`action.tool.build`、`action.session.host`、
-`action.session.join`、`action.session.terminate`。`capabilities` 返回某个 action，
+`query.session`、`action.tool.build`、`action.tool.cell_range`、
+`action.session.host`、`action.session.join`、`action.session.terminate`、
+`action.diagnostics.desync_report`。`action.tool.*` 由 catalog 统一分派：
+在 `AgentActionCatalog` 里注册一个 action 就等于让它可调用，不需要再往
+`DebugMenu.AgentControl` 的 `Execute` 里加一条分支——早先 `tool.cell_range`
+已登记但 `Execute` 只认 `tool.build`，调用返回 `unknown_action`。
+`capabilities` 返回某个 action，
 只表示 Debug 入口已编译；执行 session action 还要求 `ISessionActivationPort` 已由
 production root 安装。端口未安装时会返回 `runtime_unavailable` 或
 `precondition_failed`，不能把 capabilities PASS 当成联机已启动。

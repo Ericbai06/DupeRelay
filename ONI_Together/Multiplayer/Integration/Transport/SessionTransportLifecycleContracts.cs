@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Common.Protocol;
 
@@ -130,6 +131,42 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         void Stop();
     }
 
+    internal sealed class NativeTransportPlayerStatus
+    {
+        internal string DisplayName { get; }
+        internal int? LatencyMs { get; }
+        internal bool IsLocal { get; }
+        internal bool IsHost { get; }
+        internal string ConnectionState { get; }
+
+        internal NativeTransportPlayerStatus(
+            string displayName,
+            int? latencyMs,
+            bool isLocal,
+            bool isHost,
+            string connectionState)
+        {
+            if (string.IsNullOrWhiteSpace(displayName))
+                throw new ArgumentException(
+                    "A transport player requires a display name.",
+                    nameof(displayName));
+            if (latencyMs < 0)
+                throw new ArgumentOutOfRangeException(nameof(latencyMs));
+            DisplayName = displayName.Trim();
+            LatencyMs = latencyMs;
+            IsLocal = isLocal;
+            IsHost = isHost;
+            ConnectionState = string.IsNullOrWhiteSpace(connectionState)
+                ? "Connecting"
+                : connectionState.Trim();
+        }
+    }
+
+    internal interface INativeTransportStatusSource
+    {
+        IReadOnlyList<NativeTransportPlayerStatus> CapturePlayers();
+    }
+
     public interface INativeTransportFactory
     {
         bool TryCreateHost(
@@ -161,6 +198,29 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         bool TryRegisterCarrier(NativeTransportCarrier carrier);
         bool TryRemoveCarrier(TrustedTransportIdentity identity);
+    }
+
+    /// <summary>
+    /// Told when a host peer's carrier is gone, so the host can retire
+    /// everything it was holding for that peer.
+    /// </summary>
+    /// <remarks>
+    /// Losing a carrier used to be the end of the story: the registry dropped
+    /// the connection and nothing else was told, so the peer's authority lease
+    /// stood at Live and its pace report went on ageing for the rest of the
+    /// host's session. RimWorld Multiplayer removes the ServerPlayer outright
+    /// in OnDisconnected and makes a returning player join afresh, which is
+    /// what this transport already does -- every join mints a new lease -- so
+    /// the record has nothing left to protect once the carrier is gone.
+    ///
+    /// Raised from the one place every transport funnels through,
+    /// <see cref="INativeCarrierEventSink.TryRemoveCarrier"/>, rather than from
+    /// each transport's own disconnect handler: LAN, Steam and loopback all
+    /// reach it, and a fourth transport would too without being remembered.
+    /// </remarks>
+    public interface IHostPeerDepartureObserver
+    {
+        void PeerDeparted(LogicalPeerId peer);
     }
 
     public interface INativeCarrierDirectory
@@ -207,7 +267,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         ClientAdvanceRejectedAfterPump = 3,
         ClientActivationAdvanceThrew = 4,
         NativeIngressTerminal = 5,
-        NativeIngressThrew = 6
+        NativeIngressThrew = 6,
+
+        /// <summary>
+        /// The remote end closed the carrier this peer was reading from. A
+        /// client whose host leaves observes exactly this, and it is the one
+        /// cause that is neither a throw nor a rejection.
+        /// </summary>
+        NativeCarrierClosed = 7
     }
 
     public sealed class NativeTransportFaultDetails
@@ -228,6 +295,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             EndDebug = endDebug;
             ConnectionDescription = connectionDescription;
         }
+
+        // The fault reporter interpolates these details into its line. Without
+        // this the whole reason the transport was asked for them -- which end
+        // closed, and why -- prints as the type name.
+        public override string ToString()
+            => "state=" + (ConnectionState ?? "<none>")
+                + " endReason=" + (EndReason?.ToString() ?? "<none>")
+                + " endDebug=" + (EndDebug ?? "<none>")
+                + " connection=" + (ConnectionDescription ?? "<none>");
     }
 
     public sealed class NativeTransportTerminalException : InvalidOperationException
@@ -238,8 +314,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         public NativeTransportTerminalException(
             NativeTransportFaultDetails details,
             TransportFaultCause cause,
-            Exception inner)
-            : base("The  Steam lifecycle observed a terminal callback.", inner)
+            Exception inner,
+            string transport = "Steam")
+            : base(
+                "The "
+                + (string.IsNullOrWhiteSpace(transport) ? "native" : transport.Trim())
+                + " lifecycle observed a terminal callback.",
+                inner)
         {
             if (cause == TransportFaultCause.None)
                 throw new ArgumentOutOfRangeException(nameof(cause));
@@ -378,6 +459,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     TransportFaultCause.NativePumpThrew,
                     error);
             }
+        }
+
+        internal IReadOnlyList<NativeTransportPlayerStatus> CapturePlayers()
+        {
+            INativeTransportLifecycle native = CaptureNative();
+            return native is INativeTransportStatusSource source
+                ? source.CapturePlayers()
+                : Array.Empty<NativeTransportPlayerStatus>();
         }
 
         internal TransportStopResult TryStop()

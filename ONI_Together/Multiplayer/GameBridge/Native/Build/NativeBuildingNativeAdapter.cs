@@ -9,6 +9,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
 {
     public sealed class NativeBuildingNativeAdapter : IBuildingNativeAdapter
     {
+        /// <summary>
+        /// Never restrict an authoritative build to the locally viewed
+        /// asteroid. The planner asks the same question with the same value;
+        /// see <see cref="NativeBuildPlanningReadAdapter"/>.
+        /// </summary>
+        internal const bool RestrictToActiveWorld = false;
+
         private readonly NativeTargetHandlePort _nativeTargets;
 
         public NativeBuildingNativeAdapter(NativeTargetHandlePort nativeTargets)
@@ -28,9 +35,17 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             BuildingDef definition = Assets.GetBuildingDef(commit.BuildingDefId)
                 ?? throw new InvalidOperationException(
                     $"Unknown Native building definition '{commit.BuildingDefId}'.");
-            if (definition.PrefabID.GetHashCode() != commit.PrefabHash)
+            // Against the prefab this kind instantiates, not the def's own name:
+            // a queued build raises BuildingUnderConstruction, and that is what
+            // the planner recorded as the entity identity.
+            int expectedPrefabHash = NativeBuildPrefab.HashFor(
+                definition, commit.Kind);
+            if (expectedPrefabHash != commit.PrefabHash)
                 throw new InvalidOperationException(
-                    "Resolved Native building definition has a different prefab hash.");
+                    "Resolved Native building definition has a different prefab"
+                    + " hash for kind " + commit.Kind + ": expected "
+                    + expectedPrefabHash + ", commit carries "
+                    + commit.PrefabHash + ".");
             IList<Tag> selectedElements = commit.CopySelectedElementIds()
                 .Select(id => new Tag(id))
                 .ToList();
@@ -47,13 +62,23 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     commit.FacadeId,
                     true,
                     commit.TimeBuilt),
+                // The sixth argument is restrictToActiveWorld, not a
+                // replacement flag: TryPlace hardcodes replace_tile to false
+                // and forwards this to IsValidPlaceLocation, which compares
+                // Grid.WorldIdx[cell] against ClusterManager.activeWorldId --
+                // the asteroid the *local camera* is looking at. Passing
+                // commit.ReplacementAllowed here made an authoritative command
+                // succeed or fail on each machine's own view: two players on
+                // different asteroids would disagree about the same build, and
+                // the one that refused threw terminal and killed the session.
+                // An authoritative apply must not consult local view state.
                 BuildMaterializationKind.Queued => definition.TryPlace(
                     null,
                     position,
                     orientation,
                     selectedElements,
                     commit.FacadeId,
-                    commit.ReplacementAllowed,
+                    RestrictToActiveWorld,
                     commit.ObjectLayer),
                 BuildMaterializationKind.Replacement => definition.TryReplaceTile(
                     null,
@@ -64,8 +89,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 _ => throw new ArgumentOutOfRangeException()
             };
             if (result == null || result.IsNullOrDestroyed())
+            {
+                // Still terminal: the command is journaled, so a peer that
+                // cannot raise the building has left lockstep. But it has to
+                // name what it failed to raise -- the planner is supposed to
+                // have refused this location already, and the only way to find
+                // out which check it slipped past is to know the cell.
                 throw new InvalidOperationException(
-                    "Native building materialization returned no native object.");
+                    "Native building materialization returned no native object"
+                    + $" for '{commit.BuildingDefId}' at cell {commit.Cell}"
+                    + $" ({commit.Kind}, orientation {orientation},"
+                    + $" facade '{commit.FacadeId}').");
+            }
             observation.MarkObservableSideEffect();
             return _nativeTargets.Bind(commit.Identity, result);
         }

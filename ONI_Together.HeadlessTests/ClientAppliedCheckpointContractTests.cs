@@ -30,8 +30,7 @@ internal static class ClientAppliedCheckpointContractTests
             ClientSimulationStartUsesOneCheckpointInput();
             AuthenticatedProjectionPublishesOneCheckpointInput();
             RestoreValidatorBindsIdentityAndTargetExtension();
-            CheckpointCodecIsStrictAndRevisionBound();
-            ProductionStoreUsesCasAndRecoverableBackup();
+            ProductionStoreIsInMemoryAndUsesCas();
             Console.WriteLine("PASS client checkpoint store contract");
             return 0;
         }
@@ -124,107 +123,64 @@ internal static class ClientAppliedCheckpointContractTests
             "!tailReplayTarget.Equals(checkpoint.ReceivedCommitment)");
     }
 
-    private static void CheckpointCodecIsStrictAndRevisionBound()
-    {
-        string source = Source("Multiplayer/Common/Persistence/ClientAppliedCheckpointCodec.cs");
-        string type = Type(source, "ClientAppliedCheckpointCodec");
-        string encode = Method(type, "Encode");
-        string decode = Method(type, "TryDecode");
-        Require(type, "public sealed class ClientAppliedCheckpointCodec");
-        Require(type, "public ImmutablePayload Encode(ClientAppliedCheckpoint checkpoint)");
-        Require(type, "out ClientAppliedCheckpoint checkpoint");
-        RequireOrdered(encode,
-            "writer.Write(Magic)",
-            "writer.Write(ProtocolCompatibility.Current)",
-            "writer.Write(_schemaVersion)",
-            "writer.Write(checkpoint.Revision)",
-            "WriteIdentity(writer, checkpoint.Identity)",
-            "WriteReceipt(writer, checkpoint.AppliedReceipt)",
-            "WriteCommitment(writer, checkpoint.ReceivedCommitment)",
-            "WriteTail(writer, checkpoint.PendingJournalTail)",
-            "ComputeSha256(body)");
-        RequireOrdered(decode,
-            "ComputeSha256(body)",
-            "reader.ReadUInt32() != Magic",
-            "reader.ReadInt32() != ProtocolCompatibility.Current",
-            "reader.ReadInt32() != _schemaVersion",
-            "long revision = reader.ReadInt64();",
-            "if (revision < 0)",
-            "ClientAppliedCheckpointIdentity identity = ReadIdentity(reader)",
-            "AppliedSimulationReceipt receipt = ReadReceipt(reader)",
-            "JournalPrefixCommitment received = ReadCommitment(reader)",
-            "ClientPendingJournalTail tail = ReadTail(reader)",
-            "stream.Position != stream.Length",
-            "new ClientAppliedCheckpoint(");
-        Require(source, "Client checkpoint has trailing bytes.");
-        Require(source, "Client checkpoint checksum does not match.");
-        Require(source, "WriteDigest(writer, payload.Digest);");
-    }
-
-    private static void ProductionStoreUsesCasAndRecoverableBackup()
+    private static void ProductionStoreIsInMemoryAndUsesCas()
     {
         string source = Source(
-            "Multiplayer/Integration/Runtime/ProductionClientAppliedCheckpointStore.cs");
-        string type = Type(source, "ProductionClientAppliedCheckpointStore");
+            "Multiplayer/Integration/Runtime/InMemoryClientAppliedCheckpointStore.cs");
+        string type = Type(source, "InMemoryClientAppliedCheckpointStore");
         string read = Method(type, "Read");
         string commit = Method(type, "Commit");
         string clear = Method(type, "Clear");
         Require(type, ": IClientAppliedCheckpointStore");
-        Require(type, "ProductionClientAppliedCheckpointStorePath _paths");
-        Require(type, "ClientAppliedCheckpointCodec _codec");
+        Require(type, "ClientAppliedCheckpoint _current;");
+        // The whole point of the batch: the store keeps its checkpoint in
+        // memory. Its only reader is the live-native rebind, which needs this
+        // process's native world still loaded, and a client whose process died
+        // rejoins Fresh without reading the store at all -- so the file bought
+        // nothing and cost a flushed write plus an atomic replace on the Unity
+        // main thread every applied tick.
+        RequireAbsent(source, "System.IO");
+        RequireAbsent(source, "File.");
+        RequireAbsent(source, "FileStream");
+        RequireAbsent(source, "Flush(");
         // A checkpoint left by a previous session can never pass Commit's
         // identity CAS -- SnapshotId and SnapshotCommitment are re-cut on every
         // join -- and Clear refuses to touch a foreign one. Without a discard
         // path, a machine's second join dies one tick in. The coordinator must
         // call it at the point the session identity becomes known.
         string discard = Method(type, "DiscardForeign");
-        Require(discard, "current.Identity.ExactlyEquals(identity)");
-        Require(discard, "DeleteBothSlots();");
+        Require(discard, "Identity.ExactlyEquals(identity)");
+        Require(discard, "_current = null;");
         Require(
             Source("Multiplayer/Client/Syncing/ClientAppliedCheckpointCoordinator.cs"),
             "_store.DiscardForeign(_checkpoint.Identity);");
+        // Foreign on Read is terminal, not Missing: reporting "nothing stored"
+        // would let an admitted reconnect quietly restart from a state that is
+        // not the session it was admitted to.
         RequireOrdered(read,
-            "bool currentExists = File.Exists(_paths.CurrentPath)",
-            "if (currentExists)",
-            "ReadExactFile(",
-            "_paths.CurrentPath",
-            "if (File.Exists(_paths.PreviousPath))",
-            "_paths.PreviousPath");
+            "_current == null",
+            "ClientCheckpointReadResult.Missing()",
+            "_current.Identity.ExactlyEquals(identity)",
+            "Client checkpoint identity does not match.",
+            "ClientCheckpointReadResult.FoundCheckpoint(_current)");
         RequireOrdered(commit,
             "long expectedRevision",
-            "ReadCurrentForCommit()",
+            "ClientAppliedCheckpoint current = _current;",
             "current.Identity.ExactlyEquals(checkpoint.Identity)",
             "current.ExactlyEquals(checkpoint)",
             "ClientCheckpointCommitResult.AlreadyCommitted(current)",
             "current.Revision != expectedRevision",
             "checkpoint.Revision != expectedRevision + 1",
-            "ImmutablePayload encoded = _codec.Encode(checkpoint)",
-            "WriteAndVerifyStaging(encoded, checkpoint)",
-            "ReplaceCurrentAtomically()",
-            "ReadExactFile(",
-            "ClientCheckpointCommitResult.Committed(committed)");
+            "_current = checkpoint;",
+            "ClientCheckpointCommitResult.Committed(checkpoint)");
+        RequireOrdered(clear,
+            "_current.Identity.ExactlyEquals(identity)",
+            "Client checkpoint clear identity does not match current.",
+            "_current = null;");
         Require(source, "Client checkpoint identity CAS failed.");
         Require(source, "Client checkpoint revision CAS failed.");
-        Require(source, "Client checkpoint staging verification failed:");
-        Require(source, "Client checkpoint atomic replacement did not preserve bytes.");
-        RequireOrdered(clear,
-            "current.Identity.ExactlyEquals(identity)",
-            "File.Delete(_paths.CurrentPath)",
-            "File.Delete(_paths.PreviousPath)",
-            "File.Delete(_paths.StagingPath)");
-        Require(source, "stream.Flush(true);");
-        RequireOrdered(Method(type, "ReplaceCurrentAtomically"),
-            "File.Replace(",
-            "_paths.StagingPath",
-            "_paths.CurrentPath",
-            "_paths.PreviousPath",
-            "File.Move(_paths.StagingPath, _paths.CurrentPath)");
-        RequireOrdered(source,
-            "ImmutablePayload staged = ReadBytes(_paths.StagingPath, \"staging\")",
-            "bool decodedSuccessfully = _codec.TryDecode(",
-            "staged.Equals(encoded)",
-            "decoded.ExactlyEquals(expected)");
-        Require(source, "Client checkpoint current is invalid:");
+        Require(source, "Client checkpoint is missing for the requested revision.");
+        Require(source, "Client checkpoint revision must advance exactly once.");
     }
 
     private static void AppliedCheckpointIsImmutableAndGenerationBound()

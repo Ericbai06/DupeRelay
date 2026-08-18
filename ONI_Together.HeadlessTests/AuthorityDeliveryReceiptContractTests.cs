@@ -28,6 +28,348 @@ internal static class AuthorityDeliveryReceiptContractTests
         PublishedAndSendRejectedAreExactOutcomes();
         BindingStaleRetainsObservedGenerationWhenAvailable();
         TerminalInvalidationReceiptsPrecedeCommittedStateRemoval();
+        ProposalScopeIsNotRequiredToEqualExecutionScope();
+        ARefusedPlacementIsARejectionAndNotASessionDeath();
+        ATerminalConversionKeepsTheExceptionItWraps();
+        APlannedIdentityNamesThePrefabTheBuildActuallyRaises();
+        BothPeersEndACreationWithTheSameAllocatorFrontier();
+        TheHostRefusesToOutrunItsSlowestPeer();
+        APeerThatLeavesStopsHoldingTheSession();
+    }
+
+    /// <summary>
+    /// A peer that left went on pacing the session it had left. Its lease
+    /// stayed at Live and its pace report stayed in the ledger, ageing one tick
+    /// per host tick, until the extrapolation crossed the drowning threshold
+    /// and stopped the world -- for a machine that had disconnected seven
+    /// minutes earlier. On the LAN transport a returning player is a different
+    /// logical peer (LiteNetLib hands out a fresh peer id, and the sender id is
+    /// that plus one), so the rejoin never overwrote the old entry and the
+    /// admission-time supersede could not collide with it either.
+    /// </summary>
+    private static void APeerThatLeavesStopsHoldingTheSession()
+    {
+        // One announcement point, reached by every transport, and raised
+        // outside the registry lock -- retiring a peer takes the authority
+        // gate, whose own publish path resolves carriers back through here.
+        string directory = Source(
+            "Multiplayer/Integration/Runtime/TransportDirectories.cs");
+        RequireOrdered(directory,
+            "public bool TryRemoveCarrier(TrustedTransportIdentity identity)",
+            "if (identity.SenderIsHost)",
+            "return RemoveClientHostCarrier(identity);",
+            "removedHostPeer = RemoveHostPeerCarrier(identity);",
+            "departures = _departures;",
+            "// Outside the registry lock.",
+            "if (removedHostPeer && departures != null)",
+            "departures.PeerDeparted(new LogicalPeerId(");
+
+        // The host end actually drops both records.
+        string coordinator = Source(
+            "Multiplayer/Host/HostAuthorityCoordinator.cs");
+        RequireOrdered(coordinator,
+            "internal void RetirePeer(LogicalPeerId peer)",
+            "released = _leases.ReleasePeer(peer);",
+            "_peerProgress.Forget(peer);");
+        // And a finished session paces nothing.
+        Require(coordinator, "_peerProgress.Clear();");
+
+        // Bound where both halves are built, or none of the above runs.
+        Require(
+            Source("Multiplayer/Integration/Transport/AuthenticatedControlBootstrap.cs"),
+            "Connections.BindPeerDepartures(HostAdmissions);");
+
+        // Every transport reaches that one announcement point. This is the
+        // property that makes the hook transport-agnostic: LAN peer ids are
+        // per-connection and Steam's are stable SteamIDs, and neither end has
+        // to know which it is.
+        foreach (string transport in new[]
+                 {
+                     "Multiplayer/Integration/Transport/Native/Lan/LiteNetNativeTransportLifecycle.cs",
+                     "Multiplayer/Integration/Transport/Native/Lan/LoopbackNativeTransportLifecycle.cs",
+                     "Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle.Carriers.cs",
+                 })
+        {
+            Require(Source(transport), "TryRemoveCarrier(");
+        }
+    }
+
+    /// <summary>
+    /// The host used to run at whatever speed its own game asked for. Pressing
+    /// fast-forward put it at three times the pace of a slower peer, which fell
+    /// behind by tens of ticks a second until its pending ledger overflowed and
+    /// terminated it -- about sixteen seconds. Ported from RimWorld
+    /// Multiplayer, which stops its authoritative clock outright while a player
+    /// is drowning and stretches the tick period toward the slowest frame time.
+    /// </summary>
+    private static void TheHostRefusesToOutrunItsSlowestPeer()
+    {
+        // A peer may only report on itself: claiming someone else is drowning
+        // would stop the world for everyone.
+        string ingress = Source(
+            "Multiplayer/Integration/Transport/SessionControlIngress.cs");
+        RequireOrdered(ingress,
+            "private SessionControlIngressStatus HandleProgress(",
+            "progress.Peer.Value,",
+            "source.AuthenticatedSenderId.ToString(",
+            "return SessionControlIngressStatus.Rejected;",
+            "_hostAdmissions.RecordPeerProgress(progress);");
+
+        // The gate itself, and the two thresholds it turns on.
+        string ledger = Source(
+            "Multiplayer/Host/Simulation/HostPeerProgressLedger.cs");
+        Require(ledger, "public const long DrowningTicks = 90;");
+        Require(ledger, "public const long KeepingUpTicks = 40;");
+        // A host with no live reports must run exactly as it did before.
+        Require(ledger,
+            "=> !HasFreshReports || (AnyKeepingUp && !AnyDrowning);");
+        // A peer that stops reporting ages out instead of freezing the session
+        // -- on the wall clock, because the hold this feeds stops host ticks.
+        // Denominated in ticks it could never fire: 90 ticks latched the gate
+        // shut and 600 were needed to open it, with no ticks in between.
+        Require(ledger, "nowMs - report.ReceivedAtRealtimeMs > ReportStalenessMilliseconds");
+        Require(ledger, "_clock.ElapsedMilliseconds");
+        Reject(ledger, "ReportStalenessTicks");
+
+        string coordinator = Source(
+            "Multiplayer/Host/HostAuthorityCoordinator.cs");
+        RequireOrdered(coordinator,
+            "|| HoldForJoiningPeerLocked()",
+            "|| HoldForDrowningPeerLocked();");
+        Require(coordinator, "\"[peer-pace] holding host ticks: \"");
+
+        // Graduated slowdown, floored at the slowest peer's frame time and
+        // capped so one bad machine cannot freeze the session outright.
+        string pacer = Source("Multiplayer/Host/Simulation/TickAuthority.cs");
+        RequireOrdered(pacer,
+            "intervalMs = PaceForSlowestPeer(intervalMs);",
+            "private double PaceForSlowestPeer(double intervalMs)",
+            "pacing == null || !pacing.HasFreshReports",
+            "pacing.SlowestFrameMicroseconds / 1000.0",
+            "pacing.WorstTicksBehind / (double)TicksBehindPerDoubling, 2.0",
+            "intervalMs * MaximumPeerSlowdownFactor");
+        // Pacing is advisory: it must never be why a tick fails.
+        Require(pacer, "catch (Exception)");
+
+        // And the client actually reports, off the frame pump.
+        string root = Source(
+            "Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs");
+        RequireOrdered(root,
+            "_planes.ClientStatus.ArmNextPendingTick();",
+            "_sessionControl.PumpClientProgress(",
+            "_planes.ClientStatus.ReadPendingTickCount(),",
+            "RuntimeTelemetry.ReadAverageFrameMicroseconds());");
+    }
+
+    /// <summary>
+    /// The entity id frontier is hashed simulation state, but it only advanced
+    /// through Reserve/Commit and only the host plans. A client that executed a
+    /// build created an entity the host had numbered while its own allocator
+    /// stood still, and its snapshot invariant went terminal with "allocator
+    /// state must advance beyond every lifecycle entity id". Admission is the
+    /// one door every entity enters by, so the frontier moves there.
+    /// </summary>
+    private static void BothPeersEndACreationWithTheSameAllocatorFrontier()
+    {
+        string allocator = Source(
+            "Multiplayer/GameBridge/Entity/EntityIdAllocator.cs");
+        RequireOrdered(allocator,
+            "internal void ObserveAssigned(long netId)",
+            "if (_nextNetId <= netId)",
+            "_nextNetId = netId + 1;");
+
+        string registry = Source(
+            "Multiplayer/GameBridge/Entity/LifecycleRegistry.cs");
+        RequireOrdered(registry,
+            "_entries.Add(identity.NetId, NewEntry(identity));",
+            "_allocator.ObserveAssigned(identity.NetId);",
+            "LifecycleEventKind.Admitted, identity));");
+    }
+
+    /// <summary>
+    /// A BuildingDef is three prefabs and a build order raises none of the one
+    /// it is named after: TryPlace and TryReplaceTile instantiate
+    /// BuildingUnderConstruction, only Build instantiates BuildingComplete
+    /// (verified against the game's IL). Recording definition.PrefabID as the
+    /// planned identity made the binding find 'TileUnderConstruction' where it
+    /// expected 'Tile' and throw after the object existed -- terminal, so every
+    /// queued build killed the session. One rule, read by both sides.
+    /// </summary>
+    private static void APlannedIdentityNamesThePrefabTheBuildActuallyRaises()
+    {
+        string rule = Source(
+            "Multiplayer/GameBridge/Native/Build/NativeBuildPrefab.cs");
+        RequireOrdered(rule,
+            "BuildMaterializationKind.Completed => definition.BuildingComplete,",
+            "BuildMaterializationKind.Queued",
+            "=> definition.BuildingUnderConstruction,",
+            "BuildMaterializationKind.Replacement",
+            "=> definition.BuildingUnderConstruction,");
+
+        string planning = Source(
+            "Multiplayer/GameBridge/Native/Build/NativeBuildPlanningReadAdapter.cs");
+        Require(planning, "NativeBuildPrefab.HashFor(definition, Kind)");
+        RequireAbsent(planning, "definition.PrefabID.GetHashCode()");
+
+        string executor = Source(
+            "Multiplayer/GameBridge/Native/Build/NativeBuildingNativeAdapter.cs");
+        Require(executor,
+            "NativeBuildPrefab.HashFor(\n                definition, commit.Kind)");
+        RequireAbsent(executor, "definition.PrefabID.GetHashCode() != commit.PrefabHash");
+
+        // The binding's two facts must fail separately and print their values;
+        // one combined sentence cost a full deploy cycle to tell apart.
+        string handles = Source(
+            "Multiplayer/GameBridge/Native/NativeTargetHandlePort.cs");
+        RequireOrdered(handles,
+            "if (gameObject.PrefabID().GetHashCode() != observed.PrefabHash)",
+            "\"Native object prefab does not match the expected binding: \"",
+            "if (gameObject.GetMyWorldId() != observed.WorldId)",
+            "\"Native object world does not match the expected binding: \"");
+    }
+
+    /// <summary>
+    /// Every host terminal conversion used to copy only exception.Message, so
+    /// the exception that actually failed -- its type, stack and inner chain --
+    /// was gone before anything logged it. A failed build printed "Native
+    /// entity materialization failed after an observable side effect" and
+    /// nothing about which check refused. The wrapper now takes the cause, and
+    /// the patch boundary prints the whole chain.
+    /// </summary>
+    private static void ATerminalConversionKeepsTheExceptionItWraps()
+    {
+        string failure = Source("Multiplayer/Host/HostAuthorityFailure.cs");
+        RequireOrdered(failure,
+            "public HostAuthorityTerminalException(",
+            "HostAuthorityFailureCode code,",
+            "string message,",
+            "Exception innerException)",
+            ": base(message, innerException)");
+
+        // Anywhere a caught exception becomes a terminal, the cause travels.
+        foreach (string file in new[]
+                 {
+                     "Multiplayer/Host/HostAuthorityTickLifecycle.cs",
+                     "Multiplayer/Host/HostAuthorityCoordinator.cs",
+                     "Multiplayer/Host/HostAuthorityCommandCommit.cs",
+                     "Multiplayer/Host/HostAuthorityActivation.cs",
+                     "Multiplayer/Host/Transport/AuthorityEgressTransaction.cs",
+                     "Multiplayer/Host/Joining/HostPeerAuthorityLeaseContracts.cs",
+                 })
+        {
+            string source = Source(file);
+            RequireAbsent(source, "exception.Message);");
+        }
+
+        string boundary = Source(
+            "Multiplayer/GameBridge/Native/Harmony/NativeHarmonyBootstrap.FailureBoundary.cs");
+        RequireOrdered(boundary,
+            "+ DescribeChain(failure));",
+            "\" failure detail: \"",
+            "+ failure);",
+            "current = current.InnerException)",
+            "\" <- \"");
+    }
+
+    /// <summary>
+    /// A build the game will not place must be refused while it is still a
+    /// proposal. Two things made it a session death instead: the planner never
+    /// asked the game whether the cell was buildable, and planning ran outside
+    /// the admission guard, so the refusal it eventually threw escaped to the
+    /// Harmony patch boundary and terminated the session. In multiplayer this
+    /// is routine -- a cell checked in one player's UI is executed ticks later.
+    /// </summary>
+    private static void ARefusedPlacementIsARejectionAndNotASessionDeath()
+    {
+        string admission = Source(
+            "Multiplayer/Host/Admission/CommandAdmissionService.cs");
+        string prepare = Method(
+            Type(admission, "CommandAdmissionService"), "TryPrepare");
+        // TryPlan must sit inside the try that turns a throw into a rejection.
+        RequireOrdered(prepare,
+            "try",
+            "_planners.TryPlan(",
+            "TryEncodePlan(",
+            "catch (Exception exception)",
+            "rejection = new CommandRejection(");
+
+        string planning = Source(
+            "Multiplayer/GameBridge/Native/Build/NativeBuildPlanningReadAdapter.cs");
+        // The planner must ask the executor's exact predicate. TryPlace calls
+        // IsValidPlaceLocation with replace_tile false; asking
+        // IsValidBuildLocation with replace_tile true approved placements the
+        // executor then refused, and a refusal there is terminal.
+        RequireOrdered(planning,
+            "definition.IsValidPlaceLocation(",
+            "nativeOrientation, ReplaceTile,",
+            "out string invalidReason, RestrictToActiveWorld)",
+            "throw new InvalidOperationException(");
+        RequireAbsent(planning, "definition.IsValidBuildLocation(");
+
+        // An authoritative build must never depend on which asteroid the local
+        // camera is looking at: restrictToActiveWorld compares the cell's world
+        // against ClusterManager.activeWorldId, so a true here makes two peers
+        // disagree about the same command. Both sides read one constant.
+        string executor = Source(
+            "Multiplayer/GameBridge/Native/Build/NativeBuildingNativeAdapter.cs");
+        Require(executor, "internal const bool RestrictToActiveWorld = false;");
+        Require(executor, "RestrictToActiveWorld,\n                    commit.ObjectLayer)");
+        RequireAbsent(executor, "commit.ReplacementAllowed,");
+        Require(planning,
+            "NativeBuildingNativeAdapter.RestrictToActiveWorld;");
+    }
+
+    /// <summary>
+    /// A proposal's scope is what the player selected; an execution
+    /// registration's scope is what one command targets. Requiring them equal
+    /// refused every build in the game, because the registry deliberately pairs
+    /// the CellRange build proposal with the Building build commit. Both halves
+    /// are pinned: the rule must stay gone, and the pairing must stay declared,
+    /// so nobody "fixes" this by changing the registration instead.
+    /// </summary>
+    private static void ProposalScopeIsNotRequiredToEqualExecutionScope()
+    {
+        string ports = Source(
+            "Multiplayer/Integration/Runtime/ProductionAuthorityRuntimePorts.cs");
+        string type = Type(ports, "ProductionAuthorityRuntimePorts");
+        RequireAbsent(type,
+            "proposalRegistration.Scope != executionRegistration.Scope");
+        // The target still has to match the execution it is routed to.
+        string describe = Method(type, "DescribePlannedCommandMismatch");
+        Require(describe,
+            "command.Target.Scope != executionRegistration.Scope");
+        Require(describe,
+            "proposalRegistration.AuthorityPolicy");
+        // Every branch names itself: a refused build used to say only that
+        // "authority contracts differ" and never which one.
+        foreach (string reason in new[]
+                 {
+                     "the planned command has no execution registration",
+                     "the proposal planned no command",
+                     "proposal admission input is incomplete or unauthenticated",
+                     "does not match execution scope",
+                     "does not match execution policy",
+                 })
+            Require(describe, reason);
+
+        string registry = Source(
+            "Multiplayer/GameBridge/Native/Composition/NativeProductionRegistrationSources.cs");
+        RequireOrdered(registry,
+            "Add<BuildProposal>(builder, NativeToolRegistrationIds.BuildProposal,",
+            "CommandScope.CellRange,",
+            "new[] { NativeToolRegistrationIds.BuildCommit });");
+        string executions = Source(
+            "Multiplayer/GameBridge/Native/Composition/NativeToolExecutionCatalog.cs");
+        RequireOrdered(executions,
+            "NativeToolRegistrationIds.BuildCommit,",
+            "CommandScope.Building,");
+    }
+
+    private static void RequireAbsent(string source, string forbidden)
+    {
+        if (source.Contains(forbidden, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                "Authority delivery receipt contract forbids: " + forbidden);
     }
 
     private static void PublicReceiptContractBindsCorrelationFields()
@@ -183,6 +525,13 @@ internal static class AuthorityDeliveryReceiptContractTests
         if (!source.Contains(expected, StringComparison.Ordinal))
             throw new InvalidOperationException(
                 "Missing authority delivery receipt contract: " + expected);
+    }
+
+    private static void Reject(string source, string forbidden)
+    {
+        if (source.Contains(forbidden, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                "Forbidden authority delivery receipt fragment: " + forbidden);
     }
 
     private static void RequireCount(string source, string expected, int count)

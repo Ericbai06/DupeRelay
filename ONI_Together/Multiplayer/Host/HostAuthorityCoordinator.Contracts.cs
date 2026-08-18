@@ -190,22 +190,18 @@ namespace ONI_Together.Multiplayer.Host
     public sealed class HostAdmissionPorts
     {
         public ITrustedProposalValidator Validator { get; }
-        public IReconnectCredentialAuthority ReconnectCredentials { get; }
         public HostCommandPlannerRegistry Planners { get; }
         public IHostNativeCapturePlanner NativeCapturePlanner { get; }
         public IHostNativeObservationPort NativeObservations { get; }
         public SessionAdmissionPorts Session { get; }
         public HostAdmissionPorts(
             ITrustedProposalValidator validator,
-            IReconnectCredentialAuthority reconnectCredentials,
             HostCommandPlannerRegistry planners,
             IHostNativeCapturePlanner nativeCapturePlanner,
             IHostNativeObservationPort nativeObservations,
             SessionAdmissionPorts sessionAdmission)
         {
             Validator = validator ?? throw new ArgumentNullException(nameof(validator));
-            ReconnectCredentials = reconnectCredentials
-                ?? throw new ArgumentNullException(nameof(reconnectCredentials));
             Planners = planners ?? throw new ArgumentNullException(nameof(planners));
             NativeCapturePlanner = nativeCapturePlanner
                 ?? throw new ArgumentNullException(nameof(nativeCapturePlanner));

@@ -1,34 +1,21 @@
-using System;
-using System.IO;
 using ONI_Together.Multiplayer.Common.Persistence;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
 {
+    /// <summary>
+    /// The only owner in the production root that creates and injects an
+    /// <see cref="IClientAppliedCheckpointStore"/>. It is held for the life of
+    /// the process, so the store outlives session and generation teardown; the
+    /// store keeps its checkpoint in memory and never writes to disk, and there
+    /// is no default and no no-op alternative.
+    /// </summary>
     internal sealed class ProductionClientCheckpointStoreOwner
     {
-        public string InstallScopedPath { get; }
         public IClientAppliedCheckpointStore Store { get; }
 
-        internal ProductionClientCheckpointStoreOwner(
-            string installScopedPath,
-            ClientAppliedCheckpointCodec codec)
+        internal ProductionClientCheckpointStoreOwner()
         {
-            if (string.IsNullOrWhiteSpace(installScopedPath))
-                throw new ArgumentException(
-                    "An install-scoped checkpoint path is required.",
-                    nameof(installScopedPath));
-            if (codec == null) throw new ArgumentNullException(nameof(codec));
-            InstallScopedPath = Path.GetFullPath(installScopedPath);
-            string directory = Path.Combine(
-                InstallScopedPath,
-                "ONI_Together",
-                "ClientCheckpoints");
-            Store = new ProductionClientAppliedCheckpointStore(
-                new ProductionClientAppliedCheckpointStorePath(
-                    Path.Combine(directory, "current.bin"),
-                    Path.Combine(directory, "previous.bin"),
-                    Path.Combine(directory, "staging.bin")),
-                codec);
+            Store = new InMemoryClientAppliedCheckpointStore();
         }
     }
 }

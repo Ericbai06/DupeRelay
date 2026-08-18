@@ -1,5 +1,6 @@
 using System;
 using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Transport.Steamworks;
 using PeterHan.PLib.UI;
 using UnityEngine;
@@ -20,6 +21,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
     internal sealed partial class MultiplayerLobbyDialog
     {
         private const int RowHeight = 34;
+        private const int SaveListViewportHeight = 204;
 
         /// <summary>
         /// The state line: a lamp, what is happening, and what to do next.
@@ -112,12 +114,18 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private IUIComponent BuildSaveRow(SaveArtifactSummary artifact)
         {
             string id = artifact.ArtifactId;
-            return new PPanel("Save_" + id)
+            // A colony the current DLC configuration cannot open still shows,
+            // the way the game's own load screen shows it: visible, greyed,
+            // and saying what to change. Hiding it would read as a lost save.
+            bool hostable = artifact.IsHostable;
+            var row = new PPanel("Save_" + id)
             {
                 Direction = PanelDirection.Horizontal,
                 Alignment = TextAnchor.MiddleLeft,
                 Spacing = 6,
-                BackColor = LobbyTheme.RowFill,
+                BackColor = hostable
+                    ? LobbyTheme.RowFill
+                    : LobbyTheme.RowFillBlocked,
                 Margin = new RectOffset(10, 10, 5, 5),
                 FlexSize = Vector2.right,
             }
@@ -130,17 +138,90 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             })
             .AddChild(new PLabel("Cycle")
             {
-                Text = "cycle " + artifact.Cycle,
+                Text = hostable
+                    ? "cycle " + artifact.Cycle
+                    : artifact.HostBlockReason,
+                TextStyle = PUITuning.Fonts.TextDarkStyle,
+                TextAlignment = TextAnchor.MiddleRight,
+            });
+            if (!hostable)
+                return row.AddOnRealize(realized => _rows[id] = realized);
+            return row
+                .AddChild(new PLabel("Star")
+                {
+                    Text = "\u2606",
+                    TextStyle = PUITuning.Fonts.TextDarkStyle,
+                    TextAlignment = TextAnchor.MiddleCenter,
+                }.AddOnRealize(realized => _stars[id] = realized))
+                .AddOnRealize(realized => MakeRowClickable(realized, id));
+        }
+
+        private IUIComponent BuildAdvancedSettings()
+            => new PPanel("AdvancedSettings")
+            {
+                Direction = PanelDirection.Horizontal,
+                Alignment = TextAnchor.MiddleLeft,
+                Spacing = 10,
+                BackColor = LobbyTheme.Inset,
+                Margin = new RectOffset(10, 10, 8, 8),
+                FlexSize = Vector2.right,
+            }
+            .AddChild(BuildField(
+                "Bind", _bindAddress, 240, PTextField.FieldType.Text,
+                text => _bindAddress = text, flex: true))
+            .AddChild(BuildField(
+                "Port", _bindPort, 80, PTextField.FieldType.Integer,
+                text => _bindPort = text, flex: false))
+            .AddOnRealize(realized =>
+            {
+                _advancedSettingsPanel = realized;
+                realized.SetActive(_advancedSettingsExpanded);
+            });
+
+        private void ToggleAdvancedSettings()
+        {
+            _advancedSettingsExpanded = !_advancedSettingsExpanded;
+            if (_advancedSettingsPanel == null) return;
+            _advancedSettingsPanel.SetActive(_advancedSettingsExpanded);
+            PUIUtils.ForceLayoutRebuild(
+                _advancedSettingsPanel.transform.parent.gameObject);
+        }
+
+        private static IUIComponent BuildPlayerRow(
+            RuntimeSessionPlayerStatus player)
+        {
+            string role = player.IsHost ? "HOST" : player.IsLocal ? "YOU" : "PLAYER";
+            string latency = player.LatencyMs.HasValue
+                ? player.LatencyMs.Value + " ms"
+                : "—";
+            return new PPanel("PlayerRow")
+            {
+                Direction = PanelDirection.Horizontal,
+                Alignment = TextAnchor.MiddleLeft,
+                Spacing = 8,
+                BackColor = LobbyTheme.RowFill,
+                Margin = new RectOffset(10, 10, 6, 6),
+                FlexSize = Vector2.right,
+            }
+            .AddChild(new PLabel("PlayerName")
+            {
+                Text = player.DisplayName,
+                TextStyle = PUITuning.Fonts.TextDarkStyle,
+                TextAlignment = TextAnchor.MiddleLeft,
+                FlexSize = Vector2.right,
+            })
+            .AddChild(new PLabel("PlayerRole")
+            {
+                Text = role + "  " + player.ConnectionState,
                 TextStyle = PUITuning.Fonts.TextDarkStyle,
                 TextAlignment = TextAnchor.MiddleRight,
             })
-            .AddChild(new PLabel("Star")
+            .AddChild(new PLabel("PlayerLatency")
             {
-                Text = "\u2606",
+                Text = latency,
                 TextStyle = PUITuning.Fonts.TextDarkStyle,
-                TextAlignment = TextAnchor.MiddleCenter,
-            }.AddOnRealize(realized => _stars[id] = realized))
-            .AddOnRealize(realized => MakeRowClickable(realized, id));
+                TextAlignment = TextAnchor.MiddleRight,
+            });
         }
 
         /// <summary>

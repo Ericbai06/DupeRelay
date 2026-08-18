@@ -64,6 +64,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             NativeLayoutTransition transition);
         NativeLayoutManifest SealSuccessor(
             NativeLayoutTransitionScope scope);
+        void ResetSessionLayout();
     }
 
     public interface INativeLayoutStateAccessor
@@ -231,6 +232,26 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 _transitionScope = null;
                 scope.Consumed = true;
                 return _current;
+            }
+        }
+
+        /// <summary>
+        /// Drops the sealed layout so the next session can seal its own
+        /// generation. Only a session teardown may call this.
+        /// </summary>
+        /// <remarks>
+        /// <c>_current</c> anchors exactly one canonical generation, and it had
+        /// no reset at all: the first session's seal outlived the session, and
+        /// the second host's <see cref="SealFresh"/> found a manifest from the
+        /// previous generation and refused it. That was one multiplayer session
+        /// per game launch, whatever the player did in between.
+        /// </remarks>
+        public void ResetSessionLayout()
+        {
+            lock (_gate)
+            {
+                _current = null;
+                _transitionScope = null;
             }
         }
 

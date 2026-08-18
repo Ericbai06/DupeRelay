@@ -56,6 +56,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             NativeLayoutTransition transition)
             => RequireLayoutPort().BeginSuccessor(transition);
 
+        public void ResetSessionLayout()
+            => RequireLayoutPort().ResetSessionLayout();
+
         public NativeLayoutManifest SealSuccessor(
             NativeLayoutTransitionScope scope)
             => RequireLayoutPort().SealSuccessor(scope);

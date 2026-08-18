@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ONI_Together.Multiplayer.Client;
 using ONI_Together.Multiplayer.Client.Session;
 using ONI_Together.Multiplayer.Common.Session;
@@ -60,13 +61,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public string ClientTransportEndDebug { get; }
         public string ClientTransportConnectionDescription { get; }
         public NativeMutationContextKind? NativeMutationContext { get; }
+        public IReadOnlyList<RuntimeSessionPlayerStatus> Players { get; }
 
         internal RuntimeSessionStatus(
             MultiplayerRuntimeRole? role,
             WorldLoadDispatchStatus worldLoad,
             ClientRuntimeStatus client,
             TransportPumpOutcome transportFault,
-            NativeMutationContextKind? nativeMutationContext)
+            NativeMutationContextKind? nativeMutationContext,
+            IReadOnlyList<RuntimeSessionPlayerStatus> players)
         {
             if (role.HasValue
                 && !Enum.IsDefined(typeof(MultiplayerRuntimeRole), role.Value))
@@ -110,6 +113,40 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             ClientTransportConnectionDescription =
                 nativeFault?.ConnectionDescription;
             NativeMutationContext = nativeMutationContext;
+            if (players == null) throw new ArgumentNullException(nameof(players));
+            Players = Array.AsReadOnly(
+                new List<RuntimeSessionPlayerStatus>(players).ToArray());
+        }
+    }
+
+    public sealed class RuntimeSessionPlayerStatus
+    {
+        public string DisplayName { get; }
+        public int? LatencyMs { get; }
+        public bool IsLocal { get; }
+        public bool IsHost { get; }
+        public string ConnectionState { get; }
+
+        internal RuntimeSessionPlayerStatus(
+            string displayName,
+            int? latencyMs,
+            bool isLocal,
+            bool isHost,
+            string connectionState)
+        {
+            if (string.IsNullOrWhiteSpace(displayName))
+                throw new ArgumentException(
+                    "A runtime player requires a display name.",
+                    nameof(displayName));
+            if (latencyMs < 0)
+                throw new ArgumentOutOfRangeException(nameof(latencyMs));
+            DisplayName = displayName.Trim();
+            LatencyMs = latencyMs;
+            IsLocal = isLocal;
+            IsHost = isHost;
+            ConnectionState = string.IsNullOrWhiteSpace(connectionState)
+                ? "Connecting"
+                : connectionState.Trim();
         }
     }
 }

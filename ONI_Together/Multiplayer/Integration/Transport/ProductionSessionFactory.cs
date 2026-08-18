@@ -135,7 +135,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     }
 
     public sealed class HostSessionAdmissionSlot
-        : IHostSessionAdmissionPort, IHostJournalBacklogSource
+        : IHostSessionAdmissionPort,
+          IHostJournalBacklogSource,
+          IHostPeerDepartureObserver
     {
         private readonly object _gate = new object();
         private CanonicalEpochGeneration? _generation;
@@ -288,6 +290,33 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         /// any two of them from different cuts would fail verification instead
         /// of loading.
         /// </remarks>
+        public void RecordPeerProgress(ClientProgressReport progress)
+        {
+            if (progress == null) throw new ArgumentNullException(nameof(progress));
+            HostAuthorityCoordinator coordinator;
+            lock (_gate) coordinator = _coordinator;
+            // Before a coordinator is bound there is no clock to pace, and a
+            // report that arrives then is simply early, not wrong.
+            coordinator?.RecordPeerProgress(progress);
+        }
+
+        public void RetirePeer(LogicalPeerId peer)
+        {
+            if (peer == null) return;
+            HostAuthorityCoordinator coordinator;
+            lock (_gate) coordinator = _coordinator;
+            // A carrier can drop before this generation has an authority, and a
+            // departure is never a reason to fail a session: with nothing bound
+            // there is also nothing left holding anything for that peer.
+            coordinator?.RetirePeer(peer);
+        }
+
+        /// <summary>
+        /// The transport states the fact; the host decides what it means.
+        /// </summary>
+        void IHostPeerDepartureObserver.PeerDeparted(LogicalPeerId peer)
+            => RetirePeer(peer);
+
         public bool TryRefreshSnapshotForAdmission()
         {
             HostAuthorityCoordinator coordinator;
@@ -375,11 +404,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             TrustedTransportBinding source)
             => Admit(source, admission => admission.Admit(hello, source.Source));
 
-        public HostAdmissionResult AdmitReconnect(
-            ClientReconnect reconnect,
-            TrustedTransportBinding source)
-            => Admit(source, admission => admission.Reconnect(reconnect, source.Source));
-
         private HostAdmissionResult Admit(
             TrustedTransportBinding source,
             Func<ISessionAdmissionPort, ClientAdmission> invoke)
@@ -463,19 +487,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     new ClientRegistryLease(
                         admission.SnapshotTransfer.Manifest.ProposalRegistryFingerprint,
                         admission.SnapshotTransfer.Manifest.ExecutionRegistryFingerprint));
-                if (admission.Mode == AdmissionMode.Reconnect
-                    && admission.RestoreDescriptor.SourceKind
-                        == ClientRestoreSourceKind.AppliedCheckpointStore
-                    && admission.RestoreDescriptor.ExecutionKind
-                        == ClientRestoreExecutionKind.LiveNativeRebind)
-                {
-                    projection = new AuthenticatedClientSessionProjection(
-                        admission,
-                        lease,
-                        _capacities,
-                        admission.ReadyToken);
-                    return true;
-                }
                 ClientAppliedCheckpoint initialCheckpoint = CreateInitialCheckpoint(
                     admission);
                 if (!initialCheckpoint.Identity.ExactlyEquals(
@@ -525,31 +536,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         private readonly SessionTerminationSlot _termination;
         private readonly INativeTransportFactory _nativeTransports;
-        private readonly ProductionClientReconnectActivationSlot _reconnectActivation;
-        private readonly IClientReconnectActivationInputsFactory _reconnectInputs;
-        private readonly IClientSessionRuntimePublication _publication;
 
         public ProductionSessionControlFactory(
             SessionTerminationSlot termination,
-            INativeTransportFactory nativeTransports,
-            ProductionClientReconnectActivationSlot reconnectActivation,
-            IClientReconnectActivationInputsFactory reconnectInputs,
-            IClientSessionRuntimePublication publication)
+            INativeTransportFactory nativeTransports)
         {
             _termination = termination
                 ?? throw new ArgumentNullException(nameof(termination));
             _nativeTransports = nativeTransports
                 ?? throw new ArgumentNullException(nameof(nativeTransports));
-            _reconnectActivation = reconnectActivation
-                ?? throw new ArgumentNullException(nameof(reconnectActivation));
-            _reconnectInputs = reconnectInputs
-                ?? throw new ArgumentNullException(nameof(reconnectInputs));
-            _publication = publication
-                ?? throw new ArgumentNullException(nameof(publication));
         }
-
-        internal IClientReconnectActivation ReconnectActivation
-            => _reconnectActivation;
 
         public AuthenticatedControlBootstrap PrepareBootstrap(
             AuthenticatedControlBootstrapInputs inputs)
@@ -606,14 +602,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     "Bootstrap, command plane, and control inputs must target one generation.");
             }
             var clientFactory = commandPlane.SessionFactories.Client;
-            var reconnectActivation = new ProductionClientReconnectActivation(
-                _reconnectInputs.Create(bootstrap.ClientProjections, clientFactory),
-                _publication);
-            bool reconnectBound = false;
             try
             {
-                _reconnectActivation.Bind(reconnectActivation);
-                reconnectBound = true;
                 var components = new GenerationControlComponents
                 {
                     Bootstrap = bootstrap,
@@ -631,8 +621,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     ClientHandshake = bootstrap.ClientHandshake,
                     Ingress = bootstrap.Ingress,
                     ClientActivation = bootstrap.ClientActivation,
-                    ReconnectActivation = _reconnectActivation,
-                    ReconnectActivationInstance = reconnectActivation,
                     NativeStepPlans = nativeStepPlans
                 };
                 var control = new ProductionSessionControl(
@@ -644,9 +632,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
             catch
             {
-                reconnectActivation.Close();
-                if (reconnectBound)
-                    _reconnectActivation.ClearExact(reconnectActivation);
                 commandPlane.ReleaseUnpublished();
                 bootstrap.AbortPreparedGeneration(inputs.CanonicalGeneration);
                 throw;

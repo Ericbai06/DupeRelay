@@ -93,6 +93,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         {
             lock (_gate)
             {
+                // Teardown reaches this twice: the session reset clears the
+                // generation, and the command plane then releases the same
+                // reservation. A reservation that is already released has
+                // nothing left to hand back, which is how CommitGeneration
+                // above already reads it -- not a contract violation.
+                if (reservation?.IsReleased == true)
+                    return;
                 RequireExactGeneration(reservation);
                 if (_coordinator != null)
                     throw new InvalidOperationException(
@@ -178,6 +185,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 lock (_gate)
                     return RequireBound().ShouldHoldTicks;
             }
+        }
+
+        /// <summary>
+        /// Null before a coordinator is bound: the pacer must not fail a tick
+        /// just because nothing is hosting yet.
+        /// </summary>
+        public Multiplayer.Host.Simulation.HostPeerPacing ReadPeerPacing()
+        {
+            lock (_gate) return _coordinator?.ReadPeerPacing();
         }
 
         /// <summary>

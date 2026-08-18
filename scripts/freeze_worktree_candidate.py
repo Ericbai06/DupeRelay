@@ -53,8 +53,6 @@ RESOLVER_STAGE_DIRECTORY = f"{RELEASE_INPUTS_DIRECTORY}/resolver"
 PUBLICIZED_STAGE_DIRECTORY = f"{RELEASE_INPUTS_DIRECTORY}/publicized"
 REQUIRED_PROJECT_LOCKS = (
     "ONI_Together/packages.lock.json",
-    "ONI_Together_API/packages.lock.json",
-    "ONI_Together_DedicatedServer/packages.lock.json",
     "ONI_Together.HeadlessTests/packages.lock.json",
     "Shared/packages.lock.json",
 )

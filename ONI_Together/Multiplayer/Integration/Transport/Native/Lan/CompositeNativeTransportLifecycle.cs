@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
@@ -24,7 +25,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
     }
 
     internal sealed class CompositeNativeTransportLifecycle
-        : INativeTransportLifecycle
+        : INativeTransportLifecycle, INativeTransportStatusSource
     {
         private readonly NativeIngress _ingress;
         private readonly NativeConnectionGenerationAllocator _generations;
@@ -92,5 +93,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
         public bool TrySend(NativeTransportCarrier carrier, WirePayload payload)
             => _loopback.TrySend(carrier, payload)
                 || _liteNet.TrySend(carrier, payload);
+
+        IReadOnlyList<NativeTransportPlayerStatus>
+            INativeTransportStatusSource.CapturePlayers()
+            => ((INativeTransportStatusSource)_liteNet).CapturePlayers();
     }
 }

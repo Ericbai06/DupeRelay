@@ -95,7 +95,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
     }
 
     internal sealed partial class SteamworksNativeTransportLifecycle
-        : INativeTransportLifecycle
+        : INativeTransportLifecycle, INativeTransportStatusSource
     {
         private const int SteamSendBufferBytes =
             WirePayload.MaximumPayloadBytes + SteamWireTransfer.MaximumMessageBytes;
@@ -275,7 +275,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             catch (Exception exception)
             {
-                ReportTerminal(null, TransportFaultCause.NativePumpThrew, exception);
+                ReportTerminal(TransportFaultCause.NativePumpThrew, null, exception);
                 throw;
             }
         }
@@ -460,7 +460,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             else if (ShouldRemoveCarrier(state))
             {
                 ResetWireReassembler(data.m_hConn);
-                ReportTerminal(details);
+                // The carrier closed; the pump never threw. Defaulting the
+                // cause here labelled every lost Steam host as NativePumpThrew
+                // and sent the reader looking for an exception that does not
+                // exist. The LAN leg reports the same fact under this cause.
+                ReportTerminal(
+                    TransportFaultCause.NativeCarrierClosed, details);
             }
         }
 
@@ -483,9 +488,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
         }
 
+        // The cause is deliberately the required first parameter. It used to be
+        // optional and default to NativePumpThrew, so a caller that just wrote
+        // ReportTerminal() reported someone else's failure as a pump throw --
+        // which is exactly how a dead session came to read "NativePumpThrew (no
+        // exception)" when the pump had never run.
         private void ReportTerminal(
+            TransportFaultCause cause,
             NativeTransportFaultDetails details = null,
-            TransportFaultCause cause = TransportFaultCause.NativePumpThrew,
             Exception exception = null)
         {
             lock (_gate)
@@ -496,6 +506,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 _terminalCause = cause;
                 _terminalException = exception;
             }
+            // First cause, logged exactly once. Later pumps rethrow the stored
+            // terminal state, so without this line the log shows only the
+            // second pump's ThrowIfTerminal and never what actually failed.
+            ProductionLog.LogError(
+                "[/Steam] the transport went terminal: " + cause
+                + (details == null ? string.Empty : " | " + details)
+                + (exception == null ? " (no exception)" : " | " + exception));
         }
 
     }

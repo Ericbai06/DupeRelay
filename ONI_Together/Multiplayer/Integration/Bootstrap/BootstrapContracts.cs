@@ -66,6 +66,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         /// Fills the native plan slot for the next tick this client owes.
         /// </summary>
         void ArmNextPendingTick();
+
+        /// <summary>
+        /// Ticks handed to this client but not yet applied, or -1 when there is
+        /// no bound client to ask.
+        /// </summary>
+        int ReadPendingTickCount();
     }
 
     public sealed class MultiplayerCommandPlanes

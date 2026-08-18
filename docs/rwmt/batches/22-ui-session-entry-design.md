@@ -2,6 +2,8 @@
 
 > ONI Together RWMT 类设计 · 拆分自 `RWMT_CLASS_DESIGN.md`（2026-08-03）。返回索引：[RWMT_CLASS_DESIGN.md](../../RWMT_CLASS_DESIGN.md)
 > 上一册：[18.47.16 host genesis 完成事实的类型迁移（设计，2026-08-03）](21-host-genesis-completion-type-migration.md) · 下一册：[18.48.15 client join 握手下发身份与 host 监听面（设计，2026-08-04）](23-client-join-and-host-listener-design.md)
+>
+> 2026-08-13 状态更新：本文保留当时的设计判断供追溯。产品入口现由代码构建的 `MultiplayerLobbyDialog` 承担；文中旧 prefab 屏幕和平台 UI bundle 已从源码与发布链删除。
 
 ## 18.48 UI session entry 的重新裁决与冻结设计（2026-08-04）
 

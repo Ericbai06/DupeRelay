@@ -7,20 +7,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         public INativeClientTransportConfiguration NativeConfiguration { get; }
         public ClientHello Hello { get; }
-        public ClientReconnect Reconnect { get; }
 
         public ClientSessionActivationRequest(
             INativeClientTransportConfiguration nativeConfiguration,
-            ClientHello hello,
-            ClientReconnect reconnect)
+            ClientHello hello)
         {
             NativeConfiguration = nativeConfiguration
                 ?? throw new ArgumentNullException(nameof(nativeConfiguration));
-            if ((hello == null) == (reconnect == null))
-                throw new ArgumentException(
-                    "Exactly one external  Hello or Reconnect is required.");
-            Hello = hello;
-            Reconnect = reconnect;
+            Hello = hello ?? throw new ArgumentNullException(nameof(hello));
         }
     }
 
@@ -28,7 +22,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         Unarmed = 1,
         HelloArmed = 2,
-        ReconnectArmed = 3,
         Starting = 4,
         Started = 5,
         Terminal = 6
@@ -50,7 +43,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private readonly INativeCarrierDirectory _carriers;
         private readonly ISessionControlIngress _control;
         private ClientHello _hello;
-        private ClientReconnect _reconnect;
         private ClientSessionActivationState _state =
             ClientSessionActivationState.Unarmed;
 
@@ -70,13 +62,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         public bool TryArm(ClientSessionActivationRequest request)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
-            return TryArm(request.Hello, request.Reconnect);
+            return TryArm(request.Hello);
         }
 
         public ClientSessionActivationAdvanceResult Advance()
         {
             ClientHello hello;
-            ClientReconnect reconnect;
             lock (_gate)
             {
                 if (_state == ClientSessionActivationState.Unarmed)
@@ -88,7 +79,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 if (_state == ClientSessionActivationState.Terminal)
                     return ClientSessionActivationAdvanceResult.Terminal;
                 hello = _hello;
-                reconnect = _reconnect;
                 _state = ClientSessionActivationState.Starting;
             }
             bool carrierAvailable;
@@ -107,14 +97,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 {
                     if (_state == ClientSessionActivationState.Starting)
                     {
-                        _state = hello != null
-                            ? ClientSessionActivationState.HelloArmed
-                            : ClientSessionActivationState.ReconnectArmed;
+                        _state = ClientSessionActivationState.HelloArmed;
                     }
                 }
                 return ClientSessionActivationAdvanceResult.AwaitingHostCarrier;
             }
-            return Start(hello, reconnect);
+            return Start(hello);
         }
 
         public void Terminate()
@@ -122,45 +110,33 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             Terminalize();
         }
 
-        private bool TryArm(
-            ClientHello hello,
-            ClientReconnect reconnect)
+        private bool TryArm(ClientHello hello)
         {
             bool terminal;
             lock (_gate)
             {
                 terminal = _state != ClientSessionActivationState.Unarmed
-                    || (hello == null && reconnect == null)
-                    || (hello != null && reconnect != null);
+                    || hello == null;
                 if (terminal)
                 {
                     SetTerminalLocked();
                 }
-                else if (hello != null)
+                else
                 {
                     _hello = hello;
                     _state = ClientSessionActivationState.HelloArmed;
-                }
-                else if (!terminal)
-                {
-                    _reconnect = reconnect;
-                    _state = ClientSessionActivationState.ReconnectArmed;
                 }
             }
             if (terminal) Terminalize();
             return !terminal;
         }
 
-        private ClientSessionActivationAdvanceResult Start(
-            ClientHello hello,
-            ClientReconnect reconnect)
+        private ClientSessionActivationAdvanceResult Start(ClientHello hello)
         {
             bool started;
             try
             {
-                started = hello != null
-                    ? _control.TryStartHello(hello)
-                    : reconnect != null && _control.TryStartReconnect(reconnect);
+                started = hello != null && _control.TryStartHello(hello);
             }
             catch (Exception)
             {
@@ -189,7 +165,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private void SetTerminalLocked()
         {
             _hello = null;
-            _reconnect = null;
             _state = ClientSessionActivationState.Terminal;
         }
     }

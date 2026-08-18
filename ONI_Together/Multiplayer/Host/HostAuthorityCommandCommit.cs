@@ -79,7 +79,8 @@ namespace ONI_Together.Multiplayer.Host
                 throw new HostAuthorityTerminalException(
                     HostAuthorityFailureCode.CausalConflict,
                     "Published proposal outcome could not be recorded: "
-                    + exception.Message);
+                    + exception.Message,
+                    exception);
             }
             return outcome;
         }
@@ -198,7 +199,8 @@ namespace ONI_Together.Multiplayer.Host
                     if (exception is HostAuthorityTerminalException) throw;
                     throw new HostAuthorityTerminalException(
                         HostAuthorityFailureCode.InvalidStateTransition,
-                        "Post-publication authority commit failed: " + exception.Message);
+                        "Post-publication authority commit failed: " + exception.Message,
+                        exception);
                 }
                 planReservations.AbortBeforePublication();
                 throw;

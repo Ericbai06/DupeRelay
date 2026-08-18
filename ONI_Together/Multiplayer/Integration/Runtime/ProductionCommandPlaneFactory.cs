@@ -81,7 +81,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             var hostPorts = new HostAuthorityPorts(
                 new HostAdmissionPorts(
                     _authority,
-                    _authority,
                     planners,
                     nativeCapturePlanner
                         ?? throw new ArgumentNullException(nameof(nativeCapturePlanner)),

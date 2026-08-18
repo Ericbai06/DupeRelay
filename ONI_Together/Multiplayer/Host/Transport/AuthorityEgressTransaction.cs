@@ -114,6 +114,7 @@ namespace ONI_Together.Multiplayer.Host.Transport
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
             var reservations = new List<IAuthorityOutboxReservation>();
+            var retainedLeases = new List<AuthorityEgressLeaseClaim>();
             try
             {
                 foreach (AuthorityEgressLeaseClaim lease in request.FrozenRemoteLiveLeases)
@@ -125,20 +126,27 @@ namespace ONI_Together.Multiplayer.Host.Transport
                         request.CanonicalMessage);
                     if (!_registry.TryResolve(transportRequest,
                             out IAuthorityTransportOutbox outbox)
-                        || outbox == null
-                        || !outbox.TryReserveNonReentrant(
+                        || outbox == null)
+                        continue;
+                    if (!outbox.TryReserveNonReentrant(
                             transportRequest,
                             out IAuthorityOutboxReservation reservation)
                         || reservation == null)
+                    {
+                        if (!_registry.TryResolve(transportRequest, out outbox)
+                            || outbox == null)
+                            continue;
                         throw new HostAuthorityTerminalException(
                             HostAuthorityFailureCode.BindingConflict,
-                            "A frozen remote live authority transport lease is stale or unavailable.");
+                            "A current remote live authority transport outbox rejected reservation.");
+                    }
                     reservations.Add(reservation);
+                    retainedLeases.Add(lease);
                 }
                 return new PreparedAuthorityEgress(
                     new AuthorityEgressRequest(
                         request.CanonicalMessage,
-                        request.FrozenRemoteLiveLeases),
+                        retainedLeases),
                     reservations.AsReadOnly());
             }
             catch
@@ -169,7 +177,8 @@ namespace ONI_Together.Multiplayer.Host.Transport
                 throw new HostAuthorityTerminalException(
                     HostAuthorityFailureCode.QueueRejected,
                     "Committed authority egress responsibility could not be transferred: "
-                    + exception.Message);
+                    + exception.Message,
+                    exception);
             }
         }
     }

@@ -409,10 +409,22 @@ namespace ONI_Together.Multiplayer.Client.Joining
             }
         }
 
+        /// <summary>
+        /// Closes the buffer for a reason that was decided elsewhere -- leaving
+        /// the session, releasing the checkpoint, or a failure whose own site
+        /// already logged it.
+        /// </summary>
+        /// <remarks>
+        /// Deliberately silent. Every caller reaches this through
+        /// <c>ClientSessionRuntime.Terminate</c>, and the failing ones log the
+        /// cause before they call it; routing this through <c>FailLocked</c>
+        /// made an ordinary "leave session" click print an error and turned
+        /// each real failure into two.
+        /// </remarks>
         public void Terminate(string detail)
         {
             lock (_gate)
-                FailLocked(string.IsNullOrWhiteSpace(detail)
+                CloseLocked(string.IsNullOrWhiteSpace(detail)
                     ? "tail buffer terminated."
                     : detail);
         }
@@ -461,8 +473,15 @@ namespace ONI_Together.Multiplayer.Client.Joining
             if (_terminal) return false;
             // The callers turn every one of these into the same opaque
             // "was rejected", and which check refused the frame is the entire
-            // question when a join stops here.
+            // question when a join stops here. Only the checks in this class
+            // reach here, so this log is the first and only record of them.
             Diagnostics.ProductionLog.LogError("[tail-buffer] " + detail);
+            return CloseLocked(detail);
+        }
+
+        private bool CloseLocked(string detail)
+        {
+            if (_terminal) return false;
             _terminal = true;
             _pending.Clear();
             _tail?.Terminate(detail);
