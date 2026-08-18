@@ -31,8 +31,6 @@
 	           Label="Debug-only typed control surface">
 		<Compile Include="DebugTools/AgentControl/**/*.cs"
 		         Exclude="DebugTools/AgentControl/**/*Tests.cs" />
-		<Compile Include="DebugTools/ConnectionTraceLog.cs" />
-		<Compile Include="DebugTools/DebugConsole.cs" />
 		<Compile Include="DebugTools/DebugMenu.cs" />
 		<Compile Include="DebugTools/DebugMenu.AgentControl.cs" />
 		<Compile Include="DebugTools/DebugMenu.AgentSessionActions.cs" />

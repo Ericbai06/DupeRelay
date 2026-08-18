@@ -47,28 +47,6 @@ namespace ONI_Together.Multiplayer.Client.Session
             }
         }
 
-        public WorldLoadTransitionResult BeginExistingWorld(
-            SnapshotGeneration snapshotGeneration)
-        {
-            lock (_gate)
-            {
-                WorldLoadTransitionResult begin = _lifecycle.TryBegin(
-                    WorldLoadLifecycleRole.ClientSnapshot,
-                    snapshotGeneration);
-                if (!begin.Succeeded)
-                    return begin;
-                _capability = begin.Capability;
-                _continuation = null;
-                _completionObserved = false;
-                WorldLoadTransitionResult loaded = _lifecycle.TryMarkWorldLoaded(
-                    _capability,
-                    generatedWorld: false);
-                if (!loaded.Succeeded)
-                    return loaded;
-                return _lifecycle.TryBeginContinuation(_capability);
-            }
-        }
-
         public WorldLoadTransitionResult AdvanceToTailReplay()
             => _lifecycle.TryAdvanceTailReplay(RequireCapability());
 

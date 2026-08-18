@@ -15,21 +15,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
         private static readonly IReadOnlyDictionary<int, string> PatchedExecutionTargets
             = CreatePatchedExecutionTargets();
 
-        internal static bool TryGetProposalTargetId(
-            int configurationId,
-            BuildingConfigurationKind kind,
-            out string targetId)
-        {
-            if (kind == BuildingConfigurationKind.RecipeQueue)
-            {
-                targetId = "world.config.recipe-queue";
-                return true;
-            }
-            return PatchedExecutionTargets.TryGetValue(
-                configurationId,
-                out targetId);
-        }
-
         internal static void Apply(
             GameObject target,
             BuildingConfigurationCommit commit,

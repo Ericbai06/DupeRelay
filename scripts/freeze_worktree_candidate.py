@@ -77,10 +77,8 @@ REQUIRED_GAME_DLLS = (
     "UnityEngine.UnityWebRequestModule.dll",
     "UnityEngine.InputLegacyModule.dll",
     "com.rlabrecque.steamworks.net.dll",
-    "ImGui.NET.dll",
     "System.Memory.dll",
     "System.Runtime.CompilerServices.Unsafe.dll",
-    "ImGui.dll",
 )
 REQUIRED_PUBLICIZED_DLLS = (
     "Assembly-CSharp_public.dll",

@@ -106,11 +106,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 Peer, Binding, LeaseRevision, ReadyBinding,
                 TailAccepted, AppliedReceipt, ready, stage);
 
-        internal HostPeerAuthorityLease WithStage(HostPeerLeaseStage stage)
-            => new HostPeerAuthorityLease(
-                Peer, Binding, LeaseRevision, ReadyBinding,
-                TailAccepted, AppliedReceipt, Ready, stage);
-
         private static bool ReceiptEquals(
             AppliedSimulationReceipt left,
             AppliedSimulationReceipt right)

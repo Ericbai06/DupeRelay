@@ -109,18 +109,6 @@ namespace ONI_Together
             return Instance.GetProperty<T>(Instance.Client, propertyName);
         }
 
-        public static void SetHostProperty<T>(string propertyName, T value)
-        {
-            Instance.SetProperty(Instance.Host, propertyName, value);
-            Instance.Save();
-        }
-
-        public static void SetClientProperty<T>(string propertyName, T value)
-        {
-            Instance.SetProperty(Instance.Client, propertyName, value);
-            Instance.Save();
-        }
-
         private T GetProperty<T>(object obj, string propertyName)
         {
             var prop = obj.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
@@ -132,19 +120,6 @@ namespace ONI_Together
                 throw new InvalidCastException($"Property '{propertyName}' is of type {prop.PropertyType}, not {typeof(T)}");
 
             return (T)prop.GetValue(obj);
-        }
-
-        private void SetProperty<T>(object obj, string propertyName, T value)
-        {
-            var prop = obj.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
-
-            if (prop == null)
-                throw new ArgumentException($"Property '{propertyName}' not found on {obj.GetType().Name}");
-
-            if (!typeof(T).IsAssignableFrom(prop.PropertyType))
-                throw new InvalidCastException($"Value of type {typeof(T)} cannot be assigned to property '{propertyName}'");
-
-            prop.SetValue(obj, value);
         }
 
         public void Save()
@@ -217,13 +192,6 @@ namespace ONI_Together
     {
         [JsonProperty] public string Ip { get; set; } = "127.0.0.1";
         [JsonProperty] public int Port { get; set; } = 8080;
-
-        public string GetHashedAddress()
-        {
-            string value = $"{Ip}:{Port}";
-            byte[] bytes = Encoding.UTF8.GetBytes(value);
-            return Convert.ToBase64String(bytes);
-        }
     }
 
     [Serializable]
@@ -241,15 +209,6 @@ namespace ONI_Together
             G = g;
             B = b;
         }
-
-        public Color ToColor() => new Color(R / 255f, G / 255f, B / 255f);
-
-        public static ColorRGB FromColor(Color color) =>
-            new ColorRGB(
-                (byte)(color.r * 255),
-                (byte)(color.g * 255),
-                (byte)(color.b * 255)
-            );
 
         public Color32 ToColor32()
         {

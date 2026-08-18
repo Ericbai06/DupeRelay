@@ -8,8 +8,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     public enum SealedArtifactLifecycleState
     {
         Empty = 0,
-        Published = 1,
-        Terminated = 2
+        Published = 1
     }
 
     public interface IArtifactCurrentness
@@ -105,8 +104,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             lock (_gate)
             {
-                if (_state == SealedArtifactLifecycleState.Terminated
-                    || _transferAuthority != null)
+                if (_transferAuthority != null)
                     throw new InvalidOperationException(
                         "Canonical artifact transfer handoff is already created.");
                 _transferAuthority = new object();
@@ -304,19 +302,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 if (_state == SealedArtifactLifecycleState.Published) return;
                 _lastSnapshotGeneration = default;
-            }
-        }
-
-        public void Terminate()
-        {
-            lock (_gate)
-            {
-                if (_state == SealedArtifactLifecycleState.Terminated)
-                    return;
-                _published = null;
-                _publishedSnapshotGeneration = default;
-                AdvanceRevision();
-                _state = SealedArtifactLifecycleState.Terminated;
             }
         }
 

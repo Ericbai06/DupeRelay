@@ -133,11 +133,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
         }
     }
 
-    public interface IMinionMaterializer
-    {
-        ExpectedBindingDescriptor Materialize(MinionDescriptor descriptor);
-    }
-
     public sealed class CreatureDescriptor
     {
         public string TemplateId { get; }
@@ -161,11 +156,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
                     "Creature identity must use the creature family.",
                     nameof(identity));
         }
-    }
-
-    public interface ICreatureMaterializer
-    {
-        ExpectedBindingDescriptor Materialize(CreatureDescriptor descriptor);
     }
 
     public interface IDestructionCoordinator

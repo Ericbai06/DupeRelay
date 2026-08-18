@@ -96,19 +96,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             ResolveIncubationDisposition()
             => RequireBindings().IncubationPolicy.Resolve();
 
-        internal static bool TryResolveIncubationDisposition(
-            out ProductionNativeIncubationIngressDisposition disposition)
-        {
-            NativeObservationIngressBindings bindings = _bindings;
-            if (bindings == null)
-            {
-                disposition = default;
-                return false;
-            }
-            disposition = bindings.IncubationPolicy.Resolve();
-            return true;
-        }
-
         internal static ProductionNativeSpawnIngressDisposition
             ResolveNativeSpawnDisposition()
             => RequireBindings().NativeSpawnPolicy.Resolve();

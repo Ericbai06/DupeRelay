@@ -138,15 +138,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             _bindings.Add(targetId, binding);
             return binding;
         }
-
-        public HarmonyIngressBinding GetBinding(string targetId)
-        {
-            if (!_bindings.TryGetValue(targetId, out HarmonyIngressBinding binding))
-                throw new InvalidOperationException(
-                    $"Native Harmony ingress '{targetId}' has not been bound.");
-            return binding;
-        }
-
         public HarmonyExecutionPermitIssuer CreatePermitIssuer(
             NativeMutationGate mutationGate)
         {

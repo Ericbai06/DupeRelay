@@ -1,5 +1,4 @@
 using System.Collections;
-using Shared.Profiling;
 using UnityEngine;
 
 namespace ONI_Together.DebugTools
@@ -54,7 +53,6 @@ namespace ONI_Together.DebugTools
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 		public static void Init()
 		{
-			using var _ = Profiler.Scope();
 			Debug.Log("[U8-probe] DebugMenu.Init entered.");
 			if (_instance != null)
 				return;
@@ -67,14 +65,12 @@ namespace ONI_Together.DebugTools
 
 		private void Awake()
 		{
-			using var _ = Profiler.Scope();
 			Debug.Log("[U8-probe] DebugMenu.Awake entered.");
 			gameObject.AddComponent<HierarchyViewer>();
 		}
 
 		private void Update()
 		{
-			using var _ = Profiler.Scope();
 			bool shiftDown = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 			if (Input.GetKeyDown(KeyCode.F2) && shiftDown)
 				showMenu = !showMenu;
@@ -85,7 +81,6 @@ namespace ONI_Together.DebugTools
 
 		private void OnGUI()
 		{
-			using var _ = Profiler.Scope();
 			if (!showMenu)
 				return;
 
@@ -130,7 +125,6 @@ namespace ONI_Together.DebugTools
 
 		private void DrawMenuContents(int windowId)
 		{
-			using var _ = Profiler.Scope();
 			scrollPosition = GUILayout.BeginScrollView(
 				scrollPosition,
 				false,

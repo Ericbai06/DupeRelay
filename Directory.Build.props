@@ -154,10 +154,6 @@
 			<HintPath>$(GameLibsFolder)\com.rlabrecque.steamworks.net.dll</HintPath>
 			<Private>false</Private>
 		</Reference>
-		<Reference Include="ImGui.NET">
-			<HintPath>$(GameLibsFolder)\ImGui.NET.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
 		<Reference Include="System.Memory">
 			<HintPath>$(GameLibsFolder)\System.Memory.dll</HintPath>
 			<Private>false</Private>
@@ -166,10 +162,6 @@
 			<HintPath>$(GameLibsFolder)\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
 			<Private>false</Private>
 		</Reference>
-		<Reference Include="ImGui">
-            <HintPath>$(GameLibsFolder)/ImGui.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(IsPacked)' == 'true'">

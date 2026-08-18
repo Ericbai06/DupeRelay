@@ -72,7 +72,8 @@ internal static class SessionRejoinAndRefusalContractTests
             @"\b(?:public|internal|private|protected)\s+"
             + @"(?:static\s+|virtual\s+|override\s+|sealed\s+|async\s+)*"
             + @"[A-Za-z_][A-Za-z0-9_<>,\.\[\]\?]*\s+"
-            + @"((?:Reset|Clear)[A-Za-z0-9_]*)\s*\(");
+            + @"((?:Reset|Clear|Terminate|Release|Dispose|Invalidate)"
+            + @"[A-Za-z0-9_]*)\s*\(");
         var orphans = new SortedSet<string>(StringComparer.Ordinal);
         int declared = 0;
         foreach (Match match in declaration.Matches(corpus))
@@ -82,7 +83,7 @@ internal static class SessionRejoinAndRefusalContractTests
             if (mentions.GetValueOrDefault(name) <= 1) orphans.Add(name);
         }
         Require(declared > 0,
-            "the teardown scan matched no Reset/Clear declarations at all,"
+            "the teardown scan matched no teardown declarations at all,"
             + " so it is no longer checking anything");
         Require(orphans.Count == 0,
             "teardown entry points have no caller and can never run: "

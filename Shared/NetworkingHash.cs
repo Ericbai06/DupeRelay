@@ -6,14 +6,6 @@ namespace Shared
 {
     public static class NetworkingHash
     {
-        public static int ForType(Type type)
-        {
-            if (type == null)
-                throw new ArgumentNullException(nameof(type));
-
-            return ForString(type.FullName ?? type.Name);
-        }
-
         public static int ForString(string identity)
         {
             if (identity == null)

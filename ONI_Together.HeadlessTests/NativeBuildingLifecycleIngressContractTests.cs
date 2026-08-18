@@ -391,7 +391,7 @@ internal static class NativeBuildingLifecycleIngressContractTests
                 == "'$(Configuration)' == 'Debug'")
             ?? throw Failure("Debug-only source ownership item group is missing");
         Require(debugGroup.Elements("Compile").Any(compile =>
-                compile.Attribute("Include")?.Value == "DebugTools/DebugConsole.cs"),
+                compile.Attribute("Include")?.Value == "DebugTools/DebugMenu.cs"),
             "Debug-only source ownership must remain separate from  sources");
 
         Require(source, "<EnableDefaultCompileItems>false</EnableDefaultCompileItems>");

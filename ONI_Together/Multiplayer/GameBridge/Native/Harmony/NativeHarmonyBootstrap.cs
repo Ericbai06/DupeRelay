@@ -131,13 +131,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             return bindings != null && bridge != null;
         }
 
-        internal static bool TryGetWorldIngressBindings(
-            out WorldHarmonyIngressBindings bindings)
-        {
-            bindings = _runtime?.WorldIngress;
-            return bindings != null;
-        }
-
         internal static bool TryGetSocialIngressBindings(
             out SocialHarmonyIngressBindings bindings)
         {

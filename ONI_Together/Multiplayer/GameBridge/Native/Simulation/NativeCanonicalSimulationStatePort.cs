@@ -154,15 +154,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         private int _liveProbeInvocation;
         private int _liveProbeLastCount = -1;
 
-        internal void BeginLiveRegistrationProbe()
-        {
-            lock (_gate)
-            {
-                _liveProbeInvocation = 0;
-                _liveProbeLastCount = -1;
-            }
-        }
-
         // Conditional on the method, not just its log line: the probe calls
         // CountLiveRegistrations, which walks the entire bucket graph. In a
         // release build the call site disappears and the walk with it.

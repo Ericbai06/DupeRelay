@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using ONI_Together.Diagnostics;
 
 namespace ONI_Together.DebugTools.AgentControl
 {
@@ -45,7 +46,7 @@ namespace ONI_Together.DebugTools.AgentControl
 			_paths.CreateDirectories();
 			RecoverOrphans();
 			_initialized = true;
-			DebugConsole.Log($"[AgentControl] mailbox={_paths.Root}");
+			ProductionLog.Log($"[AgentControl] mailbox={_paths.Root}");
 		}
 
 		private void RecoverOrphans()
@@ -147,7 +148,7 @@ namespace ONI_Together.DebugTools.AgentControl
 			}
 			catch (Exception exception)
 			{
-				DebugConsole.LogError(
+				ProductionLog.LogError(
 					$"[AgentControl] id={request.Id} op={request.Operation}: {exception}");
 				response = AgentControlResponse.Fail(
 					request.Id,
@@ -166,7 +167,7 @@ namespace ONI_Together.DebugTools.AgentControl
 				return;
 			File.Delete(workPath);
 			string status = response.Success ? "OK" : "FAIL";
-			DebugConsole.Log(
+			ProductionLog.Log(
 				$"[AgentControl][{status}] id={response.Id} op={response.Operation}");
 		}
 
@@ -239,7 +240,7 @@ namespace ONI_Together.DebugTools.AgentControl
 			if (string.Equals(failure, _lastPollFailure, StringComparison.Ordinal))
 				return;
 			_lastPollFailure = failure;
-			DebugConsole.LogWarning("[AgentControl] poll failed: " + failure);
+			ProductionLog.LogWarning("[AgentControl] poll failed: " + failure);
 		}
 	}
 

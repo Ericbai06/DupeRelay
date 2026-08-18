@@ -9,9 +9,7 @@ namespace ONI_Together.Multiplayer.Common.Syncing
 {
     public enum SyncPatchKind
     {
-        Method = 1,
-        Field = 2,
-        Delegate = 3
+        Method = 1
     }
 
     public interface ISyncPatchRegistration
@@ -190,68 +188,5 @@ namespace ONI_Together.Multiplayer.Common.Syncing
                 Descriptor.BindingFingerprint,
                 Descriptor.ContractFingerprint.ToHex(),
                 Mode.CanonicalIdentity);
-    }
-
-    public sealed class SyncFieldRegistration : ISyncPatchRegistration
-    {
-        public SyncPatchKind Kind => SyncPatchKind.Field;
-        public SyncFieldDescriptor Descriptor { get; }
-        SyncDescriptor ISyncPatchRegistration.Descriptor => Descriptor;
-        public string ReadAdapterId { get; }
-        public string ApplyAdapterId { get; }
-        public ImmutableDigest ContractFingerprint { get; }
-        public string CanonicalIdentity { get; }
-
-        public SyncFieldRegistration(
-            SyncFieldDescriptor descriptor,
-            string readAdapterId,
-            string applyAdapterId)
-        {
-            Descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
-            ReadAdapterId = SyncProtocolLimits.RequireStableIdentity(
-                readAdapterId, nameof(readAdapterId));
-            ApplyAdapterId = SyncProtocolLimits.RequireStableIdentity(
-                applyAdapterId, nameof(applyAdapterId));
-            CanonicalIdentity = BuildCanonicalIdentity();
-            ContractFingerprint = StableFingerprint.FromOrderedValues(new[] { CanonicalIdentity });
-        }
-
-        private string BuildCanonicalIdentity()
-            => string.Join("|",
-                ((int)Kind).ToString(CultureInfo.InvariantCulture),
-                Descriptor.BindingKey,
-                Descriptor.BindingFingerprint,
-                Descriptor.ContractFingerprint.ToHex(),
-                ReadAdapterId,
-                ApplyAdapterId);
-    }
-
-    public sealed class SyncDelegateRegistration : ISyncPatchRegistration
-    {
-        public SyncPatchKind Kind => SyncPatchKind.Delegate;
-        public SyncDelegateDescriptor Descriptor { get; }
-        SyncDescriptor ISyncPatchRegistration.Descriptor => Descriptor;
-        public string DelegateCodecId { get; }
-        public ImmutableDigest ContractFingerprint { get; }
-        public string CanonicalIdentity { get; }
-
-        public SyncDelegateRegistration(
-            SyncDelegateDescriptor descriptor,
-            string delegateCodecId)
-        {
-            Descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
-            DelegateCodecId = SyncProtocolLimits.RequireStableIdentity(
-                delegateCodecId, nameof(delegateCodecId));
-            CanonicalIdentity = BuildCanonicalIdentity();
-            ContractFingerprint = StableFingerprint.FromOrderedValues(new[] { CanonicalIdentity });
-        }
-
-        private string BuildCanonicalIdentity()
-            => string.Join("|",
-                ((int)Kind).ToString(CultureInfo.InvariantCulture),
-                Descriptor.BindingKey,
-                Descriptor.BindingFingerprint,
-                Descriptor.ContractFingerprint.ToHex(),
-                DelegateCodecId);
     }
 }

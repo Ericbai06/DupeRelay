@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.Threading;
 using HarmonyLib;
 using KMod;
 using ONI_Together.Multiplayer.Common.Persistence;
@@ -14,13 +12,7 @@ namespace ONI_Together
 {
     public sealed class MultiplayerMod : UserMod2
     {
-        public static readonly Dictionary<string, AssetBundle> LoadedBundles = new();
-
-        public static System.Action OnPostSceneLoaded;
         public static Harmony Harmony;
-        public static bool UseSteamOverlay = true;
-        public static int MainThreadId { get; private set; }
-        public static SynchronizationContext MainThread { get; private set; }
 
         public override void OnLoad(Harmony harmony)
         {
@@ -45,15 +37,6 @@ namespace ONI_Together
 #if DEBUG
             RuntimeDiagnosticsBootstrap.Initialize();
 #endif
-        }
-
-        public override void OnAllModsLoaded(
-            Harmony harmony,
-            IReadOnlyList<Mod> mods)
-        {
-            base.OnAllModsLoaded(harmony, mods);
-            MainThreadId = Thread.CurrentThread.ManagedThreadId;
-            MainThread = SynchronizationContext.Current;
         }
     }
 }

@@ -262,25 +262,6 @@ namespace ONI_Together.Multiplayer.Client.Session
             return result;
         }
 
-        public ClientStepResult CompleteExistingWorldRebind(
-            ClientEpochBinding binding)
-        {
-            if (binding == null)
-                throw new ArgumentNullException(nameof(binding));
-            lock (_gate)
-            {
-                if (!ReferenceEquals(_binding, binding)
-                    || _state != ClientEpochState.Loading)
-                {
-                    return Terminal(
-                        ClientFailureCode.InvalidStateTransition,
-                        "Client epoch is not awaiting the exact existing-world rebind.");
-                }
-                _state = ClientEpochState.SnapshotValidated;
-                return ClientStepResult.Of(ClientStepStatus.Applied);
-            }
-        }
-
         public ClientStepResult Transition(
             ClientEpochBinding binding,
             ClientEpochState expected,

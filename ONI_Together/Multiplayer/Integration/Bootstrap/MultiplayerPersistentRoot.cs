@@ -372,9 +372,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             => new InvalidOperationException(
                 "Prebound host random state differs from the canonical snapshot.");
 
-        internal void TerminateCanonicalSessionArtifacts()
-            => _sessionArtifacts.Terminate();
-
         public void BindHostSession(HostAuthoritySeed seed)
         {
             if (seed == null)

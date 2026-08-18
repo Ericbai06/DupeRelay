@@ -21,7 +21,6 @@
   <ItemGroup Condition="'$(ProductionSharedCompileBoundary)' == 'true'">
     <Compile Remove="**/*.cs" />
     <Compile Include="NetworkingHash.cs" />
-    <Compile Include="Profiling/Profiler.cs" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
 
 

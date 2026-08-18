@@ -18,12 +18,6 @@ namespace ONI_Together.Multiplayer.Common.Syncing
         public SyncPatchRegistryBuilder AddMethod(SyncMethodRegistration registration)
             => Add(registration);
 
-        public SyncPatchRegistryBuilder AddField(SyncFieldRegistration registration)
-            => Add(registration);
-
-        public SyncPatchRegistryBuilder AddDelegate(SyncDelegateRegistration registration)
-            => Add(registration);
-
         public SyncPatchRegistry Freeze()
         {
             lock (_gate)
@@ -185,12 +179,6 @@ namespace ONI_Together.Multiplayer.Common.Syncing
                 case SyncMethodRegistration method when registration.Kind == SyncPatchKind.Method:
                     ValidateMethod(method);
                     return method.CanonicalIdentity;
-                case SyncFieldRegistration field when registration.Kind == SyncPatchKind.Field:
-                    ValidateField(field);
-                    return field.CanonicalIdentity;
-                case SyncDelegateRegistration callback when registration.Kind == SyncPatchKind.Delegate:
-                    ValidateDelegate(callback);
-                    return callback.CanonicalIdentity;
                 default:
                     throw new ArgumentException(
                         "Synchronization patch descriptor kind does not match its registration.",
@@ -269,27 +257,6 @@ namespace ONI_Together.Multiplayer.Common.Syncing
                     nameof(registration));
             SyncProtocolLimits.RequireStableIdentity(
                 hostNativeObservation.ExecutionRegistrationId.Value, nameof(registration));
-        }
-
-        private static void ValidateField(SyncFieldRegistration registration)
-        {
-            SyncProtocolLimits.RequireStableIdentity(registration.ReadAdapterId, nameof(registration));
-            SyncProtocolLimits.RequireStableIdentity(registration.ApplyAdapterId, nameof(registration));
-            if (!string.Equals(registration.ReadAdapterId, registration.Descriptor.ReadAdapterId,
-                    StringComparison.Ordinal)
-                || !string.Equals(registration.ApplyAdapterId, registration.Descriptor.ApplyAdapterId,
-                    StringComparison.Ordinal))
-                throw new ArgumentException(
-                    "Field adapter ids do not match the descriptor.", nameof(registration));
-        }
-
-        private static void ValidateDelegate(SyncDelegateRegistration registration)
-        {
-            SyncProtocolLimits.RequireStableIdentity(registration.DelegateCodecId, nameof(registration));
-            if (!string.Equals(registration.DelegateCodecId, registration.Descriptor.CaptureCodecId,
-                    StringComparison.Ordinal))
-                throw new ArgumentException(
-                    "Delegate codec id does not match the descriptor.", nameof(registration));
         }
 
         private static void RequireUnique(

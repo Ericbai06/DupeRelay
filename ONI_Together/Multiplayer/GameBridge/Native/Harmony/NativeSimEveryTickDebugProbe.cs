@@ -16,7 +16,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         private static readonly object Gate = new object();
         private static string _lastFingerprint;
         private static int _emissionCount;
-        private static int _boundaryEmissionCount;
         private static long _invocationOrdinal;
 
         internal static Snapshot Capture(
@@ -80,34 +79,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 Debug.Log(string.Concat(
                     Marker,
                     "diagnostic_error=",
-                    error.GetType().FullName));
-            }
-        }
-
-        internal static void RecordBoundary(string boundary, string detail)
-        {
-            if (string.IsNullOrWhiteSpace(boundary))
-                throw new ArgumentException(nameof(boundary));
-            try
-            {
-                lock (Gate)
-                {
-                    if (_boundaryEmissionCount >= 64)
-                        return;
-                    _boundaryEmissionCount++;
-                    Debug.Log(string.Concat(
-                        Marker,
-                        "boundary=",
-                        boundary,
-                        ",detail=",
-                        detail ?? "none"));
-                }
-            }
-            catch (Exception error)
-            {
-                Debug.Log(string.Concat(
-                    Marker,
-                    "boundary_diagnostic_error=",
                     error.GetType().FullName));
             }
         }

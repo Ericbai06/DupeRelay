@@ -99,16 +99,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             root?.PumpClientHandshakeBeforeNativeTickCapture();
         }
 
-        internal static bool TryReadHostSaveLoadPort(
-            out IHostSaveLoadPort hostSaveLoad)
-        {
-            lock (Gate)
-            {
-                hostSaveLoad = _root?.SessionActivation as IHostSaveLoadPort;
-                return hostSaveLoad != null;
-            }
-        }
-
         internal static bool TryLoadHostSave(
             string artifactId,
             HostActivationRequest request,
@@ -123,17 +113,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 outcome = hostSaveLoad?.TryLoadHostSave(artifactId, request);
                 return outcome != null;
             }
-        }
-
-        public static bool TryBindHostSession(HostAuthoritySeed seed)
-        {
-            MultiplayerPersistentRoot root;
-            lock (Gate)
-                root = _root;
-            if (root == null || seed == null)
-                return false;
-            root.BindHostSession(seed);
-            return true;
         }
 
         public static bool TryBindClientSession(ClientSessionStart start)

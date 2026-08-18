@@ -7,11 +7,6 @@ using ONI_Together.Multiplayer.Common.Syncing;
 
 namespace ONI_Together.Multiplayer.Host.Admission
 {
-    public interface ITypedHostPlanningModule
-    {
-        void RegisterHostPlanners(HostCommandPlannerRegistryBuilder builder);
-    }
-
     internal interface IHostCommandPlannerBinding
     {
         string ProposalContractIdentity { get; }

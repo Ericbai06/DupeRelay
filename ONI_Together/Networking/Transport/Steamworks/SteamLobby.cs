@@ -365,14 +365,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             RefreshLobbyMembers();
         }
 
-        internal static bool RemoveLobbyMemberIfTransportClosed(ulong userId)
-        {
-            int index = LobbyMembers.FindIndex(member => member.m_SteamID == userId);
-            if (index < 0) return false;
-            LobbyMembers.RemoveAt(index);
-            return true;
-        }
-
         private static void RefreshLobbyMembers()
         {
             LobbyMembers.Clear();

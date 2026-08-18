@@ -247,34 +247,6 @@ namespace ONI_Together.DebugTools
 			return true;
 		}
 
-		private static bool TryUnsignedLong(
-			JObject arguments, string name, out ulong value, out string error)
-		{
-			value = 0;
-			if (arguments[name]?.Type != JTokenType.Integer)
-				return AgentActionArgs.Fail(
-					$"args.{name} must be an integer.", out error);
-			if (!ulong.TryParse(arguments[name].ToString(), out value) || value == 0)
-				return AgentActionArgs.Fail(
-					$"args.{name} must be a positive unsigned integer.", out error);
-			error = string.Empty;
-			return true;
-		}
-
-		private static bool TryNonNegativeLong(
-			JObject arguments, string name, out long value, out string error)
-		{
-			value = 0;
-			if (arguments[name]?.Type != JTokenType.Integer)
-				return AgentActionArgs.Fail(
-					$"args.{name} must be an integer.", out error);
-			if (!long.TryParse(arguments[name].ToString(), out value) || value < 0)
-				return AgentActionArgs.Fail(
-					$"args.{name} must be a non-negative integer.", out error);
-			error = string.Empty;
-			return true;
-		}
-
 		private sealed class DebugMenuAgentControlProviders :
 			IAgentControlQueryProvider,
 			IAgentControlActionProvider,
