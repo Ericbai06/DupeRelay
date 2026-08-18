@@ -71,8 +71,8 @@ public sealed class SyncCommandDescriptor : SyncDescriptor
 `BindingKey` 由 `command::` 加 `HandlerId` 规范派生，不能由调用方另传。canonical identity
 必须包含 descriptor kind、handler id、schema id 和 fingerprint。registry builder 从 command codec、
 target binding 与 executor ABI 计算 `ExecutionSchemaId`/fingerprint，再拒绝不同 binding 复用同一
-handler id。这样 `world.assignment.execute.v1`、`social.schedule-add.execute.v1`、
-`dlc.studyable.execute.v1` 可以稳定进入 candidate fingerprint，却不会要求 Native 中存在同名方法。
+handler id。这样 `world.assignment.execute.v1` 和 `social.schedule-add.execute.v1` 可以稳定进入
+candidate fingerprint，却不会要求 Native 中存在同名方法。
 
 ### 4.2 Harmony 的三个明确模式
 
@@ -96,8 +96,8 @@ canonical ONIScheduledCommand
   -> narrow native port
 ```
 
-`NativeHarmonyTargetCatalog` 只保存上半图的真实 target。`WorldExecutionCatalog`、
-`SocialExecutionCatalog` 和 `DlcExecutionCatalog` 不得把 adapter 的 `Apply(...)` 或 wishful
+`NativeHarmonyTargetCatalog` 只保存上半图的真实 target。`WorldExecutionCatalog` 和
+`SocialExecutionCatalog` 不得把 adapter 的 `Apply(...)` 或 wishful
 `ApplyXxx(...)` 放入该 catalog；它们使用 `SyncCommandDescriptor`。`SyncFieldDescriptor` 和
 `SyncDelegateDescriptor` 也不能成为绕过 command registry 的 generic execution path。
 

@@ -98,15 +98,14 @@ proven named Native domain 才可增加领域专属的可恢复、可哈希 pend
 
 ### 8.4 Native 专用实体构建合同
 
-以下类属于 `GameBridge/Native/**` 的 implementation。它们的 value contract 在 `GameBridge/World`、
-`GameBridge/Social`、`GameBridge/Dlc`；`Common`、`Host`、`Client` 与 `Integration` 不保存 native
+以下类属于 `GameBridge/Native/**` 的 implementation。它们的 value contract 在 `GameBridge/World`
+与 `GameBridge/Social`；`Common`、`Host`、`Client` 与 `Integration` 不保存 native
 object 或 `ITelepadDeliverable`。
 
 | 领域 | value-side class | Native adapter | 精确规则 |
 | --- | --- | --- | --- |
 | incubation Start/Complete | `IncubationTransitionCommit`、`IncubationPendingCommandLedger` | `NativeEventMaterializationPort` | Start 只进入 hatching；Complete 以 Start 已提交 child identity 调用 `IncubationMonitor.SpawnBaby(IncubationMonitor.Instance)`。Native 不提供 template 参数，schema 显式编码 `TemplateArguments.Count == 0`。 |
 | incubation ingress | `IncubationTransitionObservation` | `NativeLifecyclePatchAdapter` / `NativeHarmonyTargetCatalog` | `GoTo` 的 descriptor 精确指向 `StateMachine.Instance.GoTo(StateMachine.BaseState)`；`IncubationMonitor.Instance` 只作 receiver/state 分类。`SpawnBaby` 是 `IncubationMonitor` 的 private static exact target。 |
-| bionic assignment | `BionicAssignmentProposal` -> `BionicAssignmentCommit` | `NativeBionicAssignmentIngressAdapter` / `NativeDlcNativePort` | ingress 只 canonicalize `MinionIdentity`、`StoredMinionIdentity` 或 `MinionAssignablesProxy.GetTargetGameObject()`；null、`AssignmentGroup` 与未知 `IAssignableIdentity` 拒绝。commit 不含 invented slot id 或 `target_instance_id`；native execution 使用 permit 后的 `BionicUpgradeComponent.Assign` / `Unassign`。 |
 | immigration | `ImmigrationOfferStateMachine`、slot-only `ImmigrantSelectionProposal`、`ImmigrantDeliveryPlan` | `NativeImmigrationOfferObservationPort`、`NativeImmigrationDeliveryMaterializer` | offer order、selection slot、delivery shape、commitment 与 generation/reshuffle RNG 是 host state。selection 以 exact active deliverable 进入 `Telepad.OnAcceptDelivery`；reject 调 `Telepad.RejectAll`。UI `ImmigrantScreen` 只捕获 proposal，不执行 authority mutation。任何 deferred native delivery 必须先作为具名领域证明其可恢复、可哈希 state；当前没有该合同。 |
 
 `IncubationPendingCommandLedger` 是 pending child identity 的唯一 persistence/hash contributor。Start
@@ -202,34 +201,3 @@ session poison/resync/terminal，没有可信 rollback 或 retry path。
 `IImmigrationHostPlanner` 和 `IImmigrationSelectionMaterializerPort` 也没有 concrete session source。
 在上述 aggregate、Native observation、planner、具名 domain contract 和 legacy authority path 证明完成前，
 `Social/ImmigrationModule` 必须保持未注册。
-
-### 8.6 DLC planner 的拆分合同
-
-`IDlcHostPlanner` 不能继续作为一个接收所有 DLC proposal 的聚合 interface。它会把 bionic、dock、
-POI、geothermal、fossil、cryo、particle、rocket、filter、locker、studyable、tear 与 minnow 的
-不同 state/revision 模型压成一份 generic read。目标目录在 `GameBridge/Dlc/Planning/**`，每种
-commit 有一对专用 read/reservation seam，例如：
-
-```text
-IBionicAssignmentReadPort       -> BionicAssignmentPlanner
-IRemoteWorkerDockReadPort       -> RemoteWorkerDockPlanner
-IPoiTechReadPort                -> PoiTechPlanner
-IGeothermalReadPort             -> GeothermalPlanner
-IFossilMarkerReadPort           -> FossilMarkerPlanner
-IRocketSettingsReadPort         -> RocketSettingsPlanner
-IClusterLocationFilterReadPort  -> ClusterLocationFilterPlanner
-IStudyableReadPort              -> StudyablePlanner
-ITemporalTearReadPort           -> TemporalTearPlanner
-IMinnowDiscoveryObservationPort -> MinnowDiscoveryPlanner
-```
-
-每个 read port 返回 immutable actual state、exact lifecycle target、current revision 与所需 native
-descriptor；planner 在 authority gate 内据此预留 `StateRevisionTransition`，再产生单一 typed commit。
-没有 exact read/revision source 的 route 不注册。`DlcPlannerCatalog` 只装配这些 typed planner；它不
-提供 fallback planner、default transition、reflection target lookup 或 bare NetId resolver。
-
-`BionicAssignmentPlanner` 的 read model 是特例：它读取 upgrade lifecycle target、actual current
-assignee canonical target 和 slot availability，产生 nullable assignee commit。`BionicUpgradeComponent`
-内部选择 empty slot，因此 command schema 没有 slot field。执行侧的 `NativeDlcNativePort` 只在 active
-`HarmonyExecutionPermit` 下调用 exact `Assign(IAssignableIdentity)` 或 `Unassign()`；planner/adapter
-都不把 `AssignmentGroup`、unknown assignee 或 native instance id 转成 canonical identity。

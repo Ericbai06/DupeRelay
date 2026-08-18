@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace ONI_Together.HeadlessTests;
 
 internal static class ClassMigrationContractTests
@@ -58,22 +60,188 @@ internal static class ClassMigrationContractTests
             "return new FreshGenesisTickResult(");
     }
 
-    internal static void DlcPlannerRetainsProposalAndCommitConstraints()
+    /// <summary>
+    /// The DLC command subsystem stays retired.
+    /// </summary>
+    /// <remarks>
+    /// <c>GameBridge/Dlc</c> and <c>GameBridge/Native/Dlc</c> were 13 files
+    /// and roughly 1,500 lines that declared 13 DLC proposal/commit pairs, two
+    /// competing registration catalogues for the same contract ids
+    /// (<c>DlcProposalCatalog</c> and <c>DlcPlannerCatalog</c>), an aggregate
+    /// <c>IDlcHostPlanner</c>, and a native adapter pair. Not one of them was
+    /// ever reachable: no registration source in
+    /// <c>ProductionProcessTopology</c> referenced them, so
+    /// <c>ProductionCommandCatalog.Freeze()</c> never saw a single
+    /// <c>dlc.*.v1</c> contract id, and no file outside those two directories
+    /// referenced any of their 68 types. The only consumer in the repository
+    /// was a source-text assertion in this file.
+    ///
+    /// This is pinned rather than merely deleted because the shape invites
+    /// reintroduction: the two catalogues registered the *same* thirteen
+    /// contract ids, so restoring either one alone looks like a plausible
+    /// "wire up the DLC domain" change while restoring both is a duplicate
+    /// binding crash at freeze time. A DLC command domain should be rebuilt
+    /// against the observation/revision sources it actually needs, not
+    /// resurrected from this shell.
+    ///
+    /// This does NOT cover DLC *content* support. Active-DLC admission
+    /// (<c>ProductionBuildFacts.ActiveDlcIds</c>), save-header DLC gating
+    /// (<c>NativeSnapshotArtifactAdapter.DescribeDlc</c> /
+    /// <c>IsCompatableWithCurrentDlcConfiguration</c>), the
+    /// <c>dlc.*</c> Harmony target ids in
+    /// <c>NativeHarmonyTargetCatalog.Dlc.cs</c>, and the <c>dlc.family-*</c>
+    /// fault cases are a different subject and are deliberately untouched.
+    /// </remarks>
+    internal static void RetiredDlcCommandSubsystemStaysRetired()
     {
-        string source = Source("Multiplayer/GameBridge/Dlc/DlcPlanning.cs");
+        string root = FindRepositoryRoot();
+        var offenders = new List<string>();
+        foreach (string retired in new[]
+                 {
+                     "ONI_Together/Multiplayer/GameBridge/Dlc",
+                     "ONI_Together/Multiplayer/GameBridge/Native/Dlc",
+                 })
+        {
+            if (Directory.Exists(Path.Combine(
+                    root, retired.Replace('/', Path.DirectorySeparatorChar))))
+                offenders.Add("directory " + retired);
+        }
 
-        RequireOrdered(source,
-            "private static void Add<TProposal, TCommit>(",
-            "where TProposal : ICommandProposal",
-            "where TCommit : ICommandPayload",
-            "new Planner<TProposal, TCommit>(commitId, target, plan)");
-        RequireOrdered(source,
-            "private sealed class Planner<TProposal, TCommit>",
-            ": IHostCommandPlanner<TProposal>",
-            "where TProposal : ICommandProposal",
-            "where TCommit : ICommandPayload");
-        RequireCount(source, "where TProposal : ICommandProposal", 2);
-        RequireCount(source, "where TCommit : ICommandPayload", 2);
+        // Only the production trees are scanned, so this contract never
+        // matches its own marker list.
+        foreach (string path in ProductionSources(root))
+        {
+            string text = File.ReadAllText(path);
+            foreach (string marker in RetiredDlcMarkers)
+            {
+                if (text.Contains(marker, StringComparison.Ordinal))
+                    offenders.Add(marker + " in " + path.Substring(root.Length + 1));
+            }
+            Match id = RetiredDlcContractId.Match(text);
+            if (id.Success)
+                offenders.Add(id.Value + " in " + path.Substring(root.Length + 1));
+        }
+
+        if (offenders.Count > 0)
+            throw new InvalidOperationException(
+                "the retired DLC command subsystem reappeared: "
+                + string.Join(", ", offenders));
+    }
+
+    private static readonly string[] RetiredDlcMarkers =
+    [
+        "GameBridge.Dlc", "GameBridge.Native.Dlc",
+        "DlcContractIds", "DlcProposalCatalog", "DlcPlannerCatalog",
+        "DlcExecutionCatalog", "IDlcHostPlanner", "IDlcNativePorts",
+        "IDlcTargetPort", "DlcHarmonyIngressBindings",
+        "NativeDlcNativePorts", "NativeDlcTargetPort",
+    ];
+
+    /// <summary>
+    /// The thirteen retired proposal ids and the fourteen retired commit ids
+    /// all had this exact shape. The live <c>dlc.*</c> Harmony target ids
+    /// (<c>dlc.bionic.assign</c>) and the <c>dlc.family-*</c> fault case ids
+    /// do not, so they are not matched.
+    /// </summary>
+    private static readonly Regex RetiredDlcContractId = new(
+        @"dlc\.[a-z0-9-]+\.(?:proposal|commit)\.v[0-9]+",
+        RegexOptions.CultureInvariant);
+
+    private static IEnumerable<string> ProductionSources(string root)
+    {
+        foreach (string area in new[] { "Shared", "ONI_Together" })
+        {
+            string directory = Path.Combine(root, area);
+            if (!Directory.Exists(directory)) continue;
+            foreach (string path in Directory.EnumerateFiles(
+                         directory, "*.cs", SearchOption.AllDirectories))
+            {
+                if (path.Contains(
+                        $"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
+                        StringComparison.Ordinal)
+                    || path.Contains(
+                        $"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}",
+                        StringComparison.Ordinal))
+                    continue;
+                yield return path;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The six mod settings that did nothing stay gone, and stay pruned.
+    /// </summary>
+    /// <remarks>
+    /// <c>SaveFileTransferChunkKB</c>, <c>PauseSimOnPlayerDisconnect</c>,
+    /// <c>UseRandomPlayerColor</c>, <c>CursorColor</c>,
+    /// <c>PuftAsLoadingIcon</c> and <c>UseCustomLoadingScreenColor</c> were
+    /// PLib <c>[Option]</c> knobs on the mod settings screen with no reader
+    /// anywhere in the mod: <c>Configuration.GetHostProperty</c> /
+    /// <c>GetClientProperty</c> and the direct
+    /// <c>Configuration.Instance.Host.Lobby</c> reads are the complete consumer
+    /// set, and none of them names these. Moving them changed nothing a player
+    /// could observe, which is worse than a dead field -- it is a live control
+    /// that lies.
+    ///
+    /// Two halves are pinned, because either half alone leaves the retirement
+    /// unfinished. The knobs and their persisted fields must stay absent; and
+    /// the prune that removes their keys from an existing <c>config.json</c>
+    /// must stay wired into <c>MultiplayerMod.OnLoad</c>, because without it a
+    /// player's file keeps carrying settings this build has no meaning for.
+    /// The prune's behaviour on a real file is proved by the
+    /// <c>configuration-retired-settings-red</c> suite.
+    /// </remarks>
+    internal static void RetiredConfigurationKnobsStayRetired()
+    {
+        string configuration = Source("Configuration.cs");
+
+        // Four knobs are left, and all four are read: Host/Client
+        // MaxMessagesPerPoll and TimeoutSeconds, through
+        // Configuration.Get{Host,Client}Property in
+        // ProductionSessionActivationOwner.
+        RequireCount(configuration, "[Option(", 4);
+
+        // Each retired knob named a STRINGS path no live knob uses, so these
+        // are absent from both the settings class and the string table.
+        string strings = Source("STRINGS.cs");
+        foreach (string retiredPath in new[]
+                 {
+                     "SAVE_FILE_TRANSFER_CHUNK",
+                     "PAUSE_SIM_ON_PLAYER_DISCONNECT",
+                     "CURSOR_SETTINGS", "MISC_SETTINGS",
+                     "D_CURSOR_SETTINGS", "E_MISC_SETTINGS",
+                 })
+        {
+            RequireAbsent(configuration, retiredPath);
+            RequireAbsent(strings, retiredPath);
+        }
+
+        // The types that existed only to carry a retired knob's value.
+        RequireAbsent(configuration, "class ServerSettings");
+        RequireAbsent(configuration, "class ColorRGB");
+        RequireAbsent(configuration, "Color32");
+        RequireAbsent(configuration, "public ServerSettings Server");
+        RequireAbsent(configuration, "public ColorRGB PlayerColor");
+
+        // Retiring the knob is only half of it: the keys it already wrote have
+        // to leave the player's file too.
+        Require(configuration,
+            "private static readonly string[][] RetiredSettingKeys");
+        Require(configuration,
+            "public static bool PruneRetiredSettings(string configFilePath)");
+        foreach (string key in new[]
+                 {
+                     "{ \"Host\", \"SaveFileTransferChunkKB\" }",
+                     "{ \"Host\", \"Server\" }",
+                     "{ \"Client\", \"UseRandomPlayerColor\" }",
+                     "{ \"Client\", \"PlayerColor\" }",
+                     "{ \"Client\", \"PuftAsLoadingIcon\" }",
+                     "{ \"Client\", \"UseCustomLoadingScreenColor\" }",
+                 })
+            Require(configuration, key);
+
+        Require(Source("MultiplayerMod.cs"),
+            "Configuration.PruneRetiredSettings();");
     }
 
     internal static void ReleaseForbiddenMarkersIncludeDebugTools()

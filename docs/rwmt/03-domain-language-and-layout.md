@@ -127,7 +127,6 @@ ONI_Together/
         Harmony/        # exact Native method catalog and ingress patch registration
         World/          # world-state/native-event adapters
         Social/         # immigration/schedule/policy adapters
-        Dlc/            # DLC object adapters
     Integration/
       Transport/        # session envelope、trusted carrier mapping、per-generation control factory/lifecycle/activation/termination
       Presentation/     # after-Ready resync / ephemeral classification

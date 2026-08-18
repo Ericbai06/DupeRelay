@@ -192,24 +192,21 @@ construction audit 必须证明 production 只能经此 bootstrap 构造 runtime
 27. immigration selection proof 必须包含 ordered offer slot 和 immutable delivery plan。care package 的
     native delivery 可产生多个 child 或零 child，单一 planned lifecycle identity 不足；UI preview、
     legacy sorted commitment 和 local RNG 不可作为 authority source。
-28. bionic Assign/Unassign 的 assignee 只能由 `MinionIdentity`、`StoredMinionIdentity` 或
-    `MinionAssignablesProxy` canonicalize 成 lifecycle target。`AssignmentGroup`、null、unknown native
-    type、bare instance id 和 invented slot id 都被拒绝。
-29. client state hash 绑定 exact `ClientEpochBinding`，且只以实际完成 lease 的
+28. client state hash 绑定 exact `ClientEpochBinding`，且只以实际完成 lease 的
     `(canonicalGeneration, tick, lastExecutedSequence)` 取 hash；任何 synthetic frontier 都 terminal。
-30. `OnLoad` 只 one-shot 调用 `ProductionProcessTopology.CreateConfiguration(exact Harmony)`，再执行
+29. `OnLoad` 只 one-shot 调用 `ProductionProcessTopology.CreateConfiguration(exact Harmony)`，再执行
     `Configure -> Install`。topology 内部按 pre-native identities、loop slot、native runtime、
     `runtime.Install(loopSlot)`、world random bind、registration freeze、immutable policy、root/session、
     proposal ingress bind、policy bind 的顺序闭合。
     没有 public leaf bag、`IProductionProcessTopology` 或 compatibility overload；旧
     `ProductionComposition*` flow 删除。`SessionControlSlot` 初始 unbound；每 generation 只 install
     one new control；它只由 generation assembly coordinator 创建和发布。
-31. 每 generation one exact `IAuthorityAdmissionMaterialIssuer` instance 同时注入
+30. 每 generation one exact `IAuthorityAdmissionMaterialIssuer` instance 同时注入
     `SessionAdmissionPorts` 与 authority runtime ports。initial verifier 在全部 nonterminal persisted
     leases 中唯一；reconnect request/reservation 携带 `PriorLease + Replacement`，issuer 独立验证 prior
     proof/lineage/revision/binding/tail/receipt。facts 绑定 one verifier 创建的 exact snapshot-transfer
     identity。P12/lobby/packet metadata 不构成任何 session proof。
-32. fresh-host UI 只 arm `HostBootstrapWorldLoadFence`。matching `Game.OnSpawn` 后封存
+31. fresh-host UI 只 arm `HostBootstrapWorldLoadFence`。matching `Game.OnSpawn` 后封存
     `FreshHostGenesisOrigin`/J0；coordinator Stage A 调用 `CreateFreshGenesis`，只创建
     `GenesisSimulationAggregate` 并绑定 loop slot Genesis。该状态只执行 registered ControlCut plan。
     genesis 序列严格为
@@ -220,17 +217,17 @@ construction audit 必须证明 production 只能经此 bootstrap 构造 runtime
     cut anchor 混作同一语义。Stage B
     在 exact result/seed/transfer 与 authority/admission facts 齐备后才以同一 driver创建 control并 promote
     Genesis-to-Bound；J1/J2 前不得发布 control、host session、peer lease 或 transport。
-33. client activation request 显式携带 external `ClientHello` XOR `ClientReconnect` 与 explicit
+32. client activation request 显式携带 external `ClientHello` XOR `ClientReconnect` 与 explicit
     native client config；不推断 proof/endpoint/identity。native activation 只有 `Started` 才 arm；
     `TryPump == Pumped` 且 exact carrier 已存在后 driver 才能 Advance。snapshot load、tail、receipt、
     Ready 完成前不能发布 client activation 或 multiplayer native tick。Steam lobby callback 只发布
     typed lobby fact，不能 activation/start/config derivation/session authority。
-34. generation-owned `SessionTransportLifecycle.TryPump` 是唯一 transport update/receive owner，
+33. generation-owned `SessionTransportLifecycle.TryPump` 是唯一 transport update/receive owner，
     结果只有 `Unbound/Pumped/Faulted`。Faulted 后按 dispatch terminal、Stop、carrier clear、sole
     `SessionTerminationSlot -> ISessionTerminationPort.TerminateSession()` 顺序终止；target
     验证 exact active generation并进入 coordinator teardown。不执行 tick/retry，slot prebind fail closed；
     teardown 先 clear loop slot，再 terminate/release control，最后 dispose simulation。
-35. 在 canonical snapshot anchor，`ClientAdmission.InitialPrefix` 必须与
+34. 在 canonical snapshot anchor，`ClientAdmission.InitialPrefix` 必须与
     `ClientAdmission.InitialReceipt.RequiredJournalCommitment` exact equality，并与
     `SnapshotTransfer.Manifest.PrefixAnchor` 的 canonical generation/anchor identity 一致；manifest 的
     exact `SnapshotGeneration` 另行传给 transfer/load，不参与 prefix equality。该 equality 建立
@@ -242,30 +239,30 @@ construction audit 必须证明 production 只能经此 bootstrap 构造 runtime
     equality；其 state hash 是 J2 的 post-genesis/post-native cut state，artifact 与 Stage B seed 必须
     绑定该 hash。`PreCutStateHash` 仍仅证明 sealed Stage-A baseline，不能要求与 J2 相等。typed
     `CanonicalSnapshot` 与 transfer identity 分开传播，wire identity 不能替代 snapshot material。
-36. `ISessionAdmissionPort` 的 admission 只 attach 一个 `HostPeerLeaseStage.Loading` lease，附带
+35. `ISessionAdmissionPort` 的 admission 只 attach 一个 `HostPeerLeaseStage.Loading` lease，附带
     Host-issued、sender-free `ReadyHandoffBinding` 与 opaque `ReadyCommitToken`。admission 不接受或
     产生 `ReadyHandoffProof`/`ReadyHandoffRecord`，不进入 `Prepared`、`ReadyReserved` 或 `Live`。
     client 完成 exact snapshot 与 session tail materialization，并形成相应 semantic receipt 后，
     `HostReadyHandoffService` / ledger 才能开始 `Prepared -> PreparedAcknowledged -> Committed`、
     `ReadyReserved -> Live` 的 Ready transition。
-37. `ClientAdmission.TailReplayTarget` 是 Host 在同一 `AuthorityTransactionGate` admission
+36. `ClientAdmission.TailReplayTarget` 是 Host 在同一 `AuthorityTransactionGate` admission
     transaction 内冻结的 exact `JournalPrefixCommitment`。它与 `InitialPrefix` 同 generation，且在
     exact session lineage 中等于或后继于 `InitialPrefix`；它不含 `AuthorityFrame` bytes、frame batch、
     `IPacket` 或任何 legacy metadata。client 只从 ordinary exact canonical session envelope 接收 frame，
     并只 replay 到该 target；`TailReplayTarget == InitialPrefix` 表示 zero tail。target 之后的 frame
     保留给 live buffer，不能混入 snapshot/tail materialization 或 Ready proof。
-38. `FrozenBootstrapPolicy` 只保存 immutable build/registry/codec/capacity/schema/version/native
+37. `FrozenBootstrapPolicy` 只保存 immutable build/registry/codec/capacity/schema/version/native
     descriptor/native-simulation-schema facts；live runtime、tick bridge、generic deferred-native state、
     semantic seal、random state 和 current tick 不得进入 policy。
-39. `ProductionGenerationSimulationFactory` 是 generation simulation state 的唯一 creator。fresh host 只从
+38. `ProductionGenerationSimulationFactory` 是 generation simulation state 的唯一 creator。fresh host 只从
     sealed origin，client 只从 verified `CanonicalSnapshot + SnapshotGeneration` 创建；它返回 disposable
     simulation aggregate，coordinator 在 teardown 最后 dispose。factory 不创建、持有或发布 session control。
-40. generic deferred-native observer、registry 和 pending queue 均不存在。tail catch-up 必须由同一
+39. generic deferred-native observer、registry 和 pending queue 均不存在。tail catch-up 必须由同一
     generation driver/adapter 执行 native plan；`CanonicalNativeStepPlan` 与 driver/adapter source surfaces
     已存在，但 production root 缺有效 bridge provider、native cursor/layout provider composition 与
     `RunCatchUpTick` production caller，保持 `NO-GO`。只有 separately proven named Native domain 才能定义领域专属、可恢复
     且可哈希的 pending state。
-41. topology 创建 one process-owned internal `GenerationSimulationLoopBindingSlot`，并以它作为 non-null
+40. topology 创建 one process-owned internal `GenerationSimulationLoopBindingSlot`，并以它作为 non-null
     sink 只执行一次 `IProductionNativeRuntime.Install`。状态为 Detached/Binding/Loading/Genesis/Bound/
     Terminating。Genesis 只接受 same-generation registered global ControlCut J1 plan；ordinary/normal/unarmed
     call 均拒绝。promotion 只允许同一 exact driver `Genesis -> Bound`。stale callback/lease、duplicate/
@@ -274,13 +271,13 @@ construction audit 必须证明 production 只能经此 bootstrap 构造 runtime
     freeze：target-only `NativeLayoutTransition` 才可在 global cut 前打开 successor layout epoch；两端
     完成相同 producer registration 并 seal successor manifest 前，任何 runtime registration 都 terminal
     divergence。
-42. topology 持有 one `GenerationAssemblyCoordinator`，它是 simulation/control factory 的唯一 caller。
+41. topology 持有 one `GenerationAssemblyCoordinator`，它是 simulation/control factory 的唯一 caller。
     fresh Stage A 私有持有 `GenesisSimulationAggregate`，不发布 control/session/admission/lease/transport；
     Stage B 只在 exact result 与 prerequisites 后以 same driver 构造并发布
     `GenerationRuntime(driver, control)`。client 保持 one-stage verified-material assembly。任何 failure 清
     exact loop state并 dispose unpublished aggregate；terminal/reset 固定 clear loop、terminate/release control、
     dispose driver/aggregate。
-43. `NativeLayoutManifest` 是 producer-owned native value state，不是 `ManifestEntry<T>` 单点推断、
+42. `NativeLayoutManifest` 是 producer-owned native value state，不是 `ManifestEntry<T>` 单点推断、
     `BucketGroup.AddBucket` sink-side patch result，也不是 Detached/worldgen/generation-loop phase flag。它绑定
     exact Native assembly fingerprint、canonical epoch、only-sim entry、producer family/stable key、global order、
     producer slot、sink-assigned frame/frame-local slot、cursor state 和 sealed digest；snapshot/hash/restore 对同一 canonical body 做 exact validation。
@@ -291,7 +288,7 @@ construction audit 必须证明 production 只能经此 bootstrap 构造 runtime
     callback 已太晚。shared generic body 只有 actual instance identity 与 exactly-one wrapper-hit probe 均 green
     才可接受。sealed manifest 对一个 layout epoch immutable；target-only `NativeLayoutTransition` 只能在
     global cut 前打开 successor epoch，并要求两端 producer registration 与 successor manifest seal 一致。
-44. `ICanonicalNativeLayoutPort` 是 layout generation 的唯一 internal seam：fresh 走 `SealFresh`，client 在任何
+43. `ICanonicalNativeLayoutPort` 是 layout generation 的唯一 internal seam：fresh 走 `SealFresh`，client 在任何
     cursor restore 前走 `RequireClientLayout(generation, snapshotState)` 并验证 payload/digest，successor 走
     matching `BeginSuccessor(transition) -> SealSuccessor(scope)`。`SealFresh`、`RequireClientLayout` 与
     `SealSuccessor` 这三个 manifest-returning method 将同一个 immutable manifest identity 交给

@@ -463,6 +463,11 @@ internal static partial class Program
                 StringComparison.OrdinalIgnoreCase))
             return MultiplayerEnglishCopyContractTests.RunCli();
 
+        if (args.Length > 0 && string.Equals(args[0],
+                "configuration-retired-settings-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ConfigurationRetiredSettingsContractTests.RunCli();
+
         (string Name, Action Test)[] tests =
         [
             ("packet discovery follows runtime registration", PacketDiscoveryFollowsRuntime),
@@ -630,12 +635,14 @@ internal static partial class Program
                 ClassMigrationContractTests.ProductionTopologyRequiresOperationalGenerationAssemblyBeforeRootPublication),
             (" fresh genesis uses exact native execution order",
                 ClassMigrationContractTests.FreshGenesisUsesExactNativeExecutionPortInCutOrder),
-            (" DLC planners retain proposal and commit constraints",
-                ClassMigrationContractTests.DlcPlannerRetainsProposalAndCommitConstraints),
+            (" retired DLC command subsystem stays retired",
+                ClassMigrationContractTests.RetiredDlcCommandSubsystemStaysRetired),
             (" Release markers include DebugTools",
                 ClassMigrationContractTests.ReleaseForbiddenMarkersIncludeDebugTools),
             (" retired flat packet marker interfaces stay retired",
                 ClassMigrationContractTests.RetiredPacketMarkerInterfacesStayRetired),
+            (" retired configuration knobs stay retired and stay pruned",
+                ClassMigrationContractTests.RetiredConfigurationKnobsStayRetired),
             ("Release entry points survive a host and keep their labels",
                 ReleaseEntryPointHygieneContractTests.VerifyAll),
             ("Proposal ingress routes are patched into the game",

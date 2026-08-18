@@ -22,6 +22,10 @@ namespace ONI_Together
             LocString.CreateLocStringKeys(typeof(STRINGS), null);
             new PLocalization().Register(typeof(MultiplayerMod).Assembly);
             new POptions().RegisterOptions(this, typeof(Configuration));
+            // Before anything materialises Configuration.Instance, so a config
+            // written by an older build stops carrying keys this build has no
+            // setting for.
+            Configuration.PruneRetiredSettings();
             base.OnLoad(harmony);
 
             Diagnostics.DesyncReport.BindDirectory(Application.persistentDataPath);

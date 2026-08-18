@@ -14,8 +14,6 @@ namespace ONI_Together
 					public static LocString A_HOST_SETTINGS = "Host Settings";
 					public static LocString B_CLIENT_SETTINGS = "Client Settings";
 					public static LocString C_NETWORK_SETTINGS = "General Network Settings";
-                    public static LocString D_CURSOR_SETTINGS = "Cursor Settings";
-					public static LocString E_MISC_SETTINGS = "Misc Settings";
 
 					// Additional lobby options header
                     public static LocString SERVER_SETTINGS = "Server Settings";
@@ -26,12 +24,10 @@ namespace ONI_Together
                     public class HOST_SETTINGS
                     {
                         public static LocString MAX_MESSAGES_PER_POLL = "Max Messages Per Poll";
-						public static LocString SAVE_FILE_TRANSFER_CHUNK = "Save Chunk Size (KB)";
 
 						public class SERVER_SETTINGS
 						{
 							public static LocString TIMEOUT_SECONDS = "Connection Timeout (seconds)";
-							public static LocString PAUSE_SIM_ON_PLAYER_DISCONNECT = "Pause Simulation On Player Disconnect";
 						}
                     }
 
@@ -46,17 +42,6 @@ namespace ONI_Together
                         public static LocString BYPASS_PROTOCOL_CHECKS = "Bypass Protocol Checks";
                     }
 
-                    public class CURSOR_SETTINGS
-                    {
-						public static LocString RANDOM_COLOR = "Use Random Color";
-						public static LocString CURSOR_COLOR = "Cursor Color";
-                    }
-
-                    public class MISC_SETTINGS
-                    {
-                        public static LocString PUFT_LOADINGSCREEN = "Use Puft Loading Icon";
-                        public static LocString LOADINGSCREEN_COLOR = "Use Custom Loading Screen Color";
-                    }
                 }
 
                 public class TOOLTIPS
@@ -64,12 +49,10 @@ namespace ONI_Together
                     public class HOST_SETTINGS
                     {
                         public static LocString MAX_MESSAGES_PER_POLL = "STEAMWORKS ONLY:\nMaximum number of incoming Steam networking messages processed per poll tick on the server.\nHigher values reduce latency spikes under heavy traffic but may increase CPU usage per frame.\nLower values improve frame stability but can increase message backlog and delay processing during bursts.\n\nRecommended range: 32–128 (default: 128)";
-						public static LocString SAVE_FILE_TRANSFER_CHUNK = "Size (in kilobytes) of each data chunk used when transferring save files over the network.\nSmaller values reduce bandwidth spikes and improve reliability on unstable connections but increase transfer time due to more packets.\nLarger values speed up transfers but may cause higher bandwidth bursts or fragmentation.\n\nRecommended range: 16–256 KB (default: 256 KB).";
 
                         public class SERVER_SETTINGS
                         {
                             public static LocString TIMEOUT_SECONDS = "How long the server waits (in seconds) for a response from a connecting or loading client before timing out.\nIncrease this if your friends take a long time to load into the game.\n\nMinimum: 30. (default: 30)";
-                            public static LocString PAUSE_SIM_ON_PLAYER_DISCONNECT = "Automatically pauses the simulation when a player disconnects from the server.";
                         }
                     }
 
@@ -85,17 +68,6 @@ namespace ONI_Together
                         public static LocString BYPASS_PROTOCOL_CHECKS = "Ignores protocol version, packet registry fingerprint, and mod version mismatches during connection handshake.\n\nUse this only for cross-platform testing between Debug and Release builds.";
                     }
 
-                    public class CURSOR_SETTINGS
-                    {
-						public static LocString RANDOM_COLOR = "Select a random color for your cursor during online sessions.";
-						public static LocString CURSOR_COLOR = "The color of your player cursor for yourself during an online session\n(visible to other players in the session)";
-                    }
-
-                    public class MISC_SETTINGS
-                    {
-						public static LocString PUFT_LOADINGSCREEN = "Override the loading icon with a Puft.";
-						public static LocString LOADINGSCREEN_COLOR = "Override the purple background of the loading screen with turquoise.";
-                    }
                 }
             }
 
