@@ -223,6 +223,76 @@ class ParserTests(unittest.TestCase):
             oni_control.operation_for(parsed),
         )
 
+    def test_lobby_password_travels_on_both_session_actions(self):
+        """A stated password reaches the game on host and on join alike."""
+        host = self.parse(
+            "--target", "host", "session", "host", "--transport", "lan",
+            "--address", "0.0.0.0", "--port", "7777", "--password", "EXAMPLE_ONLY",
+        )
+        self.assertEqual(
+            "EXAMPLE_ONLY",
+            oni_control.operation_for(host)[1]["lobbyPassword"],
+        )
+
+        join = self.parse(
+            "--target", "client", "session", "join", "--transport", "lan",
+            "--address", "100.90.102.77", "--port", "7777",
+            "--password", "EXAMPLE_ONLY",
+        )
+        self.assertEqual(
+            "EXAMPLE_ONLY",
+            oni_control.operation_for(join)[1]["lobbyPassword"],
+        )
+
+        steam = self.parse(
+            "--target", "client", "session", "join", "--transport", "steam",
+            "--lobby-code", "109775241058992817", "--password", "EXAMPLE_ONLY",
+        )
+        self.assertEqual(
+            "EXAMPLE_ONLY",
+            oni_control.operation_for(steam)[1]["lobbyPassword"],
+        )
+
+        steam_host = self.parse(
+            "--target", "host", "session", "host", "--transport", "steam",
+            "--artifact-id", "colony-1", "--password", "EXAMPLE_ONLY",
+        )
+        self.assertEqual(
+            "EXAMPLE_ONLY",
+            oni_control.operation_for(steam_host)[1]["lobbyPassword"],
+        )
+
+    def test_omitting_the_password_states_the_empty_one(self):
+        """No --password is the empty password, not a request to skip a check.
+
+        The field is absent from the payload because the game reads an absent
+        field as the empty password -- the same value an open lobby is opened
+        with, compared the same way. There is deliberately no flag that asks the
+        host not to compare, so this test also pins that the CLI cannot express
+        one: the only thing omission can produce is a payload with no password
+        in it.
+        """
+        for argv in (
+            ("--target", "host", "session", "host", "--transport", "lan",
+             "--address", "0.0.0.0", "--port", "7777"),
+            ("--target", "client", "session", "join", "--transport", "lan",
+             "--address", "100.90.102.77", "--port", "7777"),
+            ("--target", "client", "session", "join", "--transport", "steam",
+             "--lobby-code", "109775241058992817"),
+        ):
+            with self.subTest(argv=argv):
+                payload = oni_control.operation_for(self.parse(*argv))[1]
+                self.assertNotIn("lobbyPassword", payload)
+
+    def test_over_long_lobby_password_is_refused_before_the_mailbox(self):
+        with self.assertRaises(protocol.ControlProtocolError) as failure:
+            oni_control.operation_for(self.parse(
+                "--target", "host", "session", "host", "--transport", "lan",
+                "--address", "0.0.0.0", "--port", "7777",
+                "--password", "x" * (oni_control.LOBBY_PASSWORD_MAX_LENGTH + 1),
+            ))
+        self.assertEqual("invalid_args", failure.exception.code)
+
     def test_session_terminate_uses_typed_action(self):
         parsed = self.parse("--target", "client", "session", "terminate")
 

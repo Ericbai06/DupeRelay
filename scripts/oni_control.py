@@ -35,6 +35,9 @@ POLL_INTERVAL = 0.1
 BOTH_ALLOWED = frozenset({"capabilities", "query"})
 STEAM_DEFAULT_BIND_ADDRESS = "127.0.0.1"
 STEAM_DEFAULT_PORT = 7777
+# Mirrors LobbySessionPassword.MaximumLength, so an over-long password is
+# refused here instead of being carried to the game and refused there.
+LOBBY_PASSWORD_MAX_LENGTH = 128
 SESSION_JOIN_CONNECT_TIMEOUT = 30.0
 SESSION_JOIN_WORLD_LOAD_TIMEOUT = 120.0
 SESSION_JOIN_SYNC_STALL_TIMEOUT = 45.0
@@ -149,11 +152,13 @@ def _add_session_command(commands) -> None:
     host.add_argument("--address")
     host.add_argument("--port", type=int)
     host.add_argument("--artifact-id")
+    host.add_argument("--password", default="")
     join = actions.add_parser("join")
     join.add_argument("--transport", choices=("steam", "lan"), required=True)
     join.add_argument("--address")
     join.add_argument("--port", type=int)
     join.add_argument("--lobby-code")
+    join.add_argument("--password", default="")
     actions.add_parser("terminate")
 
 
@@ -172,6 +177,30 @@ def operation_for(args) -> tuple[str, dict[str, Any]]:
         return f"process.{args.process_action}", {}
     raise ControlProtocolError(
         "unsupported_command", f"unsupported CLI command: {args.command}")
+
+
+def _lobby_password(args) -> str:
+    """The stated lobby password, empty for an open lobby.
+
+    Empty is a password, not the absence of one: it is sent through the same
+    field, compared by the host the same way, and admits only peers that also
+    stated it. Omitting ``--password`` states the empty one -- it does not ask
+    the host to skip the check, and there is no flag that does.
+    """
+    password = getattr(args, "password", "") or ""
+    if len(password) > LOBBY_PASSWORD_MAX_LENGTH:
+        raise ControlProtocolError(
+            "invalid_args",
+            f"--password must not exceed {LOBBY_PASSWORD_MAX_LENGTH} characters",
+        )
+    return password
+
+
+def _with_lobby_password(payload: dict[str, Any], args) -> dict[str, Any]:
+    password = _lobby_password(args)
+    if password:
+        payload["lobbyPassword"] = password
+    return payload
 
 
 def _session_payload(args) -> dict[str, Any]:
@@ -197,7 +226,7 @@ def _session_payload(args) -> dict[str, Any]:
             payload["hostAddress"] = payload.pop("bindAddress")
         if args.session_action == "host" and args.artifact_id:
             payload["artifactId"] = args.artifact_id
-        return payload
+        return _with_lobby_password(payload, args)
     if args.address is not None or args.port is not None:
         raise ControlProtocolError(
             "invalid_args", "Steam session does not accept LAN endpoint flags")
@@ -205,7 +234,8 @@ def _session_payload(args) -> dict[str, Any]:
         if not args.lobby_code:
             raise ControlProtocolError(
                 "invalid_args", "Steam join requires --lobby-code")
-        return {"transport": "steam", "lobbyCode": args.lobby_code}
+        return _with_lobby_password(
+            {"transport": "steam", "lobbyCode": args.lobby_code}, args)
     if not args.artifact_id:
         raise ControlProtocolError(
             "invalid_args", "Steam host requires --artifact-id")
@@ -216,7 +246,7 @@ def _session_payload(args) -> dict[str, Any]:
     }
     if args.artifact_id:
         payload["artifactId"] = args.artifact_id
-    return payload
+    return _with_lobby_password(payload, args)
 
 
 def resolve_endpoint_specs(args) -> list[tuple[str, str, str]]:

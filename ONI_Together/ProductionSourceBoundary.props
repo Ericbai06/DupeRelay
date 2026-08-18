@@ -24,7 +24,6 @@
 		<Compile Include="Networking/Transport/Steamworks/SteamRichPresence.cs" />
 		<Compile Include="Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle*.cs" />
 		<Compile Include="Networking/LobbyListEntry.cs" />
-		<Compile Include="Misc/PasswordHelper.cs" />
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(Configuration)' == 'Debug'"
@@ -46,7 +45,7 @@
 	        BeforeTargets="CoreCompile">
 		<ItemGroup>
 			<_RetiredCompile Include="@(Compile)"
-				Exclude="Networking/Transport/Steamworks/SteamLobby*.cs;Networking/Transport/Steamworks/SteamRichPresence.cs;Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle*.cs;Networking/LobbyListEntry.cs;Misc/PasswordHelper.cs"
+				Exclude="Networking/Transport/Steamworks/SteamLobby*.cs;Networking/Transport/Steamworks/SteamRichPresence.cs;Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle*.cs;Networking/LobbyListEntry.cs"
 				Condition="$([System.String]::Copy('%(Compile.Identity)').StartsWith('Networking/'))
 				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Patches/'))
 				        Or $([System.String]::Copy('%(Compile.Identity)').StartsWith('Scripts/'))

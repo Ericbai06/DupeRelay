@@ -245,6 +245,7 @@ namespace ONI_Together.Multiplayer.Common.Session
             WriteFingerprint(writer, hello.ProposalRegistryFingerprint);
             WriteFingerprint(writer, hello.ExecutionRegistryFingerprint);
             WritePayload(writer, hello.FrozenManifest.Bytes, FrozenManifest.MaximumBytes);
+            writer.Write(hello.LobbyPassword.Digest.ToArray());
         }
 
         internal static ClientHello ReadHello(BinaryReader reader)
@@ -255,12 +256,18 @@ namespace ONI_Together.Multiplayer.Common.Session
             SyncRegistryFingerprint executionFingerprint = ReadExecutionFingerprint(reader);
             var frozenManifest = new FrozenManifest(
                 ReadPayload(reader, FrozenManifest.MaximumBytes));
+            // Fixed width and unconditional: ReadDigest throws on a hello that
+            // stops here, so "no password field" is a decode failure and never
+            // reaches admission as an empty password or as a skipped check.
+            LobbyPasswordProof lobbyPassword =
+                LobbyPasswordProof.FromDigest(ReadDigest(reader));
             return new ClientHello(
                 protocolVersion,
                 gameBuildId,
                 proposalFingerprint,
                 executionFingerprint,
-                frozenManifest);
+                frozenManifest,
+                lobbyPassword);
         }
 
         internal static void WriteAdmission(BinaryWriter writer, ClientAdmission admission)

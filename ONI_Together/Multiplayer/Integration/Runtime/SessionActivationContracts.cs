@@ -1,4 +1,5 @@
 using System;
+using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
@@ -34,13 +35,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public ushort Port { get; }
         public SessionTransportKind Transport { get; }
 
-        public HostActivationRequest(string bindAddress, ushort port)
-            : this(bindAddress, port, SessionTransportKind.Lan) { }
+        /// <summary>
+        /// The password this lobby will require. Stated on every host request,
+        /// with no overload that omits it: a caller that has not decided is a
+        /// caller about to open a lobby whose access it has not decided.
+        /// </summary>
+        public LobbySessionPassword LobbyPassword { get; }
 
         public HostActivationRequest(
             string bindAddress,
             ushort port,
-            SessionTransportKind transport)
+            LobbySessionPassword lobbyPassword)
+            : this(bindAddress, port, SessionTransportKind.Lan, lobbyPassword) { }
+
+        public HostActivationRequest(
+            string bindAddress,
+            ushort port,
+            SessionTransportKind transport,
+            LobbySessionPassword lobbyPassword)
         {
             if (string.IsNullOrWhiteSpace(bindAddress))
                 throw new ArgumentException("Bind address is required.", nameof(bindAddress));
@@ -51,6 +63,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             BindAddress = bindAddress.Trim();
             Port = port;
             Transport = transport;
+            LobbyPassword = lobbyPassword
+                ?? throw new ArgumentNullException(nameof(lobbyPassword));
         }
     }
 
@@ -61,19 +75,31 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public ulong SteamHostPlatformId { get; }
         public SessionTransportKind Transport { get; }
 
+        /// <summary>
+        /// The password this joiner offers. Stated on every join request; a
+        /// joiner that named none offers <see cref="LobbySessionPassword.Open"/>,
+        /// which a protected host refuses like any other wrong password.
+        /// </summary>
+        public LobbySessionPassword LobbyPassword { get; }
+
         public ClientActivationRequest(
             string hostAddress,
-            ushort port)
-            : this(hostAddress, port, SessionTransportKind.Lan, 0) { }
+            ushort port,
+            LobbySessionPassword lobbyPassword)
+            : this(hostAddress, port, SessionTransportKind.Lan, 0, lobbyPassword) { }
 
-        public ClientActivationRequest(ulong steamHostPlatformId)
-            : this(string.Empty, 0, SessionTransportKind.Steam, steamHostPlatformId) { }
+        public ClientActivationRequest(
+            ulong steamHostPlatformId,
+            LobbySessionPassword lobbyPassword)
+            : this(string.Empty, 0, SessionTransportKind.Steam, steamHostPlatformId,
+                lobbyPassword) { }
 
         private ClientActivationRequest(
             string hostAddress,
             ushort port,
             SessionTransportKind transport,
-            ulong steamHostPlatformId)
+            ulong steamHostPlatformId,
+            LobbySessionPassword lobbyPassword)
         {
             if (!Enum.IsDefined(typeof(SessionTransportKind), transport))
                 throw new ArgumentOutOfRangeException(nameof(transport));
@@ -89,6 +115,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             Port = port;
             SteamHostPlatformId = steamHostPlatformId;
             Transport = transport;
+            LobbyPassword = lobbyPassword
+                ?? throw new ArgumentNullException(nameof(lobbyPassword));
         }
     }
 
@@ -126,10 +154,23 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public SessionTransportKind? Transport { get; }
         public string Detail { get; }
 
+        /// <summary>
+        /// Whether this session's lobby password is non-empty. Null outside a
+        /// session, where there is no lobby to describe.
+        /// </summary>
+        /// <remarks>
+        /// The read side, such as it is without a lobby browser: a host can
+        /// confirm the lobby it opened is the protected one it meant to open,
+        /// and a joiner can see whether it offered a password at all. It says
+        /// nothing about what the password is.
+        /// </remarks>
+        public bool? LobbyPasswordRequired { get; }
+
         internal SessionActivationStatus(
             SessionState state,
             SessionTransportKind? transport,
-            string detail)
+            string detail,
+            bool? lobbyPasswordRequired)
         {
             if (transport.HasValue
                 && !Enum.IsDefined(typeof(SessionTransportKind), transport.Value))
@@ -137,6 +178,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             State = state;
             Transport = transport;
             Detail = detail ?? string.Empty;
+            LobbyPasswordRequired = lobbyPasswordRequired;
         }
     }
 

@@ -74,6 +74,14 @@ python -m scripts.oni_control --target host --timeout 5 query session --args '{}
 python -m scripts.oni_control --target host session host \
   --transport lan --address 0.0.0.0 --port 8080 --artifact-id <artifact-id>
 
+# 带密码开一个 LAN 大厅
+python -m scripts.oni_control --target host session host \
+  --transport lan --address 0.0.0.0 --port 8080 --password EXAMPLE_ONLY
+
+# 用密码 join
+python -m scripts.oni_control --target client session join \
+  --transport lan --address <host-address> --port 8080 --password EXAMPLE_ONLY
+
 # 在已经加载的世界上启动 LAN host，等待 HostLive
 python -m scripts.oni_control --target host session host \
   --transport lan --address 0.0.0.0 --port 8080
@@ -198,11 +206,11 @@ action 的参数 schema。当前只读 query 不接受参数。
 
 `session` 直接读取 activation owner 和 runtime status，返回
 `availability`、`activationState`、`state`、`inSession`、`role`、`transport`、
-`worldLoadPhase`、`canonicalGeneration`、`clientCanonicalGeneration`、
+`worldLoadPhase`、`lobbyPasswordRequired`、`canonicalGeneration`、`clientCanonicalGeneration`、
 `connectionGeneration`、`clientEpochState`、`clientTerminal`、`isLive`、
 `pending`、`pendingDetail`、`failed`、`lastError`、`teardownComplete` 和 `detail`。
 `connectionGeneration` 用于 client join 和 reconnect 的进度判断；值缺失时返回
-JSON null。
+JSON null。`lobbyPasswordRequired` 见下面的"大厅密码"一节。
 
 `replay` 需要已安装的 `IReadOnlyQueryPort`。当前 production composition 没有安装
 该端口，因此会 fail-closed 返回 `runtime_unavailable`；CLI 不生成伪造的 replay
@@ -223,6 +231,34 @@ proposal 已进入 intent ingress，不代表游戏内已经执行；执行结�
 `artifactId` 触发 production root 的存档加载。Steam host 使用固定的本地绑定参数
 `127.0.0.1:7777`，并且必须提供 `artifactId`。`session.join` 的 LAN 参数为
 `hostAddress`、`port`、`transport`；Steam 参数为 `lobbyCode`、`transport`。
+两者都接受可选的 `lobbyPassword`（CLI 的 `--password`，最长 128 字符）。
+
+## 大厅密码
+
+大厅密码是**每次开局的会话输入**，不是持久化设置：它写在 `action.session.host` /
+`action.session.join` 的参数里，不进 `Configuration`，不落盘。
+
+**空密码是一个合法密码，不是"不校验"。** 省略 `--password` 等于声明空密码：CLI
+不发 `lobbyPassword` 字段，游戏内把它读成空密码，host 照样逐字节比对。因此
+
+- host 空密码 + joiner 空密码（或不带 `--password`）→ 放行；
+- host 非空 + joiner 不带 `--password` → **拒绝**，不是被当成"无需密码"放行；
+- host 空密码 + joiner 带非空密码 → 拒绝（比较是对称的：开放大厅的密码就是空串，
+  一个以为自己需要密码的 joiner 连的不是它以为的那个大厅，直接告诉它比放它进来好）。
+
+校验发生在 host 的准入序列里，和 `ValidateHello` 比对程序集指纹是同一处、同一次
+调用：joiner 的 hello 携带一个**必填的** 32 字节 proof，host 用本次会话的密码算出
+期望值做常量时间比较。没有第二条通道——Steam lobby metadata 的 `has_password` 只是
+广播，不做决定；LAN 没有 metadata，两种传输走的是同一个闸门。
+
+密码不匹配时 host 回一条 refusal，joiner 在**下一帧**以
+`HostRefusedAdmission` 失败并带上原因，不会拖到 30 秒的 admission deadline。两端
+Player.log 都会出现同一句 `the lobby password does not match this host's lobby
+password.`
+
+`query.session` 增加 `lobbyPasswordRequired`：当前会话的大厅是否设了非空密码
+（不在会话中时为 JSON null）。它只回答"要不要密码"，不回答密码是什么。当前没有大厅
+浏览器 UI，这就是读侧的全部。
 
 session action 的 response 只表示请求被 typed activation owner 接收。CLI 随后读取
 `query.session`：host 必须达到 `HostLive` 且 role 为 `host`，join 必须达到

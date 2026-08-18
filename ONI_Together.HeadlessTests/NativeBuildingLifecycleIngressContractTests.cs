@@ -377,8 +377,7 @@ internal static class NativeBuildingLifecycleIngressContractTests
             "Networking/Transport/Steamworks/SteamLobby*.cs",
             "Networking/Transport/Steamworks/SteamRichPresence.cs",
             "Networking/Transport/Steamworks/SteamworksNativeTransportLifecycle*.cs",
-            "Networking/LobbyListEntry.cs",
-            "Misc/PasswordHelper.cs"
+            "Networking/LobbyListEntry.cs"
         ];
         EqualSequence(
             steamIncludes,

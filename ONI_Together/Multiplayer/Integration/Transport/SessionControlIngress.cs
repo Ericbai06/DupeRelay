@@ -225,8 +225,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
             ProductionLog.LogError(
                 "[session-control] the host refused this join: " + refusal.Reason);
-            _client.Terminate();
-            return SessionControlIngressStatus.Terminal;
+            // Keeps the reason rather than only ending the handshake: the pump
+            // reads it back and fails the join with it, which is the difference
+            // between "wrong password" and thirty seconds of nothing.
+            _client.TerminateRefused(refusal.Reason);
+            // Applied, not Terminal. A refusal is a message this client asked
+            // for, decoded and acted on -- Terminal is for a peer that broke
+            // the protocol, and it makes the root fail the world-load gate and
+            // the transport report NativeIngressTerminal. That cause latched
+            // first and the joiner was told its carrier died when what actually
+            // happened was that its password was wrong. The session still ends,
+            // one frame later, through the handshake pump that carries the
+            // reason with it.
+            return SessionControlIngressStatus.Applied;
         }
 
         private void SendRefusal(TrustedTransportBinding peer, string reason)

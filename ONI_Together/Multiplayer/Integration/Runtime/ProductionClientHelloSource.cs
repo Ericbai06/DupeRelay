@@ -32,12 +32,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? throw new ArgumentNullException(nameof(frozenManifest));
         }
 
-        public ClientHello Create()
+        /// <summary>
+        /// Builds the hello for one join, including the proof of the password
+        /// that join was given.
+        /// </summary>
+        /// <remarks>
+        /// The password arrives as an argument rather than from a field: this
+        /// source is built once at boot and every join reuses it, so a password
+        /// held here would be the previous join's.
+        /// </remarks>
+        public ClientHello Create(LobbySessionPassword lobbyPassword)
             => new ClientHello(
                 _protocolVersion,
                 _gameBuildId,
                 _proposalFingerprint,
                 _executionFingerprint,
-                _frozenManifest);
+                _frozenManifest,
+                (lobbyPassword
+                    ?? throw new ArgumentNullException(nameof(lobbyPassword)))
+                    .CreateProof(_frozenManifest.Digest));
     }
 }

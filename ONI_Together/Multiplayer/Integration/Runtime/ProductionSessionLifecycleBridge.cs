@@ -72,7 +72,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
     public interface IClientHelloSource
     {
-        ClientHello Create();
+        ClientHello Create(LobbySessionPassword lobbyPassword);
     }
 
     public enum RuntimeSessionActivationResult
@@ -316,6 +316,34 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         /// so the next join threw "A client bootstrap attempt is already
         /// prepared" and the player had to restart the game to try again.
         /// </remarks>
+        /// <summary>
+        /// Hands a finished pre-generation attempt back to the preload source,
+        /// so the next join builds a fresh bootstrap.
+        /// </summary>
+        /// <remarks>
+        /// Terminate used to call <c>TerminateAttempt</c> on the bootstrap
+        /// directly, which ends that incarnation but leaves the preload source
+        /// still holding it -- and <c>PrepareBootstrap</c> hands back whatever
+        /// it is holding. The next join therefore got a Terminal bootstrap and
+        /// failed with "Bootstrap transport setup is closed after generation
+        /// activation", so a joiner the host had refused could not try again
+        /// with the right password without restarting the game.
+        /// </remarks>
+        internal void ReleaseClientAttempt(
+            AuthenticatedControlBootstrap bootstrap)
+        {
+            if (bootstrap == null) return;
+            lock (_gate)
+            {
+                _pendingClientBootstrap = null;
+                // Latched against this incarnation, so it goes with it. Left
+                // standing it would short-circuit the next join's handshake
+                // pump before the new bootstrap sent anything.
+                _clientHandshakeFault = null;
+            }
+            _clientPreloads.ReleaseAttempt(bootstrap);
+        }
+
         internal void ClearPendingClientAttempt()
         {
             lock (_gate)
@@ -340,8 +368,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
-        internal ClientHello CreateClientHello()
-            => _clientHello.Create();
+        internal ClientHello CreateClientHello(LobbySessionPassword lobbyPassword)
+            => _clientHello.Create(lobbyPassword);
 
         internal void BindClientAdmissionInstalled(
             System.Action<TrustedProposalIdentity> callback)
@@ -594,6 +622,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (_clientHandshakeFault != null)
                     return;
             }
+            // Before the pump, so a refusal that landed on an earlier frame is
+            // not overtaken by whatever the carrier does next: the host drops a
+            // refused joiner, and a carrier-close fault latched first would
+            // report the disconnect instead of the reason.
+            if (TryLatchHostRefusal(bootstrap)) return;
             // The handshake is a pre-generation activity. Once the snapshot has
             // published and the generation activated there is nothing left to
             // advance, and pumping the handshake on regardless throws every
@@ -615,6 +648,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 LatchClientHandshakeFault(outcome);
                 throw CreateClientHandshakeFault(outcome);
             }
+            // And again after it, for a refusal that arrived during this pump.
+            if (TryLatchHostRefusal(bootstrap)) return;
             if (bootstrap.ClientHandshake.State
                 != ClientHandshakeState.AdmissionInstalled)
             {
@@ -697,6 +732,34 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             // it is waiting on 304 frames of authority journal that are not
             // arriving. The trigger belongs where TargetReached actually
             // becomes true, on the frame that reaches it.
+        }
+
+        /// <summary>
+        /// Ends a join the host answered with a refusal, keeping its reason.
+        /// </summary>
+        /// <remarks>
+        /// A refusal is not a transport failure: the carrier is healthy and the
+        /// pump reports Pumped, so before this nothing looked at it and the join
+        /// sat in ClientJoining until its admission deadline expired naming no
+        /// cause.
+        ///
+        /// It latches and reports false-to-continue rather than throwing,
+        /// unlike the pump fault beside it. A refused join is an answer the host
+        /// gave and is fully handled here; this also runs from
+        /// SteamManager.Update, whose patch carries no finalizer, so a throw
+        /// would leave the mod uncontained and report someone typing the wrong
+        /// password as a mod crash.
+        /// </remarks>
+        private bool TryLatchHostRefusal(AuthenticatedControlBootstrap bootstrap)
+        {
+            string refusal = bootstrap.ClientHandshake.RefusalReason;
+            if (refusal == null) return false;
+            ProductionLog.LogError(
+                "[client-join] the host refused this join: " + refusal);
+            LatchClientHandshakeFault(TransportPumpOutcome.Faulted(
+                TransportFaultCause.HostRefusedAdmission,
+                new InvalidOperationException(refusal)));
+            return true;
         }
 
         private void LatchClientHandshakeFault(TransportPumpOutcome outcome)

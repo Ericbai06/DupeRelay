@@ -63,10 +63,13 @@ internal static class SteamLobbyUiFlowContractTests
         string ready = Method(root, "HandleSteamLobbyReady");
         Require("HandleSteamLobbyReady(ulong hostPlatformId)", ready,
             "Steam lobby-ready handler must receive hostPlatformId");
+        // The lobby password the page was shown with travels with the join: a
+        // Steam invite is accepted from the main menu, where the only place the
+        // player could have typed one is this dialog's own field.
         RequireOrdered(
             [
                 "activation.TryBeginClient(",
-                "new ClientActivationRequest(hostPlatformId)",
+                "new ClientActivationRequest(hostPlatformId, lobbyPassword)",
             ],
             ready,
             "Steam lobby-ready client activation");

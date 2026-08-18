@@ -58,6 +58,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private HostActivationRequest _pendingHostSaveLoad;
         private SaveArtifactIdentity _selectedHostArtifact;
         private SessionTransportKind? _transport;
+        /// <summary>
+        /// Whether the running session's lobby password is non-empty. Written
+        /// by both session entry points before anything can be admitted, so it
+        /// always describes the session that is running rather than one that
+        /// has ended.
+        /// </summary>
+        private bool? _lobbyPasswordRequired;
         private bool _terminating;
         private long _admissionDeadlineStamp;
 
@@ -220,7 +227,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public SessionActivationStatus Read()
         {
             lock (_gate)
-                return new SessionActivationStatus(_state, _transport, _detail);
+                return new SessionActivationStatus(
+                    _state, _transport, _detail, _lobbyPasswordRequired);
         }
 
         void IHostWorldLoadCompletionObserver.OnHostWorldSpawned(
@@ -275,6 +283,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             _pendingHostSaveLoad = null;
             _selectedHostArtifact = null;
             _transport = null;
+            _lobbyPasswordRequired = null;
             ReleaseUnallocatedHostGeneration();
             string reloadFailure = _hostReloadFence.ResetAfterTeardown();
             if (reloadFailure.Length != 0)
@@ -327,6 +336,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             _root.ClearTransportFault();
             _transport = request.Transport;
+            _lobbyPasswordRequired = request.LobbyPassword.IsRequired;
             SetState(SessionState.HostArming, "host transport and reload are arming");
             try
             {
@@ -334,6 +344,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     _canonicalGenerationAllocator.ReserveCanonicalGeneration();
                 _hostCanonicalGeneration = canonicalGeneration;
                 _bootstrap = _sessions.PrepareAuthenticatedBootstrap();
+                // Before the transport starts, so no hello can arrive at a
+                // generation whose admission has nothing to compare against.
+                _bootstrap.ArmLobbyPassword(request.LobbyPassword);
                 NativeTransportActivationResult transport =
                     _bootstrap.TryActivateHost(
                         CreateHostTransportConfiguration(
@@ -404,17 +417,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             _root.ClearTransportFault();
             _transport = request.Transport;
+            _lobbyPasswordRequired = request.LobbyPassword.IsRequired;
             SetState(SessionState.ClientJoining,
                 "client transport is connecting and awaiting host admission");
             ArmAdmissionDeadline();
             try
             {
                 _bootstrap = _sessions.PrepareClientBootstrap();
+                // A joiner never admits anyone, but its generation is assembled
+                // from the same ports the host's is, so it states its own
+                // password here for the same reason the host does.
+                _bootstrap.ArmLobbyPassword(request.LobbyPassword);
                 NativeTransportActivationResult transport =
                     _bootstrap.TryActivateClient(
                         new ClientSessionActivationRequest(
                             CreateClientTransportConfiguration(request),
-                            _sessions.CreateClientHello()));
+                            _sessions.CreateClientHello(request.LobbyPassword)));
                 if (transport != NativeTransportActivationResult.Started)
                     return FailSession("client transport did not start: " + transport);
                 return Awaiting(
@@ -520,8 +538,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     _sessions.TerminateSession();
                 else if (_bootstrap != null)
                 {
-                    _bootstrap.TerminateAttempt();
-                    _sessions.ClearPendingClientAttempt();
+                    // Through the preload source, not straight at the
+                    // bootstrap: the source caches the incarnation it built and
+                    // hands the same one to the next join, so ending it without
+                    // giving it back leaves that join holding a Terminal
+                    // bootstrap it cannot start a handshake on.
+                    _sessions.ReleaseClientAttempt(_bootstrap);
                 }
                 SetState(SessionState.Terminated, "session terminated");
             }
@@ -749,7 +771,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             handlers[(int)SessionState.Terminated, (int)SessionAction.Invalid] = Reset(SessionState.Terminated, SessionAction.Invalid, owner);
             handlers[(int)SessionState.Terminated, (int)SessionAction.Host] = Reject(SessionState.Terminated, SessionAction.Host, owner, "host is not accepted in this state");
             handlers[(int)SessionState.Terminated, (int)SessionAction.Join] = Reject(SessionState.Terminated, SessionAction.Join, owner, "join is not accepted in this state");
-            handlers[(int)SessionState.Terminated, (int)SessionAction.Terminate] = Reject(SessionState.Terminated, SessionAction.Terminate, owner, "terminate is not accepted in this state");
+            // Accepted, not rejected. Terminate is idempotent, and this is the
+            // only way out of Terminated for a session that never loaded a
+            // world: the reset that returns a host to Idle is driven by the
+            // world unload, and a join refused during its handshake -- a wrong
+            // lobby password, most commonly -- has no world to unload. It left
+            // the client rejecting host, join and terminate alike for the rest
+            // of the process, so one mistyped password cost a game restart.
+            handlers[(int)SessionState.Terminated, (int)SessionAction.Terminate] = Accept(SessionState.Terminated, SessionAction.Terminate, owner);
             ValidateStateHandlerTable(handlers);
             return handlers;
         }

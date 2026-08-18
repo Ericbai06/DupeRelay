@@ -65,15 +65,33 @@ namespace ONI_Together.Multiplayer.Host.Joining
         public IAuthorityAdmissionMaterialIssuer Issuer { get; }
         public ISnapshotTransferVerifier SnapshotTransfers { get; }
 
+        /// <summary>
+        /// The lobby password every hello is measured against, derived here
+        /// from the session's stated password and this generation's frozen
+        /// manifest.
+        /// </summary>
+        /// <remarks>
+        /// Required, with no default: a generation assembled without a stated
+        /// lobby password fails to assemble rather than opening a host that
+        /// believes it is protected. There is one of these per canonical
+        /// generation and admission reads no other source, so there is exactly
+        /// one place a password decision can be made.
+        /// </remarks>
+        public LobbyAccessPolicy LobbyAccess { get; }
+
         public SessionAdmissionPorts(
             FrozenManifest frozenManifest,
             SessionCapacities capacities,
             ITrustedTransportBindingResolver trustedBindings,
             IAuthorityAdmissionMaterialIssuer issuer,
-            ISnapshotTransferVerifier snapshotTransfers)
+            ISnapshotTransferVerifier snapshotTransfers,
+            LobbySessionPassword lobbyPassword)
         {
             FrozenManifest = frozenManifest
                 ?? throw new ArgumentNullException(nameof(frozenManifest));
+            LobbyAccess = (lobbyPassword
+                    ?? throw new ArgumentNullException(nameof(lobbyPassword)))
+                .CreatePolicy(FrozenManifest.Digest);
             Capacities = capacities
                 ?? throw new ArgumentNullException(nameof(capacities));
             TrustedBindings = trustedBindings

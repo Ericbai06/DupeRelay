@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Runtime;
@@ -35,6 +36,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private string _bindPort = DefaultPort.ToString(CultureInfo.InvariantCulture);
         private string _joinAddress = DefaultJoinAddress;
         private string _joinPort = DefaultPort.ToString(CultureInfo.InvariantCulture);
+        // A session input, never saved: the field starts empty every time the
+        // page opens, which is the same open lobby the empty password names.
+        private string _hostPassword = string.Empty;
+        private string _joinPassword = string.Empty;
         private string _selectedArtifactId;
         private string _status = "Not connected.";
         private string _hint = "Choose how you want to play together.";
@@ -188,7 +193,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     text => _joinAddress = text, flex: true))
                 .AddChild(BuildField(
                     "Port", _joinPort, 80, PTextField.FieldType.Integer,
-                    text => _joinPort = text, flex: false)))
+                    text => _joinPort = text, flex: false))
+                .AddChild(BuildField(
+                    "Password", _joinPassword, 140, PTextField.FieldType.Text,
+                    text => _joinPassword = text, flex: false)))
                 .AddChild(BuildActions(
                     "JOIN", JoinLan,
                     "JOIN STEAM LOBBY", JoinSteam,
@@ -411,10 +419,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 SetStatus("That port will not work.", "Use a number from 1 to 65535.");
                 return;
             }
+            if (!TryReadLobbyPassword(
+                    _hostPassword, out LobbySessionPassword lobbyPassword))
+                return;
             var request = new HostActivationRequest(
                 _bindAddress,
                 port,
-                steam ? SessionTransportKind.Steam : SessionTransportKind.Lan);
+                steam ? SessionTransportKind.Steam : SessionTransportKind.Lan,
+                lobbyPassword);
             if (steam)
             {
                 StartSteamLobby(request);
@@ -429,6 +441,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             SetStatus("Creating Steam lobby…", "Waiting for Steam.");
             SteamLobby.CreateLobby(
                 virtualPort: request.Port,
+                requiresPassword: request.LobbyPassword.IsRequired,
                 onSuccess: () => CompleteSteamLobbyHost(request),
                 onError: HandleSteamLobbyFailure);
         }
@@ -477,7 +490,11 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 SetStatus("No address.", "Enter the host's address or hostname.");
                 return;
             }
-            var request = new ClientActivationRequest(_joinAddress, port);
+            if (!TryReadLobbyPassword(
+                    _joinPassword, out LobbySessionPassword lobbyPassword))
+                return;
+            var request = new ClientActivationRequest(
+                _joinAddress, port, lobbyPassword);
             Activate(activation => activation.TryBeginClient(request));
         }
 
@@ -493,7 +510,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             SteamLobby.Initialize();
             SetStatus("Joining Steam lobby…", "Waiting for Steam lobby metadata.");
             if (!SteamLobby.TryJoinLobby(
-                    new CSteamID(lobbyId), null, null, HandleSteamLobbyFailure))
+                    new CSteamID(lobbyId), null, HandleSteamLobbyFailure))
             {
                 SetStatus("Steam lobby join did not start.", string.Empty);
             }
@@ -511,8 +528,11 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 "[lobby] Steam lobby ready: code="
                 + SteamLobby.CurrentLobby.m_SteamID + " host=" + hostPlatformId
                 + ".");
+            if (!TryReadLobbyPassword(
+                    _joinPassword, out LobbySessionPassword lobbyPassword))
+                return;
             SessionActivationOutcome outcome = activation.TryBeginClient(
-                new ClientActivationRequest(hostPlatformId));
+                new ClientActivationRequest(hostPlatformId, lobbyPassword));
             ProductionLog.Log(
                 "[lobby] Steam join activation code=" + outcome.Code
                 + " detail=" + outcome.Detail);
@@ -702,5 +722,30 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             => ushort.TryParse(
                    value, NumberStyles.Integer, CultureInfo.InvariantCulture, out port)
                && port != 0;
+
+        /// <summary>
+        /// Reads a password box into the value the session will carry.
+        /// </summary>
+        /// <remarks>
+        /// An empty box is the open lobby, not a missing answer: it is the same
+        /// value, checked the same way, as any other password. The only thing
+        /// that can fail here is a password too long to be one.
+        /// </remarks>
+        private bool TryReadLobbyPassword(
+            string value, out LobbySessionPassword lobbyPassword)
+        {
+            string secret = value ?? string.Empty;
+            if (secret.Length > LobbySessionPassword.MaximumLength)
+            {
+                lobbyPassword = LobbySessionPassword.Open;
+                SetStatus(
+                    "That password is too long.",
+                    "Use at most " + LobbySessionPassword.MaximumLength
+                        + " characters.");
+                return false;
+            }
+            lobbyPassword = new LobbySessionPassword(secret);
+            return true;
+        }
     }
 }

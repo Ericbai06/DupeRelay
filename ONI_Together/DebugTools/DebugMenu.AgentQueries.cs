@@ -69,6 +69,13 @@ namespace ONI_Together.DebugTools
 				["role"] = RoleName(runtime),
 				["transport"] = TransportName(status.Transport),
 				["lobbyCode"] = CurrentLobbyCode(),
+				// Whether this session's lobby is password protected -- never
+				// what the password is. It reports the session the owner is
+				// actually running, so a host can confirm the lobby it opened
+				// is the one it meant to open.
+				["lobbyPasswordRequired"] = status.LobbyPasswordRequired.HasValue
+					? new JValue(status.LobbyPasswordRequired.Value)
+					: JValue.CreateNull(),
 				["worldLoadPhase"] = runtime.WorldLoad.Phase.ToString(),
 				["canonicalGeneration"] = NumberOrNull(
 					runtime.WorldLoad.CanonicalGeneration),

@@ -172,6 +172,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             .AddChild(BuildField(
                 "Port", _bindPort, 80, PTextField.FieldType.Integer,
                 text => _bindPort = text, flex: false))
+            // Empty means an open lobby, which is a password, not the absence
+            // of one: joiners who leave their own box empty match it and
+            // joiners who type something do not.
+            .AddChild(BuildField(
+                "Password", _hostPassword, 140, PTextField.FieldType.Text,
+                text => _hostPassword = text, flex: false))
             .AddOnRealize(realized =>
             {
                 _advancedSettingsPanel = realized;

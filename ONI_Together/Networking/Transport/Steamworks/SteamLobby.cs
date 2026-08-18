@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using ONI_Together.Diagnostics;
-using ONI_Together.Misc;
 using Steamworks;
 
 namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
@@ -23,9 +22,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         private static long _activeLobbyGeneration;
         private static ulong _activeLobbyHostId;
         private static ushort _pendingVirtualPort;
+        private static bool _pendingRequiresPassword;
+        private static bool _activeRequiresPassword;
         private static ushort _activeVirtualPort;
         private static LobbyJoinAttempt _pendingJoin;
-        private static string _pendingPasswordHash = string.Empty;
         private static bool _initialized;
         private static Action<ulong> _lobbyReadyHandler;
 
@@ -85,8 +85,20 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             InitializeLobbyDataCallback();
         }
 
+        /// <summary>
+        /// Opens a Steam lobby for one session.
+        /// </summary>
+        /// <remarks>
+        /// <paramref name="requiresPassword"/> is stated by the caller rather
+        /// than read from the saved configuration: a lobby password is a
+        /// session input, and the metadata this writes has to describe the
+        /// session actually being opened. It is advertising only -- what
+        /// enforces the password is the host's admission of each hello -- so a
+        /// joiner cannot get in by lying about having read it.
+        /// </remarks>
         public static void CreateLobby(
             ushort virtualPort,
+            bool requiresPassword,
             ELobbyType lobbyType = ELobbyType.k_ELobbyTypePublic,
             System.Action onSuccess = null,
             System.Action<string> onError = null,
@@ -117,6 +129,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _onLobbyCreatedError = onError;
             _canStartPendingLobby = canStart;
             _pendingVirtualPort = virtualPort;
+            _pendingRequiresPassword = requiresPassword;
             _pendingCreateGeneration = ++_nextCreateGeneration;
             ELobbyType configured = Configuration.Instance.Host.Lobby.IsPrivate
                 ? ELobbyType.k_ELobbyTypeFriendsOnly
@@ -156,6 +169,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _activeLobbyGeneration = _pendingCreateGeneration;
             _activeLobbyHostId = SteamUser.GetSteamID().m_SteamID;
             _activeVirtualPort = _pendingVirtualPort;
+            _activeRequiresPassword = _pendingRequiresPassword;
             WriteHostLobbyMetadata(_activeVirtualPort);
             PublishLobbyFact(
                 SteamLobbyFactKind.HostLobbyCreated,
@@ -183,11 +197,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             bool privateLobby = Configuration.Instance.Host.Lobby.IsPrivate;
             SteamMatchmaking.SetLobbyData(CurrentLobby, "visibility", privateLobby ? "private" : "public");
             SteamMatchmaking.SetLobbyData(CurrentLobby, "is_spacedout", DlcManager.IsExpansion1Active() ? "1" : "0");
-            LobbySettings settings = Configuration.Instance.Host.Lobby;
-            SteamMatchmaking.SetLobbyData(CurrentLobby, "password_hash", string.Empty);
-            SteamMatchmaking.SetLobbyData(CurrentLobby, "auth_challenge", PasswordHelper.CreateChallenge());
+            // The session's own password, not a saved setting: a lobby that
+            // advertised the last launch's configuration would be telling
+            // joiners something the host is not enforcing.
             SteamMatchmaking.SetLobbyData(
-                CurrentLobby, "has_password", HasConfiguredPassword(settings) ? "1" : "0");
+                CurrentLobby, "has_password", _activeRequiresPassword ? "1" : "0");
             SteamMatchmaking.SetLobbyData(CurrentLobby, "region", GetLocalRegion());
             SteamMatchmaking.SetLobbyData(CurrentLobby, "game_id", "oni_multiplayer");
         }
@@ -221,19 +235,27 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _onLobbyCreatedError = null;
             _canStartPendingLobby = null;
             _pendingVirtualPort = 0;
+            _pendingRequiresPassword = false;
             _pendingCreateGeneration = 0;
         }
 
         public static void JoinLobby(
             CSteamID lobbyId,
-            System.Action<CSteamID> onJoinedLobby = null,
-            string password = null)
-            => TryJoinLobby(lobbyId, onJoinedLobby, password, null);
+            System.Action<CSteamID> onJoinedLobby = null)
+            => TryJoinLobby(lobbyId, onJoinedLobby, null);
 
+        /// <summary>
+        /// Enters a Steam lobby. It takes no password.
+        /// </summary>
+        /// <remarks>
+        /// It used to, and did nothing with it that any host ever read. Entering
+        /// the lobby is not being admitted to the session: the joiner's password
+        /// travels in its hello and the host decides there. Leaving a password
+        /// parameter here would suggest a second place the decision is made.
+        /// </remarks>
         internal static bool TryJoinLobby(
             CSteamID lobbyId,
             System.Action<CSteamID> onJoinedLobby,
-            string password,
             System.Action<string> onError)
         {
             if (!SteamManager.Initialized || !lobbyId.IsValid())
@@ -246,8 +268,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             long generation = ++_nextJoinGeneration;
             var attempt = new LobbyJoinAttempt(generation, lobbyId, onJoinedLobby, onError);
             _pendingJoin = attempt;
-            _pendingPasswordHash = string.IsNullOrEmpty(password)
-                ? string.Empty : PasswordHelper.HashPassword(password);
             attempt.Result = CallResult<LobbyEnter_t>.Create(
                 (callback, ioFailure) => OnLobbyEntered(generation, callback, ioFailure));
             attempt.Result.Set(SteamMatchmaking.JoinLobby(lobbyId));
@@ -328,7 +348,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
                 reason);
             attempt.Result?.Cancel();
             _pendingJoin = null;
-            _pendingPasswordHash = string.Empty;
             TryLeaveLobby(lobbyId, "failed join");
             ClearLobbyState();
             ProductionLog.LogError("[SteamLobby] " + reason);
@@ -354,7 +373,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         {
             LobbyJoinAttempt attempt = _pendingJoin;
             _pendingJoin = null;
-            _pendingPasswordHash = string.Empty;
             attempt?.Result?.Cancel();
             if (attempt != null) TryLeaveLobby(attempt.LobbyId, "cancelled join");
         }
@@ -389,41 +407,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 
         public static bool LobbyRequiresPassword(CSteamID lobbyId)
             => TryGetLobbyPasswordRequirement(lobbyId, out bool required) && required;
-
-        public static byte[] CreateCurrentLobbyAccessProof(ulong clientId)
-        {
-            if (!InLobby || clientId == 0 || !LobbyRequiresPassword(CurrentLobby))
-                return Array.Empty<byte>();
-            string challenge = SteamMatchmaking.GetLobbyData(CurrentLobby, "auth_challenge");
-            return PasswordHelper.CreateAccessProof(
-                _pendingPasswordHash, challenge, CurrentLobby.m_SteamID, clientId);
-        }
-
-        public static bool ValidateCurrentLobbyAccess(ulong clientId, byte[] proof)
-        {
-            if (!IsCurrentLobbyMember(clientId)) return false;
-            LobbySettings settings = Configuration.Instance.Host.Lobby;
-            if (!HasConfiguredPassword(settings))
-                return proof == null || proof.Length == 0;
-            return PasswordHelper.VerifyAccessProof(
-                settings.PasswordHash,
-                SteamMatchmaking.GetLobbyData(CurrentLobby, "auth_challenge"),
-                CurrentLobby.m_SteamID,
-                clientId,
-                proof);
-        }
-
-        public static void SetLobbyPassword(string password)
-        {
-            if (!IsLocalLobbyOwner()) return;
-            string hash = string.IsNullOrEmpty(password) ? string.Empty : PasswordHelper.HashPassword(password);
-            SteamMatchmaking.SetLobbyData(CurrentLobby, "password_hash", string.Empty);
-            SteamMatchmaking.SetLobbyData(CurrentLobby, "auth_challenge", PasswordHelper.CreateChallenge());
-            SteamMatchmaking.SetLobbyData(CurrentLobby, "has_password", string.IsNullOrEmpty(hash) ? "0" : "1");
-            Configuration.Instance.Host.Lobby.PasswordHash = hash;
-            Configuration.Instance.Host.Lobby.RequirePassword = !string.IsNullOrEmpty(hash);
-            Configuration.Instance.Save();
-        }
 
         public static void SetLobbyVisibility(bool isPrivate)
         {
@@ -479,7 +462,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         {
             CurrentLobby = CSteamID.Nil;
             MaxLobbySize = 0;
-            _pendingPasswordHash = string.Empty;
+            _activeRequiresPassword = false;
             _activeLobbyGeneration = 0;
             _activeLobbyHostId = 0;
             _activeVirtualPort = 0;

@@ -1,5 +1,4 @@
 using ONI_Together.Diagnostics;
-using ONI_Together.Misc;
 using Steamworks;
 using System;
 
@@ -83,10 +82,5 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 			requiresPassword = value == "1";
 			return requiresPassword || value == "0";
 		}
-
-		internal static bool HasConfiguredPassword(LobbySettings settings)
-			=> settings != null
-			   && settings.RequirePassword
-			   && PasswordHelper.HasPassword(settings.PasswordHash);
 	}
 }

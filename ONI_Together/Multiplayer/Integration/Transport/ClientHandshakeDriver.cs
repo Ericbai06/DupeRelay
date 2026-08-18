@@ -36,6 +36,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private ClientHandshakeState _state = ClientHandshakeState.Unbound;
         private LeaseBinding _adoptedLeaseBinding;
         private TrustedProposalIdentity _acceptedAuthority;
+        private string _refusalReason;
 
         public ClientHandshakeState State
         {
@@ -166,6 +167,35 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         {
             lock (_gate)
             {
+                _projections.Terminate();
+                _state = ClientHandshakeState.Terminal;
+            }
+        }
+
+        /// <summary>
+        /// The reason the host gave for refusing this join, or null if it did
+        /// not refuse one.
+        /// </summary>
+        /// <remarks>
+        /// Read by the handshake pump, which turns it into a transport fault so
+        /// the player is told why instead of watching an admission deadline run
+        /// out.
+        /// </remarks>
+        public string RefusalReason
+        {
+            get { lock (_gate) return _refusalReason; }
+        }
+
+        /// <summary>
+        /// Ends this handshake because the host refused it, keeping the reason.
+        /// </summary>
+        public void TerminateRefused(string reason)
+        {
+            lock (_gate)
+            {
+                _refusalReason = string.IsNullOrWhiteSpace(reason)
+                    ? "the host refused this join."
+                    : reason;
                 _projections.Terminate();
                 _state = ClientHandshakeState.Terminal;
             }

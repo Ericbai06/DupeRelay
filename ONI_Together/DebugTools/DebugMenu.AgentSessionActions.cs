@@ -1,8 +1,10 @@
 #if DEBUG
 using System;
 using Newtonsoft.Json.Linq;
+using ONI_Together.Diagnostics;
 using ONI_Together.DebugTools.AgentControl;
 using ONI_Together.DebugTools.AgentControl.Actions;
+using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Runtime;
 using ONI_Together.Multiplayer.Integration.Transport.Steamworks;
@@ -95,9 +97,13 @@ namespace ONI_Together.DebugTools
 				&& string.IsNullOrWhiteSpace(artifactId))
 				throw new ArgumentException(
 					"args.artifactId is required when args.transport is 'steam'.");
+			LobbySessionPassword lobbyPassword =
+				ReadLobbyPassword(arguments, out error);
+			if (error != string.Empty)
+				throw new ArgumentException(error);
 			AgentSessionOperationState.Cancel();
 			var requestValue = new HostActivationRequest(
-				bindAddress, port, transportKind);
+				bindAddress, port, transportKind, lobbyPassword);
 			if (transportKind == SessionTransportKind.Steam)
 				return BeginSteamHost(artifactId, requestValue);
 			if (string.IsNullOrWhiteSpace(artifactId))
@@ -122,15 +128,22 @@ namespace ONI_Together.DebugTools
 				return BeginSteamClient(arguments);
 			}
 			if (!AgentActionArgs.RequireExact(
-					arguments, out error, "transport", "hostAddress", "port"))
+					arguments, out error, "transport", "hostAddress", "port")
+				&& !AgentActionArgs.RequireExact(
+					arguments, out error,
+					"transport", "hostAddress", "port", "lobbyPassword"))
 				throw new ArgumentException(error);
 			if (!AgentActionArgs.TryString(
 					arguments, "hostAddress", out string hostAddress, out error)
 				|| !TryPort(arguments, "port", out ushort port, out error))
 				throw new ArgumentException(error);
+			LobbySessionPassword lobbyPassword =
+				ReadLobbyPassword(arguments, out error);
+			if (error != string.Empty)
+				throw new ArgumentException(error);
 			AgentSessionOperationState.Cancel();
 			return activation.TryBeginClient(new ClientActivationRequest(
-				hostAddress, port));
+				hostAddress, port, lobbyPassword));
 		}
 
 		private static SessionActivationOutcome TerminateSession(
@@ -164,6 +177,7 @@ namespace ONI_Together.DebugTools
 			SteamLobby.Initialize();
 			SteamLobby.CreateLobby(
 				virtualPort: request.Port,
+				requiresPassword: request.LobbyPassword.IsRequired,
 				onSuccess: () => CompleteSteamHost(artifactId, request),
 				onError: AgentSessionOperationState.Fail);
 			return new SessionActivationOutcome(
@@ -199,7 +213,9 @@ namespace ONI_Together.DebugTools
 		private static SessionActivationOutcome BeginSteamClient(JObject arguments)
 		{
 			if (!AgentActionArgs.RequireExact(
-					arguments, out string error, "transport", "lobbyCode"))
+					arguments, out string error, "transport", "lobbyCode")
+				&& !AgentActionArgs.RequireExact(
+					arguments, out error, "transport", "lobbyCode", "lobbyPassword"))
 				throw new ArgumentException(error);
 			if (!AgentActionArgs.TryString(
 					arguments, "lobbyCode", out string lobbyCode, out error)
@@ -207,13 +223,16 @@ namespace ONI_Together.DebugTools
 				|| lobbyId == 0)
 				throw new ArgumentException(
 					"args.lobbyCode must be a positive Steam lobby id.");
+			LobbySessionPassword lobbyPassword =
+				ReadLobbyPassword(arguments, out error);
+			if (error != string.Empty)
+				throw new ArgumentException(error);
 			AgentSessionOperationState.Begin(
 				"Steam lobby join is pending before client activation.");
 			SteamLobby.Initialize();
 			if (!SteamLobby.TryJoinLobby(
 					new CSteamID(lobbyId),
-					_ => CompleteSteamClient(),
-					null,
+					_ => CompleteSteamClient(lobbyPassword),
 					AgentSessionOperationState.Fail))
 			{
 				AgentSessionOperationState.Fail("Steam lobby join did not start.");
@@ -224,7 +243,7 @@ namespace ONI_Together.DebugTools
 				"Steam lobby join is pending.");
 		}
 
-		private static void CompleteSteamClient()
+		private static void CompleteSteamClient(LobbySessionPassword lobbyPassword)
 		{
 			try
 			{
@@ -232,8 +251,18 @@ namespace ONI_Together.DebugTools
 						out ISessionActivationPort activation))
 					throw new InvalidOperationException(
 						"Typed session activation port is unavailable.");
+				// The lobby's own advertisement, logged before the hello goes
+				// out: it is the only warning a joiner gets that it is about to
+				// offer a password the lobby does not want, or none where one is
+				// wanted. It decides nothing -- the host still refuses.
+				ProductionLog.Log(
+					"[lobby] steam lobby advertises hasPassword="
+					+ SteamLobby.LobbyRequiresPassword(SteamLobby.CurrentLobby)
+					+ "; this joiner offers a password="
+					+ lobbyPassword.IsRequired + ".");
 				SessionActivationOutcome outcome = activation.TryBeginClient(
-					new ClientActivationRequest(SteamLobby.CurrentHostPlatformId));
+					new ClientActivationRequest(
+						SteamLobby.CurrentHostPlatformId, lobbyPassword));
 				if (outcome.Code == SessionActivationOutcomeCode.Rejected)
 				{
 					AgentSessionOperationState.Fail(outcome.Detail);
@@ -249,7 +278,8 @@ namespace ONI_Together.DebugTools
 
 		private static void RequireHostFields(JObject arguments, out string error)
 		{
-			string[] allowed = { "bindAddress", "port", "transport", "artifactId" };
+			string[] allowed =
+				{ "bindAddress", "port", "transport", "artifactId", "lobbyPassword" };
 			if (arguments == null)
 			{
 				error = "args must be an object.";
@@ -268,6 +298,34 @@ namespace ONI_Together.DebugTools
 					throw new ArgumentException(error);
 				}
 			error = string.Empty;
+		}
+
+		/// <summary>
+		/// The stated lobby password, which is the empty one when the caller
+		/// named none.
+		/// </summary>
+		/// <remarks>
+		/// Absent is not a third case. A request that omits the field is a
+		/// request offering the empty password, and the host compares it like
+		/// any other -- an open lobby matches it, a protected one refuses it.
+		/// There is deliberately no path from "no field" to "no check".
+		/// </remarks>
+		private static LobbySessionPassword ReadLobbyPassword(
+			JObject arguments, out string error)
+		{
+			error = string.Empty;
+			if (arguments?["lobbyPassword"] == null)
+				return LobbySessionPassword.Open;
+			if (!AgentActionArgs.TryString(
+					arguments, "lobbyPassword", out string secret, out error))
+				return LobbySessionPassword.Open;
+			if (secret.Length > LobbySessionPassword.MaximumLength)
+			{
+				error = "args.lobbyPassword must not exceed "
+					+ LobbySessionPassword.MaximumLength + " characters.";
+				return LobbySessionPassword.Open;
+			}
+			return new LobbySessionPassword(secret);
 		}
 
 		private static string ReadOptionalString(

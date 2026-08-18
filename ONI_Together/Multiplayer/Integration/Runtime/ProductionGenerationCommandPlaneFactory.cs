@@ -141,7 +141,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 inputs.SessionCapacities,
                 bootstrap.TrustedBindings,
                 inputs.HostIssuer,
-                inputs.SnapshotTransfers);
+                inputs.SnapshotTransfers,
+                // From the bootstrap, because that is the only object on this
+                // path that belongs to one session: the frozen policy the rest
+                // of these inputs come from is process-lived, and a password
+                // read from there would be whatever the last session set.
+                bootstrap.LobbyPassword);
 
         private IHostAuthoritySessionFactory CreateHostFactory(
             ProductionAuthorityRuntimePorts authority,

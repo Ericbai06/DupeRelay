@@ -26,7 +26,270 @@ internal static class SessionRejoinAndRefusalContractTests
         AHostDerivesItsLifecycleRegistryFromTheWorldItLoads();
         EndingASessionDoesNotCloseTheColony();
         AClientReceiveFailureNamesItsKiller();
+        ARefusedJoinFailsFastInsteadOfWaitingOutItsDeadline();
+        TheLobbyPasswordIsCheckedOnTheAdmissionPath();
+        AMissingPasswordFieldIsNotAnEmptyPassword();
+        TheLobbyPasswordIsStatedPerSessionAndNeverPersisted();
+        NoSecondLobbyPasswordMechanismSurvives();
         EveryTeardownEntryPointHasACaller();
+    }
+
+    /// <summary>
+    /// The password comparison happens inside admission, next to the frozen
+    /// configuration check, and the refusal it throws carries its own reason.
+    /// </summary>
+    /// <remarks>
+    /// This is the whole difference between access control and a padlock icon.
+    /// The gate has to sit on the path every joiner takes to be admitted -- not
+    /// in a dialog, not in Steam lobby metadata, not in a transport -- because
+    /// anything else is a check a joiner can decline to perform. Pinned by
+    /// order: the password is compared before <c>Admit</c> mints any material,
+    /// and it is the ports' policy that is consulted, which is the only object
+    /// carrying this session's password.
+    /// </remarks>
+    private static void TheLobbyPasswordIsCheckedOnTheAdmissionPath()
+    {
+        string service = Source(
+            "Multiplayer/Host/Joining/SessionAdmissionService.cs");
+        RequireOrdered(Method(service, "Admit"),
+            "ValidateHello(hello);",
+            "_ports.Issuer.TryIssueInitial(");
+        RequireOrdered(Method(service, "ValidateHello"),
+            "throw Reject(\"hello does not match the frozen host authority configuration.\");",
+            "if (!_ports.LobbyAccess.Accepts(hello.LobbyPassword))",
+            "throw Reject(LobbyAccessPolicy.RefusalReason);");
+
+        // The policy is per canonical generation and required, so a generation
+        // cannot be assembled without one -- an unstated password fails the
+        // assembly rather than opening a lobby that believes it is protected.
+        string contracts = Source(
+            "Multiplayer/Host/Joining/SessionAdmissionContracts.cs");
+        RequireOrdered(Type(contracts, "SessionAdmissionPorts"),
+            "public LobbyAccessPolicy LobbyAccess { get; }",
+            "LobbySessionPassword lobbyPassword)",
+            "?? throw new ArgumentNullException(nameof(lobbyPassword)))",
+            ".CreatePolicy(FrozenManifest.Digest);");
+
+        // And it comes off the bootstrap, which belongs to one session. Reading
+        // it from the frozen policy the other inputs come from would hand every
+        // session the previous one's password.
+        string factory = Source(
+            "Multiplayer/Integration/Runtime/ProductionGenerationCommandPlaneFactory.cs");
+        RequireOrdered(factory,
+            "private SessionAdmissionPorts CreateAdmissions(",
+            "new SessionAdmissionPorts(",
+            "bootstrap.LobbyPassword);");
+
+        // Both entry points state it, before either can admit or be admitted.
+        string owner = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionActivationOwner.cs");
+        RequireOrdered(Method(owner, "HandleHost"),
+            "_bootstrap = _sessions.PrepareAuthenticatedBootstrap();",
+            "_bootstrap.ArmLobbyPassword(request.LobbyPassword);",
+            "_bootstrap.TryActivateHost(");
+        RequireOrdered(Method(owner, "HandleClient"),
+            "_bootstrap = _sessions.PrepareClientBootstrap();",
+            "_bootstrap.ArmLobbyPassword(request.LobbyPassword);",
+            "_sessions.CreateClientHello(request.LobbyPassword)");
+    }
+
+    /// <summary>
+    /// A hello that carries no password proof does not decode, so it can never
+    /// arrive at admission as an empty password or as a skipped comparison.
+    /// </summary>
+    /// <remarks>
+    /// This is the shape the defect takes when it happens: the field is made
+    /// optional for compatibility, the host reads null, and null becomes "no
+    /// password required here" -- a lobby that shows a lock and admits anyone
+    /// who omits one field. A fixed-width mandatory digest removes the state
+    /// that mistake needs. The empty password is still perfectly legal; it just
+    /// has a proof like every other password does.
+    /// </remarks>
+    private static void AMissingPasswordFieldIsNotAnEmptyPassword()
+    {
+        string contracts = Source(
+            "Multiplayer/Common/Session/SessionControlContracts.cs");
+        RequireOrdered(Type(contracts, "ClientHello"),
+            "public LobbyPasswordProof LobbyPassword { get; }",
+            "LobbyPasswordProof lobbyPassword)",
+            "LobbyPassword = lobbyPassword",
+            "?? throw new ArgumentNullException(nameof(lobbyPassword));");
+        // The wire schema moved, so a peer that predates the field is refused at
+        // decode rather than reaching the host with nothing to compare.
+        Require(contracts, "public const int CurrentSchemaVersion = 4;");
+
+        string codecs = Source("Multiplayer/Common/Session/SessionControlCodecs.cs");
+        Require(Method(codecs, "WriteHello"),
+            "writer.Write(hello.LobbyPassword.Digest.ToArray());");
+        // ReadDigest reads a fixed 32 bytes and throws when they are not there.
+        Require(Method(codecs, "ReadHello"),
+            "LobbyPasswordProof.FromDigest(ReadDigest(reader))");
+
+        // Nothing in the decision may branch on emptiness: the empty password is
+        // compared, not exempted. A null proof is a refusal, never an exemption.
+        string password = Source("Multiplayer/Common/Session/LobbyPassword.cs");
+        RequireOrdered(password,
+            "public bool Accepts(LobbyPasswordProof offered)",
+            "=> offered != null && Expected.Equals(offered);");
+        // The proof itself is derived without a branch, so the empty password
+        // produces one exactly like any other password's.
+        RequireAbsent(Method(password, "Create"), "IsNullOrEmpty");
+        RequireAbsent(Method(password, "Create"), "Array.Empty");
+    }
+
+    /// <summary>
+    /// A lobby password is a session input, so it is stated on the request that
+    /// starts the session and nothing writes it to disk.
+    /// </summary>
+    /// <remarks>
+    /// The saved <c>PasswordHash</c>/<c>RequirePassword</c> settings are what a
+    /// persisted password looks like, and they are why the Steam lobby used to
+    /// advertise the previous launch's configuration rather than the session
+    /// being opened. Both activation requests now carry the value, with no
+    /// overload that omits it, and the Steam metadata is written from the
+    /// caller's statement.
+    /// </remarks>
+    private static void TheLobbyPasswordIsStatedPerSessionAndNeverPersisted()
+    {
+        string activation = Source(
+            "Multiplayer/Integration/Runtime/SessionActivationContracts.cs");
+        foreach (string request in new[]
+                 { "HostActivationRequest", "ClientActivationRequest" })
+        {
+            string type = Type(activation, request);
+            Require(type, "public LobbySessionPassword LobbyPassword { get; }");
+            Require(type, "?? throw new ArgumentNullException(nameof(lobbyPassword));");
+        }
+
+        string password = Source("Multiplayer/Common/Session/LobbyPassword.cs");
+        RequireAbsent(password, "Configuration");
+        RequireAbsent(password, "JsonProperty");
+        RequireAbsent(password, "[Option");
+
+        string lobby = Source("Networking/Transport/Steamworks/SteamLobby.cs");
+        Require(Method(lobby, "WriteHostLobbyMetadata"),
+            "\"has_password\", _activeRequiresPassword ? \"1\" : \"0\"");
+        Require(Method(lobby, "CreateLobby"),
+            "_pendingRequiresPassword = requiresPassword;");
+    }
+
+    /// <summary>
+    /// There is one password gate. The Steam-side proof machinery that used to
+    /// sit beside it is gone.
+    /// </summary>
+    /// <remarks>
+    /// It had no callers, which is exactly what made it dangerous: a second
+    /// mechanism for the same decision, reading a different source, that the
+    /// next person to look would reasonably wire up and believe they were done
+    /// -- while the path every joiner actually takes stayed open. Steam lobby
+    /// metadata may say whether a password is wanted; it may not decide.
+    /// </remarks>
+    private static void NoSecondLobbyPasswordMechanismSurvives()
+    {
+        string root = FindRepositoryRoot();
+        Require(!File.Exists(Path.Combine(
+                root, "ONI_Together/Misc/PasswordHelper.cs")),
+            "the retired PasswordHelper is back in the tree");
+        foreach (string forbidden in new[]
+                 {
+                     "PasswordHelper",
+                     "CreateCurrentLobbyAccessProof",
+                     "ValidateCurrentLobbyAccess",
+                     "HasConfiguredPassword",
+                     "auth_challenge",
+                     "password_hash",
+                 })
+        {
+            RequireAbsent(
+                Source("Networking/Transport/Steamworks/SteamLobby.cs"), forbidden);
+            RequireAbsent(
+                Source("Networking/Transport/Steamworks/SteamLobby.Metadata.cs"),
+                forbidden);
+        }
+        // Entering a Steam lobby is not being admitted, so the join no longer
+        // takes a password it cannot check.
+        RequireAbsent(
+            Method(Source("Networking/Transport/Steamworks/SteamLobby.cs"),
+                "TryJoinLobby"),
+            "string password");
+    }
+
+    /// <summary>
+    /// A refused joiner is told why within a frame, not after thirty seconds of
+    /// nothing.
+    /// </summary>
+    /// <remarks>
+    /// The refusal arrives on a healthy carrier and the pump reports Pumped, so
+    /// before this nothing on the client looked at it: the handshake went
+    /// terminal in silence and the join sat in ClientJoining until the admission
+    /// deadline expired with a timeout that named no cause. A wrong password
+    /// answered by a half-minute of silence is indistinguishable from a host
+    /// that is not running.
+    /// </remarks>
+    private static void ARefusedJoinFailsFastInsteadOfWaitingOutItsDeadline()
+    {
+        // And the joiner can try again. Terminated is reached by failed joins
+        // that never loaded a world, so the world-unload reset that returns a
+        // host to Idle never runs for them; with terminate refused as well, one
+        // wrong password left the client rejecting host, join and terminate for
+        // the rest of the process. Terminate is idempotent and is the way out.
+        string owner = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionActivationOwner.cs");
+        Require(owner,
+            "handlers[(int)SessionState.Terminated, (int)SessionAction.Terminate] = Accept(");
+        // Which only works because terminate ends by handing the owner back.
+        Require(Method(owner, "HandleTerminate"), "ClearSessionBindings(detail);");
+        Require(Method(owner, "ClearSessionBindings"), "SetState(SessionState.Idle, detail);");
+        // And by handing the bootstrap back to the source that caches it. Ending
+        // the incarnation without releasing it left the next join holding a
+        // Terminal bootstrap: "Bootstrap transport setup is closed after
+        // generation activation" on every retry for the rest of the process.
+        Require(Method(owner, "HandleTerminate"),
+            "_sessions.ReleaseClientAttempt(_bootstrap);");
+        RequireAbsent(Method(owner, "HandleTerminate"), "_bootstrap.TerminateAttempt();");
+        string bridge2 = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionLifecycleBridge.cs");
+        RequireOrdered(Method(bridge2, "ReleaseClientAttempt"),
+            "_pendingClientBootstrap = null;",
+            "_clientHandshakeFault = null;",
+            "_clientPreloads.ReleaseAttempt(bootstrap);");
+
+        string driver = Source(
+            "Multiplayer/Integration/Transport/ClientHandshakeDriver.cs");
+        Require(driver, "public string RefusalReason");
+        RequireOrdered(Method(driver, "TerminateRefused"),
+            "_refusalReason =",
+            "_projections.Terminate();",
+            "_state = ClientHandshakeState.Terminal;");
+
+        string bridge = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionLifecycleBridge.cs");
+        // Gated on the reason, not on the terminal state: only a host that
+        // answered leaves one, so every other terminal keeps its old behaviour.
+        //
+        // And it returns rather than throwing. This pump runs from
+        // SteamManager.Update, whose patch carries no finalizer, so a throw here
+        // leaves the mod uncontained -- and a refusal is an answer the host
+        // gave, already fully handled, not a fault to escalate.
+        RequireOrdered(Method(bridge, "TryLatchHostRefusal"),
+            "string refusal = bootstrap.ClientHandshake.RefusalReason;",
+            "if (refusal == null) return false;",
+            "ProductionLog.LogError(",
+            "TransportFaultCause.HostRefusedAdmission,",
+            "new InvalidOperationException(refusal)",
+            "return true;");
+        // Checked before the pump as well as after it. The host drops a refused
+        // joiner, so a refusal that landed on an earlier frame would otherwise
+        // be overtaken by the carrier close and reported as a disconnect.
+        string pump = Method(bridge, "PumpClientHandshake");
+        RequireOrdered(pump,
+            "if (TryLatchHostRefusal(bootstrap)) return;",
+            "TransportPumpOutcome outcome = bootstrap.TryPump();",
+            "if (TryLatchHostRefusal(bootstrap)) return;");
+
+        Require(
+            Source("Multiplayer/Integration/Transport/SessionTransportLifecycleContracts.cs"),
+            "HostRefusedAdmission = 8");
     }
 
     /// <summary>
@@ -212,11 +475,20 @@ internal static class SessionRejoinAndRefusalContractTests
             "return SessionControlIngressStatus.Rejected;");
         // A peer must not be able to end another client's session by forging
         // the host's answer.
+        // The reason is kept, not just logged: the pump reads it back and turns
+        // it into a fault, which is what makes a refusal arrive as an answer
+        // instead of as an admission deadline expiring in silence.
         RequireOrdered(Method(ingress, "HandleRefusal"),
             "if (!source.SenderIsHost)",
             "return SessionControlIngressStatus.Rejected;",
             "ProductionLog.LogError(",
-            "_client.Terminate();",
+            "_client.TerminateRefused(refusal.Reason);",
+            "return SessionControlIngressStatus.Applied;");
+        // Applied, never Terminal: Terminal is the answer for a peer that broke
+        // the protocol, and it fails the world-load gate closed and makes the
+        // transport report NativeIngressTerminal. That cause latched first, and
+        // a joiner whose password was wrong was told its carrier had died.
+        RequireAbsent(Method(ingress, "HandleRefusal"),
             "return SessionControlIngressStatus.Terminal;");
         Require(ingress, "_refusalCodec.TryDecode(");
 
@@ -381,6 +653,15 @@ internal static class SessionRejoinAndRefusalContractTests
         return File.ReadAllText(path);
     }
 
+    /// <summary>The declared body of one type, by name.</summary>
+    private static string Type(string source, string typeName)
+    {
+        int marker = source.IndexOf(
+            "class " + typeName, StringComparison.Ordinal);
+        Require(marker >= 0, "type declaration is missing: " + typeName);
+        return Body(source, marker, typeName);
+    }
+
     private static string Method(string source, string methodName)
     {
         // Anchored on the declaration line, not the first mention: a method that
@@ -388,8 +669,13 @@ internal static class SessionRejoinAndRefusalContractTests
         // the caller's body instead of its own.
         int marker = DeclarationIndex(source, methodName);
         Require(marker >= 0, "method declaration is missing: " + methodName);
+        return Body(source, marker, methodName);
+    }
+
+    private static string Body(string source, int marker, string name)
+    {
         int openBrace = source.IndexOf('{', marker);
-        Require(openBrace >= 0, "method body is missing: " + methodName);
+        Require(openBrace >= 0, "body is missing: " + name);
         int depth = 0;
         for (int index = openBrace; index < source.Length; index++)
         {
@@ -397,7 +683,7 @@ internal static class SessionRejoinAndRefusalContractTests
             else if (source[index] == '}' && --depth == 0)
                 return source.Substring(openBrace + 1, index - openBrace - 1);
         }
-        throw Failure("method body is unterminated: " + methodName);
+        throw Failure("body is unterminated: " + name);
     }
 
     private static int DeclarationIndex(string source, string methodName)

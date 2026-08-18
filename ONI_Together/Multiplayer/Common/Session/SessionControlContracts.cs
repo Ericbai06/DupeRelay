@@ -8,7 +8,11 @@ namespace ONI_Together.Multiplayer.Common.Session
 {
     public static class SessionControlProtocol
     {
-        public const int CurrentSchemaVersion = 3;
+        // 4 adds the hello's mandatory lobby password proof. Bumped rather than
+        // appended silently: a peer speaking 3 has no proof field, and the only
+        // safe reading of one is "refuse", which is what an unsupported schema
+        // already does at decode.
+        public const int CurrentSchemaVersion = 4;
         public const int MaximumMessageBytes = 262144;
     }
 
@@ -60,6 +64,21 @@ namespace ONI_Together.Multiplayer.Common.Session
         public ProposalRegistryFingerprint ProposalRegistryFingerprint { get; }
         public SyncRegistryFingerprint ExecutionRegistryFingerprint { get; }
         public FrozenManifest FrozenManifest { get; }
+
+        /// <summary>
+        /// This joiner's proof of the lobby password it was given.
+        /// </summary>
+        /// <remarks>
+        /// Mandatory, and mandatory for a reason: a hello that could omit it
+        /// would give the host a third case to handle next to match and
+        /// mismatch, and the only two ways to handle a missing field are to
+        /// refuse -- which is what a mismatch already does -- or to skip the
+        /// check, which is the shape every "looks locked, lets anyone in"
+        /// defect takes. The codec reads a fixed 32 bytes, so a hello without
+        /// one does not decode at all.
+        /// </remarks>
+        public LobbyPasswordProof LobbyPassword { get; }
+
         public SessionControlDiscriminant Discriminant
             => SessionControlDiscriminant.Hello;
 
@@ -68,7 +87,8 @@ namespace ONI_Together.Multiplayer.Common.Session
             string gameBuildId,
             ProposalRegistryFingerprint proposalRegistryFingerprint,
             SyncRegistryFingerprint executionRegistryFingerprint,
-            FrozenManifest frozenManifest)
+            FrozenManifest frozenManifest,
+            LobbyPasswordProof lobbyPassword)
         {
             if (protocolVersion != ProtocolCompatibility.Current)
                 throw new ArgumentOutOfRangeException(nameof(protocolVersion));
@@ -81,6 +101,8 @@ namespace ONI_Together.Multiplayer.Common.Session
                 ?? throw new ArgumentNullException(nameof(executionRegistryFingerprint));
             FrozenManifest = frozenManifest
                 ?? throw new ArgumentNullException(nameof(frozenManifest));
+            LobbyPassword = lobbyPassword
+                ?? throw new ArgumentNullException(nameof(lobbyPassword));
         }
     }
 

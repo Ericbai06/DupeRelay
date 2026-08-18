@@ -14,10 +14,49 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private CanonicalEpochGeneration? _generation;
         private IGenerationNativeStepPlanPort _nativeStepPlans;
 
+        private LobbySessionPassword _lobbyPassword;
+
         public ControlBootstrapIncarnation Incarnation { get; }
         public CanonicalEpochGeneration? CanonicalGeneration
         {
             get { lock (_gate) return _generation; }
+        }
+
+        /// <summary>
+        /// The lobby password the session using this bootstrap stated, or null
+        /// until one has.
+        /// </summary>
+        /// <remarks>
+        /// Null is not a lobby without a password -- that is
+        /// <see cref="LobbySessionPassword.Open"/>, a real value. Null means no
+        /// session has stated one, and the admission ports refuse to be built
+        /// from it, so a path that reaches generation assembly without arming
+        /// fails there instead of hosting an open lobby by accident.
+        /// </remarks>
+        public LobbySessionPassword LobbyPassword
+        {
+            get { lock (_gate) return _lobbyPassword; }
+        }
+
+        /// <summary>
+        /// States the lobby password for the session about to use this
+        /// bootstrap.
+        /// </summary>
+        /// <remarks>
+        /// Overwriting rather than one-shot, and deliberately so: this object
+        /// outlives one session -- the preload source hands the same
+        /// incarnation back until it is released -- so a one-shot would either
+        /// refuse the second session in a process or leak the first session's
+        /// password into it. Both session entry points state theirs before
+        /// anything can be admitted, which is what makes overwrite the safe
+        /// direction: the value is always written by the session that is about
+        /// to use it, and never has to be remembered to be cleared.
+        /// </remarks>
+        public void ArmLobbyPassword(LobbySessionPassword lobbyPassword)
+        {
+            if (lobbyPassword == null)
+                throw new ArgumentNullException(nameof(lobbyPassword));
+            lock (_gate) _lobbyPassword = lobbyPassword;
         }
 
         public IAuthenticatedTransportDirectory AuthenticatedTransportDirectory

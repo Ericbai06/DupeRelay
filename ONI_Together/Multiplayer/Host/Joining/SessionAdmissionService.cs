@@ -110,6 +110,21 @@ namespace ONI_Together.Multiplayer.Host.Joining
             return admission;
         }
 
+        /// <summary>
+        /// Everything a hello has to be right about before this host will mint
+        /// it any admission material.
+        /// </summary>
+        /// <remarks>
+        /// The lobby password is checked here, beside the frozen configuration,
+        /// and nowhere else. Both are the same kind of fact -- something the
+        /// joiner asserts that the host can verify from what it already holds
+        /// -- and putting them on one path means there is no second gate to
+        /// drift out of step with this one, and no transport that reaches
+        /// admission without passing it. A refusal from here travels the
+        /// existing fail-closed route: the exception becomes
+        /// <see cref="Integration.Transport.SessionAdmissionDisposition.Rejected"/>,
+        /// which the ingress answers with a refusal carrying this reason.
+        /// </remarks>
         private void ValidateHello(ClientHello hello)
         {
             if (hello.ProtocolVersion != _configuration.ProtocolVersion
@@ -121,6 +136,8 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     _configuration.Registry.Fingerprint)
                 || !hello.FrozenManifest.Bytes.Equals(_ports.FrozenManifest.Bytes))
                 throw Reject("hello does not match the frozen host authority configuration.");
+            if (!_ports.LobbyAccess.Accepts(hello.LobbyPassword))
+                throw Reject(LobbyAccessPolicy.RefusalReason);
         }
 
         private ConnectionBinding ResolveClientBinding(

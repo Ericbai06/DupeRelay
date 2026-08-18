@@ -274,7 +274,21 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         /// client whose host leaves observes exactly this, and it is the one
         /// cause that is neither a throw nor a rejection.
         /// </summary>
-        NativeCarrierClosed = 7
+        NativeCarrierClosed = 7,
+
+        /// <summary>
+        /// The host answered this joiner's hello with a refusal. The carrier is
+        /// fine; the join is over, and the reason travels as the fault's inner
+        /// message.
+        /// </summary>
+        /// <remarks>
+        /// Without this the refusal reached only the joiner's log: the
+        /// handshake went terminal, nothing looked at it, and the join sat in
+        /// ClientJoining until the 30-second admission deadline. A wrong lobby
+        /// password answered by a half-minute silence is indistinguishable from
+        /// a host that is not there.
+        /// </remarks>
+        HostRefusedAdmission = 8
     }
 
     public sealed class NativeTransportFaultDetails
