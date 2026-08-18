@@ -9,6 +9,10 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
 {
     internal static int RunCli()
     {
+        // These tests reflect into production types that reach into
+        // Assembly-CSharp(-firstpass). Stand on our own rather than on whatever
+        // an earlier test in the same process happened to load.
+        using GameAssemblyResolver resolver = GameAssemblyResolver.Install();
         (string Name, Action Test)[] tests =
         [
             ("typed native facts claims fail closed", NativeFactsClaimsFailClosed),

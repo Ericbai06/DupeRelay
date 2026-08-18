@@ -7,7 +7,7 @@ from typing import Any
 from unittest import mock
 
 from scripts import oni_target
-from scripts import test_typed_scenario_evidence as typed_evidence
+from scripts.oni_scenario_catalog import SCENARIOS
 
 
 STATIC_ID = "ONI_Together"
@@ -47,26 +47,6 @@ def endpoint_facts(role):
         "dlcFingerprint": "sha256:" + "b" * 64,
         "sessionIdentity": "steam:109775241095789001",
         "role": role,
-    }
-
-
-def bundle_arguments(run_id="run-20260722-001") -> dict[str, Any]:
-    host_record = typed_evidence.envelope("door", "host")
-    client_record = typed_evidence.envelope("door", "client")
-    host_record["runId"] = run_id
-    client_record["runId"] = run_id
-    return {
-        "run_id": run_id,
-        "inventory_digest": "sha256:" + "1" * 64,
-        "coverage_digest": "sha256:" + "2" * 64,
-        "dll_hash": DLL_HASH,
-        "endpoint_logs": {
-            "host": {"startOffset": 100, "endOffset": 220, "text": "host log"},
-            "client": {"startOffset": 80, "endOffset": 180, "text": "client log"},
-        },
-        "typed_records": [host_record, client_record],
-        "results": [{"scenario": "door", "passed": True}],
-        "failure_flow": [],
     }
 
 
@@ -317,7 +297,7 @@ class ScenarioExecutionSpecTests(unittest.TestCase):
     def test_all_21_scenarios_have_fixed_native_execution_contracts(self):
         specs = production_api("SCENARIO_EXECUTION_SPECS")
 
-        self.assertEqual(set(typed_evidence.SCENARIOS), set(specs))
+        self.assertEqual(set(SCENARIOS), set(specs))
         for scenario, spec in specs.items():
             with self.subTest(scenario=scenario):
                 self.assertIsInstance(spec["driver"], str)
@@ -338,41 +318,6 @@ class ScenarioExecutionSpecTests(unittest.TestCase):
         failures = production_api("validate_execution_specs")(specs)
 
         self.assertTrue(any("door" in failure for failure in failures))
-
-
-class EvidenceBundleTests(unittest.TestCase):
-    def test_bundle_contains_all_run_isolated_acceptance_artifacts(self):
-        bundle = production_api("build_evidence_bundle")(**bundle_arguments())
-
-        self.assertEqual({
-            "schemaVersion", "runId", "inventoryDigest", "coverageDigest",
-            "dllHash", "endpointLogs", "typedRecords", "results", "failureFlow",
-        }, set(bundle))
-        self.assertEqual({"host", "client"}, set(bundle["endpointLogs"]))
-        self.assertEqual("run-20260722-001", bundle["runId"])
-
-    def test_bundle_rejects_missing_endpoint_window_and_cross_run_record(self):
-        missing = bundle_arguments()
-        del missing["endpoint_logs"]["client"]
-        with self.assertRaises(ValueError):
-            production_api("build_evidence_bundle")(**missing)
-
-        cross_run = bundle_arguments()
-        cross_run["typed_records"][1]["runId"] = "run-other"
-        with self.assertRaises(ValueError):
-            production_api("build_evidence_bundle")(**cross_run)
-
-    def test_writer_is_atomic_and_refuses_to_overwrite_a_run(self):
-        bundle = production_api("build_evidence_bundle")(**bundle_arguments())
-        with tempfile.TemporaryDirectory() as directory:
-            output = production_api("write_evidence_bundle_atomic")(Path(directory), bundle)
-
-            self.assertEqual(
-                Path(directory) / bundle["runId"] / "evidence.json", output)
-            self.assertEqual(bundle, json.loads(output.read_text()))
-            self.assertEqual([], list(Path(directory).rglob("*.tmp")))
-            with self.assertRaises(FileExistsError):
-                production_api("write_evidence_bundle_atomic")(Path(directory), bundle)
 
 
 if __name__ == "__main__":

@@ -634,6 +634,8 @@ internal static partial class Program
                 ClassMigrationContractTests.DlcPlannerRetainsProposalAndCommitConstraints),
             (" Release markers include DebugTools",
                 ClassMigrationContractTests.ReleaseForbiddenMarkersIncludeDebugTools),
+            (" retired flat packet marker interfaces stay retired",
+                ClassMigrationContractTests.RetiredPacketMarkerInterfacesStayRetired),
             ("Release entry points survive a host and keep their labels",
                 ReleaseEntryPointHygieneContractTests.VerifyAll),
             ("Proposal ingress routes are patched into the game",
@@ -700,8 +702,6 @@ internal static partial class Program
         var scan = SyncSurfaceScanner.ScanSources(
             new Dictionary<string, string> { ["BrokenPackets.cs"] = BrokenPacketFixture });
 
-        True(scan.Errors.Any(error => error.Code == "conflicting_direction_markers" &&
-            error.Subject == "ConflictPacket"), "missing conflict marker error");
         True(scan.Errors.Any(error => error.Code == "missing_packet_member" &&
             error.Subject == "MissingMemberPacket"), "missing packet member error");
         True(scan.Errors.Any(error => error.Code == "packet_not_constructible" &&
@@ -728,9 +728,6 @@ internal static partial class Program
 
         Console.WriteLine(
             $"INFO production packets={scan.Packets.Count} Harmony patches={scan.HarmonyPatches.Count}");
-        True(scan.Packets.All(packet => packet.Direction is
-                "host_to_clients"or "client_relay"or "bidirectional_direct"),
-            "production packet registration contains an invalid direction");
         string[] missingEntrypoints = scan.HarmonyPatches
             .Where(patch => patch.Entrypoints.Count == 0)
             .Select(patch => patch.Name)

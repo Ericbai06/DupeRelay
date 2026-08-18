@@ -1,11 +1,7 @@
-import json
-import os
 from pathlib import Path
 import re
-import tempfile
 from typing import Final
 
-from .oni_scenario_contracts import SCENARIOS
 from .oni_scenario_execution_specs import (
     REGISTERED_CLEANUPS,
     REGISTERED_DRIVERS,
@@ -125,40 +121,3 @@ def validate_target_selector(scenario, selector):
         if not valid_string and not valid_integer:
             failures.append(f"{scenario}: {field} is invalid")
     return failures
-
-
-def build_evidence_bundle(**values):
-    logs = values["endpoint_logs"]
-    records = values["typed_records"]
-    run_id = values["run_id"]
-    if set(logs) != {"host", "client"}:
-        raise ValueError("evidence requires exact host and client log windows")
-    if any(record.get("runId") != run_id for record in records):
-        raise ValueError("typed evidence contains a record from another run")
-    bundle = {
-        "schemaVersion": 1, "runId": run_id,
-        "inventoryDigest": values["inventory_digest"],
-        "coverageDigest": values["coverage_digest"], "dllHash": values["dll_hash"],
-        "endpointLogs": logs, "typedRecords": records, "results": values["results"],
-        "failureFlow": values["failure_flow"],
-    }
-    if "execution_receipts" in values:
-        bundle["executionReceipts"] = values["execution_receipts"]
-    return bundle
-
-
-def write_evidence_bundle_atomic(root, bundle):
-    run_dir = Path(root) / bundle["runId"]
-    run_dir.mkdir(parents=True, exist_ok=False)
-    destination = run_dir / "evidence.json"
-    handle, temporary = tempfile.mkstemp(prefix="evidence-", suffix=".tmp", dir=run_dir)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(bundle, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-        os.replace(temporary, destination)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        run_dir.rmdir()
-        raise
-    return destination

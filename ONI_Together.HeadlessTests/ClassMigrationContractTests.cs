@@ -88,6 +88,59 @@ internal static class ClassMigrationContractTests
                 "release forbidden markers must include exact DebugTools marker");
     }
 
+    /// <summary>
+    /// The retired flat packet marker interfaces stay retired.
+    /// </summary>
+    /// <remarks>
+    /// <c>IHostOnlyPacket</c>, <c>IClientRelayable</c>, <c>IBulkablePacket</c>,
+    /// <c>ISenderBoundRelay</c>, <c>IViewportCullable</c> and
+    /// <c>PacketSendMode</c> were a routing scheme carried in the Shared
+    /// package: a packet declared its own direction by implementing a marker,
+    /// and any layer that wanted to know asked the type system. Authority
+    /// routing is now a property of the command plane, not of the packet type,
+    /// and 850551e deleted all six.
+    ///
+    /// This is pinned rather than merely deleted because the shape invites
+    /// reintroduction -- an empty marker interface is a one-line change that
+    /// looks harmless in review and quietly re-splits routing across two
+    /// sources of truth. The scan covers Shared and the mod tree, so a
+    /// reappearance anywhere is caught rather than only in its old home.
+    /// </remarks>
+    internal static void RetiredPacketMarkerInterfacesStayRetired()
+    {
+        string root = FindRepositoryRoot();
+        var offenders = new List<string>();
+        foreach (string area in new[] { "Shared", "ONI_Together" })
+        {
+            string directory = Path.Combine(root, area);
+            if (!Directory.Exists(directory)) continue;
+            foreach (string path in Directory.EnumerateFiles(
+                         directory, "*.cs", SearchOption.AllDirectories))
+            {
+                if (path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
+                        StringComparison.Ordinal)
+                    || path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}",
+                        StringComparison.Ordinal))
+                    continue;
+                string text = File.ReadAllText(path);
+                foreach (string marker in new[]
+                         {
+                             "IHostOnlyPacket", "IClientRelayable",
+                             "IBulkablePacket", "ISenderBoundRelay",
+                             "IViewportCullable", "PacketSendMode",
+                         })
+                {
+                    if (text.Contains(marker, StringComparison.Ordinal))
+                        offenders.Add(marker + " in " + path.Substring(root.Length + 1));
+                }
+            }
+        }
+        if (offenders.Count > 0)
+            throw new InvalidOperationException(
+                "retired flat packet marker interfaces reappeared: "
+                + string.Join(", ", offenders));
+    }
+
     private static string Source(string relativePath)
         => RepositoryFile(Path.Combine("ONI_Together", relativePath));
 

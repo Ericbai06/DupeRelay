@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace ONI_Together.HeadlessTests;
 
 /// <summary>
@@ -24,6 +26,67 @@ internal static class SessionRejoinAndRefusalContractTests
         AHostDerivesItsLifecycleRegistryFromTheWorldItLoads();
         EndingASessionDoesNotCloseTheColony();
         AClientReceiveFailureNamesItsKiller();
+        EveryTeardownEntryPointHasACaller();
+    }
+
+    /// <summary>
+    /// A teardown method nobody calls is this repository's recurring defect: the
+    /// reset exists, reads correctly in review, and never runs, so the second
+    /// session in a process inherits the first one's state.
+    /// </summary>
+    /// <remarks>
+    /// Every gate in the session-lifecycle family failed this exact way -- a
+    /// <c>Reset</c>/<c>Clear*</c> written next to the slot it owns and then
+    /// never wired to teardown. The specific ones are pinned by name above;
+    /// this catches the next one, which by definition has no name yet.
+    ///
+    /// The rule is deliberately weak -- at least one mention beyond the
+    /// declaration itself -- because that is what can be checked without a call
+    /// graph, and it is exactly the signal the reviewed-but-unwired case emits.
+    /// A method reachable only through an interface still passes (the interface
+    /// declaration is a second mention), so this under-reports rather than
+    /// inventing failures. It found 39 such methods and no orphan at the time
+    /// it was written, so a red here is new work, not a pre-existing backlog.
+    /// </remarks>
+    private static void EveryTeardownEntryPointHasACaller()
+    {
+        string root = FindRepositoryRoot();
+        string[] sources = new[] { "ONI_Together", "Shared" }
+            .Select(area => Path.Combine(root, area))
+            .Where(Directory.Exists)
+            .SelectMany(area => Directory.EnumerateFiles(
+                area, "*.cs", SearchOption.AllDirectories))
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
+                       StringComparison.Ordinal)
+                && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}",
+                       StringComparison.Ordinal))
+            .ToArray();
+        Require(sources.Length > 0, "no production sources were found to scan");
+        string corpus = string.Join("\n", sources.Select(File.ReadAllText));
+
+        var mentions = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (Match token in Regex.Matches(corpus, @"[A-Za-z_][A-Za-z0-9_]*"))
+            mentions[token.Value] = mentions.GetValueOrDefault(token.Value) + 1;
+
+        var declaration = new Regex(
+            @"\b(?:public|internal|private|protected)\s+"
+            + @"(?:static\s+|virtual\s+|override\s+|sealed\s+|async\s+)*"
+            + @"[A-Za-z_][A-Za-z0-9_<>,\.\[\]\?]*\s+"
+            + @"((?:Reset|Clear)[A-Za-z0-9_]*)\s*\(");
+        var orphans = new SortedSet<string>(StringComparer.Ordinal);
+        int declared = 0;
+        foreach (Match match in declaration.Matches(corpus))
+        {
+            declared++;
+            string name = match.Groups[1].Value;
+            if (mentions.GetValueOrDefault(name) <= 1) orphans.Add(name);
+        }
+        Require(declared > 0,
+            "the teardown scan matched no Reset/Clear declarations at all,"
+            + " so it is no longer checking anything");
+        Require(orphans.Count == 0,
+            "teardown entry points have no caller and can never run: "
+            + string.Join(", ", orphans));
     }
 
     /// <summary>

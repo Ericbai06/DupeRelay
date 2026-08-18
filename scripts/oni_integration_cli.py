@@ -3,7 +3,7 @@ import json
 import math
 from pathlib import Path
 
-from .oni_scenario_contracts import SCENARIOS
+from .oni_scenario_catalog import SCENARIOS
 
 
 def nonnegative_float(value):
@@ -59,14 +59,15 @@ def _add_replay_parsers(sub):
 
 
 def _add_control_parsers(sub):
-    reconnect = sub.add_parser("reconnect-client")
-    reconnect.add_argument("--transport", choices=("steam", "lan"), required=True)
-    reconnect.add_argument("--lobby-code")
-    reconnect.add_argument("--address")
-    reconnect.add_argument("--port", type=int)
-    reconnect.add_argument("--launch-timeout", type=nonnegative_float, default=120)
-    soak = sub.add_parser("soak-verdict")
-    soak.add_argument("target", choices=("host", "client"), default="host", nargs="?")
+    # Named for what it drives: query.session -> terminate -> join, the
+    # in-process rejoin path. It never depended on the retired typed-evidence
+    # log format, and there is no AdmissionMode.Reconnect behind it.
+    rejoin = sub.add_parser("rejoin-client")
+    rejoin.add_argument("--transport", choices=("steam", "lan"), required=True)
+    rejoin.add_argument("--lobby-code")
+    rejoin.add_argument("--address")
+    rejoin.add_argument("--port", type=int)
+    rejoin.add_argument("--launch-timeout", type=nonnegative_float, default=120)
 
 
 def _add_run_parser(sub):

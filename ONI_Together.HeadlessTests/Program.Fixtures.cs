@@ -14,8 +14,6 @@ internal static partial class Program
         }
         public interface IIndirectPacket : IPacket { }
         public interface IPacketSkipsRegistration { }
-        public interface IHostOnlyPacket { }
-        public interface IClientRelayable { }
 
         public sealed class DirectPacket : IPacket
         {
@@ -51,15 +49,6 @@ internal static partial class Program
             void Serialize(BinaryWriter writer);
             void Deserialize(BinaryReader reader);
             void OnDispatched();
-        }
-        public interface IHostOnlyPacket { }
-        public interface IClientRelayable { }
-
-        public sealed class ConflictPacket : IPacket, IHostOnlyPacket, IClientRelayable
-        {
-            public void Serialize(BinaryWriter writer) { }
-            public void Deserialize(BinaryReader reader) { }
-            public void OnDispatched() { }
         }
         public sealed class MissingMemberPacket : IPacket
         {

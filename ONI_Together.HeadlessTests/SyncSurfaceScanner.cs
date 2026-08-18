@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace ONI_Together.HeadlessTests;
 
-internal sealed record PacketSurface(string Name, string Direction);
+internal sealed record PacketSurface(string Name);
 internal sealed record HarmonyPatchSurface(string Name, IReadOnlyList<string> Entrypoints);
 internal sealed record SurfaceError(string Code, string Subject);
 internal sealed record SyncSurfaceScan(
@@ -142,19 +142,11 @@ internal static class SyncSurfaceScanner
         if (!constructible)
             errors.Add(new SurfaceError("packet_not_constructible", type.Name));
 
-        bool hostOnly = type.AllInterfaces.Any(item => item.Name == "IHostOnlyPacket");
-        bool clientRelay = type.AllInterfaces.Any(item => item.Name == "IClientRelayable");
-        if (hostOnly && clientRelay)
-            errors.Add(new SurfaceError("conflicting_direction_markers", type.Name));
-
-        string direction = (hostOnly, clientRelay) switch
-        {
-            (true, false) => "host_to_clients",
-            (false, true) => "client_relay",
-            (false, false) => "bidirectional_direct",
-            _ => "conflicting"
-        };
-        return new PacketSurface(type.Name, direction);
+        // No direction classification: the IHostOnlyPacket / IClientRelayable
+        // flat marker interfaces this read were retired from the Shared package
+        // in 850551e, so every production packet scored the same value and the
+        // check could not fail. ClassMigrationContractTests pins them retired.
+        return new PacketSurface(type.Name);
     }
 
     private static bool IsHarmonyPatch(INamedTypeSymbol type)

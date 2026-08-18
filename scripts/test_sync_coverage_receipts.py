@@ -165,24 +165,6 @@ def error_codes(errors):
 
 
 class ReceiptParserTests(unittest.TestCase):
-    def test_evidence_bundle_persists_execution_receipts(self):
-        values = {
-            "run_id": "run-receipt-001",
-            "inventory_digest": INVENTORY_DIGEST,
-            "coverage_digest": COVERAGE_DIGEST,
-            "dll_hash": "sha256:" + "4" * 64,
-            "endpoint_logs": {"host": {}, "client": {}},
-            "typed_records": [],
-            "results": [],
-            "failure_flow": [],
-            "execution_receipts": [receipt()],
-        }
-
-        result = production_api("build_evidence_bundle")(**values)
-
-        self.assertEqual(
-            [ENTRY_ID], result["executionReceipts"][0]["executedEntryIds"])
-
     def test_parses_actual_executed_entry_ids_from_exact_schema(self):
         parsed = production_api("parse_execution_receipts")(bundle([receipt()]))
 

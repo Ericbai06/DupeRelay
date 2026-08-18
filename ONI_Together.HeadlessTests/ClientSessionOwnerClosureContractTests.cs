@@ -205,16 +205,18 @@ internal static class ClientSessionOwnerClosureContractTests
         string routerType = Type(router, "ProductionWorldLoadCompletionRouter");
         string bind = Method(routerType, "BindClient");
         string clear = Method(routerType, "ClearClientExact");
-        // Strictly older is refused; equal is not. A double-bind is caught by
-        // the live-fence check above, so the only thing an equal generation can
-        // be is a player rejoining a host session whose canonical generation
-        // has not moved -- which the previous "<=" made impossible.
+        // The live-fence check is the whole exclusivity rule: one bound fence at
+        // a time, session-scoped. No generation ordering may be layered on top.
+        // A canonical generation belongs to the host session that issued it, so
+        // a joiner that has already hosted three of its own is legitimately
+        // handed generation 1 by somebody else's fresh host. Any high-water mark
+        // here refuses that join, which is the defect this pins shut.
         RequireOrdered(bind,
             "if (fence == null)",
             "if (_clientFence != null)",
-            "if (generation.Value < _lastGeneration.Value)",
             "_activeGeneration = generation",
             "_clientFence = fence;");
+        RequireAbsent(bind, "_lastGeneration");
         RequireOrdered(clear,
             "if (_clientFence == null || _activeGeneration != generation)",
             "_activeGeneration = default",

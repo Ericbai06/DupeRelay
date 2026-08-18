@@ -1,6 +1,6 @@
 from typing import Final
 
-from .oni_scenario_contracts import SCENARIOS
+from .oni_scenario_catalog import SCENARIOS
 
 
 NATIVE_ACTION_BUILDERS: Final = frozenset(

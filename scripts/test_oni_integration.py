@@ -5,104 +5,73 @@ from unittest import mock
 from scripts import oni_integration
 from scripts import oni_target
 from scripts import oni_traffic_evidence
-from scripts import test_typed_scenario_evidence as typed_evidence
 
 
-class ScenarioEvaluationTests(unittest.TestCase):
-    def test_remote_dig_rejects_captured_exception(self):
-        logs = {
-            "host": "[DiggablePacket] dispatched\n",
-            "client": (
-                "Registered workable DigPlacer with id: 7 for workable type Diggable\n"
-                "Exception in: Worker.StartWork(Diggable)\n"
-                "System.NullReferenceException\n"
-                "  at Diggable.GetConversationTopic ()\n"
-                "  at ONI_Together.Networking.Packets.Animation."
-                "StandardWorker_WorkingState_Packet.TryApply (System.Boolean logFailure)\n"
-            ),
-        }
+def _seal(entity_digest):
+    return {"count": 1, "seals": [{
+        "tick": 40, "lastExecutedSequence": 5, "combined": "aa" + entity_digest,
+        "contributors": {"grid": "1111", "entity": entity_digest},
+        "observations": {},
+    }]}
 
-        verdict = oni_integration.evaluate("remote-dig", logs, expected_cell=7)
 
-        self.assertFalse(verdict["passed"])
-        self.assertIn("Diggable.GetConversationTopic", verdict["forbidden"])
+SEALS_AT_5 = _seal("2222")
+SEALS_AT_5_DIVERGED = _seal("3333")
+REPLAY_AT_5 = {
+    "availability": "Available", "canonicalGeneration": 1,
+    "lastAppliedTick": 40, "lastExecutedSequence": 5,
+    "stateHash": "abcd", "detail": "",
+}
 
-    def test_remote_dig_accepts_native_placement_and_remote_work(self):
-        logs = complete_typed_logs("remote-dig")
 
-        verdict = oni_integration.evaluate("remote-dig", logs, expected_cell=42)
+class VerdictQuietWindowTests(unittest.TestCase):
+    def test_success_waits_for_quiet_window_and_catches_late_divergence(self):
+        """A pass that does not hold for the quiet window is not a pass.
 
-        self.assertTrue(verdict["passed"])
-        self.assertEqual([], verdict["missing"])
-        self.assertEqual([], verdict["forbidden"])
-
-    def test_remote_dig_rejects_evidence_from_another_cell(self):
-        logs = {
-            "host": (
-                "Registered workable DigPlacer with id: 7 for workable type Diggable at cell 41\n"
-                "[DuplicantPresentationBatch][HOST_SEND] revision=8 netId=5 "
-                "action=Digging targetCell=41\n"
-            ),
-            "client": (
-                "[RemoteDuplicantPresenter][CLIENT_APPLY] revision=8 netId=5 "
-                "action=Digging targetCell=41\n"
-            ),
-        }
-
-        verdict = oni_integration.evaluate("remote-dig", logs, expected_cell=42)
-
-        self.assertFalse(verdict["passed"])
-
-    def test_building_lifecycle_rejects_uninitialized_constructable(self):
-        logs = {
-            "host": "[Host] Sent BuildCompletePacket for Tile at cell 12\n",
-            "client": (
-                "System.NullReferenceException\n"
-                "  at Constructable.OnSpawn ()\n"
-                "  at ElementLoader.GetElement(SelectedElementsTags[0])\n"
-            ),
-        }
-
-        verdict = oni_integration.evaluate("building-lifecycle", logs, expected_cell=12)
-
-        self.assertFalse(verdict["passed"])
-        self.assertIn("Constructable.OnSpawn", verdict["forbidden"])
-
-    def test_building_lifecycle_accepts_domain_materialization(self):
-        logs = complete_typed_logs("building-lifecycle", 12)
-
-        verdict = oni_integration.evaluate("building-lifecycle", logs, expected_cell=12)
-
-        self.assertTrue(verdict["passed"])
-        self.assertEqual([], verdict["missing"])
-        self.assertEqual([], verdict["forbidden"])
-
-    def test_success_waits_for_quiet_window_and_catches_late_error(self):
-        clean = {
-            "host": "[Host] Sent BuildCompletePacket for Tile at cell 12\n",
-            "client": (
-                "[BuildStatePacket] Applied Queued Tile at cell 12\n"
-                "[BuildCompletePacket] Finalized Tile at cell 12\n"
-            ),
-        }
-        late_error = {
-            **clean,
-            "client": clean["client"] + "Constructable.OnSpawn\n",
-        }
-        state = {
-            "scenario": "building-lifecycle",
-            "selector": {"kind": "cell", "cell": 12},
-        }
+        The evidence source is now the typed control-plane queries rather than
+        Player.log text, but the rule it feeds is unchanged: a verdict that goes
+        green and then diverges inside the quiet window must be reported red.
+        """
+        agreeing = (
+            {"host": SEALS_AT_5, "client": SEALS_AT_5},
+            {"host": REPLAY_AT_5, "client": REPLAY_AT_5},
+        )
+        diverged = (
+            {"host": SEALS_AT_5, "client": SEALS_AT_5_DIVERGED},
+            {"host": REPLAY_AT_5, "client": REPLAY_AT_5},
+        )
+        state = {"scenario": "building-lifecycle",
+                 "selector": {"kind": "cell", "cell": 12}}
 
         with mock.patch.object(
-                oni_integration, "read_state_logs", side_effect=[clean, late_error]
+                oni_integration, "observe_sync_evidence",
+                side_effect=[agreeing, diverged]
         ), mock.patch.object(
                 oni_integration.time, "monotonic", side_effect=[0.0, 0.0, 0.25]
         ), mock.patch.object(oni_integration.time, "sleep"):
-            verdict = oni_integration.wait_for_verdict(state, timeout=10)
+            verdict = oni_integration.wait_for_verdict(
+                state, timeout=0, targets={"host": None, "client": None})
 
         self.assertFalse(verdict["passed"])
-        self.assertIn("Constructable.OnSpawn", verdict["forbidden"])
+        self.assertIn("contributors entity differs", " ".join(verdict["failures"]))
+
+    def test_quiet_window_pass_requires_comparable_ticks(self):
+        """An empty overlap must never read as agreement."""
+        empty = ({"host": {"count": 0, "seals": []},
+                  "client": {"count": 0, "seals": []}},
+                 {"host": REPLAY_AT_5, "client": REPLAY_AT_5})
+        state = {"scenario": "door", "selector": {"kind": "netId", "netId": 3}}
+
+        with mock.patch.object(
+                oni_integration, "observe_sync_evidence", side_effect=[empty]
+        ), mock.patch.object(
+                oni_integration.time, "monotonic", side_effect=[0.0, 99.0]
+        ), mock.patch.object(oni_integration.time, "sleep"):
+            verdict = oni_integration.wait_for_verdict(
+                state, timeout=0, targets={"host": None, "client": None})
+
+        self.assertFalse(verdict["passed"])
+        self.assertIn("no agreement can be claimed", " ".join(verdict["failures"]))
 
 
 class McpParsingTests(unittest.TestCase):
@@ -324,13 +293,13 @@ class AgentBridgeControlTests(unittest.TestCase):
         # the game.
         self.assertEqual(('open "steam://rungameid/457140"', None), calls[1])
 
-    def test_reconnect_client_parser_requires_explicit_transport(self):
+    def test_rejoin_client_parser_requires_explicit_transport(self):
         lan = oni_integration.build_parser().parse_args([
-            "reconnect-client", "--transport", "lan",
+            "rejoin-client", "--transport", "lan",
             "--address", "100.90.102.77", "--port", "7777",
         ])
         steam = oni_integration.build_parser().parse_args([
-            "reconnect-client", "--transport", "steam",
+            "rejoin-client", "--transport", "steam",
             "--lobby-code", "ABC-123",
         ])
 
@@ -339,9 +308,9 @@ class AgentBridgeControlTests(unittest.TestCase):
         self.assertEqual("steam", steam.transport)
         self.assertEqual("ABC-123", steam.lobby_code)
 
-    def test_reconnect_client_exits_world_without_restarting_process(self):
+    def test_rejoin_client_exits_world_without_restarting_process(self):
         args = oni_integration.build_parser().parse_args([
-            "reconnect-client", "--transport", "lan",
+            "rejoin-client", "--transport", "lan",
             "--address", "100.90.102.77", "--port", "7777",
         ])
         host = mock.Mock()
@@ -388,9 +357,9 @@ class AgentBridgeControlTests(unittest.TestCase):
             [operation for _, operation, _, _ in calls],
         )
 
-    def test_reconnect_client_fails_immediately_on_canonical_join_failure(self):
+    def test_rejoin_client_fails_immediately_on_canonical_join_failure(self):
         args = oni_integration.build_parser().parse_args([
-            "reconnect-client", "--transport", "lan",
+            "rejoin-client", "--transport", "lan",
             "--address", "100.90.102.77", "--port", "7777",
         ])
         host = mock.Mock()
@@ -480,75 +449,5 @@ class AgentBridgeControlTests(unittest.TestCase):
                     oni_integration.argparse.ArgumentTypeError, "finite and non-negative"
                 ):
                     oni_integration.nonnegative_float(value)
-REAL_TWO_MACHINE_SCENARIOS = typed_evidence.SCENARIOS
-
-
-def complete_typed_logs(scenario, cell=42):
-    logs = typed_evidence.causal_logs(scenario)
-    if scenario == "remote-dig":
-        logs["host"] += (
-            f"\nRegistered workable DigPlacer with id: 7 for workable type Diggable at cell {cell}\n"
-            f"[DuplicantPresentationBatch][HOST_SEND] revision=8 netId=5 action=Digging targetCell={cell}\n")
-        logs["client"] += (f"\n[RemoteDuplicantPresenter][CLIENT_APPLY] revision=8 "
-                           f"netId=5 action=Digging targetCell={cell}\n")
-    if scenario == "building-lifecycle":
-        logs["host"] += f"\n[Host] Sent BuildCompletePacket for Tile at cell {cell}\n"
-        logs["client"] += (f"\n[BuildStatePacket] Applied Queued Tile at cell {cell}\n"
-                           f"[BuildCompletePacket] Finalized Tile at cell {cell}\n")
-        logs = {role: text.replace('"cell":42', f'"cell":{cell}')
-                for role, text in logs.items()}
-    return logs
-
-
-def mutate_client_state(logs, phase, field, value):
-    result = dict(logs)
-    records = []
-    for raw_line in result["client"].splitlines():
-        record = json.loads(raw_line.removeprefix("[IntegrationEvidence] "))
-        if record["phase"] == phase:
-            record["state"][field] = value
-            record["stateHash"] = typed_evidence.hash_state(record["state"])
-        records.append(typed_evidence.line(record))
-    result["client"] = "\n".join(records)
-    return result
-class RealTwoMachineContractTests(unittest.TestCase):
-    def test_catalog_contains_the_full_real_two_machine_matrix(self):
-        self.assertEqual(set(REAL_TWO_MACHINE_SCENARIOS), set(oni_integration.SCENARIOS))
-
-    def test_every_scenario_requires_complete_structured_evidence(self):
-        for scenario in REAL_TWO_MACHINE_SCENARIOS:
-            with self.subTest(scenario=scenario):
-                expected_cell = 42 if scenario in ("remote-dig", "animation") else None
-                verdict = oni_integration.evaluate(scenario, complete_typed_logs(scenario), expected_cell)
-                self.assertTrue(verdict["passed"])
-    def test_missing_causal_phase_and_final_state_mismatch_fail(self):
-        for phase in ("host-submit", "client-apply", "client-original-blocked",
-                      "revision-accepted", "revision-duplicate", "revision-out-of-order"):
-            logs = complete_typed_logs("research")
-            role = "client" if phase.startswith("client-") or phase.startswith("revision-") else "host"
-            logs[role] = "\n".join(line for line in logs[role].splitlines()
-                                     if f'"phase":"{phase}"' not in line)
-            with self.subTest(phase=phase):
-                self.assertFalse(oni_integration.evaluate("research", logs, None)["passed"])
-        logs = mutate_client_state(complete_typed_logs("research"), "final-state", "progress", 0.75)
-        self.assertFalse(oni_integration.evaluate("research", logs, None)["passed"])
-    def test_typed_evidence_does_not_bypass_forbidden_client_path(self):
-        logs = complete_typed_logs("remote-dig")
-        logs["client"] += "\nDiggable.GetConversationTopic\n"
-        verdict = oni_integration.evaluate("remote-dig", logs, 42)
-        self.assertFalse(verdict["passed"])
-        self.assertIn("Diggable.GetConversationTopic", json.dumps(verdict))
-    def test_soak_verdict_requires_21_equal_zero_lifecycle_records(self):
-        record = {domain: True for domain in ("time", "grid", "entity", "world", "storage", "clusterRocket")}
-        record["lifecycle"] = dict.fromkeys(("missing", "unexpected", "tombstoned", "unassigned"), 0)
-        records = [json.loads(json.dumps(record)) for _ in range(21)]
-        self.assertTrue(oni_integration.evaluate_soak_post_keyframes(records)["passed"])
-        records[7]["grid"] = False
-        self.assertFalse(oni_integration.evaluate_soak_post_keyframes(records)["passed"])
-        records[7]["grid"], records[9]["lifecycle"]["tombstoned"] = True, 1
-        self.assertFalse(oni_integration.evaluate_soak_post_keyframes(records)["passed"])
-        self.assertFalse(oni_integration.evaluate_soak_post_keyframes(records[:20])["passed"])
-
-
 if __name__ == "__main__":
     unittest.main()

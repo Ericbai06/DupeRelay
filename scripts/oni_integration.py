@@ -31,12 +31,6 @@ from scripts.oni_control import (
 )
 from scripts.oni_control_protocol import ControlProtocolError
 from scripts import oni_traffic_evidence
-from scripts.oni_run_evidence import persist_run_evidence
-from scripts.oni_execution_receipts import JsonValue
-from scripts.oni_receipt_producer import (
-    ObservedExecutionReceiptProducer,
-    read_execution_digests,
-)
 from scripts.oni_scenario_execution import (
     CLEANUP_REGISTRY,
     DRIVER_REGISTRY,
@@ -49,15 +43,20 @@ from scripts.oni_target_contracts import (
     validate_multiplayer_preflight,
     validate_target_selector,
 )
-from scripts.oni_scenario_contracts import (
-    SCENARIOS,
-    evaluate,
-    evaluate_scenario_contract,
-    evaluate_soak_log,
-    evaluate_soak_post_keyframes,
-    parse_fields,
-    parse_scenario_evidence,
-)
+from scripts.oni_scenario_catalog import SCENARIOS
+from scripts.oni_state_hash_evidence import compare_replay_lockstep, compare_seals
+
+
+def parse_fields(text):
+    """Parse a ``key=value;key=value`` payload, as ``query.integration_status``
+    returns."""
+    fields = {}
+    for item in text.split(";"):
+        key, separator, value = item.strip().partition("=")
+        if separator:
+            fields[key] = value
+    return fields
+
 CONTROL_TIMEOUT = 5.0
 POLL_INTERVAL = 0.25
 VERDICT_QUIET_WINDOW = 1.0
@@ -360,16 +359,59 @@ def read_state_logs(state):
     return logs
 
 
-def wait_for_verdict(state, timeout):
+def _state_targets(state):
+    targets = {}
+    for role in ("host", "client"):
+        platform = state["platforms"][role]
+        targets[role] = (Target(state["targets"][role]) if platform == "macos"
+                         else create_target_adapter(platform, state["targets"][role]))
+    return targets
+
+
+def observe_sync_evidence(targets, client_factory=MailboxClient):
+    """Read the two live synchronization surfaces from both peers.
+
+    This replaced scraping ``[IntegrationEvidence] `` / ``[SoakHash]`` out of
+    Player.log. Those prefixes had no producer left in the mod, so the verdict
+    they fed was structurally unable to observe anything; these two typed
+    queries are the surfaces the two-machine acceptance run actually exercised.
+    """
+    seals, replay = {}, {}
+    for role, target in targets.items():
+        seals[role] = _control_call(
+            target, "query.state_hash_seals", {}, client_factory=client_factory)
+        replay[role] = _control_call(
+            target, "query.replay", {}, client_factory=client_factory)
+    return seals, replay
+
+
+def evaluate_sync_evidence(seals, replay):
+    """Combine the per-tick seal comparison with the replay lockstep check."""
+    lockstep = compare_replay_lockstep(replay["host"], replay["client"])
+    try:
+        tick_by_tick = compare_seals(seals["host"], seals["client"])
+    except ValueError as error:
+        return {"passed": False, "failures": [f"state_hash_seals: {error}"],
+                "lockstep": lockstep, "comparedTicks": 0}
+    failures = list(lockstep["failures"]) + list(tick_by_tick["failures"])
+    return {
+        "passed": not failures,
+        "failures": failures,
+        "lockstep": lockstep,
+        "comparedTicks": tick_by_tick["comparedTicks"],
+        "skippedTicks": tick_by_tick["skippedTicks"],
+    }
+
+
+def wait_for_verdict(state, timeout, targets=None, client_factory=MailboxClient):
     deadline = time.monotonic() + timeout
+    resolved = targets if targets is not None else _state_targets(state)
     success_since = None
     while True:
-        selector = state["selector"]
-        expected_cell = selector.get("cell") if selector.get("kind") == "cell" else None
-        verdict = evaluate(state["scenario"], read_state_logs(state), expected_cell)
+        seals, replay = observe_sync_evidence(
+            resolved, client_factory=client_factory)
+        verdict = evaluate_sync_evidence(seals, replay)
         now = time.monotonic()
-        if verdict.get("forbidden"):
-            return verdict
         if verdict["passed"]:
             success_since = success_since or now
             if now - success_since >= VERDICT_QUIET_WINDOW:
@@ -427,7 +469,7 @@ class ScenarioRuntime:
             raise ScenarioRuntimeCapabilityError(
                 f"unexpected typed barrier predicate: {predicate}")
         window = self.timeout_override if self.timeout_override is not None else timeout
-        return wait_for_verdict(self.state, window)
+        return wait_for_verdict(self.state, window, targets=self.targets)
 
     def cleanup_scenario(self, spec):
         _ = spec
@@ -487,7 +529,7 @@ def _execute_replay_action(args, host, client):
             before, after, args.minimum_reduction)
     return None
 def _execute_control_action(args, host, client):
-    if args.action == "reconnect-client":
+    if args.action == "rejoin-client":
         capabilities = _control_call(client, "capabilities", {})
         actions = capabilities.get("actions", [])
         required = {"action.session.terminate", "action.session.join"}
@@ -495,7 +537,7 @@ def _execute_control_action(args, host, client):
             entry for entry in actions if isinstance(entry, str)))
         if missing:
             raise RuntimeError(
-                "reconnect-client missing AgentBridge operations: "
+                "rejoin-client missing AgentBridge operations: "
                 + ", ".join(missing))
         before = _control_call(client, "query.session", {})
         before_generation = before.get("connectionGeneration")
@@ -593,10 +635,6 @@ def _execute_control_action(args, host, client):
             time.sleep(POLL_INTERVAL)
         raise RuntimeError(
             "session.join did not reconnect with a newer connection generation")
-    if args.action == "soak-verdict":
-        target = {"host": host, "client": client}[args.target]
-        return {"target": args.target,
-                **evaluate_soak_log(_read_log(target, _log_path(target)))}
     return None
 
 
@@ -611,43 +649,7 @@ def _execute_full_run(args, host, client, host_adapter, client_adapter):
     state = begin_state(args.scenario, args.selector, host, client)
     runtime = ScenarioRuntime(state, host, client, args.timeout)
     verdict = run_scenario_execution(SCENARIO_EXECUTION_SPECS[args.scenario], runtime)
-    logs = read_state_logs(state)
-    run_id = state.get("runId")
-    scenario = state.get("scenario")
-    if not isinstance(run_id, str) or not isinstance(scenario, str):
-        raise ValueError("scenario state lacks stable run identity")
-    evidence = parse_scenario_evidence(scenario, logs)
-    raw_records = [] if evidence is None else evidence["records"]
-    records = [cast(dict[str, JsonValue], record)
-               for _, record in cast(list[tuple[str, object]], raw_records)]
-    typed_verdict = cast(dict[str, JsonValue], verdict)
-    driver = SCENARIO_EXECUTION_SPECS[args.scenario].get("driver")
-    if not isinstance(driver, str):
-        raise ValueError("scenario lacks a stable control driver")
-    inventory_digest, coverage_digest = read_execution_digests(
-        cast(Path, args.inventory), cast(Path, args.coverage))
-    facts = check.get("facts")
-    if (not isinstance(facts, dict) or not isinstance(
-            facts.get("host_mod_sha256"), str) or
-            not isinstance(facts.get("host_pdb_sha256"), str)):
-        raise ValueError("preflight lacks the host DLL/PDB hash")
-    receipt_producer = ObservedExecutionReceiptProducer(
-        run_id=run_id, scenario=scenario,
-        inventory_digest=inventory_digest, coverage_digest=coverage_digest,
-        dll_hash=cast(str, facts["host_mod_sha256"]), pdb_hash=cast(
-            str, facts["host_pdb_sha256"]),
-        records=records,
-        logs=logs, verdict=typed_verdict, evidence_root=args.evidence_root,
-        control_driver=driver,
-    )
-    output = persist_run_evidence({
-        "state": state, "logs": logs, "verdict": verdict,
-        "dllHash": facts["host_mod_sha256"],
-        "inventory": args.inventory, "coverage": args.coverage,
-        "outputRoot": args.evidence_root,
-        "receiptProducer": receipt_producer,
-    })
-    return {**typed_verdict, "evidenceBundle": str(output)}
+    return {**verdict, "runId": state["runId"], "scenario": state["scenario"]}
 
 
 def execute(args):

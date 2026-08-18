@@ -3,7 +3,7 @@ import unittest
 from unittest import mock
 
 import scripts.oni_integration as oni_integration
-import scripts.test_typed_scenario_evidence as typed_evidence
+from scripts.oni_scenario_catalog import SCENARIOS
 from scripts import oni_target
 
 
@@ -54,7 +54,7 @@ class ScenarioDriverCatalogTests(unittest.TestCase):
         specs = production_contract_api("SCENARIO_EXECUTION_SPECS")
         registry = production_runner_api("DRIVER_REGISTRY")
 
-        self.assertEqual(set(typed_evidence.SCENARIOS), set(specs))
+        self.assertEqual(set(SCENARIOS), set(specs))
         self.assertEqual({spec["driver"] for spec in specs.values()}, set(registry))
         self.assertTrue(all(callable(executor) for executor in registry.values()))
         self.assertFalse(set(registry) & PASSIVE_DRIVER_IDS)
