@@ -16,9 +16,11 @@ internal static class GenerationOperationalOwnerCoordinatorRuntimeContractTests
 {
     private const string RuntimeNamespace =
         "ONI_Together.Multiplayer.Integration.Runtime.";
-    private const string SteamManagedDirectory =
-        "/Users/eric/Library/Application Support/Steam/steamapps/common/" +
-        "OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed";
+    // Resolved, not hardcoded: ONI_GAME_LIBS first, then the default Steam
+    // location under this user's home. A literal /Users/eric path made these
+    // runtime checks pass on one machine and fail everywhere else.
+    private static readonly string SteamManagedDirectory =
+        ModAssemblyFixture.ResolveGameLibs();
 
     private static readonly Lazy<CoordinatorGraph> SharedGraph = new(ComposeCoordinatorGraph);
 
