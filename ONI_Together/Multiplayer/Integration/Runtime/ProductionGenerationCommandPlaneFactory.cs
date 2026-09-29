@@ -26,6 +26,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal IHostNativeCapturePlanner NativeCapturePlanner { get; }
         internal IHostAuthorityLifecycleBindingProjection LifecycleBindings { get; }
         internal string GameBuildId { get; }
+        internal CanonicalControlExecutionSlot ControlExecution { get; }
 
         public ProductionGenerationCommandPlaneDependencies(
             ProductionCommandPlaneDependencies versions,
@@ -38,8 +39,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             HostWorldActivationPortSlot worldActivation,
             IHostNativeCapturePlanner nativeCapturePlanner,
             IHostAuthorityLifecycleBindingProjection lifecycleBindings,
-            string gameBuildId)
+            string gameBuildId,
+            CanonicalControlExecutionSlot controlExecution)
         {
+            ControlExecution = controlExecution
+                ?? throw new ArgumentNullException(nameof(controlExecution));
             Versions = versions ?? throw new ArgumentNullException(nameof(versions));
             Codecs = codecs ?? throw new ArgumentNullException(nameof(codecs));
             ExecutionRegistry = executionRegistry
@@ -110,7 +114,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 inputs.ClientPorts,
                 bootstrap.ClientTailBuffer,
                 bootstrap.ClientJournalBacklog,
-                simulation.NativePlans);
+                simulation.NativePlans,
+                _dependencies.ControlExecution);
             var factories = new GenerationSessionFactories(
                 generation,
                 new GenerationSessionFactoryPorts(

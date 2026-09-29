@@ -130,13 +130,49 @@ namespace ONI_Together.Multiplayer.Host
         /// overflowed and terminated it, about sixteen seconds after the button
         /// was pressed.
         /// </remarks>
+        /// <summary>
+        /// Gives up on peers that have gone silent, and says so.
+        /// </summary>
+        /// <remarks>
+        /// The hold above is unbounded on purpose -- a peer that stops
+        /// reporting only grows more overdue -- so something has to end it, and
+        /// this is that something. It is deliberately the noisy path: the host
+        /// resuming alone is a decision with a name and a log line, not a
+        /// timeout that quietly reopened the gate. Every earlier version of
+        /// this ended the same hold by pretending the peer had no opinion,
+        /// which is how a client sat frozen for nine minutes while the host ran
+        /// two thousand ticks past it with nothing on either screen to say so.
+        /// </remarks>
+        private void RetireUnresponsivePeersLocked(Simulation.HostPeerPacing pacing)
+        {
+            foreach (Common.Session.LogicalPeerId peer in pacing.Unresponsive)
+            {
+                Diagnostics.ProductionLog.LogWarning(
+                    "[peer-pace] peer " + peer.Value + " has reported nothing for "
+                    + Simulation.HostPeerProgressLedger
+                        .PeerSilenceRemovalMilliseconds / 1000
+                    + "s; retiring it and resuming without it. It was last seen "
+                    + pacing.WorstTicksBehind + " ticks behind.");
+                RetirePeer(peer);
+            }
+            _drowningHoldAnnounced = false;
+        }
+
         private bool HoldForDrowningPeerLocked()
         {
             Simulation.HostPeerPacing pacing =
                 _peerProgress.ReadPacing(_scheduler.CurrentTick);
+            if (pacing.AnyUnresponsive)
+            {
+                RetireUnresponsivePeersLocked(pacing);
+                // Re-read: the retirement emptied their entries, and the answer
+                // this method returns has to describe the session that is left,
+                // not the one that included a peer it has just given up on.
+                pacing = _peerProgress.ReadPacing(_scheduler.CurrentTick);
+            }
             _lastPacing = pacing;
             Diagnostics.RuntimeTelemetry.NotePeerLag(
-                pacing.HasFreshReports ? pacing.WorstTicksBehind : -1);
+                pacing.HasReports ? pacing.WorstTicksBehind : -1);
             if (pacing.MayAdvance)
             {
                 if (_drowningHoldAnnounced)
@@ -171,29 +207,52 @@ namespace ONI_Together.Multiplayer.Host
         /// mid-load would otherwise hold the host's world frozen for the rest of
         /// the session. The budget is far longer than an observed world load
         /// (about two minutes) and only decides what happens when a join never
-        /// finishes: the host resumes and that joiner is lost, instead of the
-        /// host being lost with it.
+        /// finishes.
+        ///
+        /// It is a backstop, not the deadline anyone waits out: the joiner's own
+        /// material deadline in ProductionSessionActivationOwner is the clock
+        /// that ends this on the failure that produced it, because the joiner is
+        /// the side that knows it was admitted and given nothing. This one
+        /// exists for the joiner that stops existing without disconnecting,
+        /// which no clock on that machine can report.
         /// </remarks>
         private static readonly TimeSpan JoiningPeerTickHoldBudget
-            = TimeSpan.FromMinutes(6);
+            = TimeSpan.FromMinutes(12);
         private System.Diagnostics.Stopwatch _joiningHold;
-        private bool _joiningHoldExpired;
+        private IReadOnlyList<LogicalPeerId> _joiningHeldFor;
 
+        /// <summary>
+        /// Holds the host's ticks for an admitted peer that is still loading,
+        /// on a bounded budget that ends by dropping that peer.
+        /// </summary>
+        /// <remarks>
+        /// Both halves of this were defects a two-machine run produced. The
+        /// budget used to expire into nothing but a warning and a resume: the
+        /// lease stayed at Loading forever, so HasJoiningPeer stayed true, every
+        /// later tick re-entered the expired branch, and the peer was never
+        /// dropped and never told. And the resume line said "every admitted peer
+        /// is live" whatever ended the hold -- including a joiner that gave up
+        /// and left, which is exactly how it ended twice in the log this was
+        /// written from. A wait with no deadline and a wait that lies about its
+        /// outcome are the same defect wearing two faces.
+        /// </remarks>
         private bool HoldForJoiningPeerLocked()
         {
-            if (!_leases.HasJoiningPeer)
+            IReadOnlyList<LogicalPeerId> joining = _leases.JoiningPeers;
+            if (joining.Count == 0)
             {
                 if (_joiningHold != null)
                     Diagnostics.ProductionLog.Log(
-                        "[join-hold] every admitted peer is live; host ticks resume.");
+                        "[join-hold] " + DescribeHoldOutcomeLocked()
+                        + "; host ticks resume.");
                 _joiningHold = null;
-                _joiningHoldExpired = false;
+                _joiningHeldFor = null;
                 return false;
             }
             if (_joiningHold == null)
             {
                 _joiningHold = System.Diagnostics.Stopwatch.StartNew();
-                _joiningHoldExpired = false;
+                _joiningHeldFor = joining;
                 Diagnostics.ProductionLog.Log(
                     "[join-hold] holding host ticks while an admitted peer loads"
                     + " the world; every frame appended now would be one it can"
@@ -202,15 +261,69 @@ namespace ONI_Together.Multiplayer.Host
             }
             if (_joiningHold.Elapsed <= JoiningPeerTickHoldBudget)
                 return true;
-            if (!_joiningHoldExpired)
+            // Only the peers this hold began for. A joiner admitted part-way
+            // through someone else's hold has not had a budget of its own, and
+            // telling it that it "was admitted twelve minutes ago" would be the
+            // same kind of false statement the resume line was fixed for.
+            bool dropped = false;
+            foreach (LogicalPeerId peer in joining)
             {
-                _joiningHoldExpired = true;
+                if (!WasHeldForLocked(peer)) continue;
                 Diagnostics.ProductionLog.LogWarning(
-                    "[join-hold] a peer has been joining for longer than "
-                    + JoiningPeerTickHoldBudget.TotalMinutes + " minutes; the"
-                    + " host resumes without it.");
+                    "[join-hold] peer " + peer.Value + " was admitted "
+                    + JoiningPeerTickHoldBudget.TotalMinutes + " minutes ago and"
+                    + " never went live; the host is dropping it and resuming"
+                    + " without it.");
+                _leases.ReleasePeer(peer);
+                _peerProgress.Forget(peer);
+                dropped = true;
             }
+            _joiningHold = null;
+            _joiningHeldFor = null;
+            IReadOnlyList<LogicalPeerId> remaining = _leases.JoiningPeers;
+            if (remaining.Count == 0) return false;
+            // Someone admitted later is still loading, so the hold goes on for
+            // them on a budget of their own rather than releasing frames they
+            // could never be sent.
+            if (!dropped)
+                Diagnostics.ProductionLog.LogWarning(
+                    "[join-hold] the budget ran out with nobody left from the"
+                    + " hold that started it; the joiners still loading get a"
+                    + " hold of their own.");
+            _joiningHold = System.Diagnostics.Stopwatch.StartNew();
+            _joiningHeldFor = remaining;
+            return true;
+        }
+
+        private bool WasHeldForLocked(LogicalPeerId peer)
+        {
+            if (_joiningHeldFor == null) return false;
+            foreach (LogicalPeerId held in _joiningHeldFor)
+                if (held.Equals(peer)) return true;
             return false;
+        }
+
+        /// <summary>
+        /// Why the hold ended, told apart by whether the peers it was held for
+        /// still hold a lease.
+        /// </summary>
+        private string DescribeHoldOutcomeLocked()
+        {
+            if (_joiningHeldFor == null || _joiningHeldFor.Count == 0)
+                return "no peer is joining any more";
+            int live = 0;
+            var gone = new List<string>();
+            foreach (LogicalPeerId peer in _joiningHeldFor)
+            {
+                if (_leases.ContainsPeer(peer)) live++;
+                else gone.Add(peer.Value);
+            }
+            if (gone.Count == 0) return "every admitted peer is live";
+            return live == 0
+                ? "the joining peer left before it went live: "
+                    + string.Join(", ", gone)
+                : "some admitted peers went live and these left before they did: "
+                    + string.Join(", ", gone);
         }
 
         public bool IsCanonicalLive
@@ -231,7 +344,7 @@ namespace ONI_Together.Multiplayer.Host
             }
         }
 
-        public IHostCanonicalControlExecutionSink CanonicalControlExecution
+        public ICanonicalControlExecutionSink CanonicalControlExecution
             => _cut;
 
         internal void BindCanonicalControlExecution(
@@ -375,10 +488,21 @@ namespace ONI_Together.Multiplayer.Host
             {
                 HostReadyCommitAction action;
                 AuthorityDispatchHandoff handoff;
+                IReadOnlyList<AuthorityDispatchHandoff> catchUp;
                 lock (_gate.SyncRoot)
                 {
                     EnsureActive();
-                    action = _ready.Commit(acknowledgement);
+                    action = _ready.Commit(
+                        acknowledgement,
+                        _journal.Head.Commitment);
+                    // After the acknowledgement is validated and before the
+                    // promotion. The promotion is what moves this peer's tail
+                    // cursor onto the journal head, and every frame appended
+                    // while it was Loading is one FreezeLiveEgress skipped, so
+                    // without this the stamp asserts a hand-over that never
+                    // happened.
+                    catchUp = ReserveJoinCatchUpUnderGate(
+                        _leases.Read(acknowledgement.Proof.Peer));
                     using (PreparedAuthorityEgress prepared = _egress.Reserve(
                         action.Egress))
                     {
@@ -389,6 +513,11 @@ namespace ONI_Together.Multiplayer.Host
                     }
                 }
                 DispatchOutsideGate(new[] { handoff });
+                // After ReadyCommitted and never before: the joiner replays its
+                // snapshot backlog inside that message's own handler, so a frame
+                // that arrived first would be applied against a receive cursor
+                // still sitting on the snapshot anchor.
+                DispatchOutsideGate(catchUp);
                 return action.Message;
             }
             catch (HostAuthorityTerminalException exception) { TerminalizeOutsideGate(exception); throw; }
@@ -443,6 +572,13 @@ namespace ONI_Together.Multiplayer.Host
                 try
                 {
                     afterAppend();
+                    // The journal append is the canonical publication; only
+                    // after it may the peer tail cursors move, and they move
+                    // for exactly the leases whose outbox is about to take
+                    // responsibility for these bytes.
+                    _leases.RecordTailAccepted(
+                        prepared.Request.FrozenRemoteLiveLeases,
+                        submission.Frame);
                     return _egress.CommitResponsibilityUnderGate(prepared);
                 }
                 catch

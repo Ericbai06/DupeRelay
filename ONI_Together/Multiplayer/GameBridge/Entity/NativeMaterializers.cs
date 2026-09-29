@@ -29,7 +29,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
                 throw new InvalidOperationException(
                     "Native-required prefab and completed building cannot use generic materialization.");
             _mutationGate.Require(
-                NativeMutationAdmission.CommandExecution | NativeMutationAdmission.LoadApplication,
+                NativeMutationAdmission.CommandExecution,
                 "generic-prefab.instantiate");
             return _creation.Execute(
                 descriptor.Identity,
@@ -93,7 +93,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
             if (target == null)
                 throw new ArgumentNullException(nameof(target));
             _mutationGate.Require(
-                NativeMutationAdmission.CommandExecution | NativeMutationAdmission.LoadApplication,
+                NativeMutationAdmission.CommandExecution,
                 "entity.destroy");
             if (!_lifecycles.BeginNativeCleanup(identity))
                 return;

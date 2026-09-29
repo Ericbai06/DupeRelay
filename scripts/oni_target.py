@@ -85,6 +85,8 @@ class Target:
         return result.returncode == 0
 
     def quit_game(self, timeout=120):
+        if not self.game_running():
+            return
         if self.name == "local":
             subprocess.run([
                 "osascript", "-e", 'tell application "Oxygen Not Included" to quit'
@@ -95,14 +97,7 @@ class Target:
         self._wait_for_game_state(False, timeout)
 
     def restart_game(self, timeout=120):
-        if self.name == "local":
-            subprocess.run([
-                "osascript", "-e", 'tell application "Oxygen Not Included" to quit'
-            ], check=False, capture_output=True)
-        else:
-            self._remote(
-                "osascript -e 'tell application \"Oxygen Not Included\" to quit'")
-        self._wait_for_game_state(False, timeout)
+        self.quit_game(timeout)
         self._open_game()
         # A wedged Steam client swallows steam:// URLs without a trace (seen
         # after a disk-full episode: `open` succeeds, content_log records no

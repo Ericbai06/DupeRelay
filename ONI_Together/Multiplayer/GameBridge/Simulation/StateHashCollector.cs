@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Session;
 
 namespace ONI_Together.Multiplayer.GameBridge.Simulation
 {
@@ -26,12 +27,62 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         }
     }
 
+    /// <summary>
+    /// Which moment inside one tick label a seal was taken at.
+    /// </summary>
+    /// <remarks>
+    /// The second axis of a seal's identity, and it is not optional. A
+    /// generation's first tick is sealed twice: once before it runs, as the
+    /// pre-CUT hash the genesis origin is built from, and once after its
+    /// commands and its native step have run, as the state the TickCompletion
+    /// publishes. Both carry tick 1 and executed sequence 1, because both are
+    /// true statements about that tick -- so the two collided under one key and
+    /// any consumer keying by tick silently dropped one of them. Live evidence
+    /// from generations 2 and 5 shows the pair differing in exactly the three
+    /// contributors a native step moves (native.cursor-index.v7,
+    /// native.sim-step.v6, simulation.random-streams/v1) and agreeing on every
+    /// contributor it does not, which is what fixed the axis as the step
+    /// boundary rather than a command boundary.
+    ///
+    /// Ordinary ticks are sealed once, at <see cref="PostExecution"/>.
+    /// </remarks>
+    public enum StateHashSealPhase
+    {
+        /// <summary>Before this tick's commands and native step have run.</summary>
+        PreExecution = 1,
+
+        /// <summary>After them. Every ordinary tick seal is this one.</summary>
+        PostExecution = 2
+    }
+
     public sealed class StateHashSeal
     {
         private readonly StateHashEntry[] _entries;
 
+        /// <summary>
+        /// The canonical generation this seal was taken in. Part of the seal's
+        /// identity, not decoration.
+        /// </summary>
+        /// <remarks>
+        /// Tick numbering restarts at 1 in every generation, so a tick number
+        /// alone does not identify a moment in this process's history. After an
+        /// in-process rehost the ring held generation 1 and generation 2 seals
+        /// under the same tick keys with legitimately different digests, and
+        /// comparing two machines at "the same tick" reported a desync that had
+        /// not happened -- the defect corrupted the evidence channel that exists
+        /// to prove synchronization. A comparison that carries the generation
+        /// cannot make that mistake even if the two rings were to overlap.
+        /// </remarks>
+        public CanonicalEpochGeneration CanonicalGeneration { get; }
         public long Tick { get; }
         public long LastExecutedSequence { get; }
+
+        /// <summary>
+        /// Which moment inside <see cref="Tick"/> this seal describes. Part of
+        /// the seal's identity: generation, tick and executed sequence together
+        /// are not unique, and this is the field that makes them so.
+        /// </summary>
+        public StateHashSealPhase Phase { get; }
         public ImmutableDigest CombinedDigest { get; }
         public IReadOnlyList<StateHashEntry> Entries => Array.AsReadOnly(_entries);
 
@@ -48,8 +99,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
             => _observations = observations?.ToArray() ?? Array.Empty<StateHashEntry>();
 
         public StateHashSeal(
+            CanonicalEpochGeneration canonicalGeneration,
             long tick,
             long lastExecutedSequence,
+            StateHashSealPhase phase,
             ImmutableDigest combinedDigest,
             IEnumerable<StateHashEntry> entries)
         {
@@ -57,8 +110,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
                 throw new ArgumentOutOfRangeException(nameof(tick));
             if (lastExecutedSequence < 0)
                 throw new ArgumentOutOfRangeException(nameof(lastExecutedSequence));
+            if (!Enum.IsDefined(typeof(StateHashSealPhase), phase))
+                throw new ArgumentOutOfRangeException(nameof(phase));
+            CanonicalGeneration = canonicalGeneration;
             Tick = tick;
             LastExecutedSequence = lastExecutedSequence;
+            Phase = phase;
             CombinedDigest = combinedDigest
                 ?? throw new ArgumentNullException(nameof(combinedDigest));
             _entries = entries?.ToArray()
@@ -77,8 +134,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         public string Describe()
         {
             var text = new StringBuilder();
-            text.Append("tick=").Append(Tick)
+            text.Append("generation=").Append(CanonicalGeneration.Value)
+                .Append(" tick=").Append(Tick)
                 .Append(" seq=").Append(LastExecutedSequence)
+                .Append(" phase=").Append(Phase)
                 .Append(" combined=").Append(CombinedDigest.ToHex());
             foreach (StateHashEntry entry in _entries)
                 text.Append(' ').Append(entry.ContributorId)
@@ -106,9 +165,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         /// Measured: host 1-47 against joiner 6287-6294, desync at 6294,
         /// nothing comparable in either log.
         ///
-        /// Static because one process hosts at most one session, and reaching
-        /// the live collector through the runtime graph is more coupling than a
-        /// read-only diagnostic deserves.
+        /// Static because the live collector belongs to one generation while
+        /// the diagnostic that reads it is asked for at any moment, and
+        /// reaching the collector through the runtime graph is more coupling
+        /// than a read-only diagnostic deserves. The ring is therefore
+        /// process-scoped state holding session-scoped facts, which is this
+        /// repository's recurring defect -- so it carries its own generation
+        /// and drops everything the moment a new one starts sealing.
         /// </remarks>
         // 256 covered only ~45s at 5.7 ticks/s, and the host kept running while
         // the joiner sat terminal -- by the time both were queried the windows
@@ -120,7 +183,30 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
             new StateHashSeal[RecentSealCapacity];
         private static int _recentNext;
         private static int _recentCount;
+        private static CanonicalEpochGeneration? _recentGeneration;
 
+        /// <summary>
+        /// The generation every retained seal belongs to, or null when nothing
+        /// has been sealed yet.
+        /// </summary>
+        public static CanonicalEpochGeneration? RecentSealGeneration
+        {
+            get { lock (RecentGate) return _recentGeneration; }
+        }
+
+        /// <summary>
+        /// The retained seals, which all belong to one canonical generation.
+        /// </summary>
+        /// <remarks>
+        /// Never a mixture. Before the ring was generation-scoped, an
+        /// in-process rehost left generation 1's seals in place while
+        /// generation 2 restarted tick numbering at 1, and the two collided on
+        /// the same tick keys -- measured at 563 host entries whose generation
+        /// boundary was visible only as a tick number that went down at index
+        /// 535. Two machines compared "at the same tick" then diffed one
+        /// machine's old session against the other's new one and reported a
+        /// desync that never happened.
+        /// </remarks>
         public static IReadOnlyList<StateHashSeal> CaptureRecentSeals()
         {
             lock (RecentGate)
@@ -135,10 +221,32 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
             }
         }
 
+        // No teardown hook clears this deliberately. A session that has just
+        // ended is exactly when its seals are read, and the next generation
+        // evicts them on its first seal -- so the ring holds either the live
+        // session or the one that just ended, and never a splice of two.
+        private static void ClearRecentLocked()
+        {
+            Array.Clear(RecentSeals, 0, RecentSealCapacity);
+            _recentNext = 0;
+            _recentCount = 0;
+            _recentGeneration = null;
+        }
+
         private static void RecordRecent(StateHashSeal seal)
         {
             lock (RecentGate)
             {
+                // Eviction by generation, on top of eviction by capacity. A
+                // generation's seals are only ever comparable with the same
+                // generation's seals on the other machine, so keeping the
+                // previous one costs memory and buys a false comparison.
+                if (!_recentGeneration.HasValue
+                    || _recentGeneration.Value != seal.CanonicalGeneration)
+                {
+                    ClearRecentLocked();
+                    _recentGeneration = seal.CanonicalGeneration;
+                }
                 RecentSeals[_recentNext] = seal;
                 _recentNext = (_recentNext + 1) % RecentSealCapacity;
                 if (_recentCount < RecentSealCapacity) _recentCount++;
@@ -206,12 +314,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         private const int DescribedSeals = 48;
         private int _described;
 
-        public StateHashSeal Collect(long tick, long lastExecutedSequence)
+        public StateHashSeal Collect(
+            CanonicalEpochGeneration canonicalGeneration,
+            long tick,
+            long lastExecutedSequence,
+            StateHashSealPhase phase)
         {
             if (tick < 0)
                 throw new ArgumentOutOfRangeException(nameof(tick));
             if (lastExecutedSequence < 0)
                 throw new ArgumentOutOfRangeException(nameof(lastExecutedSequence));
+            if (!Enum.IsDefined(typeof(StateHashSealPhase), phase))
+                throw new ArgumentOutOfRangeException(nameof(phase));
             // Both host and client reach this exactly once per tick, so it is
             // where the log's tick stamp comes from.
             ONI_Together.Diagnostics.ProductionLog.NoteTick(tick);
@@ -240,8 +354,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
                 canonical.AddRange(entry.Digest.ToArray());
             }
             var seal = new StateHashSeal(
+                canonicalGeneration,
                 tick,
                 lastExecutedSequence,
+                phase,
                 StableDigest.Sha256(canonical.ToArray()),
                 entries);
             if (_observers.Count > 0)

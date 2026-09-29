@@ -73,10 +73,13 @@ namespace ONI_Together.Multiplayer.Host.Joining
         }
 
         internal HostReadyCommitAction Commit(
-            ReadyPreparedAck acknowledgement)
+            ReadyPreparedAck acknowledgement,
+            JournalPrefixCommitment authorityJournalHead)
         {
             if (acknowledgement == null)
                 throw new ArgumentNullException(nameof(acknowledgement));
+            if (authorityJournalHead == null)
+                throw new ArgumentNullException(nameof(authorityJournalHead));
             HostPeerAuthorityLease lease = _ledger.AcknowledgeReady(acknowledgement);
             ReadyHandoffRecord ready = lease.Ready;
             if (!AcknowledgementMatches(ready, acknowledgement))
@@ -97,7 +100,8 @@ namespace ONI_Together.Multiplayer.Host.Joining
             return new HostReadyCommitAction(
                 _ledger,
                 message,
-                HostReadyEgress.Create(lease, canonicalMessage));
+                HostReadyEgress.Create(lease, canonicalMessage),
+                authorityJournalHead);
         }
 
         private ReadyCommitToken ResolveToken(

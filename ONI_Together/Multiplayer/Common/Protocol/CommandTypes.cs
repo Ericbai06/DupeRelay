@@ -19,6 +19,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
         public static CommandKind GameplayEvent { get; } = new CommandKind(8);
         public static CommandKind ControlCut { get; } = new CommandKind(100);
         public static CommandKind ControlRestore { get; } = new CommandKind(101);
+        public static CommandKind ControlJoinPoint { get; } = new CommandKind(102);
 
         public int Value { get; }
         public bool IsValid => Value > 0;

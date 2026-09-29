@@ -115,9 +115,12 @@ internal static class ReleaseEntryPointHygieneContractTests
     }
 
     /// <summary>
-    /// A session world is written to a folder the session owns. Writing it to
-    /// the active save path replaced the host's chosen colony and, on a
-    /// joiner, whichever colony that player had last opened.
+    /// A session world is written to a folder the mod owns, outside the
+    /// player's save library. Writing it to the active save path replaced the
+    /// host's chosen colony and, on a joiner, whichever colony that player had
+    /// last opened; writing it under <c>cloud_save_files</c> filed it among
+    /// the player's colonies and handed it to Steam to replicate, with only a
+    /// literal folder name keeping it off a real one.
     /// </summary>
     private static void VerifySessionWorldOwnsItsSave()
     {
@@ -135,11 +138,119 @@ internal static class ReleaseEntryPointHygieneContractTests
         string resolve = Method(root, "ResolveSessionSavePath");
         Require(!resolve.Contains("GetActiveSaveFilePath", StringComparison.Ordinal),
             "the session save path is derived from the player's active save");
-        Require(resolve.Contains("GetCloudSavePrefix", StringComparison.Ordinal)
-                || resolve.Contains("GetSavePrefixAndCreateFolder", StringComparison.Ordinal),
-            "the session save path is not anchored to a save folder");
         Require(resolve.Contains("Directory.CreateDirectory", StringComparison.Ordinal),
             "the session save folder is never created");
+
+        // The anchor. Nothing in this file may ask the game for a save-library
+        // prefix at all -- that is what pointed the write at cloud_save_files,
+        // and re-introducing either call points it straight back.
+        Require(!source.Contains("GetCloudSavePrefix", StringComparison.Ordinal),
+            "the session world is written into the Steam-synced save library");
+        Require(!source.Contains("GetSavePrefix", StringComparison.Ordinal),
+            "the session world is written into the player's local save library");
+        string anchor = Method(root, "ResolveSessionWorldsRoot");
+        Require(anchor.Contains("Application.persistentDataPath", StringComparison.Ordinal),
+            "the session world root is not anchored to the game's own data folder");
+        Require(anchor.Contains("ModOwnedFolderName", StringComparison.Ordinal)
+                && anchor.Contains("SessionWorldsFolderName", StringComparison.Ordinal),
+            "the session world root is not the mod's own folder");
+
+        // A name that cannot collide, rather than a name that is unlikely to.
+        Require(resolve.Contains("Guid.NewGuid()", StringComparison.Ordinal),
+            "every session world shares one folder name, so the next load "
+            + "overwrites whatever is already there");
+
+        // And a guard that outlives whoever edits the anchor next.
+        Require(resolve.Contains("RequireOutsideTheSaveLibrary(root)", StringComparison.Ordinal),
+            "the resolved session path is never checked against the save library");
+        string guard = Method(root, "RequireOutsideTheSaveLibrary");
+        Require(guard.Contains("throw new InvalidOperationException", StringComparison.Ordinal),
+            "the save-library guard does not fail the load");
+        foreach (string library in new[] { "cloud_save_files", "save_files" })
+            Require(source.Contains("\"" + library + "\"", StringComparison.Ordinal),
+                "the save-library guard does not name " + library);
+
+        // One session world at a time. The world is 2 MB and the game's own
+        // autosave loop adds ten more beside it with a preview each.
+        Require(resolve.Contains("RetireEarlierSessionWorlds(root)", StringComparison.Ordinal),
+            "session worlds accumulate, one per join, and are never dropped");
+        string retire = Method(root, "RetireEarlierSessionWorlds");
+        Require(retire.Contains("Directory.Delete", StringComparison.Ordinal),
+            "the session-world sweep deletes nothing");
+        Require(retire.Contains("IsSessionWorldFolder", StringComparison.Ordinal),
+            "the session-world sweep can reach folders it did not write");
+
+        VerifyOnlyTheSaveCatalogTouchesTheSaveLibrary();
+    }
+
+    /// <summary>
+    /// The save library is the player's, and this mod reads it in exactly one
+    /// place -- the catalog that lists colonies a host may open. No production
+    /// file may name a save-library prefix for any other reason, and the one
+    /// that does may not write.
+    /// </summary>
+    private static void VerifyOnlyTheSaveCatalogTouchesTheSaveLibrary()
+    {
+        const string catalogRelativePath =
+            "Multiplayer/GameBridge/Native/NativeSnapshotArtifactAdapter.cs";
+        string productionRoot = Path.Combine(FindRepositoryRoot(), "ONI_Together");
+        var offenders = new List<string>();
+        foreach (string path in Directory.EnumerateFiles(
+                     productionRoot, "*.cs", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(productionRoot, path)
+                .Replace(Path.DirectorySeparatorChar, '/');
+            if (relative.StartsWith("obj/", StringComparison.Ordinal)
+                || relative.StartsWith("bin/", StringComparison.Ordinal))
+                continue;
+            string text = File.ReadAllText(path);
+            if (!text.Contains("GetCloudSavePrefix", StringComparison.Ordinal)
+                && !text.Contains("GetSavePrefix", StringComparison.Ordinal))
+                continue;
+            if (relative == catalogRelativePath) continue;
+            offenders.Add(relative);
+        }
+        Require(offenders.Count == 0,
+            "the player's save library is named outside the save catalog: "
+            + string.Join(", ", offenders));
+
+        // And the one file that may name it reads it. Its only filesystem
+        // mutations are on its own scratch names, listed here by name so that
+        // a mutation aimed anywhere else has to come through this test first.
+        string catalog = ProductionSource(catalogRelativePath.Replace(
+            '/', Path.DirectorySeparatorChar));
+        CompilationUnitSyntax catalogRoot = CSharpSyntaxTree.ParseText(catalog)
+            .GetCompilationUnitRoot();
+        string[] mutations =
+        [
+            "File.WriteAllBytes", "File.WriteAllText", "File.AppendAllText",
+            "File.Create", "File.CreateText", "File.Move", "File.Copy",
+            "File.Delete", "File.Open", "Directory.CreateDirectory",
+            "Directory.Delete", "Directory.Move"
+        ];
+        string[] scratchTargets = ["temporaryPath", "retiredCaptureArtifact"];
+        foreach (InvocationExpressionSyntax call in catalogRoot.DescendantNodes()
+                     .OfType<InvocationExpressionSyntax>())
+        {
+            if (!mutations.Contains(call.Expression.ToString(), StringComparer.Ordinal))
+                continue;
+            string target = call.ArgumentList.Arguments.Count == 0
+                ? string.Empty
+                : call.ArgumentList.Arguments[0].ToString();
+            Require(scratchTargets.Contains(target, StringComparer.Ordinal),
+                "the save catalog mutates the filesystem somewhere other than "
+                + "its own scratch artifacts: " + call);
+        }
+
+        // The capture's scratch file is not the only thing the game writes for
+        // it -- the timelapser renders a preview beside it a frame later -- so
+        // the capture must sweep, not just delete what it named.
+        string capture = Method(catalogRoot, "Capture");
+        Require(capture.Contains("RetireEarlierCaptureArtifacts()", StringComparison.Ordinal),
+            "capture artifacts accumulate, one preview per host activation");
+        string sweep = Method(catalogRoot, "RetireEarlierCaptureArtifacts");
+        Require(sweep.Contains("CapturePrefix", StringComparison.Ordinal),
+            "the capture sweep can reach files it did not name");
     }
 
     /// <summary>

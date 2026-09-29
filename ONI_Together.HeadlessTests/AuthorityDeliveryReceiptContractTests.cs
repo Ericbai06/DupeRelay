@@ -120,16 +120,34 @@ internal static class AuthorityDeliveryReceiptContractTests
             "Multiplayer/Host/Simulation/HostPeerProgressLedger.cs");
         Require(ledger, "public const long DrowningTicks = 90;");
         Require(ledger, "public const long KeepingUpTicks = 40;");
-        // A host with no live reports must run exactly as it did before.
+        // A host with no peers at all must run exactly as it did before.
         Require(ledger,
-            "=> !HasFreshReports || (AnyKeepingUp && !AnyDrowning);");
-        // A peer that stops reporting ages out instead of freezing the session
-        // -- on the wall clock, because the hold this feeds stops host ticks.
-        // Denominated in ticks it could never fire: 90 ticks latched the gate
-        // shut and 600 were needed to open it, with no ticks in between.
-        Require(ledger, "nowMs - report.ReceivedAtRealtimeMs > ReportStalenessMilliseconds");
-        Require(ledger, "_clock.ElapsedMilliseconds");
+            "=> !HasReports || (AnyKeepingUp && !AnyDrowning);");
+        // Silence must never disarm the hold. A report has no expiry: it is
+        // extrapolated, so a peer that stops reporting grows more overdue, the
+        // way RimWorld Multiplayer's ExtrapolatedTicksBehind does. Pinning the
+        // absence is the point -- an age check anywhere in this loop is the
+        // defect, not an optimisation. Measured 2026-08-30: with one, a client
+        // froze at tick 35160 while the host ran to 40673 and neither end
+        // reported anything wrong.
+        Require(ledger,
+            "long behind = report.TicksBehind");
+        Require(ledger,
+            "+ Math.Max(0, hostTick - report.ReceivedAtTick);");
+        Reject(ledger, "ReportStalenessMilliseconds");
         Reject(ledger, "ReportStalenessTicks");
+        // What ends the hold instead: a wall-clock silence budget that retires
+        // the peer and says so. Wall clock because the hold it ends stops host
+        // ticks, and a timeout must never be measured in the units its own
+        // expiry stops producing.
+        Require(ledger, "internal const long PeerSilenceRemovalMilliseconds = 30000;");
+        Require(ledger, "_clock.ElapsedMilliseconds");
+        Require(ledger,
+            "if (nowMs - report.ReceivedAtRealtimeMs");
+        Require(ledger, "> PeerSilenceRemovalMilliseconds)");
+        // Naming a peer unresponsive is not the same act as removing it: the
+        // advisory pacer reads this too, and it swallows exceptions.
+        Reject(ledger, "_reports.Remove(entry.Key)");
 
         string coordinator = Source(
             "Multiplayer/Host/HostAuthorityCoordinator.cs");
@@ -137,6 +155,17 @@ internal static class AuthorityDeliveryReceiptContractTests
             "|| HoldForJoiningPeerLocked()",
             "|| HoldForDrowningPeerLocked();");
         Require(coordinator, "\"[peer-pace] holding host ticks: \"");
+        // The hold is unbounded, so the host resuming alone has to be a stated
+        // decision rather than a gate that quietly reopened.
+        RequireOrdered(coordinator,
+            "if (pacing.AnyUnresponsive)",
+            "RetireUnresponsivePeersLocked(pacing);",
+            "pacing = _peerProgress.ReadPacing(_scheduler.CurrentTick);");
+        RequireOrdered(coordinator,
+            "private void RetireUnresponsivePeersLocked(",
+            "has reported nothing for ",
+            "retiring it and resuming without it.",
+            "RetirePeer(peer);");
 
         // Graduated slowdown, floored at the slowest peer's frame time and
         // capped so one bad machine cannot freeze the session outright.
@@ -144,7 +173,7 @@ internal static class AuthorityDeliveryReceiptContractTests
         RequireOrdered(pacer,
             "intervalMs = PaceForSlowestPeer(intervalMs);",
             "private double PaceForSlowestPeer(double intervalMs)",
-            "pacing == null || !pacing.HasFreshReports",
+            "pacing == null || !pacing.HasReports",
             "pacing.SlowestFrameMicroseconds / 1000.0",
             "pacing.WorstTicksBehind / (double)TicksBehindPerDoubling, 2.0",
             "intervalMs * MaximumPeerSlowdownFactor");

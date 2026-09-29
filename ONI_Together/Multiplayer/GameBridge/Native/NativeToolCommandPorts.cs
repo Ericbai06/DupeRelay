@@ -51,7 +51,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             DragTool tool = ResolveDragTool(commit.Kind);
             ApplyFilters(tool, commit.EnabledFilters);
             using IDisposable permit = _permits.PermitExecution(
-                _ingress.CellDrag(commit.Kind));
+                _ingress.CellDrag(commit.Kind),
+                _ingress.CellDragNestedIngresses(commit.Kind));
             WithPriority(commit.Priority,
                 () => tool.OnDragTool(commit.Cell, commit.DistanceFromOrigin));
         }

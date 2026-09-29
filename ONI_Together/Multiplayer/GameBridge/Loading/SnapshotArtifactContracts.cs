@@ -45,11 +45,21 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
         public byte[] ToArray() => (byte[])_bytes.Clone();
     }
 
+    /// <summary>
+    /// Reads the world the local game currently has open.
+    /// </summary>
+    /// <remarks>
+    /// This used to also carry <c>ResolveDownloadedArtifactPath</c>, which
+    /// resolved a name into the player's cloud-synced save library and had no
+    /// caller anywhere in the tree. It was removed rather than corrected: a
+    /// zero-caller way to name a file inside the save library is a defect
+    /// waiting for its first caller, and a joiner's world does not belong
+    /// there at all.
+    /// </remarks>
     public interface ISnapshotArtifactPort
     {
         string ActiveArtifactId { get; }
         bool TryDescribeActiveArtifact(out string artifactId);
-        string ResolveDownloadedArtifactPath(string fileName);
         SnapshotArtifact Capture(SnapshotCaptureRequest request);
     }
 }

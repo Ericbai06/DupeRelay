@@ -11,10 +11,13 @@ import unittest
 from scripts import oni_state_hash_evidence as evidence
 
 
-def seal(tick, sequence, combined, contributors=None, observations=None):
+def seal(tick, sequence, combined, contributors=None, observations=None,
+         generation=1, phase="PostExecution"):
     return {
         "tick": tick,
+        "canonicalGeneration": generation,
         "lastExecutedSequence": sequence,
+        "phase": phase,
         "combined": combined,
         "contributors": contributors if contributors is not None else {
             "grid": "aaaa", "entity": "bbbb",
@@ -46,13 +49,77 @@ class SealParsingTests(unittest.TestCase):
             payload(seal(7, 1, "ffff"), seal(3, 1, "eeee")))
         self.assertEqual([item["tick"] for item in parsed], [3, 7])
 
+    def test_seals_are_scoped_to_the_generation_the_capture_ends_in(self):
+        """A rehost restarts tick numbering, so the ring holds two worlds.
+
+        Comparing tick 1 of one generation against tick 1 of another is how
+        two ends that agree get reported as diverged.
+        """
+        parsed = evidence.parse_seal_payload(payload(
+            seal(8, 4, "aaaa", generation=1),
+            seal(9, 5, "bbbb", generation=1),
+            seal(1, 1, "cccc", generation=2),
+            seal(2, 2, "dddd", generation=2),
+        ))
+
+        self.assertEqual([item["tick"] for item in parsed], [1, 2])
+        self.assertEqual(
+            [2, 2], [item["canonicalGeneration"] for item in parsed])
+
+    def test_a_capture_without_generations_is_cut_at_the_tick_restart(self):
+        """Older captures carry no generation, so ring order has to decide."""
+        parsed = evidence.parse_seal_payload(payload(
+            seal(8, 4, "aaaa", generation=None),
+            seal(9, 5, "bbbb", generation=None),
+            seal(1, 1, "cccc", generation=None),
+            seal(2, 2, "dddd", generation=None),
+        ))
+
+        self.assertEqual([item["tick"] for item in parsed], [1, 2])
+
+    def test_two_generations_no_longer_read_as_a_repeated_tick(self):
+        """It is a valid capture that needs scoping, not a malformed one."""
+        parsed = evidence.parse_seal_payload(payload(
+            seal(4, 9, "aaaa", generation=1),
+            seal(4, 1, "cccc", generation=2),
+        ))
+
+        self.assertEqual([item["tick"] for item in parsed], [4])
+        self.assertEqual("cccc", parsed[0]["combined"])
+
     def test_count_disagreeing_with_the_array_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "disagrees with"):
             evidence.parse_seal_payload({"count": 9, "seals": [seal(1, 1, "ab")]})
 
-    def test_repeated_tick_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "repeats a tick"):
-            evidence.parse_seal_payload(payload(seal(4, 1, "ab"), seal(4, 2, "cd")))
+    def test_a_repeated_full_seal_key_is_still_rejected(self):
+        """The rule survives, restated against the key that can separate.
+
+        Two seals identical in generation, tick, executed sequence and phase
+        are something no reader can tell apart, and that is a defect however
+        the collector produced it.
+        """
+        with self.assertRaisesRegex(ValueError, "repeats a seal key"):
+            evidence.parse_seal_payload(payload(
+                seal(4, 1, "ab", generation=1, phase="PostExecution"),
+                seal(4, 1, "cd", generation=1, phase="PostExecution")))
+
+    def test_a_pre_post_pair_at_one_tick_is_two_legitimate_seals(self):
+        """Same tick, same sequence, different phase -- and both must live.
+
+        This is the shape the collector really emits at a generation's first
+        tick, and the shape the old tick-keyed rule rejected as a repeat.
+        """
+        parsed = evidence.parse_seal_payload(payload(
+            seal(1, 1, "aaaa", phase="PreExecution"),
+            seal(1, 1, "bbbb", phase="PostExecution"),
+        ))
+
+        self.assertEqual(2, len(parsed))
+        self.assertEqual(
+            ["PreExecution", "PostExecution"],
+            sorted((item["phase"] for item in parsed), reverse=True))
+        self.assertEqual(
+            2, len({evidence.seal_key(item) for item in parsed}))
 
     def test_non_hex_and_negative_fields_are_rejected(self):
         for broken, pattern in (
@@ -92,15 +159,15 @@ class SealComparisonTests(unittest.TestCase):
         self.assertEqual(verdict["comparedTicks"], 0)
         self.assertIn("no agreement can be claimed", " ".join(verdict["failures"]))
 
-    def test_unequal_executed_sequence_is_skipped_not_failed(self):
-        # The peers are at the same tick but have executed different commands.
-        # That is lag, not divergence -- and it is also not agreement.
+    def test_unequal_executed_sequence_at_same_simulation_point_fails(self):
+        # At equal generation, tick and phase, different command prefixes
+        # violate the shared execution order and must never be excluded.
         verdict = evidence.compare_seals(
             payload(seal(1, 5, "abcd")), payload(seal(1, 4, "9999")))
         self.assertFalse(verdict["passed"])
-        self.assertEqual(verdict["skippedTicks"], 1)
-        self.assertEqual(verdict["comparedTicks"], 0)
-        self.assertNotIn("differs", " ".join(verdict["failures"]))
+        self.assertEqual(verdict["skippedTicks"], 0)
+        self.assertEqual(verdict["comparedTicks"], 1)
+        self.assertIn("sequence", " ".join(verdict["failures"]))
 
     def test_divergence_names_the_contributor_that_moved(self):
         verdict = evidence.compare_seals(
@@ -142,6 +209,52 @@ class SealComparisonTests(unittest.TestCase):
         verdict = evidence.compare_seals(both, both, minimum_compared=10)
         self.assertFalse(verdict["passed"])
         self.assertIn("need 10", " ".join(verdict["failures"]))
+
+
+    def test_a_pre_post_pair_compares_as_two_seals(self):
+        both = payload(
+            seal(1, 1, "aaaa", phase="PreExecution"),
+            seal(1, 1, "bbbb", phase="PostExecution"),
+            seal(2, 2, "cccc", phase="PostExecution"),
+        )
+
+        verdict = evidence.compare_seals(both, both)
+
+        self.assertTrue(verdict["passed"])
+        # Three seals across two ticks: the pre/post pair is two comparisons.
+        self.assertEqual(3, verdict["comparedSeals"])
+        self.assertEqual(2, verdict["comparedTicks"])
+        self.assertEqual(0, verdict["skippedTicks"])
+
+    def test_a_divergence_in_only_the_pre_seal_is_caught(self):
+        """Keyed by tick, the pre seal was dropped and this read as agreement."""
+        host = payload(
+            seal(1, 1, "aaaa", phase="PreExecution"),
+            seal(1, 1, "bbbb", phase="PostExecution"),
+        )
+        peer = payload(
+            seal(1, 1, "ffff", phase="PreExecution"),
+            seal(1, 1, "bbbb", phase="PostExecution"),
+        )
+
+        verdict = evidence.compare_seals(host, peer)
+
+        self.assertFalse(verdict["passed"])
+        self.assertEqual(2, verdict["comparedSeals"])
+        self.assertEqual(1, verdict["comparedTicks"])
+        self.assertTrue(verdict["failures"])
+
+    def test_zero_minimum_cannot_accept_an_observed_command_order_failure(self):
+        """A minimum count changes coverage, never the meaning of a mismatch."""
+        host = payload(seal(5, 9, "aaaa"))
+        peer = payload(seal(5, 4, "bbbb"))
+
+        verdict = evidence.compare_seals(host, peer, minimum_compared=0)
+
+        self.assertFalse(verdict["passed"])
+        self.assertEqual(1, verdict["comparedSeals"])
+        self.assertEqual(0, verdict["skippedTicks"])
+        self.assertIn("sequence", " ".join(verdict["failures"]))
 
 
 class ReplayLockstepTests(unittest.TestCase):

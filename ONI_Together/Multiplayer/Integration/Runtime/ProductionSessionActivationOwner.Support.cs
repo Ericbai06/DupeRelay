@@ -42,9 +42,20 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     _sessions.TerminateSession();
                 else
                 {
-                    _bootstrap?.TerminateAttempt();
-                    // The bridge owns the pending-join slot and this path never
-                    // reached TerminateSession, so nothing else frees it.
+                    // Released, not merely terminated. TerminateAttempt ends
+                    // this incarnation but leaves the preload source still
+                    // holding it, and PrepareBootstrap hands back whatever it
+                    // holds -- so the next join received a Terminal bootstrap
+                    // and failed with "Bootstrap transport setup is closed
+                    // after generation activation". A deliberate terminate
+                    // learned this already; the failure path had not, and that
+                    // is a second reason a refused join needed a redundant
+                    // terminate before the next one could work. It also hands
+                    // back the control slot's pre-generation ingress, which
+                    // TerminateAttempt leaves bound.
+                    _sessions.ReleaseClientAttempt(_bootstrap);
+                    // The bridge owns the pending-join slot, and a failure with
+                    // no bootstrap at all still has to free it.
                     _sessions.ClearPendingClientAttempt();
                 }
             }
@@ -178,6 +189,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private SessionActivationOutcome Rejected(string detail)
             => new SessionActivationOutcome(
                 SessionActivationOutcomeCode.Rejected, _state, detail);
+
+        /// <summary>
+        /// A rejection that reports the attempt's own terminal state rather
+        /// than whatever the owner settled to afterwards.
+        /// </summary>
+        /// <remarks>
+        /// An attempt that failed before it took the world hands the owner
+        /// straight back to Idle, so reading <c>_state</c> here would report
+        /// the port's readiness for the next attempt as if it were this
+        /// attempt's result.
+        /// </remarks>
+        private static SessionActivationOutcome Terminal(string detail)
+            => new SessionActivationOutcome(
+                SessionActivationOutcomeCode.Rejected,
+                SessionState.Terminated,
+                detail);
 
         private sealed class ExactSnapshotArtifactReader : ISnapshotArtifactReadPort
         {

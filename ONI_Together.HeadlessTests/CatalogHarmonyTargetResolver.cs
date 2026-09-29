@@ -141,6 +141,10 @@ internal static partial class CatalogHarmonyTargetResolver
     {
         if (depth > 4)
             return CatalogHarmonyTarget.Empty;
+        if (expression is BinaryExpressionSyntax coalesce && coalesce.IsKind(
+                Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceExpression)
+            && coalesce.Right is ThrowExpressionSyntax)
+            return ResolveExpression(model, coalesce.Left, visited, depth + 1);
         if (expression is InvocationExpressionSyntax invocation)
             return ResolveInvocation(model, invocation, visited, depth + 1);
         ISymbol? symbol = model.GetSymbolInfo(expression).Symbol;
@@ -182,6 +186,8 @@ internal static partial class CatalogHarmonyTargetResolver
         if (method.ContainingType.Name == "Type" &&
             method.ContainingType.ContainingNamespace.ToDisplayString() == "System")
             return ResolveSystemType(model, invocation, method.Name);
+        if (TryResolveForwardedReflection(model, invocation, method, out CatalogHarmonyTarget forwarded))
+            return forwarded;
         if (method.DeclaringSyntaxReferences.Length > 0)
             return ResolveProvider(model, method, visited, depth + 1);
         return CatalogHarmonyTarget.Empty;
@@ -192,6 +198,8 @@ internal static partial class CatalogHarmonyTargetResolver
         InvocationExpressionSyntax invocation,
         string resolverName)
     {
+        if (resolverName is "Method" or "DeclaredMethod" && invocation.ArgumentList.Arguments.Count >= 2)
+            return ResolveBoundAccessTools(model, invocation, resolverName);
         SeparatedSyntaxList<ArgumentSyntax> arguments = invocation.ArgumentList.Arguments;
         TypeOfExpressionSyntax? typeExpression = arguments.FirstOrDefault()?.Expression
             as TypeOfExpressionSyntax;
@@ -240,14 +248,16 @@ internal static partial class CatalogHarmonyTargetResolver
         INamedTypeSymbol? type,
         string methodName,
         HarmonyMemberKind kind,
-        IReadOnlyList<ITypeSymbol> parameterTypes)
+        IReadOnlyList<ITypeSymbol> parameterTypes,
+        bool requireParameterTypes = false,
+        bool declaredOnly = false)
     {
         if (type is null || (string.IsNullOrWhiteSpace(methodName) &&
                              kind is not HarmonyMemberKind.Constructor and
                                  not HarmonyMemberKind.StaticConstructor))
             return CatalogHarmonyTarget.Empty;
-        IEnumerable<IMethodSymbol> candidates = CandidateMembers(type, methodName, kind);
-        if (parameterTypes.Count > 0)
+        IEnumerable<IMethodSymbol> candidates = CandidateMembers(type, methodName, kind, declaredOnly);
+        if (requireParameterTypes || parameterTypes.Count > 0)
             candidates = candidates.Where(method => ParametersMatch(method, parameterTypes));
         string[] signatures = candidates.Select(CatalogSymbolHelpers.MethodSignature)
             .Distinct(StringComparer.Ordinal)
@@ -262,13 +272,14 @@ internal static partial class CatalogHarmonyTargetResolver
     private static IEnumerable<IMethodSymbol> CandidateMembers(
         INamedTypeSymbol type,
         string name,
-        HarmonyMemberKind kind)
+        HarmonyMemberKind kind,
+        bool declaredOnly = false)
     {
         if (kind == HarmonyMemberKind.Constructor)
             return type.InstanceConstructors;
         if (kind == HarmonyMemberKind.StaticConstructor)
             return type.StaticConstructors;
-        IEnumerable<ISymbol> members = TypeHierarchy(type)
+        IEnumerable<ISymbol> members = (declaredOnly ? new[] { type } : TypeHierarchy(type))
             .SelectMany(item => item.GetMembers(name));
         if (kind is HarmonyMemberKind.Getter or HarmonyMemberKind.Setter)
         {

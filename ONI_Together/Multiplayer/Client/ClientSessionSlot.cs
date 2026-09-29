@@ -13,7 +13,8 @@ using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Multiplayer.Client
 {
-	public sealed class ClientSessionRuntime : IClientWorldLoadContinuation
+	public sealed class ClientSessionRuntime
+        : IClientWorldLoadContinuation, IClientJoinPointReloadDriver
     {
         private readonly object _loadGate = new object();
         public ClientEpochTransaction Epoch { get; }
@@ -37,6 +38,7 @@ namespace ONI_Together.Multiplayer.Client
         private readonly IClientReadyTransportPort _readyTransport;
         private readonly ReadyPreparedAckCodec _readyAckCodec;
         private readonly ILocalWorldResumePort _localWorldResume;
+        private readonly ClientCanonicalControlBinding _controlBinding;
         private ReadyPreparedMessage _readyPrepared;
         private bool _readyAcknowledged;
         private bool _nativeLoadStarted;
@@ -63,8 +65,11 @@ namespace ONI_Together.Multiplayer.Client
             ClientAppliedCheckpointCoordinator checkpointCoordinator,
             IClientReadyTransportPort readyTransport,
             ReadyPreparedAckCodec readyAckCodec,
-            ILocalWorldResumePort localWorldResume)
+            ILocalWorldResumePort localWorldResume,
+            ClientCanonicalControlBinding controlBinding)
         {
+            _controlBinding = controlBinding
+                ?? throw new ArgumentNullException(nameof(controlBinding));
             _readyTransport = readyTransport
                 ?? throw new ArgumentNullException(nameof(readyTransport));
             _readyAckCodec = readyAckCodec
@@ -247,9 +252,85 @@ namespace ONI_Together.Multiplayer.Client
 
 		public void Terminate(string detail)
 		{
+            // Before the planes, and unconditionally: the control-execution
+            // slot is process-lived and shared with whatever this process
+            // hosts next. A binding that outlived its session is the recorded
+            // failure of this exact slot -- the next host's coordinator found
+            // it bound and its assembly failed closed.
+            _controlBinding.Release();
             _tailBuffer.Terminate(detail);
             CommandPlane.TerminateSession(detail);
 		}
+
+        /// <summary>
+        /// The canonical generation this client is bound to.
+        /// </summary>
+        public CanonicalEpochGeneration? BoundCanonicalGeneration
+            => Epoch.Binding?.CanonicalGeneration;
+
+        /// <summary>
+        /// The snapshot generation of the bytes this client joined on.
+        /// </summary>
+        /// <remarks>
+        /// The admission's, not a local allocation: it arrives as
+        /// SnapshotTransfer.Manifest.SnapshotGeneration and is handed here
+        /// through ClientEpochStart. So it names the artifact rather than the
+        /// load, and a join point naming the same artifact carries the same
+        /// number.
+        /// </remarks>
+        public SnapshotGeneration LoadedSnapshotGeneration
+            => _snapshotGeneration;
+
+        /// <summary>
+        /// Parks this client at a canonical join point.
+        /// </summary>
+        /// <remarks>
+        /// The park is the epoch, not a flag: ClientSessionSlot.Begin already
+        /// skips every tick whose epoch is not Gameplay, so moving to
+        /// ReloadingAtJoinPoint stops the tick loop with no new code on the
+        /// tick path at all.
+        ///
+        /// The reload itself needs the artifact the join point names, and a
+        /// live client has no channel that delivers one: the snapshot transfer
+        /// runs at admission, for a peer that is joining. So a live peer asked
+        /// to take a join point today parks and then says exactly that, which
+        /// becomes Freeze(HandlerRejected) and ends this peer's session with a
+        /// named cause. That is the required outcome and not a placeholder: a
+        /// peer that cannot take the join point must not keep simulating as
+        /// though it had, and a dropped peer is a disconnected player rather
+        /// than a broken colony.
+        ///
+        /// With two peers -- every rig run to date -- this is unreachable. The
+        /// reload quorum is the host plus every peer whose lease was Live at
+        /// the join-point tick, and a peer admitted after the join point is a
+        /// joiner loading the same artifact by the ordinary path.
+        /// </remarks>
+        public string BeginJoinPointReload(
+            CanonicalJoinPointIdentity joinPoint)
+        {
+            if (joinPoint == null) throw new ArgumentNullException(nameof(joinPoint));
+            ClientEpochBinding binding = Epoch.Binding;
+            if (binding == null)
+                return "the client epoch is not bound";
+            if (Epoch.State != ClientEpochState.Gameplay)
+                return "the client epoch is " + Epoch.State
+                    + " rather than Gameplay, so it is not a live peer of this"
+                    + " join point";
+            ClientStepResult parked = Epoch.Transition(
+                binding,
+                ClientEpochState.Gameplay,
+                ClientEpochState.ReloadingAtJoinPoint);
+            if (parked.Status != ClientStepStatus.Accepted)
+                return "the client epoch refused to park at the join point: "
+                    + parked.Detail;
+            Diagnostics.ProductionLog.Log(
+                "[join-point] client parked at tick " + joinPoint.JoinPointTick
+                + "; awaiting the artifact for snapshot generation "
+                + joinPoint.SnapshotGeneration + ".");
+            return "no artifact for snapshot generation "
+                + joinPoint.SnapshotGeneration
+                + " has been transferred to this client";
+        }
 
         public void ReleaseCheckpoint()
         {
@@ -486,6 +567,11 @@ namespace ONI_Together.Multiplayer.Client
             {
                 retired = _runtime;
                 _runtime = null;
+                // Session-scoped, so it dies with the session. Carrying it into
+                // the next one would answer "how long since contact?" with the
+                // previous session's silence -- a confident wrong answer on the
+                // one field a joiner reads to find out whether it is alone.
+                _lastAuthorityFrameAtMs = -1;
                 if (_activeLease != null)
                     _staleLease = _activeLease;
                 _activeLease = null;
@@ -535,10 +621,45 @@ namespace ONI_Together.Multiplayer.Client
             AuthorityReceiveBinding binding)
         {
             lock (_gate)
-                return _runtime != null
-                    && _runtime.TryReceiveAuthorityEnvelope(
-                        envelope, exactEnvelopeBytes, binding);
+            {
+                if (_runtime == null
+                    || !_runtime.TryReceiveAuthorityEnvelope(
+                        envelope, exactEnvelopeBytes, binding))
+                    return false;
+                _lastAuthorityFrameAtMs = _authorityClock.ElapsedMilliseconds;
+                return true;
+            }
         }
+
+        /// <summary>
+        /// Milliseconds since an authority frame last landed, or null when
+        /// none has in this session.
+        /// </summary>
+        /// <remarks>
+        /// The only honest local answer to "am I still in this session?".
+        /// Pending-tick count cannot answer it: it counts frames that arrived,
+        /// so a client receiving nothing reads zero pending and looks perfectly
+        /// healthy, which is exactly how one sat frozen for nine minutes on
+        /// 2026-08-30 reporting ClientLive with no fault. RimWorld Multiplayer
+        /// gets the same answer the other way round, from a server clock it
+        /// broadcasts; that needs a wire change, and this needs none.
+        ///
+        /// Stamped only on a frame this client accepted, so a rejected or
+        /// malformed envelope cannot pass for contact.
+        /// </remarks>
+        public long? ReadMillisecondsSinceAuthorityFrame()
+        {
+            lock (_gate)
+            {
+                if (_runtime == null || _lastAuthorityFrameAtMs < 0) return null;
+                return Math.Max(
+                    0, _authorityClock.ElapsedMilliseconds - _lastAuthorityFrameAtMs);
+            }
+        }
+
+        private readonly System.Diagnostics.Stopwatch _authorityClock
+            = System.Diagnostics.Stopwatch.StartNew();
+        private long _lastAuthorityFrameAtMs = -1;
 
         public bool TryReceiveReadyCommitted(
             AuthorityReceiveBinding binding,

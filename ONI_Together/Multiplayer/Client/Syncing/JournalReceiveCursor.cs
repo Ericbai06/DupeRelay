@@ -67,7 +67,16 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 if (_accepted.TryGetValue(item.Frame.FrameOrdinal, out ReceivedAuthorityFrame accepted))
                     return CheckDuplicate(accepted, item);
                 if (item.Frame.FrameOrdinal != _commitment.FrameOrdinal + 1)
-                    return Fail(ClientFailureCode.FrameGap, "Authority frame ordinal is not contiguous.");
+                    // Named, both of them. This refusal ends the session, and
+                    // the two numbers are the whole diagnosis: they say how many
+                    // frames the host published that this peer was never sent,
+                    // which is the difference between "the transport dropped
+                    // something" and "the host never dispatched it".
+                    return Fail(
+                        ClientFailureCode.FrameGap,
+                        "Authority frame ordinal is not contiguous: expected "
+                        + (_commitment.FrameOrdinal + 1) + " and received "
+                        + item.Frame.FrameOrdinal + ".");
                 if (_accepted.Count >= _capacity)
                     return Fail(ClientFailureCode.BufferCapacityExceeded, "Journal receive cursor capacity was exceeded.");
 

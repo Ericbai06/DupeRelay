@@ -38,45 +38,70 @@ STEAM_DEFAULT_PORT = 7777
 # Mirrors LobbySessionPassword.MaximumLength, so an over-long password is
 # refused here instead of being carried to the game and refused there.
 LOBBY_PASSWORD_MAX_LENGTH = 128
-SESSION_JOIN_CONNECT_TIMEOUT = 30.0
-SESSION_JOIN_WORLD_LOAD_TIMEOUT = 120.0
-SESSION_JOIN_SYNC_STALL_TIMEOUT = 45.0
+# The catalog's submissionKind for an action that enters the simulation as a
+# proposal, so it is the only kind whose execution the two ends can be caught
+# converging on. SessionActivation actions change the session, not the world.
+PROPOSAL_INTENT_KIND = "ProposalIntent"
+# A join fails when it stops making observable progress, not when it takes
+# longer than some transport is expected to take. Steam lobby resolution is
+# slower than LAN by a wide and variable margin, and no wall-clock number
+# distinguishes "slower transport" from "not progressing".
+#
+# 120s is the longest run of *identical* session readings a healthy join may
+# produce. Two things make that stretch long: Steam lobby resolution reports
+# nothing observable while it runs (measured at 30s+ on a live two-machine
+# run), and native world load blocks the main thread hard enough that the
+# mailbox pump cannot answer query.session at all. The old world-load budget
+# was already 120s for the second reason; one number now covers both.
+SESSION_JOIN_STALL_TIMEOUT = 120.0
 SESSION_JOIN_TOTAL_TIMEOUT = 600.0
-SESSION_SYNC_PHASE_ORDER = {
-    "connecting": 0,
-    "transportConnected": 1,
-    "canonicalCutScheduled": 2,
-    "canonicalCapturing": 3,
-    "canonicalSnapshotReady": 4,
-    "canonicalQuorumReady": 5,
-    "worldLoading": 6,
-    "worldLoadLoading": 6,
-    "worldLoadAwaitingWorldSpawn": 7,
-    "deterministicBaseline": 8,
-    "deterministicBaselineDeferred": 9,
-    "worldData": 10,
-    "worldBaseline": 10,
-    "gridConvergence": 11,
-    "worldLoadContinuing": 12,
-    "worldLoadCompleted": 13,
-    "readyReplay": 14,
-    "readyCommitted": 15,
-}
-SESSION_CANONICAL_STATE_ORDER = {
-    "Empty": 0,
-    "CutScheduled": 1,
-    "Capturing": 2,
-    "Ready": 3,
-    "Failed": 4,
+# How long a peer may leave a session query unanswered while its process is
+# still alive. A native world load blocks the main thread hard enough to miss
+# response windows, so this has to outlast a slow load; what it must not do is
+# let an unresponsive peer be reported as a session that stalled. A peer whose
+# *process* is gone is not covered by this at all -- that is answered on the
+# next poll, because MailboxClient.call checks the process before every send.
+SESSION_PEER_UNRESPONSIVE_TIMEOUT = 90.0
+# Per-poll mailbox budget while waiting on a session. 2s was too tight: a
+# client mid-world-load misses its response window entirely, so the lease saw
+# nothing and had to judge a join it could not observe.
+SESSION_QUERY_TIMEOUT = 5.0
+# The ordered milestones a client join passes through, over the vocabulary
+# query.session actually reports. Terminal and failed values are deliberately
+# unranked -- they are failures, caught by _session_failed, not progress.
+SESSION_JOIN_STATE_ORDER = {
+    "Idle": 0,
+    "ClientJoining": 1,
+    "ClientLoading": 2,
+    "ClientLive": 3,
 }
 SESSION_WORLD_LOAD_PHASE_ORDER = {
-    "Idle": 0,
+    "Quarantined": 0,
     "Loading": 1,
-    "AwaitingWorldSpawn": 2,
-    "Continuing": 3,
-    "Completed": 4,
-    "Failed": 5,
+    "Live": 2,
 }
+SESSION_CLIENT_EPOCH_ORDER = {
+    "Unbound": 0,
+    "Loading": 1,
+    "SnapshotValidated": 2,
+    "ReplayingTail": 3,
+    "Prepared": 4,
+    "Gameplay": 5,
+}
+# Every field below is one query.session reports; see AgentControlQueries in
+# ONI_Together/DebugTools/DebugMenu.AgentQueries.cs.
+SESSION_JOIN_RANKED_FIELDS = (
+    ("state", SESSION_JOIN_STATE_ORDER),
+    ("worldLoadPhase", SESSION_WORLD_LOAD_PHASE_ORDER),
+    ("clientEpochState", SESSION_CLIENT_EPOCH_ORDER),
+)
+SESSION_JOIN_COUNTER_FIELDS = (
+    "connectionGeneration", "canonicalGeneration", "clientCanonicalGeneration",
+)
+SESSION_JOIN_LATCH_FIELDS = ("inSession", "isLive")
+# Null until the transport binds one, so first sighting is real progress --
+# and lobbyCode is the only thing that moves during Steam lobby resolution.
+SESSION_JOIN_BOUND_FIELDS = ("lobbyCode", "role", "transport")
 SEMANTIC_NAME_PATTERN = re.compile(
     r"^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$")
 
@@ -118,7 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=positive_float, default=120.0)
     parser.add_argument("--host", default=os.environ.get("ONI_CONTROL_HOST", "local"))
     parser.add_argument("--client", default=os.environ.get(
-        "ONI_CONTROL_CLIENT", "eric@100.87.209.104"))
+        "ONI_CONTROL_CLIENT", "mm"))
     parser.add_argument("--host-platform", choices=("macos", "windows"),
                         default=os.environ.get("ONI_CONTROL_HOST_PLATFORM", "macos"))
     parser.add_argument("--client-platform", choices=("macos", "windows"),
@@ -142,6 +167,14 @@ def _add_named_command(commands, command: str, field: str) -> None:
     subcommand = commands.add_parser(command)
     subcommand.add_argument(field, type=semantic_name)
     subcommand.add_argument("--args", type=json_object, default={})
+    if command != "action":
+        return
+    subcommand.add_argument(
+        "--verify",
+        action="store_true",
+        help="Wait for both ends to execute the proposal and agree on the "
+             "state hash, instead of reporting only that ingress queued it.",
+    )
 
 
 def _add_session_command(commands) -> None:
@@ -372,6 +405,14 @@ def execute(args, client_factory: Callable = MailboxClient) -> dict[str, Any]:
             action_name = op.removeprefix("action.")
             action_descriptor = _require_action_capability(
                 client, action_name, args.timeout)
+        # Everything --verify needs is established before the action is
+        # submitted: an action that cannot be verified must be refused
+        # rather than applied and then reported as unverifiable.
+        verification = (
+            _open_verification(args, action_descriptor, client_factory)
+            if args.command == "action" and getattr(args, "verify", False)
+            else None
+        )
         try:
             response = client.call(op, payload, args.timeout)
         except ControlProtocolError as error:
@@ -381,7 +422,7 @@ def execute(args, client_factory: Callable = MailboxClient) -> dict[str, Any]:
                 op, error.code, error.details.get("id"))
         if (args.command == "action"
                 and response.get("ok") is True):
-            return _complete_action(args, response, action_descriptor, client_factory)
+            return _complete_action(args, response, verification)
         if args.command == "session":
             if response.get("ok") is not True:
                 error = response.get("error", {})
@@ -476,326 +517,718 @@ def _require_action_capability(
 
 
 def _complete_action(
-        args, response: dict[str, Any], descriptor: dict[str, Any],
-        client_factory: Callable) -> dict[str, Any]:
+        args, response: dict[str, Any],
+        verification: dict[str, Any] | None) -> dict[str, Any]:
     result = response.get("result")
     if not isinstance(result, dict):
         raise ControlProtocolError(
-            "verification_failed", "action response did not include a result object")
-    submission_kind = descriptor.get("submissionKind")
-    if (submission_kind == "DeterministicPacket"
-            or (submission_kind is None and result.get("packetHash"))):
-        return _verify_action(args, response, client_factory)
-    return response
+            "verification_failed",
+            "action response did not include a result object")
+    if verification is None:
+        return response
+    return _verify_applied(args, response, verification)
+
+
+def _open_verification(
+        args, descriptor: dict[str, Any],
+        client_factory: Callable) -> dict[str, Any]:
+    """Establishes, before submitting, that this action can be verified.
+
+    ``--verify`` reads the Applied Simulation Receipt: the command prefix a
+    simulator has actually executed to, and the state hash it reached doing
+    so. In this build that is ``query.replay``'s ``lastExecutedSequence`` plus
+    ``query.state_hash_seals``, read on *both* ends.
+
+    What this replaced asked ``query.action_receipt`` for a receipt keyed by
+    packet hash. That operation exists nowhere in the game -- grep the C# and
+    there is not one reference -- and it was gated on
+    ``submissionKind == "DeterministicPacket"``, which no registered action
+    has been for some time. So the branch never ran, on either count.
+
+    It was also the wrong shape. Under the rwmt model a receipt advances a
+    *command prefix*, not a per-packet record; CONTEXT.md names the packet as
+    the thing an Applied Simulation Receipt is explicitly not. Rebuilding a
+    per-packet receipt store to revive that branch would have added a concept
+    the domain model rejects, to read a fact the two existing queries already
+    carry.
+    """
+    action = args.name
+    kind = descriptor.get("submissionKind")
+    if kind != PROPOSAL_INTENT_KIND:
+        raise ControlProtocolError(
+            "verification_unsupported",
+            f"{action}: --verify needs a {PROPOSAL_INTENT_KIND} action, "
+            f"which enters the simulation and moves the execution cursor; "
+            f"this one is {kind}",
+            details={"action": action, "submissionKind": kind},
+        )
+    endpoints = {
+        role: client_factory(
+            getattr(args, f"{role}_platform"), getattr(args, role))
+        for role in ("host", "client")
+    }
+    baseline = _read_execution_cursors(endpoints, args.timeout)
+    # The origin of the action is the end it was submitted to, so that is the
+    # end the authority's refusal comes home to. Reading the ledger *before*
+    # submitting does two jobs: it proves this build can report a refusal at
+    # all -- without which a refusal and silence are the same observation --
+    # and it fixes the watermark that separates this proposal's answer from
+    # every earlier one's.
+    return {
+        "endpoints": endpoints,
+        "baseline": baseline,
+        "submitter": args.target,
+        "refusalWatermark": _read_refusal_watermark(
+            args.target, endpoints[args.target], args.timeout),
+    }
+
+
+def _read_refusal_watermark(role: str, client, timeout: float) -> int:
+    """The highest refusal ordinal this end had recorded before submission."""
+    return max(
+        (record["ordinal"] for record in
+         _read_refusals(role, client, timeout)),
+        default=0,
+    )
+
+
+def _read_refusals(role: str, client, timeout: float) -> list[dict[str, Any]]:
+    """The refusals this end's own proposals have come back with.
+
+    Fails rather than returning nothing when the query is unreachable. An
+    empty list and an unanswerable question look identical to the waiter, and
+    the whole point of reading this is to stop reporting one as the other.
+    """
+    try:
+        observed = client.call("query.proposal_refusals", {}, timeout)
+    except ControlProtocolError as error:
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.proposal_refusals is unreachable, so a refusal "
+            f"could not be told apart from silence: {error}",
+            details={"role": role, "queryError": error.as_error()},
+        ) from error
+    if observed.get("ok") is not True:
+        error = observed.get("error", {})
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.proposal_refusals refused, so a refusal could "
+            f"not be told apart from silence: "
+            f"{error.get('message', 'no detail')}",
+            details={"role": role, "queryError": error},
+        )
+    result = observed.get("result", {})
+    refusals = result.get("refusals")
+    if not isinstance(refusals, list):
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.proposal_refusals did not report a refusal list",
+            details={"role": role, "refusals": result},
+        )
+    records = []
+    for entry in refusals:
+        if not isinstance(entry, dict):
+            continue
+        ordinal = entry.get("ordinal")
+        if not isinstance(ordinal, int) or isinstance(ordinal, bool):
+            continue
+        records.append({
+            "ordinal": ordinal,
+            "proposalId": entry.get("proposalId"),
+            "causalKey": entry.get("causalKey"),
+            "reason": entry.get("reason"),
+        })
+    return records
+
+
+def _verify_applied(args, response: dict[str, Any],
+                    verification: dict[str, Any]) -> dict[str, Any]:
+    endpoints = verification["endpoints"]
+    baseline = verification["baseline"]
+    submitter = verification["submitter"]
+    verdict = {
+        "submitter": submitter,
+        "client": endpoints[submitter],
+        "watermark": verification["refusalWatermark"],
+        "causalKey": _submitted_causal_key(response),
+    }
+    deadline = time.monotonic() + args.timeout
+    applied = _wait_for_execution(endpoints, baseline, deadline, verdict)
+    seals = _compare_state_hash_seals(endpoints, args.timeout)
+    result = dict(response["result"])
+    result.update({
+        "state": "executed",
+        "sequence": applied["sequence"],
+        "verifiedRoles": ["client", "host"],
+        "executionCursors": {
+            role: {"before": baseline[role], "after": applied["cursors"][role]}
+            for role in ("host", "client")
+        },
+        "stateHashAgreement": seals,
+    })
+    return {**response, "result": result}
+
+
+def _submitted_causal_key(response: dict[str, Any]) -> str:
+    """The key the authority's answer to this submission will carry.
+
+    The bridge mints it and hands it back on the queued receipt. Nothing here
+    reconstructs it: a second copy of that rule in this file is one that can
+    drift from the one in the game, and a correlation key that silently stops
+    matching turns every refusal back into a timeout.
+    """
+    key = response.get("result", {}).get("causalKey")
+    if not isinstance(key, str) or not key.strip():
+        raise ControlProtocolError(
+            "verification_failed",
+            "the action was queued without a causalKey, so the authority's "
+            "answer to it could not be recognised when it arrives",
+            details={"result": response.get("result")},
+        )
+    return key
+
+
+def _read_execution_cursors(
+        endpoints: dict[str, Any], timeout: float) -> dict[str, dict[str, Any]]:
+    cursors = {}
+    for role, client in endpoints.items():
+        cursors[role] = _read_execution_cursor(role, client, timeout)
+    return cursors
+
+
+def _read_execution_cursor(
+        role: str, client, timeout: float) -> dict[str, Any]:
+    try:
+        observed = client.call("query.replay", {}, timeout)
+    except ControlProtocolError as error:
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.replay is unreachable, so execution cannot be "
+            f"verified: {error}",
+            details={"role": role, "queryError": error.as_error()},
+        ) from error
+    if observed.get("ok") is not True:
+        error = observed.get("error", {})
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.replay refused, so execution cannot be "
+            f"verified: {error.get('message', 'no detail')}",
+            details={"role": role, "queryError": error},
+        )
+    result = observed.get("result", {})
+    sequence = result.get("lastExecutedSequence")
+    if not isinstance(sequence, int) or isinstance(sequence, bool):
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.replay did not report lastExecutedSequence",
+            details={"role": role, "replay": result},
+        )
+    generation = result.get("canonicalGeneration")
+    if not isinstance(generation, int) or isinstance(generation, bool):
+        # An endpoint outside a session has no generation to anchor the two
+        # cursors to, and comparing across generations is meaningless. Fail
+        # here so it is refused before the action is submitted.
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.replay reported no canonical generation, so this "
+            f"endpoint is not in a session that could execute the action",
+            details={"role": role, "replay": result},
+        )
+    return {
+        "canonicalGeneration": result.get("canonicalGeneration"),
+        "lastAppliedTick": result.get("lastAppliedTick"),
+        "lastExecutedSequence": sequence,
+        "detail": result.get("detail"),
+    }
+
+
+def _wait_for_execution(endpoints: dict[str, Any],
+                        baseline: dict[str, dict[str, Any]],
+                        deadline: float,
+                        verdict: dict[str, Any]) -> dict[str, Any]:
+    """Waits for this proposal's outcome: executed, or refused.
+
+    The bar for execution is the *higher* of the two starting cursors, not
+    each end's own: the host orders the command, so a client cursor can only
+    pass the host's starting point once the host has ordered and both have
+    run it.
+
+    An advancing cursor is not by itself proof that *this* proposal is the
+    one that moved it -- a concurrent action would do the same. The evidence
+    for that inference travels in the result, so it can be judged rather
+    than assumed.
+
+    A refusal ends the wait. Under the rwmt model an Intent the authority
+    refused has a verdict; what it lacks is an execution -- so waiting for
+    the cursor to move is waiting for something that has already been decided
+    not to happen. A submitting client used to sit here until the deadline
+    and report ``verification_timeout``, which says "no answer arrived" about
+    a question the host answered immediately and told this machine the answer
+    to. Refusals are matched on the submitter's own causal key, which only
+    this submission carries.
+    """
+    bar = max(
+        cursor["lastExecutedSequence"] for cursor in baseline.values())
+    generations = {
+        role: cursor["canonicalGeneration"] for role, cursor in baseline.items()
+    }
+    cursors: dict[str, dict[str, Any]] = {}
+    while time.monotonic() < deadline:
+        remaining = max(0.1, deadline - time.monotonic())
+        _raise_if_refused(verdict, min(SESSION_QUERY_TIMEOUT, remaining))
+        cursors = _read_execution_cursors(
+            endpoints, min(SESSION_QUERY_TIMEOUT, remaining))
+        for role, cursor in cursors.items():
+            if cursor["canonicalGeneration"] != generations[role]:
+                raise ControlProtocolError(
+                    "verification_failed",
+                    f"{role}: the canonical generation changed while the "
+                    f"action was in flight, so the cursors either side of it "
+                    f"are not comparable",
+                    details={"role": role, "cursors": cursors},
+                )
+        sequences = {
+            role: cursor["lastExecutedSequence"]
+            for role, cursor in cursors.items()
+        }
+        if (all(value > bar for value in sequences.values())
+                and len(set(sequences.values())) == 1):
+            return {"sequence": sequences["host"], "cursors": cursors}
+        time.sleep(min(POLL_INTERVAL, max(0, deadline - time.monotonic())))
+    # One last read before calling it silence: the refusal may have landed
+    # between the previous poll and the deadline.
+    _raise_if_refused(verdict, SESSION_QUERY_TIMEOUT)
+    raise ControlProtocolError(
+        "verification_timeout",
+        "host and client did not both execute past the submitted proposal",
+        True,
+        {"baseline": baseline, "cursors": cursors},
+    )
+
+
+def _raise_if_refused(verdict: dict[str, Any], timeout: float) -> None:
+    """Ends the wait when the authority has answered this proposal with no.
+
+    ``proposal_refused`` is not a verification failure. Verification worked:
+    it read a definite verdict. The action is what was refused, and the
+    reason is the authority's own words, carried home by the refusal message
+    and reported here unedited.
+    """
+    for record in _read_refusals(
+            verdict["submitter"], verdict["client"], timeout):
+        if (record["ordinal"] > verdict["watermark"]
+                and record["causalKey"] == verdict["causalKey"]):
+            raise ControlProtocolError(
+                "proposal_refused",
+                f"the authority refused this proposal: {record['reason']}",
+                False,
+                {
+                    "submitter": verdict["submitter"],
+                    "causalKey": record["causalKey"],
+                    "proposalId": record["proposalId"],
+                    "reason": record["reason"],
+                },
+            )
+
+
+def _seal_key(seal: dict[str, Any]) -> tuple:
+    """The simulation point both peers must agree on.
+
+    Sequence is compared as evidence, never used to pair observations:
+    putting it in the key silently excludes divergent command prefixes.
+    Phase keeps the first tick's before/after observations distinct.
+    """
+    return (
+        seal.get("canonicalGeneration"),
+        seal.get("tick"),
+        seal.get("phase"),
+    )
+
+
+def _seal_mismatch(key: tuple, host: dict, client: dict) -> dict | None:
+    if (host.get("lastExecutedSequence") == client.get("lastExecutedSequence")
+            and host.get("combined") == client.get("combined")):
+        return None
+    return {
+        "canonicalGeneration": key[0],
+        "tick": key[1],
+        "phase": key[2],
+        "hostSequence": host.get("lastExecutedSequence"),
+        "clientSequence": client.get("lastExecutedSequence"),
+        "host": host.get("combined"),
+        "client": client.get("combined"),
+    }
+
+
+def _compare_state_hash_seals(
+        endpoints: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """Diffs the two ends' seals over the seals they share.
+
+    An advanced cursor says both ends ran the command; matching seals say
+    they ran it to the same state. Without the second, "executed" would be
+    the queue-accepted claim wearing a better name.
+
+    Pair by generation, tick and phase, then compare command prefix and
+    state. Both halves of a first-tick pre/post pair are checked.
+    """
+    seals = {
+        role: _current_generation_seals(role, client, timeout)
+        for role, client in endpoints.items()
+    }
+    common = sorted(
+        set(seals["host"]) & set(seals["client"]),
+        key=lambda key: tuple(
+            (part is not None, part) for part in key),
+    )
+    if not common:
+        raise ControlProtocolError(
+            "verification_failed",
+            "host and client share no sealed tick, so their states cannot be "
+            "compared",
+            details={
+                "hostSeals": len(seals["host"]),
+                "clientSeals": len(seals["client"]),
+            },
+        )
+    mismatches = [
+        mismatch
+        for key in common
+        if (mismatch := _seal_mismatch(
+            key, seals["host"][key], seals["client"][key])) is not None
+    ]
+    if mismatches:
+        order_mismatch = any(
+            item["hostSequence"] != item["clientSequence"]
+            for item in mismatches)
+        raise ControlProtocolError(
+            "command_order_mismatch" if order_mismatch else "state_hash_mismatch",
+            f"host and client disagree on {len(mismatches)} of "
+            f"{len(common)} shared seals",
+            False,
+            {"comparedSeals": len(common), "mismatches": mismatches[:16]},
+        )
+    ticks = [key[1] for key in common if isinstance(key[1], int)]
+    return {
+        "comparedSeals": len(common),
+        "comparedTicks": len(set(ticks)),
+        "firstTick": min(ticks) if ticks else None,
+        "lastTick": max(ticks) if ticks else None,
+        "mismatches": [],
+    }
+
+
+def _current_generation_seals(
+        role: str, client, timeout: float) -> dict[tuple, dict[str, Any]]:
+    """The current generation's observations, keyed by simulation point.
+
+    Seals carrying an explicit generation are filtered on it. Where they do
+    not, ticks restart from 1 at a rehost and collide with entries retained
+    from the previous generation, so the ring is cut at the last point the
+    tick number goes backwards and only the tail is kept. Comparing across
+    that boundary manufactures mismatches between two ends that agree.
+
+    Two observations at one generation, tick and phase are refused, even
+    if they carry different command prefixes. Neither can be discarded.
+    """
+    try:
+        observed = client.call("query.state_hash_seals", {}, timeout)
+    except ControlProtocolError as error:
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.state_hash_seals is unreachable, so the two "
+            f"states cannot be compared: {error}",
+            details={"role": role, "queryError": error.as_error()},
+        ) from error
+    if observed.get("ok") is not True:
+        error = observed.get("error", {})
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.state_hash_seals refused, so the two states "
+            f"cannot be compared: {error.get('message', 'no detail')}",
+            details={"role": role, "queryError": error},
+        )
+    entries = observed.get("result", {}).get("seals")
+    if not isinstance(entries, list):
+        raise ControlProtocolError(
+            "verification_unavailable",
+            f"{role}: query.state_hash_seals did not report a seal list",
+            details={"role": role},
+        )
+    by_key: dict[tuple, dict[str, Any]] = {}
+    for seal in _latest_generation_segment(entries):
+        if not isinstance(seal, dict) or not isinstance(seal.get("tick"), int):
+            continue
+        key = _seal_key(seal)
+        if key in by_key:
+            raise ControlProtocolError(
+                "verification_failed",
+                f"{role}: {_indistinguishable_seal_reason(seal)}",
+                False,
+                {
+                    "role": role,
+                    "tick": seal.get("tick"),
+                    "lastExecutedSequence": seal.get("lastExecutedSequence"),
+                    "phase": seal.get("phase"),
+                    "digests": [
+                        by_key[key].get("combined"), seal.get("combined")],
+                },
+            )
+        by_key[key] = seal
+    return by_key
+
+
+def _indistinguishable_seal_reason(seal: dict[str, Any]) -> str:
+    if seal.get("phase") is None:
+        return (
+            "two seals share a tick and executed sequence and carry no phase "
+            "to tell them apart; this game build predates the seal phase "
+            "discriminator, so its captures cannot be compared safely"
+        )
+    return (
+        "the collector emitted two seals at the same generation, tick and "
+        "phase, so no reader "
+        "can tell which state either describes"
+    )
+
+
+def _latest_generation_segment(entries: list) -> list:
+    generations = {
+        entry.get("canonicalGeneration")
+        for entry in entries
+        if isinstance(entry, dict)
+    }
+    generations.discard(None)
+    if generations:
+        newest = max(generations)
+        return [
+            entry for entry in entries
+            if isinstance(entry, dict)
+            and entry.get("canonicalGeneration") == newest
+        ]
+    ticks = [
+        entry.get("tick") if isinstance(entry, dict) else None
+        for entry in entries
+    ]
+    start = 0
+    for index in range(1, len(ticks)):
+        if (isinstance(ticks[index], int)
+                and isinstance(ticks[index - 1], int)
+                and ticks[index] < ticks[index - 1]):
+            start = index
+    return entries[start:]
 
 
 class _SessionJoinLease:
+    """Fails a join only once it stops making observable progress.
+
+    The lease this replaced watched ``transportConnected``, ``syncPhase``,
+    ``snapshotGeneration`` and nine more fields that 850551e deleted from the
+    game side along with the reconnect subtree. None of them ever arrived
+    again, so ``observe`` returned before recording anything, the lease never
+    saw a single unit of progress, and its one reachable gate --
+    ``not transport_connected and now >= transport_deadline`` -- degenerated
+    into an unconditional 30s wall clock over the whole join. LAN finished
+    under it; Steam did not. That is the entire defect: it never measured
+    progress, it measured the transport.
+
+    Every field consumed here is one the running build reports. Progress is
+    monotone within an attempt -- ranks and counters only count upward,
+    latches only count once -- so a join that flaps between two readings
+    still expires. A counter or rank that goes *backwards* is a new attempt
+    rather than a regression: the high-water marks are cleared and the lease
+    is renewed, because a restart is the runtime doing something.
+    """
+
     def __init__(self, started_at: float):
         self.started_at = started_at
         self.total_deadline = started_at + SESSION_JOIN_TOTAL_TIMEOUT
-        self.transport_deadline = started_at + SESSION_JOIN_CONNECT_TIMEOUT
-        self.world_load_deadline: float | None = None
-        self.last_progress_at: float | None = None
-        self.connection_generation = 0
-        self.canonical_generation = 0
-        self.snapshot_generation = 0
-        self.world_load_operation_generation = 0
-        self.applied_through = -1
-        self.journal_frame_count = -1
-        self.journal_bytes = -1
-        self.last_ordinal = -1
-        self.tail_through_ordinal = -1
-        self.snapshot_ready = False
-        self.global_peer_quorum_ready = False
-        self.sync_phase: str | None = None
-        self.sync_phase_rank = -1
-        self.canonical_state: str | None = None
-        self.canonical_state_rank = -1
-        self.world_load_phase: str | None = None
-        self.world_load_phase_rank = -1
-        self.progress_revision = -1
-        self.reported_progress_at: float | None = None
-        self.transport_connected = False
+        self.last_progress_at = started_at
+        self.ranks: dict[str, int] = {}
+        self.counters: dict[str, int] = {}
+        self.latched: set[str] = set()
+        self.bound: dict[str, str] = {}
+        self.state: str | None = None
+        self.restarts = 0
 
     def observe(self, state: dict[str, Any], now: float) -> None:
-        connected = state.get("transportConnected") is True
-        if connected and not self.transport_connected:
-            self.world_load_deadline = now + SESSION_JOIN_WORLD_LOAD_TIMEOUT
-        elif not connected and self.transport_connected:
-            self.transport_deadline = now + SESSION_JOIN_CONNECT_TIMEOUT
-            self.world_load_deadline = None
-            self.last_progress_at = None
-            self.reported_progress_at = None
-            self.canonical_generation = 0
-            self.snapshot_generation = 0
-            self.world_load_operation_generation = 0
-            self.applied_through = -1
-            self.journal_frame_count = -1
-            self.journal_bytes = -1
-            self.last_ordinal = -1
-            self.tail_through_ordinal = -1
-            self.snapshot_ready = False
-            self.global_peer_quorum_ready = False
-            self.sync_phase = None
-            self.sync_phase_rank = -1
-            self.canonical_state = None
-            self.canonical_state_rank = -1
-            self.world_load_phase = None
-            self.world_load_phase_rank = -1
-            self.progress_revision = -1
-        self.transport_connected = connected
-        if not connected:
+        if not isinstance(state, dict) or not state:
             return
-
-        reported_age = _non_negative_int(
-            state.get("lastProgressAgeMs"), -1)
-        world_load_phase = _world_load_value(
-            state, "worldLoadPhase", "phase")
-        tail_replay_phase = world_load_phase == "AwaitingTailReplay"
-
-        progressed = False
-        connection_generation = _non_negative_int(
-            state.get("connectionGeneration"), 0)
-        stale_connection = (
-            connection_generation > 0
-            and connection_generation < self.connection_generation
-        )
-        if connection_generation > self.connection_generation:
-            self.connection_generation = connection_generation
-            self.world_load_deadline = now + SESSION_JOIN_WORLD_LOAD_TIMEOUT
-            self.last_progress_at = None
-            self.reported_progress_at = None
-            self._reset_join_point_progress()
-
-        canonical_generation = _non_negative_int(
-            state.get("canonicalGeneration"), 0)
-        stale_canonical = (
-            canonical_generation > 0
-            and canonical_generation < self.canonical_generation
-        )
-        if (not stale_connection
-                and canonical_generation > self.canonical_generation):
-            self.canonical_generation = canonical_generation
-            self._reset_canonical_progress()
-            progressed = True
-
-        generation = _non_negative_int(state.get("snapshotGeneration"), 0)
-        applied = _non_negative_int(state.get("appliedThrough"), -1)
-        stale_generation = (
-            generation > 0 and generation < self.snapshot_generation)
-        if (not stale_connection
-                and generation > self.snapshot_generation):
-            self.snapshot_generation = generation
-            self.applied_through = -1
-            self.sync_phase = None
-            self.sync_phase_rank = -1
-            self.progress_revision = -1
-            progressed = True
-
-        sync_phase = state.get("syncPhase")
-        if (not stale_connection
-                and not stale_generation
-                and isinstance(sync_phase, str) and sync_phase):
-            phase_rank = SESSION_SYNC_PHASE_ORDER.get(sync_phase, -1)
-            if phase_rank > self.sync_phase_rank:
-                if self.sync_phase_rank >= 0:
-                    progressed = True
-                    self.applied_through = -1
-                    self.progress_revision = -1
-                self.sync_phase_rank = phase_rank
-                self.sync_phase = sync_phase
-            elif self.sync_phase is None:
-                self.sync_phase = sync_phase
-            elif phase_rank == self.sync_phase_rank:
-                self.sync_phase = sync_phase
-
-        canonical_state = state.get("canonicalState")
-        if (not stale_connection
-                and not stale_canonical
-                and not tail_replay_phase
-                and isinstance(canonical_state, str)
-                and canonical_state):
-            canonical_rank = SESSION_CANONICAL_STATE_ORDER.get(
-                canonical_state, -1)
-            if canonical_rank > self.canonical_state_rank:
-                if self.canonical_state_rank >= 0:
-                    progressed = True
-                self.canonical_state_rank = canonical_rank
-                self.canonical_state = canonical_state
-            elif self.canonical_state is None:
-                self.canonical_state = canonical_state
-            elif canonical_rank == self.canonical_state_rank:
-                self.canonical_state = canonical_state
-
-        world_load_generation = _non_negative_int(
-            _world_load_value(
-                state,
-                "worldLoadOperationGeneration",
-                "operationGeneration",
-            ),
-            0,
-        )
-        stale_world_load = (
-            world_load_generation > 0
-            and world_load_generation < self.world_load_operation_generation
-        )
-        if (not stale_connection
-                and world_load_generation
-                > self.world_load_operation_generation):
-            self.world_load_operation_generation = world_load_generation
-            self.world_load_phase = None
-            self.world_load_phase_rank = -1
-            progressed = True
-        if (not stale_connection
-                and not stale_world_load
-                and isinstance(world_load_phase, str)
-                and world_load_phase):
-            world_load_rank = SESSION_WORLD_LOAD_PHASE_ORDER.get(
-                world_load_phase, -1)
-            if world_load_rank > self.world_load_phase_rank:
-                if self.world_load_phase_rank >= 0:
-                    progressed = True
-                self.world_load_phase_rank = world_load_rank
-                self.world_load_phase = world_load_phase
-            elif self.world_load_phase is None:
-                self.world_load_phase = world_load_phase
-            elif world_load_rank == self.world_load_phase_rank:
-                self.world_load_phase = world_load_phase
-
-        if (not stale_connection
-                and not stale_generation
-                and not tail_replay_phase
-                and generation == self.snapshot_generation
-                and applied > self.applied_through):
-            self.applied_through = applied
-            progressed = True
-
-        if not stale_connection and not stale_canonical:
-            if not tail_replay_phase:
-                for field, attribute in (
-                        ("journalFrameCount", "journal_frame_count"),
-                        ("journalBytes", "journal_bytes"),
-                        ("lastOrdinal", "last_ordinal")):
-                    value = _non_negative_int(state.get(field), -1)
-                    if value > getattr(self, attribute):
-                        setattr(self, attribute, value)
-                        progressed = True
-            tail_through = _non_negative_int(
-                state.get("tailThroughOrdinal"), -1)
-            if (tail_replay_phase
-                    and tail_through > self.tail_through_ordinal):
-                self.tail_through_ordinal = tail_through
-                progressed = True
-            if (state.get("snapshotReady") is True
-                    and not self.snapshot_ready):
-                self.snapshot_ready = True
-                progressed = True
-            if (state.get("globalPeerQuorumReady") is True
-                    and not self.global_peer_quorum_ready):
-                self.global_peer_quorum_ready = True
-                progressed = True
-
-        revision = _non_negative_int(state.get("progressRevision"), -1)
-        if (not stale_connection
-                and not stale_generation
-                and not tail_replay_phase
-                and revision > self.progress_revision):
-            self.progress_revision = revision
-            progressed = True
-
-        if progressed:
-            self._record_progress(now, reported_age)
-        self._record_reported_progress(now, reported_age, progressed)
-
-    def _reset_join_point_progress(self) -> None:
-        self.canonical_generation = 0
-        self.snapshot_generation = 0
-        self.world_load_operation_generation = 0
-        self.sync_phase = None
-        self.sync_phase_rank = -1
-        self.world_load_phase = None
-        self.world_load_phase_rank = -1
-        self._reset_canonical_progress()
-
-    def _reset_canonical_progress(self) -> None:
-        self.applied_through = -1
-        self.journal_frame_count = -1
-        self.journal_bytes = -1
-        self.last_ordinal = -1
-        self.tail_through_ordinal = -1
-        self.snapshot_ready = False
-        self.global_peer_quorum_ready = False
-        self.canonical_state = None
-        self.canonical_state_rank = -1
-        self.progress_revision = -1
-
-    def _record_progress(self, now: float, reported_age_ms: int) -> None:
-        if self.last_progress_at is None and reported_age_ms >= 0:
-            self.last_progress_at = now - reported_age_ms / 1000.0
+        observed_state = _session_state_name(state)
+        if observed_state is not None:
+            self.state = observed_state
+        if self._restarted(state):
+            self.restarts += 1
+            self.ranks.clear()
+            self.counters.clear()
+            self.latched.clear()
+            self.bound.clear()
+            self._record(state, now)
             return
+        if self._advanced(state):
+            self._record(state, now)
+
+    def _restarted(self, state: dict[str, Any]) -> bool:
+        """Only a generation going backwards starts the marks over.
+
+        A generation counts a join point, so a lower one is a different
+        attempt and its marks are worth nothing. A *rank* going backwards is
+        not the same fact: one CLI join submits one request and the runtime
+        does not retry it, so a state that slides back is a reading moving
+        the wrong way, not a new attempt. Treating that as a restart let two
+        alternating readings renew the lease forever, which is exactly what a
+        stuck join looks like.
+        """
+        for field in SESSION_JOIN_COUNTER_FIELDS:
+            value = _non_negative_int(state.get(field), -1)
+            if value >= 0 and value < self.counters.get(field, -1):
+                return True
+        return False
+
+    def _advanced(self, state: dict[str, Any]) -> bool:
+        advanced = False
+        for field, order in SESSION_JOIN_RANKED_FIELDS:
+            rank = _session_rank(state, field, order)
+            if rank is not None and rank > self.ranks.get(field, -1):
+                self.ranks[field] = rank
+                advanced = True
+        for field in SESSION_JOIN_COUNTER_FIELDS:
+            value = _non_negative_int(state.get(field), -1)
+            if value >= 0 and value > self.counters.get(field, -1):
+                self.counters[field] = value
+                advanced = True
+        for field in SESSION_JOIN_LATCH_FIELDS:
+            if state.get(field) is True and field not in self.latched:
+                self.latched.add(field)
+                advanced = True
+        for field in SESSION_JOIN_BOUND_FIELDS:
+            value = state.get(field)
+            if (isinstance(value, str) and value
+                    and field not in self.bound):
+                self.bound[field] = value
+                advanced = True
+        return advanced
+
+    def _record(self, state: dict[str, Any], now: float) -> None:
         self.last_progress_at = now
-
-    def _record_reported_progress(
-            self, now: float, reported_age_ms: int, progressed: bool) -> None:
-        if reported_age_ms < 0:
-            return
-        reported_at = now - reported_age_ms / 1000.0
-        if self.reported_progress_at is None or progressed:
-            self.reported_progress_at = reported_at
-        else:
-            self.reported_progress_at = min(
-                self.reported_progress_at, reported_at)
 
     def expired(self, now: float) -> tuple[str, float] | None:
         if now >= self.total_deadline:
             return "total", SESSION_JOIN_TOTAL_TIMEOUT
-        if not self.transport_connected and now >= self.transport_deadline:
-            return "connect", SESSION_JOIN_CONNECT_TIMEOUT
-        if self.last_progress_at is not None:
-            if now - self.last_progress_at >= SESSION_JOIN_SYNC_STALL_TIMEOUT:
-                return "sync_stall", SESSION_JOIN_SYNC_STALL_TIMEOUT
-            return None
-        if (self.transport_connected and self.world_load_deadline is not None
-                and now >= self.world_load_deadline):
-            return "world_load", SESSION_JOIN_WORLD_LOAD_TIMEOUT
+        if now - self.last_progress_at >= SESSION_JOIN_STALL_TIMEOUT:
+            return "no_progress", SESSION_JOIN_STALL_TIMEOUT
         return None
 
     def phase(self, state: dict[str, Any]) -> str:
-        sync_phase = state.get("syncPhase")
-        if isinstance(sync_phase, str) and sync_phase:
-            return sync_phase
-        if self.sync_phase is not None:
-            return self.sync_phase
-        if not self.transport_connected:
-            return "connecting"
-        if self.last_progress_at is not None:
-            return "synchronizing"
-        return "worldLoading"
+        observed = _session_state_name(state) or self.state
+        if observed is not None:
+            return observed
+        return "connecting"
 
-    def last_progress_age_ms(self, now: float) -> int | None:
-        if self.last_progress_at is None:
-            return None
+    def last_progress_age_ms(self, now: float) -> int:
         return max(0, round((now - self.last_progress_at) * 1000))
 
-    def game_last_progress_age_ms(self, now: float) -> int | None:
-        if self.reported_progress_at is None:
-            return None
-        return max(0, round((now - self.reported_progress_at) * 1000))
+    def milestones(self) -> dict[str, Any]:
+        """What the lease has actually seen, for the failure report.
+
+        A stalled join is diagnosed by how far it got, so the operator gets
+        the high-water marks rather than only the last reading.
+        """
+        return {
+            "ranks": dict(self.ranks),
+            "counters": dict(self.counters),
+            "latched": sorted(self.latched),
+            "bound": dict(self.bound),
+            "restarts": self.restarts,
+        }
+
+
+def _session_state_name(state: dict[str, Any]) -> str | None:
+    for field in ("state", "activationState"):
+        value = state.get(field)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _session_rank(
+        state: dict[str, Any], field: str,
+        order: dict[str, int]) -> int | None:
+    value = state.get(field)
+    if not isinstance(value, str) or not value:
+        return None
+    return order.get(value)
 
 
 def _non_negative_int(value: Any, fallback: int) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else fallback
 
 
-def _world_load_value(
-        state: dict[str, Any], flat_name: str, nested_name: str) -> Any:
-    value = state.get(flat_name)
-    if value is not None:
-        return value
-    world_load = state.get("worldLoad")
-    if isinstance(world_load, dict):
-        return world_load.get(nested_name)
-    return None
+class _PeerLiveness:
+    """Tells a dead peer apart from a slow one.
+
+    A wait that only measures progress cannot say why progress stopped, so it
+    reports every cause as the one thing it does measure. When the remote game
+    died three seconds into a join, the join gate spent its whole 120s budget
+    polling a process that was already gone and then called it "no progress
+    for 120s" -- true in the letter, and wrong about what happened. Reading
+    that back out of the failure took cross-referencing host-log timestamps.
+
+    Three conditions, told apart by evidence that already exists rather than
+    by new probing:
+
+    ``peer_process_gone``
+        ``MailboxClient.call`` runs a real process check before every send,
+        so a peer that exits surfaces as ``game_not_running`` on the very next
+        poll. This used to be swallowed into ``lastQueryError`` and retried
+        until the budget ran out; it is terminal, and now says so within one
+        poll interval.
+
+    ``peer_unresponsive``
+        The process is alive but the mailbox has answered nothing for
+        ``SESSION_PEER_UNRESPONSIVE_TIMEOUT``. That is a wedged or blocked
+        game, not a session that is progressing slowly.
+
+    no fault
+        The peer is answering. Whether it is *advancing* is the join lease's
+        question, not this one.
+
+    Shortening the budget would not have fixed any of this -- it would only
+    have traded a slow wrong answer for a fast one.
+    """
+
+    def __init__(self, args, started_at: float):
+        self.role = args.target
+        self.name = getattr(args, args.target, None) \
+            if args.target in {"host", "client"} else None
+        self.last_answer_at = started_at
+        self.process_gone = False
+
+    def record_answer(self, now: float) -> None:
+        self.last_answer_at = now
+
+    def record_failure(self, error: ControlProtocolError) -> None:
+        if error.code == "game_not_running":
+            self.process_gone = True
+
+    def silence_ms(self, now: float) -> int:
+        return max(0, round((now - self.last_answer_at) * 1000))
+
+    def fault(self, now: float) -> tuple[str, str] | None:
+        where = f"{self.role}" + (f" ({self.name})" if self.name else "")
+        if self.process_gone:
+            return (
+                "peer_process_gone",
+                f"the {where} game process is not running, so this session "
+                f"cannot make progress",
+            )
+        silence = now - self.last_answer_at
+        if silence >= SESSION_PEER_UNRESPONSIVE_TIMEOUT:
+            return (
+                "peer_unresponsive",
+                f"the {where} game process is running but has answered no "
+                f"session query for {silence:.0f}s",
+            )
+        return None
 
 
 def _wait_for_session(args, response: dict[str, Any], client) -> dict[str, Any]:
@@ -812,13 +1245,21 @@ def _wait_for_session(args, response: dict[str, Any], client) -> dict[str, Any]:
     )
     observed: dict[str, Any] = {}
     last_query_error: dict[str, Any] | None = None
+    liveness = _PeerLiveness(args, started_at)
     while time.monotonic() < deadline:
         remaining = max(0.1, deadline - time.monotonic())
+        answered = False
         try:
-            query = client.call("query.session", {}, min(2.0, remaining))
+            query = client.call(
+                "query.session", {}, min(SESSION_QUERY_TIMEOUT, remaining))
         except ControlProtocolError as error:
             last_query_error = error.as_error()
+            # Classify before waiting any longer. A peer whose process is gone
+            # and a peer that is answering but not advancing are different
+            # facts, and only one of them is a stalled session.
+            liveness.record_failure(error)
         else:
+            answered = True
             if query.get("ok") is True:
                 last_query_error = None
                 observed = query.get("result", {})
@@ -841,6 +1282,30 @@ def _wait_for_session(args, response: dict[str, Any], client) -> dict[str, Any]:
                     result["state"] = "completed"
                     return {**response, "result": result}
         now = time.monotonic()
+        if answered:
+            # Any response at all -- including ok=false -- proves the mailbox
+            # is being served, so it clears the silence.
+            liveness.record_answer(now)
+        fault = liveness.fault(now)
+        if fault is not None:
+            code, message = fault
+            raise ControlProtocolError(
+                code,
+                message,
+                code != "peer_process_gone",
+                {
+                    "peer": liveness.role,
+                    "target": liveness.name,
+                    "silenceMs": liveness.silence_ms(now),
+                    "phase": (
+                        join_lease.phase(observed)
+                        if join_lease is not None
+                        else args.session_action
+                    ),
+                    "session": observed,
+                    "lastQueryError": last_query_error,
+                },
+            )
         if join_lease is not None:
             expired = join_lease.expired(now)
             if expired is not None:
@@ -850,15 +1315,17 @@ def _wait_for_session(args, response: dict[str, Any], client) -> dict[str, Any]:
                     "phase": join_lease.phase(observed),
                     "lastProgressAgeMs":
                         join_lease.last_progress_age_ms(now),
-                    "gameLastProgressAgeMs":
-                        join_lease.game_last_progress_age_ms(now),
+                    "milestones": join_lease.milestones(),
                     "session": observed,
                 }
                 if last_query_error is not None:
                     details["lastQueryError"] = last_query_error
                 raise ControlProtocolError(
                     "session_timeout",
-                    f"session.join {lease} lease expired after {timeout:g}s",
+                    f"session.join saw no progress for {timeout:g}s"
+                    if lease == "no_progress"
+                    else f"session.join {lease} lease expired after "
+                         f"{timeout:g}s",
                     True,
                     details,
                 )
@@ -874,8 +1341,7 @@ def _wait_for_session(args, response: dict[str, Any], client) -> dict[str, Any]:
                 "lease": "total",
                 "phase": join_lease.phase(observed),
                 "lastProgressAgeMs": join_lease.last_progress_age_ms(now),
-                "gameLastProgressAgeMs":
-                    join_lease.game_last_progress_age_ms(now),
+                "milestones": join_lease.milestones(),
                 "session": observed,
                 "lastQueryError": last_query_error,
             },
@@ -921,136 +1387,6 @@ def _session_failure_message(
     if isinstance(reason, str) and reason:
         return f"session.{session_action} failed: {reason}"
     return f"session.{session_action} entered Error state"
-
-
-def _verify_action(args, response: dict[str, Any],
-                   client_factory: Callable) -> dict[str, Any]:
-    scheduled = response.get("result", {})
-    packet_hash = scheduled.get("packetHash")
-    correlation = scheduled.get("correlation")
-    if not isinstance(packet_hash, str) or not packet_hash:
-        raise ControlProtocolError(
-            "verification_failed", "action response did not include packetHash")
-    if not isinstance(correlation, str) or not correlation:
-        raise ControlProtocolError(
-            "verification_failed", "action response did not include correlation")
-    endpoints = {
-        role: client_factory(
-            getattr(args, f"{role}_platform"), getattr(args, role))
-        for role in ("host", "client")
-    }
-    deadline = time.monotonic() + args.timeout
-    origin = _wait_for_origin_receipt(
-        endpoints[args.target], correlation, packet_hash, deadline)
-    expected_sequence = origin["sequence"]
-    receipts = _wait_for_endpoint_receipts(
-        endpoints, packet_hash, expected_sequence, deadline)
-    _require_matching_receipts(receipts)
-    result = dict(response["result"])
-    host = receipts["host"]
-    result.update({
-        "state": "verified",
-        "sequence": host["sequence"],
-        "scheduledTick": host["scheduledTick"],
-        "executedTick": host["executedTick"],
-        "verifiedRoles": ["host", "client"],
-        "beforeHash": host["beforeHash"],
-        "afterHash": host["afterHash"],
-        "receipts": receipts,
-    })
-    return {**response, "result": result}
-
-
-def _wait_for_origin_receipt(client, correlation: str, packet_hash: str,
-                             deadline: float) -> dict[str, Any]:
-    while time.monotonic() < deadline:
-        receipt = _query_receipt(client, correlation, deadline)
-        sequence = receipt.get("sequence")
-        if (receipt.get("packetHash") == packet_hash
-                and receipt.get("state") == "execution_failed"):
-            raise ControlProtocolError(
-                "execution_failed",
-                receipt.get("error") or "action execution failed",
-                details={"receipt": receipt},
-            )
-        if (receipt.get("packetHash") == packet_hash
-                and receipt.get("state") in {"scheduled", "executed"}
-                and isinstance(sequence, str)
-                and sequence.isdecimal()
-                and int(sequence) > 0):
-            return receipt
-        time.sleep(min(POLL_INTERVAL, max(0, deadline - time.monotonic())))
-    raise ControlProtocolError(
-        "verification_failed",
-        "issuing endpoint did not report this action's scheduled sequence",
-    )
-
-
-def _wait_for_endpoint_receipts(endpoints, packet_hash: str,
-                                expected_sequence: str,
-                                deadline: float) -> dict[str, dict[str, Any]]:
-    receipts: dict[str, dict[str, Any]] = {}
-    while time.monotonic() < deadline and len(receipts) < len(endpoints):
-        for role, client in endpoints.items():
-            if role in receipts:
-                continue
-            receipt = _query_receipt(client, packet_hash, deadline)
-            if (receipt.get("sequence") == expected_sequence
-                    and receipt.get("state") == "execution_failed"):
-                raise ControlProtocolError(
-                    "execution_failed",
-                    receipt.get("error") or f"{role} action execution failed",
-                    details={"role": role, "receipt": receipt},
-                )
-            if (receipt.get("state") == "executed"
-                    and receipt.get("packetHash") == packet_hash
-                    and receipt.get("sequence") == expected_sequence):
-                receipts[role] = receipt
-        if len(receipts) < len(endpoints):
-            time.sleep(min(POLL_INTERVAL, max(0, deadline - time.monotonic())))
-    return receipts
-
-
-def _query_receipt(client, key: str, deadline: float) -> dict[str, Any]:
-    remaining = max(0.1, deadline - time.monotonic())
-    try:
-        observed = client.call(
-            "query.action_receipt",
-            {"correlation": key},
-            min(2.0, remaining),
-        )
-    except ControlProtocolError:
-        return {}
-    return observed.get("result", {}) if observed.get("ok") is True else {}
-
-
-def _require_matching_receipts(receipts: dict[str, dict[str, Any]]) -> None:
-    if set(receipts) != {"host", "client"}:
-        raise ControlProtocolError(
-            "verification_failed",
-            "action did not produce executed receipts on host and client",
-            details={"verifiedRoles": sorted(receipts)},
-        )
-    comparable = (
-        "packetHash", "sequence", "scheduledTick", "executedTick",
-        "beforeHash", "afterHash",
-    )
-    mismatches = [
-        field for field in comparable
-        if receipts["host"].get(field) != receipts["client"].get(field)
-    ]
-    if not all(
-            isinstance(receipts[role].get(field), str)
-            and receipts[role][field].startswith("sha256:")
-            for role in ("host", "client")
-            for field in ("packetHash", "beforeHash", "afterHash")):
-        mismatches.append("hash")
-    if mismatches:
-        raise ControlProtocolError(
-            "verification_failed",
-            "host and client action receipts differ",
-            details={"mismatches": mismatches, "receipts": receipts},
-        )
 
 
 def _execute_both(endpoint_specs, op: str, payload: dict[str, Any],

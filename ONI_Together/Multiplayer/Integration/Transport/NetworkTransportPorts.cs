@@ -57,7 +57,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     WirePayloadCategory.SessionControl,
                     canonicalBytes,
                     out WirePayload payload)
-                && _sender.TrySend(host, payload);
+                && _sender.TrySend(host, payload) == NativeTransportSendResult.Published;
         }
     }
 
@@ -104,7 +104,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 return false;
             }
-            return _sender.TrySend(carrier, payload);
+            return _sender.TrySend(carrier, payload) == NativeTransportSendResult.Published;
         }
 
         public bool TrySendRefusal(
@@ -122,7 +122,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 return false;
             }
-            return _sender.TrySend(carrier, refusal);
+            return _sender.TrySend(carrier, refusal) == NativeTransportSendResult.Published;
         }
     }
 
@@ -214,7 +214,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     + " for transfer: " + error.Message);
                 return false;
             }
-            return _sender.TrySend(carrier, payload);
+            return _sender.TrySend(carrier, payload) == NativeTransportSendResult.Published;
         }
     }
 
@@ -250,7 +250,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 return false;
             }
-            return _sender.TrySend(carrier, payload);
+            return _sender.TrySend(carrier, payload) == NativeTransportSendResult.Published;
         }
     }
 
@@ -285,7 +285,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 return false;
             }
-            return _sender.TrySend(carrier, payload);
+            return _sender.TrySend(carrier, payload) == NativeTransportSendResult.Published;
         }
     }
 
@@ -320,7 +320,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 return false;
             }
-            return _sender.TrySend(carrier, payload);
+            return _sender.TrySend(carrier, payload) == NativeTransportSendResult.Published;
         }
     }
 

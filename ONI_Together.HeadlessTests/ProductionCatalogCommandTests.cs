@@ -199,6 +199,32 @@ internal static class ProductionCatalogCommandTests
         }
     }
 
+    /// <summary>
+    /// Starts the real-project catalog scan so it runs underneath the rest of
+    /// the suite instead of in front of two checks.
+    /// </summary>
+    /// <remarks>
+    /// The scan is CPU-bound -- eight Roslyn compilations over the whole
+    /// production source, about thirty seconds even with the variants running
+    /// concurrently. The checks it does not serve are dominated by `dotnet
+    /// msbuild` subprocesses, which leave the cores idle. Overlapping the two
+    /// costs nothing and hides most of the scan.
+    ///
+    /// Returns quietly when the project or the game libraries are missing:
+    /// this is a warm-up, and the checks that need them fail with their own
+    /// message rather than through a background task nobody is awaiting.
+    /// </remarks>
+    internal static void WarmUpActualCatalog()
+    {
+        string repositoryRoot = FindRepositoryRoot();
+        string gameLibsFolder = ModAssemblyFixture.ResolveGameLibs();
+        string projectPath = Path.Combine(
+            repositoryRoot, "ONI_Together", "ONI_Together.csproj");
+        if (!File.Exists(projectPath) || !Directory.Exists(gameLibsFolder))
+            return;
+        ActualOniCatalogFixture.Load(projectPath, AllVariants, gameLibsFolder);
+    }
+
     public static void ActualOniProjectCatalogAudit()
     {
         string repositoryRoot = FindRepositoryRoot();
@@ -211,11 +237,10 @@ internal static class ProductionCatalogCommandTests
         True(File.Exists(Path.Combine(gameLibsFolder, "Assembly-CSharp.dll")),
             "GameLibsFolder does not contain Assembly-CSharp.dll");
 
-        IReadOnlyList<SyncVariantInput> inputs = SyncMsBuildProjectLoader.Load(
-            projectPath, AllVariants, new Dictionary<string, string>
-            {
-                ["GameLibsFolder"] = gameLibsFolder
-            });
+        // Shared with the classification check, which scans the same project,
+        // the same variants and the same game libs; see ActualOniCatalogFixture.
+        (IReadOnlyList<SyncVariantInput> inputs, SyncCatalogScan catalog) =
+            ActualOniCatalogFixture.Load(projectPath, AllVariants, gameLibsFolder);
         Equal(AllVariants.Length, inputs.Count);
         foreach (SyncVariantInput input in inputs)
         {
@@ -225,10 +250,47 @@ internal static class ProductionCatalogCommandTests
                 $"{input.Variant.Key} contains missing metadata references");
         }
 
-        SyncCatalogScan catalog = SyncSurfaceScanner.ScanCatalogVariants(inputs);
         True(catalog.Entries.Count > 0, "actual ONI catalog has no entries");
-        Equal(9, catalog.Entries.Count(entry =>
-            entry.Kind == SyncEntryKind.HarmonyPatch));
+        // 18 since the critter search-timer offsets landed: one more
+        // harmony.Patch call site, transpiling the one Random.value draw in
+        // each of the three monitors' Refresh methods. It is one entry and not
+        // three because the three targets are patched from a single call site
+        // in a loop over catalog ids. The draw counter beside it adds none:
+        // it goes through PatchPrefix, which the scanner counts by callback
+        // name rather than as a dynamic Harmony entry.
+        //
+        // It was 17 when the presentation draw bracket landed: two more
+        // harmony.Patch call sites, one for AnimEvent.Play and one for
+        // FallingWater.SpawnLiquidSplash, which the scanner counts as dynamic
+        // Harmony entries rather than by callback name.
+        //
+        // It was 15 when the wall-clock gates landed: one Transpiler each for
+        // the timeinstate readers, the named critter monitors, and the falling
+        // liquid's camera read. The entry stamp beside them is a postfix the
+        // scanner does not count, because it is named EntryStampPostfix rather
+        // than Postfix -- Harmony binds it by hand from the catalog, not by
+        // convention. The bracket's own prefixes and finalizers are named the
+        // same way and are counted for the same reason the entry stamp is not:
+        // only their harmony.Patch call sites appear.
+        // Tree selection and the comet initialization scope add two direct
+        // Harmony call sites, and loaded clothing adds one more. Its deserialization
+        // postfix uses the shared PatchPostfix helper, so it is not another callsite.
+        // Loaded emote cooldown initialization adds one production callsite.
+        // The paired shared-work timer adds two source call sites, and the
+        // bucket dispatch view adds one. Their exact ABIs are checked below.
+        // Two registry-retirement prefixes retain factory identities across
+        // manager.Clear and scheduler.Reset without changing their cleanup.
+        // The entombed-item prefix also sorts a simulation HashSet before its
+        // destruction callbacks submit native chunk writes.
+        Equal(43, catalog.Entries.Count(entry =>
+            entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.Variants.Any(variant => variant.Configuration == "Release")));
+        VerifySharedMechanismHooks(catalog);
+        VerifyDebugCellWatchHook(catalog);
+        // This Debug observer selects an explicit set of SimMessages methods
+        // at runtime. Validate those actual assembly bodies and the observer's
+        // non-mutating behavior before allowing its dynamic source call site.
+        DesyncMessagesRegressionTests.Verify();
         Equal(1, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.EventPublish));
         True(catalog.Entries.All(entry => entry.Status == SyncEntryStatus.Active),
@@ -241,10 +303,12 @@ internal static class ProductionCatalogCommandTests
         EqualSequence(expectedVariants, actualVariants);
         True(!catalog.Errors.Any(error => error.Code is "catalog_compilation_error"or
             "catalog_metadata_reference_missing"or "catalog_metadata_reference_invalid"),
-            "actual ONI catalog has compilation or metadata reference errors");
+            "actual ONI catalog has compilation or metadata reference errors: "
+            + string.Join("\n", catalog.Errors));
         string[] unresolvedHarmony = catalog.Entries
             .Where(entry => entry.Status == SyncEntryStatus.Active
                 && entry.Kind == SyncEntryKind.HarmonyPatch
+                && !IsVerifiedDesyncObserver(entry)
                 && string.IsNullOrWhiteSpace(entry.ResolvedTargetSignature))
             .Select(entry => entry.Id + "=" + entry.FullyQualifiedSymbol
                 + "via " + entry.Bootstrap)
@@ -256,8 +320,113 @@ internal static class ProductionCatalogCommandTests
         True(!catalog.Entries.Any(entry =>
             entry.Status == SyncEntryStatus.Active &&
             entry.Kind == SyncEntryKind.HarmonyPatch &&
+            !IsVerifiedDesyncObserver(entry) &&
             string.IsNullOrWhiteSpace(entry.ResolvedTargetSignature)),
             "actual ONI catalog has unresolved active Harmony targets");
+    }
+
+    private static bool IsVerifiedDesyncObserver(SyncEntry entry)
+        => entry.FullyQualifiedSymbol ==
+            "ONI_Together.DebugTools.AgentControl.AgentDesyncMessages.Install(HarmonyLib.Harmony)"
+            && entry.Variants.Any()
+            && entry.Variants.All(variant => variant.Configuration == "Debug");
+
+    internal static void VerifySharedMechanismHooks(SyncCatalogScan catalog)
+    {
+        SyncCatalogTests.CatalogResolvesBoundReflectionArguments();
+        const string prefix = "ONI_Together.Multiplayer.GameBridge.Native.Harmony.";
+        SyncEntry[] work = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeWorkCompletionClockPatch.Install(", StringComparison.Ordinal)).ToArray();
+        SyncEntry[] dispatch = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeBucketDispatchPatch.Install(", StringComparison.Ordinal)).ToArray();
+        Equal(2, work.Length);
+        Equal(3, dispatch.Length);
+        EqualSequence(new[] { "StandardWorker.StartPlayingPostAnim()", "StandardWorker.Work(float)" },
+            work.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
+        EqualSequence(new[] { "SimAndRenderScheduler.Reset()", "StateMachineManager.Clear()",
+            "StateMachineUpdater.BucketGroup.AdvanceOneSubTick(float)" }.Order(StringComparer.Ordinal),
+            dispatch.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
+        foreach (SyncEntry entry in work.Concat(dispatch))
+        {
+            Equal(SyncEntryStatus.Active, entry.Status);
+            EqualSequence(AllVariants.Select(variant => variant.Key).Order(StringComparer.Ordinal),
+                entry.Variants.Select(variant => variant.Key).Order(StringComparer.Ordinal));
+        }
+    }
+
+    private static void VerifyMechanismObserverHooks(SyncEntry[] hooks)
+    {
+        SyncEntry[] Of(string type) => hooks.Where(hook => hook.FullyQualifiedSymbol.StartsWith(
+            "ONI_Together.DebugTools.AgentControl." + type + ".", StringComparison.Ordinal)).ToArray();
+        SyncEntry[] native = Of("AgentNativeConsumerTrace");
+        Equal(3, native.Length);
+        EqualSequence(new[] { "Sim.Start()", "SimMessages.NewGameFrame(float, System.Collections.Generic.List<Game.SimActiveRegion>)", "SimTemperatureTransfer.OnSimRegistered(int)" }.Order(StringComparer.Ordinal),
+            native.Select(hook => hook.ResolvedTargetSignature).Order(StringComparer.Ordinal));
+        True(native.All(hook => hook.Variants.All(variant => variant.Configuration == "Debug"
+            && variant.Symbols.Contains("OS_MAC") && !variant.Symbols.Contains("OS_WINDOWS"))),
+            "native consumer observer escaped its verified Debug macOS ABI");
+        SyncEntry[] work = Of("AgentWorkTransitionTrace");
+        Equal(1, work.Length);
+        EqualSequence(new[] {
+            "StandardWorker.Work(float)", "StandardWorker.StartWork(WorkerBase.StartWorkInfo)",
+            "StandardWorker.StopWork()", "StandardWorker.CompleteWork()", "StandardWorker.StartPlayingPostAnim()",
+            "StandardWorker.OnChoreInterrupt(object)", "Workable.WorkTick(WorkerBase, float)",
+            "StandardChoreBase.End(string)", "Diggable.OnSolidChanged(object)",
+            "KBatchedAnimController.TriggerStop()", "Navigator.AdvancePath(bool)"
+        }.Order(StringComparer.Ordinal), work[0].ResolvedTargetSignature.Split(" | ").Order(StringComparer.Ordinal));
+        SyncEntry[] thermal = Of("AgentThermalRegulatorTrace");
+        Equal(2, thermal.Length);
+        EqualSequence(new[] {
+            "WarmBlooded.WarmingRegulator(WarmBlooded.StatesInstance, float)",
+            "WarmBlooded.CoolingRegulator(WarmBlooded.StatesInstance, float)",
+            "CreatureSimTemperatureTransfer.Sim200ms(float)"
+        }.Order(StringComparer.Ordinal), thermal.SelectMany(hook => hook.ResolvedTargetSignature.Split(" | ")).Order(StringComparer.Ordinal));
+        foreach (SyncEntry hook in work.Concat(thermal))
+            EqualSequence(AllVariants.Where(variant => variant.Configuration == "Debug").Select(variant => variant.Key).Order(StringComparer.Ordinal),
+                hook.Variants.Select(variant => variant.Key).Order(StringComparer.Ordinal));
+    }
+
+    private static void VerifyDebugCellWatchHook(SyncCatalogScan catalog)
+    {
+        SyncEntry[] debugHooks = catalog.Entries.Where(entry =>
+            entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.Variants.All(variant => variant.Configuration == "Debug")).ToArray();
+        // Dynamic message targets are verified against all actual game method
+        // bodies by DesyncMessagesRegressionTests, not by counting this loop's
+        // one source call site as if it were one installed runtime method.
+        True(debugHooks.Any(hook => hook.FullyQualifiedSymbol.Contains(
+                "AgentDesyncMessages", StringComparison.Ordinal)),
+            "missing Debug-only desync message observation hook");
+        True(debugHooks.All(hook => hook.FullyQualifiedSymbol.Contains("AgentCellSampleWatch", StringComparison.Ordinal)
+                || hook.FullyQualifiedSymbol.Contains("AgentNativeFrameTrace", StringComparison.Ordinal)
+                || hook.FullyQualifiedSymbol.Contains("AgentSolidWriteTrace", StringComparison.Ordinal)
+                || hook.FullyQualifiedSymbol.Contains("AgentThermalProbe", StringComparison.Ordinal)
+                || hook.FullyQualifiedSymbol.Contains("AgentDesyncCaptureHooks", StringComparison.Ordinal)
+                || hook.FullyQualifiedSymbol.Contains("AgentDesyncMessages", StringComparison.Ordinal)
+                || hook.FullyQualifiedSymbol.Contains("AgentNativeConsumerTrace", StringComparison.Ordinal)
+                || hook.FullyQualifiedSymbol.Contains("AgentWorkTransitionTrace", StringComparison.Ordinal)
+                || hook.FullyQualifiedSymbol.Contains("AgentThermalRegulatorTrace", StringComparison.Ordinal)),
+            "unexpected Debug-only Harmony hook: " + string.Join(", ", debugHooks.Select(hook => hook.FullyQualifiedSymbol)));
+        foreach (string method in new[] { "BeginSimEveryTick", "CompleteSimEveryTick", "AbortSimEveryTick", "Write" })
+            True(debugHooks.Any(hook => hook.FullyQualifiedSymbol.Contains("AgentDesyncCaptureHooks", StringComparison.Ordinal)
+                && hook.ResolvedTargetSignature?.Contains(method, StringComparison.Ordinal) == true),
+                "missing typed recorder hook: " + method);
+        VerifyMechanismObserverHooks(debugHooks);
+        debugHooks = debugHooks.Where(hook => !hook.FullyQualifiedSymbol.Contains("AgentNativeConsumerTrace", StringComparison.Ordinal)
+            && !hook.FullyQualifiedSymbol.Contains("AgentWorkTransitionTrace", StringComparison.Ordinal)
+            && !hook.FullyQualifiedSymbol.Contains("AgentThermalRegulatorTrace", StringComparison.Ordinal)
+            && !hook.FullyQualifiedSymbol.Contains(
+            "AgentDesyncMessages", StringComparison.Ordinal) && !hook.FullyQualifiedSymbol.Contains(
+            "AgentDesyncCaptureHooks", StringComparison.Ordinal)).ToArray();
+        Equal(9, debugHooks.Length);
+        foreach (var target in new[] { ("StateHashCollector", "Collect", 1),
+                     ("SimMessages", "NewGameFrame", 1), ("Sim", "HandleMessage", 2),
+                     ("GameClock", "Sim33ms", 1), ("SimMessages", "ModifyCell", 1),
+                     ("SimMessages", "Dig", 1), ("SimTemperatureTransfer", "OnSimRegistered", 1),
+                     ("SimTemperatureTransfer", "ClearInstanceMap", 1) })
+            Equal(target.Item3, debugHooks.Count(hook =>
+                hook.ResolvedTargetSignature.Contains(target.Item1, StringComparison.Ordinal)
+                && hook.ResolvedTargetSignature.Contains(target.Item2, StringComparison.Ordinal)));
     }
 
     private static SyncCatalogCommandOptions Options(

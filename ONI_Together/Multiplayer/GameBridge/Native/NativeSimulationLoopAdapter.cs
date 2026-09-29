@@ -28,6 +28,25 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 ?? throw new InvalidOperationException(
                     "Native SimEveryTick diagnostics require the canonical Native state port.");
 
+        internal bool IsExecutingCanonicalTick
+        {
+            get { lock (_sync) return _activeLease != null; }
+        }
+
+        /// <summary>
+        /// The lease of the canonical tick currently executing, or null.
+        /// </summary>
+        /// <remarks>
+        /// Exposed so a patch inside the tick can name the simulation point it
+        /// is running at. Its generation and tick are the only coordinates
+        /// both peers are guaranteed to agree on, which is what a canonical
+        /// seed has to be derived from.
+        /// </remarks>
+        internal SimulationTickLease ActiveCanonicalLease
+        {
+            get { lock (_sync) return _activeLease; }
+        }
+
         public SimulationTickStart BeginSimEveryTick(ref float deltaTime)
         {
             if (float.IsNaN(deltaTime) || float.IsInfinity(deltaTime)

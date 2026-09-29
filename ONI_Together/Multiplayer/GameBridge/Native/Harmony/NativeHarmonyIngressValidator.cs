@@ -243,7 +243,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 
         private static bool IsProposalPrefix(MethodInfo prefix)
             => prefix?.DeclaringType == typeof(NativeToolProposalIngress)
-                || prefix?.DeclaringType == typeof(NativeSocialProposalIngress);
+                || prefix?.DeclaringType == typeof(NativeSocialProposalIngress)
+                || prefix?.DeclaringType == typeof(NativeWorldSpeedProposalIngress);
 
         private static bool IsExpectedIngressType(
             string targetId,
@@ -252,8 +253,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             bool social = targetId.StartsWith("social.", StringComparison.Ordinal);
             bool tool = targetId.StartsWith("tool.", StringComparison.Ordinal)
                 || targetId.StartsWith("building.", StringComparison.Ordinal);
+            bool worldSpeed = targetId == "world.speed.toggle-pause";
             return (social && prefix.DeclaringType == typeof(NativeSocialProposalIngress))
-                || (tool && prefix.DeclaringType == typeof(NativeToolProposalIngress));
+                || (tool && prefix.DeclaringType == typeof(NativeToolProposalIngress))
+                || (worldSpeed && prefix.DeclaringType == typeof(NativeWorldSpeedProposalIngress));
         }
 
         private static string Describe(ProposalPrefixRecord record)

@@ -43,6 +43,27 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public IntentSubmissionOutcome Submit(ClientIntent intent)
         {
             if (intent == null) throw new ArgumentNullException(nameof(intent));
+            // Nothing local may be proposed while this peer's world is gone.
+            // A canonical join point swaps the scene under every peer at once,
+            // and an intent raised from a tool against the world that is being
+            // destroyed names cells and entities that will not exist on the
+            // other side of the swap. This is our half of RWMT's reloading
+            // flag; the ambience and tool-quiesce prefixes are the other half.
+            //
+            // The reload window and not CanonicalSessionWindow: the session
+            // window is open for the whole session, and gating on something
+            // that is true during a world load is the shape that has stalled
+            // this project's host before.
+            if (GameBridge.Native.NativeWorldReloadWindow.IsOpen)
+            {
+                return new IntentSubmissionOutcome(
+                    intent.ProposalId,
+                    intent.CausalKey,
+                    IntentSubmissionDisposition.Unavailable,
+                    IntentSubmissionFailureCode.TransportUnavailable,
+                    "This peer's world is being reloaded; local actions cannot"
+                    + " name a world that is about to be replaced.");
+            }
             if (!_roles.TryGet(out MultiplayerRuntimeRole role))
                 throw new InvalidOperationException("No authenticated multiplayer session role is bound.");
             if (role == MultiplayerRuntimeRole.Client)
@@ -52,13 +73,25 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             TrustedProposalIdentity identity = _identity.Capture()
                 ?? throw new InvalidOperationException("Local proposal identity source returned no identity.");
             GateDispatchStatus status = _dispatch.DispatchProposal(
-                new TrustedProposalIngress(identity, intent));
-            return CreateHostOutcome(intent, status);
+                new TrustedProposalIngress(identity, intent),
+                out string refusal);
+            return CreateHostOutcome(intent, status, refusal);
         }
 
+        /// <summary>
+        /// The host's own submitter hears the authority's reason, not just the
+        /// dispatch status.
+        /// </summary>
+        /// <remarks>
+        /// This is the local half of the same rule the remote half follows: the
+        /// authority's refusal is a domain outcome and belongs where the action
+        /// came from. "Host-local canonical proposal was not queued: Rejected."
+        /// named the outcome and withheld the only part a player could act on.
+        /// </remarks>
         private static IntentSubmissionOutcome CreateHostOutcome(
             ClientIntent intent,
-            GateDispatchStatus status)
+            GateDispatchStatus status,
+            string refusal)
         {
             if (status == GateDispatchStatus.Applied)
             {
@@ -79,7 +112,10 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 rejected
                     ? IntentSubmissionFailureCode.TransportRejected
                     : IntentSubmissionFailureCode.TransportUnavailable,
-                "Host-local canonical proposal was not queued: " + status + ".");
+                "Host-local canonical proposal was not queued: " + status + "."
+                    + (string.IsNullOrWhiteSpace(refusal)
+                        ? string.Empty
+                        : " " + refusal));
         }
     }
 }

@@ -123,9 +123,18 @@ canonical ONIScheduledCommand
    它允许原方法或 explicit native adapter 执行；不产生 intent、packet、NetId 分配或二次 mutation。
    `RegistryId` 本身不足以允许任意 native ingress。
 
-`NativeMutationGate` 只承认 `CommandExecutionContext`、`LoadApplicationContext` 和明确
-的 presentation-only context。baseline/load 不是 command execution；presentation 不得
-写 authoritative simulation state。所有 scope 必须在 `finally` 中恢复。
+`NativeMutationGate` 现在只承认 `CommandExecutionContext`。所有 scope 必须在 `finally`
+中恢复（gate 的 `Scope` 就是 `IDisposable`，且强制按栈序退出）。
+
+原文还列了 `LoadApplicationContext` 与 presentation-only context。两者都已删除，理由相同：
+没有生产者。presentation plane 整棵已退休；load context 的入口 `EnterLoad` 从未被调用，
+而且没有地方可以调用它——restore 不 materialize 任何东西，joiner 的世界由游戏自己的 save
+loader 装回，`ProductionLifecycleSnapshotRestorePort` 只负责把 loader 交还的 identity 重新
+bind。entity materializer 与 destruction coordinator 只能经由 `NativeMutationCommandExecutor`
+到达，即"native effect 只是执行 canonical command 的后果"这条规则本身。
+`CommandExecution | LoadApplication` 这类 mask 因此只剩下前半有效，已一并收紧。要重新引入
+load context，必须在同一次改动里带上它的入口；`WiredSeamContractTests` 拒绝任何没有 entry
+point 的 context kind。
 
 ### 4.3 proposal registry、host planner 与 creation target
 

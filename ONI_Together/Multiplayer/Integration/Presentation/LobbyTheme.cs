@@ -66,6 +66,13 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         /// <summary>Panel fill for an inset box.</summary>
         internal static Color Inset => new Color32(30, 35, 48, 255);
 
+        /// <summary>Fill behind a card: a shade off the dialog, not a box in a box.</summary>
+        internal static Color CardFill => new Color32(42, 48, 64, 255);
+
+        /// <summary>The invite banner: tinted toward Klei pink so it reads as the
+        /// one thing on the page that arrived for you.</summary>
+        internal static Color InviteFill => new Color32(96, 48, 66, 255);
+
         /// <summary>Fill behind a section's heading tag.</summary>
         internal static Color HeadingTag => new Color32(150, 60, 92, 255);
 

@@ -249,12 +249,10 @@ internal static class SyncCatalogClassificationTests
         string gameLibs = ModAssemblyFixture.ResolveGameLibs();
         True(Directory.Exists(gameLibs), $"GameLibsFolder is unavailable: {gameLibs}");
         string project = Path.Combine(root, "ONI_Together", "ONI_Together.csproj");
-        IReadOnlyList<SyncVariantInput> inputs = SyncMsBuildProjectLoader.Load(
-            project, AllVariants, new Dictionary<string, string>
-            {
-                ["GameLibsFolder"] = gameLibs
-            });
-        SyncCatalogScan catalog = SyncSurfaceScanner.ScanCatalogVariants(inputs);
+        // Shared with the project-catalog audit, which scans the same project,
+        // the same variants and the same game libs; see ActualOniCatalogFixture.
+        (_, SyncCatalogScan catalog) =
+            ActualOniCatalogFixture.Load(project, AllVariants, gameLibs);
 
         True(catalog.Entries.All(entry => entry.Status == SyncEntryStatus.Active),
             "actual catalog contains a non-active production entry");
@@ -264,8 +262,17 @@ internal static class SyncCatalogClassificationTests
             .ToArray();
         True(releaseEntries.Length > 0,
             "actual catalog contains no Release entries");
-        Equal(9, releaseEntries.Count(entry =>
+        // 21 with the loaded clothing callback transpiler; see the note in
+        // ProductionCatalogCommandTests for what the scanner counts, for why
+        // three targets patched from one loop are one entry, and for why
+        // neither the entry stamp beside the wall-clock transpilers nor the
+        // draw counter's PatchPrefix is one of them.
+        // Exactly two paired worker-clock Patch sites, one dispatch-view Patch
+        // site, and one stable entombed-item dispatch site were added; retain
+        // exact counting and signature checks.
+        Equal(43, releaseEntries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch));
+        ProductionCatalogCommandTests.VerifySharedMechanismHooks(catalog);
         Equal(1, releaseEntries.Count(entry =>
             entry.Kind == SyncEntryKind.EventPublish));
         SyncEntry[] coroutines = releaseEntries

@@ -18,7 +18,16 @@ namespace ONI_Together.Multiplayer.Host.Joining
         RestoreScheduled = 7,
         RestoreExecuting = 8,
         Live = 9,
-        Terminal = 10
+        Terminal = 10,
+
+        // The join point: the one canonical instant at which every peer --
+        // the host included -- round-trips the same save bytes, so that the
+        // peer that simulated into tick T and the peer that loaded tick T stop
+        // being distinguishable. All three are reachable only from Live and
+        // all three return to Live.
+        JoinPointScheduled = 11,
+        JoinPointExecuting = 12,
+        AwaitingReloadQuorum = 13
     }
 
     public sealed class CanonicalControlExecutionIdentity
@@ -39,7 +48,9 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 throw new ArgumentOutOfRangeException(nameof(canonicalGeneration));
             if (tick < 0) throw new ArgumentOutOfRangeException(nameof(tick));
             if (sequence <= 0) throw new ArgumentOutOfRangeException(nameof(sequence));
-            if (kind != CommandKind.ControlCut && kind != CommandKind.ControlRestore)
+            if (kind != CommandKind.ControlCut
+                && kind != CommandKind.ControlRestore
+                && kind != CommandKind.ControlJoinPoint)
                 throw new ArgumentOutOfRangeException(nameof(kind));
             CanonicalGeneration = canonicalGeneration;
             Tick = tick;
@@ -75,6 +86,19 @@ namespace ONI_Together.Multiplayer.Host.Joining
         public CommandPrefixAnchor PrefixAnchor { get; }
         public CanonicalControlExecutionIdentity CutExecution { get; }
         public CanonicalControlExecutionIdentity RestoreExecution { get; }
+        public CanonicalControlExecutionIdentity JoinPointExecution { get; }
+
+        /// <summary>
+        /// The tick of the most recent join point this session scheduled, or 0.
+        /// </summary>
+        /// <remarks>
+        /// Session state, on the session's own coordinator, deliberately not in
+        /// a process static: every second-session failure this project has
+        /// recorded came from session state living in a process slot, and a
+        /// rate limiter that remembered the previous session's join point would
+        /// refuse the next session's first one.
+        /// </remarks>
+        public long LastJoinPointTick { get; }
 
         internal CanonicalCutCoordinatorProgress(
             CanonicalCutState state,
@@ -82,7 +106,9 @@ namespace ONI_Together.Multiplayer.Host.Joining
             CanonicalCutIdentity cutIdentity,
             CommandPrefixAnchor prefixAnchor,
             CanonicalControlExecutionIdentity cutExecution,
-            CanonicalControlExecutionIdentity restoreExecution)
+            CanonicalControlExecutionIdentity restoreExecution,
+            CanonicalControlExecutionIdentity joinPointExecution,
+            long lastJoinPointTick)
         {
             State = state;
             Revision = revision;
@@ -90,23 +116,8 @@ namespace ONI_Together.Multiplayer.Host.Joining
             PrefixAnchor = prefixAnchor;
             CutExecution = cutExecution;
             RestoreExecution = restoreExecution;
-        }
-    }
-
-    public sealed class CanonicalCutRequest
-    {
-        public string SnapshotId { get; }
-        public ICanonicalSnapshotCaptureSource Capture { get; }
-
-        public CanonicalCutRequest(
-            string snapshotId,
-            ICanonicalSnapshotCaptureSource capture)
-        {
-            if (string.IsNullOrWhiteSpace(snapshotId))
-                throw new ArgumentException(
-                    "Snapshot id is required.", nameof(snapshotId));
-            SnapshotId = snapshotId;
-            Capture = capture ?? throw new ArgumentNullException(nameof(capture));
+            JoinPointExecution = joinPointExecution;
+            LastJoinPointTick = lastJoinPointTick;
         }
     }
 

@@ -15,31 +15,119 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
 {
     /// <summary>
     /// The multiplayer entry point, built from PLib controls rather than a
-    /// prefab, and laid out as one page instead of swappable modes.
+    /// prefab. Idle sessions show one of two pages -- host or join -- behind a
+    /// tab bar; an active or connecting session shows its players, its invite
+    /// channels, and the one action that ends it.
     /// </summary>
     /// <remarks>
-    /// The controls are built in code and inherit ONI's fonts and button
-    /// styling. Idle sessions show host and join together; an active or
-    /// connecting session shows its players and connection state.
+    /// Every way in is independent of the others: hosting opens on LAN or
+    /// through Steam; joining takes a browsed lobby, a lobby code, a direct
+    /// address, or an accepted Steam invite, and none of them share an input
+    /// with another. The old page multiplexed the address box between LAN
+    /// addresses and Steam lobby ids, which is how the two paths kept
+    /// breaking each other.
     /// </remarks>
     internal sealed partial class MultiplayerLobbyDialog
     {
         private const string DialogName = "ONI_TogetherLobby";
         private const string CloseKey = "close";
         private const string DefaultBindAddress = "0.0.0.0";
-        private const string DefaultJoinAddress = "127.0.0.1";
         private const int DefaultPort = 7778;
 
+        private enum LobbyTab
+        {
+            Host,
+            Join,
+        }
+
+        /// <summary>
+        /// How a host opens the colony. One choice rather than a visibility
+        /// setting crossed with a transport button: of that grid's four cells
+        /// one was nonsense -- a friends-only LAN session, which has neither
+        /// Steam's gate nor a password -- and picking it silently opened an
+        /// ungated session.
+        /// </summary>
+        private enum HostMode
+        {
+            /// <summary>Steam, friends-only. Steam is the gate; no password.</summary>
+            InviteOnly,
+
+            /// <summary>Steam, listed publicly. A password is the gate.</summary>
+            Public,
+
+            /// <summary>LAN or a direct address. A password is the gate.</summary>
+            Lan,
+        }
+
+        /// <summary>
+        /// An accepted Steam invite that has not become a session yet. Static
+        /// because the invite outlives any one dialog copy: it can arrive with
+        /// no dialog open, and the page rebuilds itself around it.
+        /// </summary>
+        private sealed class PendingSteamInvite
+        {
+            internal readonly ulong LobbyId;
+            internal readonly bool RequiresPassword;
+            internal readonly string LobbyName;
+            internal readonly string HostName;
+
+            internal PendingSteamInvite(
+                ulong lobbyId,
+                bool requiresPassword,
+                string lobbyName,
+                string hostName)
+            {
+                LobbyId = lobbyId;
+                RequiresPassword = requiresPassword;
+                LobbyName = lobbyName ?? string.Empty;
+                HostName = hostName ?? string.Empty;
+            }
+
+            internal string Describe()
+                => !string.IsNullOrWhiteSpace(LobbyName)
+                    ? LobbyName
+                    : (string.IsNullOrWhiteSpace(HostName)
+                        ? "a Steam lobby"
+                        : HostName + "'s lobby");
+
+            /// <summary>
+            /// Names the inviting player and the destination colony so the
+            /// password prompt can be matched to the invitation in Steam.
+            /// </summary>
+            internal string DescribeInvitation()
+                => string.IsNullOrWhiteSpace(HostName)
+                    ? "You have been invited to " + Describe() + "."
+                    : HostName + " invited you to join " + Describe() + ".";
+        }
+
         private static MultiplayerLobbyDialog _open;
+        // Which idle page is showing. Static so a rebuild -- session change,
+        // invite arrival, tab switch -- reopens where the player was.
+        private static LobbyTab _activeTab = LobbyTab.Host;
+        private static PendingSteamInvite _pendingInvite;
+        // Set while an invited join that answered a password prompt is in
+        // flight, so the host's refusal can be turned back into the prompt
+        // rather than a status line the player cannot act on.
+        private static bool _awaitingInvitedJoin;
 
         private string _bindAddress = DefaultBindAddress;
         private string _bindPort = DefaultPort.ToString(CultureInfo.InvariantCulture);
-        private string _joinAddress = DefaultJoinAddress;
+        private string _joinAddress = string.Empty;
         private string _joinPort = DefaultPort.ToString(CultureInfo.InvariantCulture);
+        private string _joinLobbyCode = string.Empty;
         // A session input, never saved: the field starts empty every time the
         // page opens, which is the same open lobby the empty password names.
         private string _hostPassword = string.Empty;
         private string _joinPassword = string.Empty;
+        // Invite-only by default, which is what makes an invite frictionless:
+        // Steam gates the lobby, so there is no password for the invited
+        // player to be asked for. The other two modes are the deliberate
+        // choice to be reachable by someone the host did not invite, and that
+        // is the case a password is for.
+        private HostMode _hostMode = HostMode.InviteOnly;
+        private readonly GameObject[] _hostModeButtons = new GameObject[3];
+        private GameObject _hostPasswordRow;
+        private GameObject _hostModeHintLabel;
         private string _selectedArtifactId;
         private string _status = "Not connected.";
         private string _hint = "Choose how you want to play together.";
@@ -57,8 +145,32 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _stars =
             new Dictionary<string, GameObject>(StringComparer.Ordinal);
+        /// <summary>
+        /// Artifact id to the qualifier its row carries. Computed once per
+        /// listing because the answer depends on the other saves, not on the
+        /// save being drawn.
+        /// </summary>
+        private readonly Dictionary<string, string> _saveQualifiers =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+
         private readonly List<SaveArtifactSummary> _artifacts =
             new List<SaveArtifactSummary>();
+
+        private const int BrowserSlotCount = 6;
+        private readonly List<LobbyListEntry> _browserEntries =
+            new List<LobbyListEntry>();
+        private readonly GameObject[] _browserSlots =
+            new GameObject[BrowserSlotCount];
+        private readonly GameObject[] _browserSlotNames =
+            new GameObject[BrowserSlotCount];
+        private readonly GameObject[] _browserSlotInfos =
+            new GameObject[BrowserSlotCount];
+        private GameObject _browserStatusLabel;
+
+        private GameObject _hostTabButton;
+        private GameObject _joinTabButton;
+        private GameObject _hostSectionPanel;
+        private GameObject _joinSectionPanel;
 
         internal static void OpenFromMainMenu() => Open();
 
@@ -77,6 +189,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         {
             SteamLobby.Initialize();
             SteamLobby.SetLobbyReadyHandler(HandleSteamLobbyReadyFromAnywhere);
+            SteamLobby.SetInviteReceivedHandler(HandleSteamInviteFromAnywhere);
         }
 
         private static void HandleSteamLobbyReadyFromAnywhere(ulong hostPlatformId)
@@ -86,6 +199,107 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             Open();
             _open?.HandleSteamLobbyReady(hostPlatformId);
         }
+
+        /// <summary>
+        /// Where every accepted Steam invite lands: overlay "Join Game" while
+        /// the game runs, and the "+connect_lobby" launch when it did not.
+        /// The invite becomes a visible pending state on the join page; an
+        /// open lobby is then entered without further questions, a protected
+        /// one waits for its password.
+        /// </summary>
+        private static void HandleSteamInviteFromAnywhere(
+            ulong lobbyId,
+            bool requiresPassword,
+            string lobbyName,
+            string hostName)
+        {
+            _pendingInvite = new PendingSteamInvite(
+                lobbyId, requiresPassword, lobbyName, hostName);
+            _activeTab = LobbyTab.Join;
+            ProductionLog.Log(
+                "[lobby] Steam invite received: lobby=" + lobbyId
+                + " password=" + requiresPassword + ".");
+            if (requiresPassword)
+            {
+                // One question on a page of its own. Opening the full join
+                // page instead would ask the player to find the password box
+                // among three join channels that do not apply to them.
+                PromptForInvitePassword(string.Empty);
+                return;
+            }
+            // A prompt still standing for an earlier invite is now answering
+            // the wrong question. Only the protected path replaces it on its
+            // own, by showing the next one.
+            SteamInvitePromptDialog.Close();
+            Reopen();
+            _open?.AcceptPendingInvite();
+        }
+
+        /// <summary>
+        /// Puts the invite's password question in front of the player, with
+        /// the previous refusal above it when this is a retry.
+        /// </summary>
+        private static void PromptForInvitePassword(string failure)
+        {
+            PendingSteamInvite invite = _pendingInvite;
+            if (invite == null) return;
+            SteamInvitePromptDialog.Show(
+                invite.DescribeInvitation(),
+                failure,
+                password =>
+                {
+                    Open();
+                    _open?.AcceptInviteWithPassword(password);
+                },
+                DiscardPendingInvite);
+        }
+
+        /// <summary>
+        /// Declining the prompt. The lobby is left as well as forgotten: Steam
+        /// put this process in it the moment the invite was accepted, and a
+        /// lobby nobody is going to join still counts the player as present
+        /// against the host's member limit.
+        /// </summary>
+        private static void DiscardPendingInvite()
+        {
+            _pendingInvite = null;
+            _awaitingInvitedJoin = false;
+            if (SteamLobby.InLobby) SteamLobby.LeaveLobby();
+            ProductionLog.Log("[lobby] Steam invite declined at the password prompt.");
+        }
+
+        /// <summary>
+        /// Answers the prompt: the typed password becomes the one this join
+        /// offers, then the invite is accepted exactly as an open one is.
+        /// </summary>
+        internal void AcceptInviteWithPassword(string password)
+        {
+            _joinPassword = password ?? string.Empty;
+            _awaitingInvitedJoin = true;
+            AcceptPendingInvite();
+        }
+
+#if DEBUG
+        /// <summary>
+        /// Drives the invite path without a second Steam account, so the
+        /// prompt and its stacking over the lobby page can be looked at.
+        /// </summary>
+        /// <remarks>
+        /// It enters at the same place a real invite does, so what appears is
+        /// what an invited player sees. With
+        /// <paramref name="requiresPassword"/> set nothing touches Steam: the
+        /// prompt is shown and the lobby is only entered if its JOIN is
+        /// pressed, which for a fabricated lobby id then fails the way any
+        /// dead lobby does.
+        /// </remarks>
+        internal static void DebugSimulateInvite(
+            ulong lobbyId,
+            bool requiresPassword,
+            string lobbyName,
+            string hostName)
+            => HandleSteamInviteFromAnywhere(
+                lobbyId, requiresPassword, lobbyName, hostName);
+#endif
 
         internal static void OpenFromPauseScreen()
         {
@@ -109,6 +323,22 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             _open.Show();
         }
 
+        /// <summary>
+        /// Rebuilds the page around state that changed underneath it -- an
+        /// invite arriving, an invite dismissed. Opens it if it was closed.
+        /// </summary>
+        private static void Reopen()
+        {
+            MultiplayerLobbyDialog current = _open;
+            if (current != null && current.IsRealized)
+            {
+                KScreen screen = current._dialogRoot.GetComponent<KScreen>();
+                current._dialogRoot = null;
+                screen?.Deactivate();
+            }
+            Open();
+        }
+
         private bool IsRealized => _dialogRoot != null;
 
         private void Show()
@@ -120,8 +350,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             var dialog = new PDialog(DialogName)
             {
                 Title = "ONI ONLINE",
-                Size = new Vector2(600.0f, 0.0f),
-                MaxSize = new Vector2(600.0f, 900.0f),
+                Size = new Vector2(620.0f, 0.0f),
+                MaxSize = new Vector2(620.0f, 920.0f),
                 SortKey = 200.0f,
                 DialogClosed = _ => HandleClosed(),
             };
@@ -129,207 +359,87 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             dialog.AddButton(CloseKey, "CLOSE", null, PUITuning.Colors.ButtonBlueStyle);
             dialog.Body.Direction = PanelDirection.Vertical;
             dialog.Body.Alignment = TextAnchor.UpperLeft;
-            dialog.Body.Spacing = 8;
-            dialog.Body.Margin = new RectOffset(18, 18, 14, 14);
+            dialog.Body.Spacing = 10;
+            dialog.Body.Margin = new RectOffset(20, 20, 14, 14);
             dialog.Body.AddChild(BuildStatusPanel());
             if (sessionBound)
+            {
                 dialog.Body.AddChild(BuildSessionSummary());
+            }
             else
+            {
                 dialog.Body
+                    .AddChild(BuildTabBar())
                     .AddChild(BuildHostSection())
                     .AddChild(BuildJoinSection());
+            }
             dialog.Show();
+            if (!sessionBound && _activeTab == LobbyTab.Join)
+                RefreshLobbyBrowser();
         }
 
-        private IUIComponent BuildHostSection()
-            => BuildSection(
-                "HOST A COLONY",
-                "Pick a local colony, then open it on the LAN or through Steam.",
-                LobbyTheme.Icon("icon_category_rocketry", "icon_rocket", "rocket"),
-                new PPanel("HostBody")
-                {
-                    Direction = PanelDirection.Vertical,
-                    Alignment = TextAnchor.UpperLeft,
-                    Spacing = 6,
-                    FlexSize = Vector2.right,
-                }
-                .AddChild(BuildSaveList())
-                .AddChild(new PButton("AdvancedSettingsToggle")
-                {
-                    Text = "ADVANCED SETTINGS",
-                    Color = LobbyTheme.Quiet,
-                    OnClick = _ => ToggleAdvancedSettings(),
-                    Margin = new RectOffset(14, 18, 5, 5),
-                })
-                .AddChild(BuildAdvancedSettings())
-                .AddChild(BuildActions(
-                    "HOST", () => StartHosting(steam: false),
-                    "HOST VIA STEAM", () => StartHosting(steam: true),
-                    LobbyTheme.Icon("icon_steam", "steam")))
-                .AddChild(BuildInviteFriendsButton(
-                    "InviteFriendsAfterHost", remember: true)));
-
-        private IUIComponent BuildJoinSection()
-            => BuildSection(
-                "JOIN A COLONY",
-                "Enter the host's address to join their colony.",
-                LobbyTheme.Icon("icon_world", "icon_category_planets", "world"),
-                new PPanel("JoinBody")
-                {
-                    Direction = PanelDirection.Vertical,
-                    Alignment = TextAnchor.UpperLeft,
-                    Spacing = 6,
-                    FlexSize = Vector2.right,
-                }
-                .AddChild(new PPanel("JoinFields")
-                {
-                    Direction = PanelDirection.Horizontal,
-                    Alignment = TextAnchor.MiddleLeft,
-                    Spacing = 10,
-                    FlexSize = Vector2.right,
-                }
-                .AddChild(BuildField(
-                    "Address", _joinAddress, 240, PTextField.FieldType.Text,
-                    text => _joinAddress = text, flex: true))
-                .AddChild(BuildField(
-                    "Port", _joinPort, 80, PTextField.FieldType.Integer,
-                    text => _joinPort = text, flex: false))
-                .AddChild(BuildField(
-                    "Password", _joinPassword, 140, PTextField.FieldType.Text,
-                    text => _joinPassword = text, flex: false)))
-                .AddChild(BuildActions(
-                    "JOIN", JoinLan,
-                    "JOIN STEAM LOBBY", JoinSteam,
-                    LobbyTheme.Icon("icon_steam", "steam")))
-                .AddChild(new PButton("SteamFriends")
-                {
-                    Text = "STEAM FRIENDS",
-                    Sprite = LobbyTheme.Icon("icon_steam", "steam"),
-                    Color = LobbyTheme.Quiet,
-                    OnClick = _ => OpenSteamFriends(),
-                    Margin = new RectOffset(14, 18, 6, 6),
-                }));
-
-        private IUIComponent BuildSaveList()
+        private void SwitchTab(LobbyTab tab)
         {
-            var list = new PPanel("SaveList")
-            {
-                Direction = PanelDirection.Vertical,
-                Alignment = TextAnchor.UpperLeft,
-                Spacing = 0,
-                FlexSize = Vector2.right,
-            };
-            if (_artifacts.Count == 0)
-            {
-                list.AddChild(new PLabel("NoSaves")
-                {
-                    Text = "No colonies were found to host.",
-                    TextStyle = PUITuning.Fonts.TextLightStyle,
-                    TextAlignment = TextAnchor.MiddleLeft,
-                    Margin = new RectOffset(10, 10, 8, 8),
-                    FlexSize = Vector2.right,
-                });
-            }
-            foreach (SaveArtifactSummary artifact in _artifacts)
-                list.AddChild(BuildSaveRow(artifact));
-            return new PScrollPane("SaveScroll")
-            {
-                Child = list,
-                ScrollVertical = true,
-                AlwaysShowVertical = _artifacts.Count > 5,
-                BackColor = LobbyTheme.Inset,
-                TrackSize = 10.0f,
-                FlexSize = Vector2.right,
-            }.AddOnRealize(realized =>
-            {
-                var layout = realized.GetComponent<UnityEngine.UI.LayoutElement>()
-                    ?? realized.AddComponent<UnityEngine.UI.LayoutElement>();
-                layout.minHeight = SaveListViewportHeight;
-                layout.preferredHeight = SaveListViewportHeight;
-                layout.flexibleHeight = 0.0f;
-            });
+            if (_activeTab == tab) return;
+            _activeTab = tab;
+            ApplyActiveTab();
+            if (tab == LobbyTab.Join && _browserEntries.Count == 0)
+                RefreshLobbyBrowser();
+        }
+
+        private void ApplyActiveTab()
+        {
+            bool host = _activeTab == LobbyTab.Host;
+            if (_hostSectionPanel != null) _hostSectionPanel.SetActive(host);
+            if (_joinSectionPanel != null) _joinSectionPanel.SetActive(!host);
+            StyleTabButton(_hostTabButton, host);
+            StyleTabButton(_joinTabButton, !host);
+            if (_dialogRoot != null)
+                PUIUtils.ForceLayoutRebuild(_dialogRoot);
         }
 
         /// <summary>
-        /// What a live session replaces host and join with: who you are, what
-        /// you are in, and the one action that gets you out.
+        /// Picks which gate the colony gets. Steam's own gate and a password
+        /// are alternatives, so choosing the former takes the password row off
+        /// the page rather than leaving a box whose value would be ignored.
         /// </summary>
-        private IUIComponent BuildSessionSummary()
+        private void SetHostMode(HostMode mode)
         {
-            RuntimeSessionStatus status = _currentStatus;
-            bool host = status != null
-                && status.Role == MultiplayerRuntimeRole.Host;
-            bool live = status != null && status.IsLive;
-            var players = new PPanel("PlayerList")
-            {
-                Direction = PanelDirection.Vertical,
-                Alignment = TextAnchor.UpperLeft,
-                Spacing = 3,
-                FlexSize = Vector2.right,
-            };
-            if (status != null)
-            {
-                foreach (RuntimeSessionPlayerStatus player in status.Players)
-                    players.AddChild(BuildPlayerRow(player));
-            }
-            int playerCount = status?.Players.Count ?? 0;
-            return BuildSection(
-                live ? (host ? "HOSTING" : "CONNECTED") : "CONNECTING",
-                live
-                    ? "The colony is running in multiplayer."
-                    : "Waiting for the multiplayer session to become ready.",
-                LobbyTheme.Icon("icon_world", "icon_category_planets", "world"),
-                new PPanel("SessionBody")
-                {
-                    Direction = PanelDirection.Vertical,
-                    Alignment = TextAnchor.UpperLeft,
-                    Spacing = 6,
-                    FlexSize = Vector2.right,
-                }
-                .AddChild(new PLabel("PlayerCount")
-                {
-                    Text = playerCount + (playerCount == 1 ? " player" : " players"),
-                    TextStyle = PUITuning.Fonts.TextLightStyle,
-                    TextAlignment = TextAnchor.MiddleLeft,
-                    Margin = new RectOffset(4, 4, 0, 2),
-                    FlexSize = Vector2.right,
-                })
-                .AddChild(players)
-                .AddChild(BuildLobbyCode(host))
-                .AddChild(BuildSessionActions(host)));
+            _hostMode = mode;
+            for (int index = 0; index < _hostModeButtons.Length; index++)
+                StyleTabButton(_hostModeButtons[index], index == (int)mode);
+            if (_hostPasswordRow != null)
+                _hostPasswordRow.SetActive(mode != HostMode.InviteOnly);
+            SetLabel(_hostModeHintLabel, DescribeHostMode(mode));
+            if (_dialogRoot != null)
+                PUIUtils.ForceLayoutRebuild(_dialogRoot);
         }
 
-        /// <summary>
-        /// The host's own lobby code. JOIN A COLONY asks a joiner for exactly
-        /// this number, and until now nothing ever showed it: the host could
-        /// invite through Steam or not at all.
-        /// </summary>
-        private IUIComponent BuildLobbyCode(bool host)
+        private static string DescribeHostMode(HostMode mode)
         {
-            if (!host || !SteamLobby.InLobby)
-                return new PPanel("NoLobbyCode") { FlexSize = Vector2.right };
-            return new PPanel("LobbyCode")
+            switch (mode)
             {
-                Direction = PanelDirection.Horizontal,
-                Alignment = TextAnchor.MiddleLeft,
-                Spacing = 6,
-                Margin = new RectOffset(4, 4, 2, 2),
-                FlexSize = Vector2.right,
+                case HostMode.InviteOnly:
+                    return "Only friends you invite through Steam can get in, "
+                        + "so they are never asked for a password.";
+                case HostMode.Public:
+                    return "Your lobby is listed for anyone to find. "
+                        + "A password keeps strangers out.";
+                default:
+                    return "Friends connect to your address directly. "
+                        + "A password keeps strangers out.";
             }
-            .AddChild(new PLabel("LobbyCodeLabel")
-            {
-                Text = "Lobby code",
-                TextStyle = PUITuning.Fonts.TextLightStyle,
-                TextAlignment = TextAnchor.MiddleLeft,
-                FlexSize = Vector2.right,
-            })
-            .AddChild(new PLabel("LobbyCodeValue")
-            {
-                Text = SteamLobby.CurrentLobby.m_SteamID.ToString(
-                    CultureInfo.InvariantCulture),
-                TextStyle = PUITuning.Fonts.TextLightStyle,
-                TextAlignment = TextAnchor.MiddleRight,
-            });
+        }
+
+        private static void StyleTabButton(GameObject button, bool selected)
+        {
+            if (button == null) return;
+            var image = button.GetComponent<KImage>();
+            if (image == null) return;
+            image.colorStyleSetting = selected
+                ? PUITuning.Colors.ButtonPinkStyle
+                : LobbyTheme.Quiet;
+            image.ApplyColorStyleSetting();
         }
 
         private void SelectArtifact(string artifactId)
@@ -352,7 +462,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 bool chosen = string.Equals(
                     star.Key, artifactId, StringComparison.Ordinal);
-                SetLabel(star.Value, chosen ? "\u2605" : "\u2606");
+                SetLabel(star.Value, chosen ? "★" : "☆");
             }
             foreach (KeyValuePair<string, GameObject> row in _rows)
             {
@@ -374,7 +484,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         /// </summary>
         private string DescribeArtifact(string artifactId)
             => TryFindArtifact(artifactId, out SaveArtifactSummary artifact)
-                ? artifact.DisplayName + " \u2014 cycle " + artifact.Cycle
+                ? artifact.DisplayName + " — cycle " + artifact.Cycle
                 : artifactId;
 
         private bool TryFindArtifact(
@@ -394,8 +504,9 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             return false;
         }
 
-        private void StartHosting(bool steam)
+        private void StartHosting()
         {
+            bool steam = _hostMode != HostMode.Lan;
             if (string.IsNullOrWhiteSpace(_selectedArtifactId))
             {
                 SetStatus("Nothing to host yet.", "Pick a colony from the list first.");
@@ -419,14 +530,22 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 SetStatus("That port will not work.", "Use a number from 1 to 65535.");
                 return;
             }
-            if (!TryReadLobbyPassword(
-                    _hostPassword, out LobbySessionPassword lobbyPassword))
+            // An invite-only lobby carries no password at all. Steam already
+            // decided who may enter it, so anything typed in the box while it
+            // was hidden is not a gate the host asked for -- and carrying it
+            // would make an invited friend prove what the invitation already
+            // said.
+            bool privateLobby = _hostMode == HostMode.InviteOnly;
+            LobbySessionPassword lobbyPassword = LobbySessionPassword.Open;
+            if (!privateLobby
+                && !TryReadLobbyPassword(_hostPassword, out lobbyPassword))
                 return;
             var request = new HostActivationRequest(
                 _bindAddress,
                 port,
                 steam ? SessionTransportKind.Steam : SessionTransportKind.Lan,
-                lobbyPassword);
+                lobbyPassword,
+                privateLobby);
             if (steam)
             {
                 StartSteamLobby(request);
@@ -437,11 +556,13 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
 
         private void StartSteamLobby(HostActivationRequest request)
         {
+            MultiplayerRuntimeBootstrap.NoteSessionAttemptStarting();
             SteamLobby.Initialize();
             SetStatus("Creating Steam lobby…", "Waiting for Steam.");
             SteamLobby.CreateLobby(
                 virtualPort: request.Port,
                 requiresPassword: request.LobbyPassword.IsRequired,
+                isPrivate: request.IsPrivateLobby,
                 onSuccess: () => CompleteSteamLobbyHost(request),
                 onError: HandleSteamLobbyFailure);
         }
@@ -500,13 +621,19 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
 
         private void JoinSteam()
         {
-            if (!ulong.TryParse(_joinAddress, out ulong lobbyId) || lobbyId == 0)
+            if (!ulong.TryParse(_joinLobbyCode.Trim(), out ulong lobbyId)
+                || lobbyId == 0)
             {
                 SetStatus(
-                    "That is not a Steam lobby id.",
-                    "Put the numeric lobby id in the address field to join by id.");
+                    "That is not a lobby code.",
+                    "A lobby code is the number the host's screen shows.");
                 return;
             }
+            // Before the lobby join, not after: TryBeginClient runs from
+            // Steam's callback, and until then the port still reports the
+            // previous attempt's refusal with the state back at Idle -- which
+            // is what SettlePendingInvite reads as "this attempt was refused".
+            MultiplayerRuntimeBootstrap.NoteSessionAttemptStarting();
             SteamLobby.Initialize();
             SetStatus("Joining Steam lobby…", "Waiting for Steam lobby metadata.");
             if (!SteamLobby.TryJoinLobby(
@@ -514,6 +641,44 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 SetStatus("Steam lobby join did not start.", string.Empty);
             }
+        }
+
+        /// <summary>
+        /// Enters the pending invite's lobby. The password the invite needs, if
+        /// any, has already been typed into the join page's password box; the
+        /// host checks it when the hello arrives, exactly as for every other
+        /// way in.
+        /// </summary>
+        private void AcceptPendingInvite()
+        {
+            PendingSteamInvite invite = _pendingInvite;
+            if (invite == null) return;
+            // Entering another lobby would first leave the current one, which
+            // for a live host tears down the session everyone else is in. The
+            // invite stays pending; it is offered again once the player is out.
+            if (_currentStatus != null && _currentStatus.IsRoleBound)
+            {
+                SetStatus(
+                    "You are already in a session.",
+                    "Leave it first, then accept the invite from the join page.");
+                return;
+            }
+            MultiplayerRuntimeBootstrap.NoteSessionAttemptStarting();
+            SteamLobby.Initialize();
+            SetStatus(
+                "Joining " + invite.Describe() + "…",
+                "Waiting for Steam lobby metadata.");
+            if (!SteamLobby.TryJoinLobby(
+                    new CSteamID(invite.LobbyId), null, HandleSteamLobbyFailure))
+            {
+                SetStatus("Steam lobby join did not start.", string.Empty);
+            }
+        }
+
+        private void DismissPendingInvite()
+        {
+            _pendingInvite = null;
+            Reopen();
         }
 
         private void HandleSteamLobbyReady(ulong hostPlatformId)
@@ -538,9 +703,103 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 + " detail=" + outcome.Detail);
             SetStatus(Describe(outcome.Code), outcome.Detail);
             if (outcome.Code == SessionActivationOutcomeCode.Rejected)
+            {
                 SteamLobby.LeaveLobby();
+                // Refused before the join even began. The host's password
+                // check has not run yet, so this is not a wrong password and
+                // re-prompting for one would be a lie.
+                _awaitingInvitedJoin = false;
+                _pendingInvite = null;
+            }
+            // A join that began is not a join that was admitted: the host
+            // validates the password when the hello arrives, which is a round
+            // trip away. The invite stays pending until a role is actually
+            // bound, so a refusal still has something to re-prompt with.
             RefreshSessionView();
         }
+
+        private void RefreshLobbyBrowser()
+        {
+            if (!SteamManager.Initialized)
+            {
+                SetBrowserStatus("Steam is not ready.");
+                return;
+            }
+            SteamLobby.Initialize();
+            SetBrowserStatus("Searching…");
+            SteamLobby.RequestLobbyList(HandleLobbyList);
+        }
+
+        private void HandleLobbyList(List<LobbyListEntry> lobbies)
+        {
+            // The dialog this refresh was started from can be gone by the time
+            // Steam answers; a dead copy repaints nothing.
+            if (_dialogRoot == null) return;
+            _browserEntries.Clear();
+            if (lobbies != null) _browserEntries.AddRange(lobbies);
+            for (int index = 0; index < BrowserSlotCount; index++)
+            {
+                bool used = index < _browserEntries.Count;
+                if (_browserSlots[index] != null)
+                    _browserSlots[index].SetActive(used);
+                if (!used) continue;
+                LobbyListEntry entry = _browserEntries[index];
+                SetLabel(_browserSlotNames[index], DescribeLobbyEntry(entry));
+                SetLabel(_browserSlotInfos[index], DescribeLobbyDetail(entry));
+            }
+            SetBrowserStatus(_browserEntries.Count == 0
+                ? "No open lobbies found."
+                : _browserEntries.Count + (_browserEntries.Count == 1
+                    ? " lobby found."
+                    : " lobbies found."));
+            if (_dialogRoot != null)
+                PUIUtils.ForceLayoutRebuild(_dialogRoot);
+        }
+
+        private static string DescribeLobbyEntry(LobbyListEntry entry)
+        {
+            string name = string.IsNullOrWhiteSpace(entry.ColonyName)
+                          || entry.ColonyName == "---"
+                ? entry.LobbyName
+                : entry.ColonyName;
+            string friend = entry.IsFriend ? " ★" : string.Empty;
+            return name + friend;
+        }
+
+        private static string DescribeLobbyDetail(LobbyListEntry entry)
+            => entry.HostName + " · cycle " + entry.Cycle + " · "
+               + entry.PlayerCount + "/" + entry.MaxPlayers
+               + (entry.HasPassword ? " · password" : string.Empty);
+
+        private void JoinBrowserSlot(int index)
+        {
+            if (index < 0 || index >= _browserEntries.Count)
+            {
+                SetStatus("That lobby is gone.", "Refresh the list and try again.");
+                return;
+            }
+            LobbyListEntry entry = _browserEntries[index];
+            if (entry.HasPassword && string.IsNullOrEmpty(_joinPassword))
+            {
+                SetStatus(
+                    "That lobby needs a password.",
+                    "Type it in the password box, then pick the lobby again.");
+                return;
+            }
+            MultiplayerRuntimeBootstrap.NoteSessionAttemptStarting();
+            SteamLobby.Initialize();
+            SetStatus(
+                "Joining " + DescribeLobbyEntry(entry) + "…",
+                "Waiting for Steam lobby metadata.");
+            if (!SteamLobby.TryJoinLobby(
+                    new CSteamID(entry.LobbyId), null, HandleSteamLobbyFailure))
+            {
+                SetStatus("Steam lobby join did not start.", string.Empty);
+            }
+        }
+
+        private void SetBrowserStatus(string text)
+            => SetLabel(_browserStatusLabel, text ?? string.Empty);
 
         private void OpenSteamFriends()
         {
@@ -560,6 +819,19 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 return;
             }
             SteamFriends.ActivateGameOverlayInviteDialog(SteamLobby.CurrentLobby);
+        }
+
+        private void CopyLobbyCode()
+        {
+            if (!SteamLobby.InLobby)
+            {
+                SetStatus("No Steam lobby yet.", "Host through Steam first.");
+                return;
+            }
+            string code = SteamLobby.CurrentLobby.m_SteamID.ToString(
+                CultureInfo.InvariantCulture);
+            GUIUtility.systemCopyBuffer = code;
+            SetStatus("Lobby code copied.", code);
         }
 
         private void HandleSteamLobbyFailure(string detail)
@@ -652,11 +924,15 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             _artifacts.Clear();
             _rows.Clear();
             _stars.Clear();
+            _saveQualifiers.Clear();
             if (!MultiplayerRuntimeBootstrap.TryReadSaveArtifactCatalog(
                     out ISaveArtifactCatalogPort catalog))
                 return;
             foreach (SaveArtifactSummary artifact in catalog.ListHostableArtifacts())
                 _artifacts.Add(artifact);
+            foreach (KeyValuePair<string, string> qualifier
+                in SaveRowLabels.Qualifiers(_artifacts))
+                _saveQualifiers[qualifier.Key] = qualifier.Value;
         }
 
         /// <summary>Reads the runtime state; true while a role is bound.</summary>
@@ -716,6 +992,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             // active, which would overwrite a runtime value with the key.
             text.key = string.Empty;
             text.SetText(value ?? string.Empty);
+            // The label keeps the width it was built with unless the layout is
+            // told to run again, so a runtime string longer than the build-time
+            // one is drawn centred on the old width -- which put the lobby
+            // browser's "no open lobbies" line outside the dialog's left edge
+            // and staggered the two status lines against each other.
+            var rect = realized.transform as RectTransform;
+            if (rect != null)
+                UnityEngine.UI.LayoutRebuilder.MarkLayoutForRebuild(rect);
         }
 
         private static bool TryReadPort(string value, out ushort port)

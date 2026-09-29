@@ -55,6 +55,30 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
         NativeSimulationState CaptureNativeSimulationState();
         void ValidateNativeSimulationState(NativeSimulationState state);
         void RestoreNativeSimulationState(NativeSimulationState state);
+
+        /// <summary>
+        /// Releases a plan armed for a tick that a world load is about to make
+        /// unreachable, and returns it so the caller can arm it again.
+        /// </summary>
+        /// <remarks>
+        /// A restore refuses over an armed plan. On a joiner that never binds:
+        /// nothing has armed before its first world load. On a host taking a
+        /// join point it always binds, because the host retains one plan object
+        /// and re-arms it after every native step, so a plan is armed between
+        /// every pair of ticks -- including the one the reload happens in.
+        /// That plan is armed against a Game the reload destroys, so carrying
+        /// it across the swap is meaningless as well as fatal.
+        ///
+        /// Returning the plan rather than discarding it is the whole contract:
+        /// with no plan armed, the host's tick loop skips every tick in
+        /// silence, which is the failure shape this project has already paid
+        /// for twice. Whoever abandons must arm again.
+        ///
+        /// Refuses, loudly, while a lease is executing. An abandon there would
+        /// be a plan taken out from under a tick that is running on it, which
+        /// is a different and more serious defect than the one this exists for.
+        /// </remarks>
+        CanonicalNativeStepPlan AbandonArmedPlanForWorldLoad();
     }
 
     public interface ICanonicalDeterministicStatePort

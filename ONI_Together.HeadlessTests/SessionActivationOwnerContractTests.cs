@@ -339,14 +339,20 @@ internal static class SessionActivationOwnerContractTests
             "Release host save-load completion must not depend on DebugTools");
         RequireAbsent(callback, "DispatchHost(request)",
             "Host save-load completion must re-enter TryBeginHost");
+        // The deferred activation reads the state under the gate and releases
+        // it before TryBeginHost, which takes the gate itself. Holding it
+        // across the call made the owner's lock reentrant over a path that can
+        // end by resetting the root, inverting the order TryTerminate fixes.
         RequireOrdered(owner,
             "private IEnumerator BeginPendingHostAfterUnclaimedLoadNextFrame(",
             "yield return null;",
             "BeginPendingHostAfterUnclaimedLoad(request);",
             "private void BeginPendingHostAfterUnclaimedLoad(",
+            "lock (_gate)",
+            "if (_state != SessionState.Idle)",
             "SessionActivationOutcome outcome = TryBeginHost(request);",
-            "if (outcome.Code == SessionActivationOutcomeCode.Rejected)",
-            "_detail = outcome.Detail;");
+            "if (outcome.Code != SessionActivationOutcomeCode.Rejected) return;",
+            "lock (_gate) _detail = outcome.Detail;");
         return 3;
     }
 

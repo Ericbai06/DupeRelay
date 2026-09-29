@@ -325,7 +325,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Composition
         {
             if (proposal.CellStart != proposal.CellEnd)
                 throw new InvalidOperationException(
-                    action + "requires exactly one target cell.");
+                    action + " requires exactly one target cell.");
         }
 
         private static void RequireScope(

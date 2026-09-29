@@ -121,7 +121,12 @@ internal static class TickLifecycleContractTests
             // cadence's ternary. What this pins is the order -- the hash is
             // computed before the completion is published, whichever branch
             // produced it.
-            ".ComputeStateHash(frozen.Execution)",
+            ".ComputeStateHash(",
+            "frozen.Execution,",
+            // The phase is part of the seal's key, and the ordinary tick seal
+            // is the post-execution one. A caller that omitted it would produce
+            // a seal that collides with the pre-CUT seal of the same tick.
+            "StateHashSealPhase\n                                    .PostExecution)",
             "PublishTickCompletion(frozen, stateHash, out handoff);",
             "_cut.OnTickCompleted(frozen.Execution, outcome.HostAppliedReceipt);",
             "_activeTick = null;",

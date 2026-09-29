@@ -80,9 +80,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     return AuthenticatedHostPeerPublicationResult.SendRejected;
                 try
                 {
-                    return _publisher.TrySend(carrier, payload)
+                    NativeTransportSendResult result = _publisher.TrySend(carrier, payload);
+                    return result == NativeTransportSendResult.Published
                         ? AuthenticatedHostPeerPublicationResult.Published
-                        : AuthenticatedHostPeerPublicationResult.SendRejected;
+                        : result == NativeTransportSendResult.CarrierClosed
+                            ? AuthenticatedHostPeerPublicationResult.CarrierClosed
+                            : AuthenticatedHostPeerPublicationResult.SendRejected;
                 }
                 catch
                 {

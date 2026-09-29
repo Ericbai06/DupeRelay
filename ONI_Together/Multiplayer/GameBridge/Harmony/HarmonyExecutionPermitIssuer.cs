@@ -9,6 +9,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
     public interface IHarmonyExecutionPermitIssuer
     {
         IDisposable PermitExecution(HarmonyIngressBinding ingress);
+        IDisposable PermitExecution(
+            HarmonyIngressBinding ingress,
+            IReadOnlyList<HarmonyIngressBinding> nestedIngresses);
     }
 
     public sealed class HarmonyExecutionPermitIssuer : IHarmonyExecutionPermitIssuer
@@ -35,8 +38,24 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
         internal NativeMutationContext CurrentContext => _mutationGate.Current;
 
         public IDisposable PermitExecution(HarmonyIngressBinding ingress)
+            => PermitExecution(ingress, Array.Empty<HarmonyIngressBinding>());
+
+        public IDisposable PermitExecution(
+            HarmonyIngressBinding ingress,
+            IReadOnlyList<HarmonyIngressBinding> nestedIngresses)
         {
             RequireKnown(ingress);
+            if (nestedIngresses == null)
+                throw new ArgumentNullException(nameof(nestedIngresses));
+            var nestedBindings = new HashSet<HarmonyIngressBinding>();
+            foreach (HarmonyIngressBinding nested in nestedIngresses)
+            {
+                RequireKnown(nested);
+                if (ReferenceEquals(ingress, nested) || !nestedBindings.Add(nested))
+                    throw new ArgumentException(
+                        "Nested Harmony ingresses must be distinct from each other and the root.",
+                        nameof(nestedIngresses));
+            }
             if (_activePermit != null)
                 throw new InvalidOperationException(
                     "A Harmony execution permit is already active.");
@@ -47,7 +66,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
             if (!ingress.AllowsExecution(context.Command.RegistryId))
                 throw new InvalidOperationException(
                     "The active command cannot authorize this Harmony ingress route.");
-            var permit = new HarmonyExecutionPermit(this, ingress, context);
+            var permit = new HarmonyExecutionPermit(this, ingress, nestedBindings, context);
             _activePermit = permit;
             return permit;
         }
@@ -76,6 +95,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
         {
             private HarmonyExecutionPermitIssuer _owner;
             private readonly HarmonyIngressBinding _ingress;
+            private readonly HashSet<HarmonyIngressBinding> _nestedIngresses;
             private readonly CommandExecutionContext _context;
             private readonly CanonicalEpochGeneration _generation;
             private readonly long _tick;
@@ -86,10 +106,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
             internal HarmonyExecutionPermit(
                 HarmonyExecutionPermitIssuer owner,
                 HarmonyIngressBinding ingress,
+                HashSet<HarmonyIngressBinding> nestedIngresses,
                 CommandExecutionContext context)
             {
                 _owner = owner;
                 _ingress = ingress;
+                _nestedIngresses = nestedIngresses;
                 _context = context;
                 _generation = context.Command.CanonicalGeneration;
                 _tick = context.Tick;
@@ -102,18 +124,25 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
                 CommandExecutionContext context)
             {
                 RequireThread();
-                if (_consumed)
-                    throw new InvalidOperationException(
-                        "A Harmony execution permit can authorize only one ingress call.");
-                if (!ReferenceEquals(_ingress, ingress)
-                    || !ReferenceEquals(_context, context)
+                if (!ReferenceEquals(_context, context)
                     || _generation != context.Command.CanonicalGeneration
                     || _tick != context.Tick
                     || _sequence != context.Sequence
-                    || !_ingress.AllowsExecution(context.Command.RegistryId)
-                    || _ingress.Descriptor.BindingKey != ingress.Descriptor.BindingKey)
+                    || !_ingress.AllowsExecution(context.Command.RegistryId))
                     throw new InvalidOperationException(
                         "Harmony execution permit does not match the active ingress context.");
+                // A tool can synchronously trigger a building callback for every
+                // matching object in the cell. These declared effects belong to
+                // the already authorized root command and do not consume it again.
+                if (_consumed && _nestedIngresses.Contains(ingress))
+                    return;
+                if (_consumed)
+                    throw new InvalidOperationException(
+                        "A Harmony execution permit can authorize only one root ingress call.");
+                if (!ReferenceEquals(_ingress, ingress)
+                    || _ingress.Descriptor.BindingKey != ingress.Descriptor.BindingKey)
+                    throw new InvalidOperationException(
+                        "Harmony execution permit must enter its exact root before nested ingresses.");
                 _consumed = true;
             }
 

@@ -94,17 +94,6 @@ internal static class SyncSurfaceScanner
         return SyncCatalogSourceScanner.Scan(inputs);
     }
 
-    public static bool RegistrationHelperExcludesAbstract(string source)
-    {
-        SyntaxTree tree = CSharpSyntaxTree.ParseText(source);
-        return tree.GetRoot().DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-            .Any(access => access.Name.Identifier.ValueText == "IsAbstract" &&
-                access.Parent is PrefixUnaryExpressionSyntax
-                {
-                    RawKind: (int)SyntaxKind.LogicalNotExpression
-                });
-    }
-
     private static IEnumerable<INamedTypeSymbol> DeclaredTypes(
         SemanticModel model,
         SyntaxTree tree)
@@ -207,12 +196,35 @@ internal static class SyncSurfaceScanner
         }
     }
 
-    internal static IEnumerable<MetadataReference> PlatformReferences()
+    /// <summary>
+    /// The trusted platform assemblies, as metadata references that outlive
+    /// every compilation that borrows them.
+    /// </summary>
+    /// <remarks>
+    /// Cached deliberately, not for speed. Each call used to build a fresh
+    /// <see cref="MetadataReference.CreateFromFile(string)"/> per platform
+    /// assembly -- roughly two hundred memory-mapped PE readers -- and the
+    /// resulting references were dropped as soon as the compilation object
+    /// was. Their underlying AssemblyMetadata is finalizable, so a GC that ran
+    /// while a compilation was still binding could free the mapping out from
+    /// under the metadata reader, and Roslyn came apart inside
+    /// PENamespaceSymbol.LoadAllMembers with a bare NullReferenceException.
+    /// That is what made the execution-probe contract fail about one run in
+    /// two once the default suite grew large enough to move the collector.
+    /// Metadata references are immutable and thread-safe by contract, so one
+    /// set for the process is both correct and much cheaper.
+    /// </remarks>
+    private static readonly Lazy<MetadataReference[]> _platformReferences = new(() =>
     {
         string assemblies = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "";
-        return assemblies.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Select(path => MetadataReference.CreateFromFile(path));
-    }
+        return assemblies
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+            .ToArray();
+    }, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    internal static IEnumerable<MetadataReference> PlatformReferences()
+        => _platformReferences.Value;
 
     private static bool IsExcluded(string root, string path)
     {

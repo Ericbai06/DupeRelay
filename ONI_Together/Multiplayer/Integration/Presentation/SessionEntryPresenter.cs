@@ -39,7 +39,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             switch (status.State)
             {
                 case SessionState.Idle:
-                    return new SessionEntryView(true, true, false, string.Empty);
+                    // Ready for another attempt, and still saying why the last
+                    // one failed. An attempt the host refused hands the port
+                    // back to Idle rather than parking it in Terminated, so
+                    // without this the player would see the entry re-enable
+                    // with no explanation of what just happened. The wording is
+                    // the port's, never the presenter's.
+                    return new SessionEntryView(
+                        true, true, false, status.LastFailure ?? string.Empty);
                 case SessionState.HostArming:
                     return Busy("Starting host session...");
                 case SessionState.HostLoading:

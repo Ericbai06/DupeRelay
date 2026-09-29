@@ -127,15 +127,42 @@ namespace ONI_Together.Multiplayer.Host.Joining
         /// </remarks>
         private void ValidateHello(ClientHello hello)
         {
-            if (hello.ProtocolVersion != _configuration.ProtocolVersion
-                || !string.Equals(hello.GameBuildId, _configuration.GameBuildId,
-                    StringComparison.Ordinal)
-                || !hello.ProposalRegistryFingerprint.Equals(
-                    _configuration.Proposals.Fingerprint)
-                || !hello.ExecutionRegistryFingerprint.Equals(
-                    _configuration.Registry.Fingerprint)
-                || !hello.FrozenManifest.Bytes.Equals(_ports.FrozenManifest.Bytes))
-                throw Reject("hello does not match the frozen host authority configuration.");
+            if (hello.ProtocolVersion != _configuration.ProtocolVersion)
+                throw Reject(
+                    "hello does not match the frozen host authority configuration: "
+                    + "protocol version " + hello.ProtocolVersion
+                    + " does not match this host's " + _configuration.ProtocolVersion + ".");
+            if (!string.Equals(hello.GameBuildId, _configuration.GameBuildId,
+                    StringComparison.Ordinal))
+                throw Reject(
+                    "hello does not match the frozen host authority configuration: "
+                    + "game build " + hello.GameBuildId
+                    + " does not match this host's " + _configuration.GameBuildId + ".");
+            if (!hello.ProposalRegistryFingerprint.Equals(
+                    _configuration.Proposals.Fingerprint))
+                throw Reject(
+                    "hello does not match the frozen host authority configuration: "
+                    + "proposal registry fingerprint "
+                    + hello.ProposalRegistryFingerprint.Digest.ToHex()
+                    + " does not match this host's "
+                    + _configuration.Proposals.Fingerprint.Digest.ToHex() + ".");
+            if (!hello.ExecutionRegistryFingerprint.Equals(
+                    _configuration.Registry.Fingerprint))
+                throw Reject(
+                    "hello does not match the frozen host authority configuration: "
+                    + "execution registry fingerprint "
+                    + hello.ExecutionRegistryFingerprint.Digest.ToHex()
+                    + " does not match this host's "
+                    + _configuration.Registry.Fingerprint.Digest.ToHex() + ".");
+            if (!hello.FrozenManifest.Bytes.Equals(_ports.FrozenManifest.Bytes))
+                throw Reject(
+                    "hello does not match the frozen host authority configuration: "
+                    + "frozen manifest " + hello.FrozenManifest.Digest.ToHex()
+                    + " (" + hello.FrozenManifest.Bytes.Length + " bytes)"
+                    + " does not match this host's "
+                    + _ports.FrozenManifest.Digest.ToHex()
+                    + " (" + _ports.FrozenManifest.Bytes.Length + " bytes)"
+                    + "; compare the [frozen-manifest] line in both Player.log files.");
             if (!_ports.LobbyAccess.Accepts(hello.LobbyPassword))
                 throw Reject(LobbyAccessPolicy.RefusalReason);
         }
@@ -284,15 +311,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 _ports.Capacities,
                 token);
         }
-
-        private static bool TailEquals(
-            TailAcceptedCursor left,
-            TailAcceptedCursor right)
-            => left != null
-                && right != null
-                && left.Peer.Equals(right.Peer)
-                && left.LeaseRevision == right.LeaseRevision
-                && left.Commitment.Equals(right.Commitment);
 
         private static bool ReceiptEquals(
             AppliedSimulationReceipt left,

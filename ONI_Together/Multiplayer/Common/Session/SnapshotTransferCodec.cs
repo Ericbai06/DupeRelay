@@ -69,7 +69,15 @@ namespace ONI_Together.Multiplayer.Common.Session
         // Adding the backlog changed the transfer framing, not the snapshot
         // encoding, and folding one version into the other would have made an
         // unrelated snapshot codec reject its own bytes.
-        private const int SnapshotSchemaVersion = 1;
+        // 3 since the world grid stopped being a carried section. It was
+        // carried on the reading that a save round trip could not reproduce the
+        // grid; two peers were then measured holding bit-identical grids at the
+        // joiner's first shared canonical tick, and the write-back -- a quarter
+        // of a million Replace messages landing several ticks after the state
+        // they described -- was measured diverging them. The version moves
+        // forward rather than back so a version-2 artifact cannot be read as if
+        // its trailing section were absent.
+        private const int SnapshotSchemaVersion = 3;
         private const int TransferSchemaVersion = 2;
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly ImmutablePayload[] NoBacklog =

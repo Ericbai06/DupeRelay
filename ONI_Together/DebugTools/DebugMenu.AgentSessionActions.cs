@@ -174,10 +174,16 @@ namespace ONI_Together.DebugTools
 		{
 			AgentSessionOperationState.Begin(
 				"Steam lobby creation is pending before host save loading.");
+			// Same reason as the lobby dialog: the host activation only runs
+			// from Steam's callback, and a reader polling query.session in
+			// between would otherwise be handed the previous attempt's verdict
+			// as this one's.
+			MultiplayerRuntimeBootstrap.NoteSessionAttemptStarting();
 			SteamLobby.Initialize();
 			SteamLobby.CreateLobby(
 				virtualPort: request.Port,
 				requiresPassword: request.LobbyPassword.IsRequired,
+				isPrivate: request.IsPrivateLobby,
 				onSuccess: () => CompleteSteamHost(artifactId, request),
 				onError: AgentSessionOperationState.Fail);
 			return new SessionActivationOutcome(
@@ -229,6 +235,7 @@ namespace ONI_Together.DebugTools
 				throw new ArgumentException(error);
 			AgentSessionOperationState.Begin(
 				"Steam lobby join is pending before client activation.");
+			MultiplayerRuntimeBootstrap.NoteSessionAttemptStarting();
 			SteamLobby.Initialize();
 			if (!SteamLobby.TryJoinLobby(
 					new CSteamID(lobbyId),

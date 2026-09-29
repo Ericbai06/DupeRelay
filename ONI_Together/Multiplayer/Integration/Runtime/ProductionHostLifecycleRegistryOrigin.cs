@@ -36,5 +36,37 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 + " from the previous session; this host's registry is derived"
                 + " from the world it is about to load.");
         }
+
+        /// <summary>
+        /// Empties the registry for a mid-session reload without moving the
+        /// entity-id frontier.
+        /// </summary>
+        /// <remarks>
+        /// The entries go, because the reload is about to hand every one of
+        /// them back and an entry the registry kept would be a duplicate the
+        /// snapshot authority refuses. The frontier stays, because unlike at
+        /// session start the allocator's high-water mark is not stale history:
+        /// this session's journal already refers to those ids, and re-deriving
+        /// the frontier by adoption from the reloaded world would set it to the
+        /// highest id the *save* carries -- which is behind any id allocated
+        /// after the save was cut. The next entity would then be handed a
+        /// number the running session already means something else by.
+        ///
+        /// The reload's own restore is what refills this: the port's
+        /// PrepareBeforeNativeLoad decodes the artifact's registry over the
+        /// empty one before the load, and every entry the world hands back
+        /// re-binds against it.
+        /// </remarks>
+        public void ResetBeforeHostJoinPointReload()
+        {
+            LifecycleRegistrySnapshot previous = _lifecycles.CaptureSnapshot();
+            _lifecycles.Reset(previous.Allocator);
+            ProductionLog.Log(
+                "[join-point] released " + previous.Entries.Count
+                + " entity lifecycle entr"
+                + (previous.Entries.Count == 1 ? "y" : "ies")
+                + " for the mid-session reload, keeping the id frontier this"
+                + " session's journal already refers to.");
+        }
     }
 }

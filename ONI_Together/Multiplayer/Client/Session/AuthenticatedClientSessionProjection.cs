@@ -112,28 +112,20 @@ namespace ONI_Together.Multiplayer.Client.Session
                 plan);
         }
 
-        private void ValidateSnapshotIdentity(CanonicalSnapshot snapshot)
-        {
-            CanonicalSnapshotManifest manifest = snapshot.Manifest;
-            SnapshotManifestIdentity transfer = Admission.SnapshotTransfer.Manifest;
-            if (manifest.SnapshotId != transfer.SnapshotId
-                || manifest.GameBuildId != transfer.GameBuildId
-                || manifest.PrefixAnchor.CanonicalGeneration
-                    != transfer.CanonicalGeneration
-                || !CommitmentsEqual(
-                    manifest.PrefixAnchor.PrefixCommitment,
-                    transfer.PrefixAnchor.PrefixCommitment)
-                || !Lease.ProposalRegistryFingerprint.Equals(
-                    manifest.ProposalRegistryFingerprint)
-                || !Lease.RegistryFingerprint.Equals(manifest.RegistryFingerprint)
-                || !manifest.ProposalRegistryFingerprint.Equals(
-                    transfer.ProposalRegistryFingerprint)
-                || !manifest.RegistryFingerprint.Equals(
-                    transfer.ExecutionRegistryFingerprint))
-                throw new InvalidOperationException(
-                    "Authenticated lease does not match the snapshot registries.");
-        }
-
+        /// <summary>
+        /// The one gate every snapshot entering this projection passes.
+        /// </summary>
+        /// <remarks>
+        /// It absorbed a private <c>ValidateSnapshotIdentity</c> that checked a
+        /// strict subset of these clauses -- snapshot id, build id, cut
+        /// generation, prefix anchor commitment, and the four registry
+        /// fingerprint equalities -- and had no caller, so a reader could
+        /// believe a fail-closed check was running that never was. Every clause
+        /// it made is made here, and this one also ties the initial checkpoint
+        /// to the cut. Both ways a snapshot can reach this projection --
+        /// <see cref="CreatePreload"/> and <see cref="CreateStart"/> -- call it,
+        /// which is the property HostPeerSnapshotIdentity pins.
+        /// </remarks>
         private void ValidateSnapshot(CanonicalSnapshot snapshot)
         {
             CanonicalSnapshotManifest manifest = snapshot.Manifest;

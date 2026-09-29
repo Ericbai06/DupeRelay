@@ -19,6 +19,13 @@ namespace ONI_Together.Multiplayer.Common.Control
         public const string RestoreHandlerId = "control.restore.execute.v1";
         public const string CutExecutionSchemaId = "control.cut.payload.v1/global/v1";
         public const string RestoreExecutionSchemaId = "control.restore.payload.v1/global/v1";
+
+        public static RegistryId JoinPointRegistrationId { get; }
+            = new RegistryId("control.joinpoint.execute.v1");
+        public static CommandKind JoinPointKind => CommandKind.ControlJoinPoint;
+        public const string JoinPointHandlerId = "control.joinpoint.execute.v1";
+        public const string JoinPointExecutionSchemaId
+            = "control.joinpoint.payload.v1/global/v1";
     }
 
     public sealed class CanonicalCutIdentity : IEquatable<CanonicalCutIdentity>
@@ -109,6 +116,97 @@ namespace ONI_Together.Multiplayer.Common.Control
         }
     }
 
+    /// <summary>
+    /// The one canonical instant every peer round-trips a save at.
+    /// </summary>
+    /// <remarks>
+    /// The digest is not decoration. It is what makes "every peer loaded the
+    /// same bytes" checkable rather than assumed: a peer that resolves the
+    /// named snapshot generation to different content refuses the reload and
+    /// terminates itself, which is the failure the whole mechanism exists to
+    /// prevent.
+    /// </remarks>
+    public sealed class CanonicalJoinPointIdentity
+        : IEquatable<CanonicalJoinPointIdentity>
+    {
+        public string ArtifactId { get; }
+        public CanonicalEpochGeneration CanonicalGeneration { get; }
+        public long JoinPointTick { get; }
+        public long JoinPointSequence { get; }
+        public SnapshotGeneration SnapshotGeneration { get; }
+        public ImmutableDigest ArtifactDigest { get; }
+        public int ProtocolVersion { get; }
+        public string GameBuildId { get; }
+
+        public CanonicalJoinPointIdentity(
+            string artifactId,
+            CanonicalEpochGeneration canonicalGeneration,
+            long joinPointTick,
+            long joinPointSequence,
+            SnapshotGeneration snapshotGeneration,
+            ImmutableDigest artifactDigest,
+            int protocolVersion,
+            string gameBuildId)
+        {
+            ArtifactId = CanonicalControlCodec.RequireString(
+                artifactId, nameof(artifactId));
+            if (canonicalGeneration.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(canonicalGeneration));
+            if (joinPointTick <= 0)
+                throw new ArgumentOutOfRangeException(nameof(joinPointTick));
+            if (joinPointSequence <= 0)
+                throw new ArgumentOutOfRangeException(nameof(joinPointSequence));
+            if (snapshotGeneration.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(snapshotGeneration));
+            if (protocolVersion != ProtocolCompatibility.Current)
+                throw new ArgumentOutOfRangeException(nameof(protocolVersion));
+            CanonicalGeneration = canonicalGeneration;
+            JoinPointTick = joinPointTick;
+            JoinPointSequence = joinPointSequence;
+            SnapshotGeneration = snapshotGeneration;
+            ArtifactDigest = artifactDigest
+                ?? throw new ArgumentNullException(nameof(artifactDigest));
+            ProtocolVersion = protocolVersion;
+            GameBuildId = CanonicalControlCodec.RequireString(
+                gameBuildId, nameof(gameBuildId));
+        }
+
+        public bool Equals(CanonicalJoinPointIdentity other)
+            => other != null
+                && CanonicalGeneration == other.CanonicalGeneration
+                && JoinPointTick == other.JoinPointTick
+                && JoinPointSequence == other.JoinPointSequence
+                && SnapshotGeneration == other.SnapshotGeneration
+                && ArtifactDigest.Equals(other.ArtifactDigest)
+                && ProtocolVersion == other.ProtocolVersion
+                && string.Equals(ArtifactId, other.ArtifactId, StringComparison.Ordinal)
+                && string.Equals(GameBuildId, other.GameBuildId, StringComparison.Ordinal);
+        public override bool Equals(object obj)
+            => Equals(obj as CanonicalJoinPointIdentity);
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = StringComparer.Ordinal.GetHashCode(ArtifactId);
+                hash = hash * 397 ^ CanonicalGeneration.GetHashCode();
+                hash = hash * 397 ^ JoinPointTick.GetHashCode();
+                hash = hash * 397 ^ JoinPointSequence.GetHashCode();
+                hash = hash * 397 ^ SnapshotGeneration.GetHashCode();
+                hash = hash * 397 ^ ArtifactDigest.GetHashCode();
+                hash = hash * 397 ^ ProtocolVersion;
+                return hash * 397 ^ StringComparer.Ordinal.GetHashCode(GameBuildId);
+            }
+        }
+    }
+
+    public sealed class CanonicalJoinPointPayload : ICommandPayload
+    {
+        public CanonicalJoinPointIdentity JoinPoint { get; }
+        public CanonicalJoinPointPayload(CanonicalJoinPointIdentity joinPoint)
+            => JoinPoint = joinPoint
+                ?? throw new ArgumentNullException(nameof(joinPoint));
+    }
+
     public sealed class CanonicalCutPayloadCodec : ICommandPayloadCodec<CanonicalCutPayload>
     {
         public int SchemaVersion => 1;
@@ -171,10 +269,41 @@ namespace ONI_Together.Multiplayer.Common.Control
         }
     }
 
+    public sealed class CanonicalJoinPointPayloadCodec
+        : ICommandPayloadCodec<CanonicalJoinPointPayload>
+    {
+        public int SchemaVersion => 1;
+        public int MaximumPayloadBytes => 4096;
+
+        public ImmutablePayload Encode(CanonicalJoinPointPayload payload)
+        {
+            if (payload == null) throw new ArgumentNullException(nameof(payload));
+            return CanonicalControlCodec.Encode(
+                CanonicalControlCodec.JoinPointMagic, SchemaVersion,
+                writer => CanonicalControlCodec.WriteJoinPoint(
+                    writer, payload.JoinPoint),
+                MaximumPayloadBytes);
+        }
+
+        public bool TryDecode(
+            ImmutablePayload encoded,
+            out CanonicalJoinPointPayload payload,
+            out string error)
+        {
+            payload = null;
+            return CanonicalControlCodec.TryDecode(
+                encoded, CanonicalControlCodec.JoinPointMagic, SchemaVersion,
+                reader => new CanonicalJoinPointPayload(
+                    CanonicalControlCodec.ReadJoinPoint(reader)),
+                MaximumPayloadBytes, out payload, out error);
+        }
+    }
+
     internal static class CanonicalControlCodec
     {
         internal const uint CutMagic = 0x54554343;
         internal const uint RestoreMagic = 0x54535243;
+        internal const uint JoinPointMagic = 0x54504A43;
         internal const int MaximumStringBytes = 1024;
         internal static readonly Encoding Utf8 = new UTF8Encoding(false, true);
 
@@ -252,6 +381,31 @@ namespace ONI_Together.Multiplayer.Common.Control
             => new CanonicalCutIdentity(
                 ReadString(reader), new CanonicalEpochGeneration(reader.ReadInt64()), reader.ReadInt64(),
                 reader.ReadInt64(), reader.ReadInt64(), reader.ReadInt32(),
+                ReadString(reader));
+
+        internal static void WriteJoinPoint(
+            BinaryWriter writer,
+            CanonicalJoinPointIdentity joinPoint)
+        {
+            WriteString(writer, joinPoint.ArtifactId);
+            writer.Write(joinPoint.CanonicalGeneration.Value);
+            writer.Write(joinPoint.JoinPointTick);
+            writer.Write(joinPoint.JoinPointSequence);
+            writer.Write(joinPoint.SnapshotGeneration.Value);
+            writer.Write(joinPoint.ArtifactDigest.ToArray());
+            writer.Write(joinPoint.ProtocolVersion);
+            WriteString(writer, joinPoint.GameBuildId);
+        }
+
+        internal static CanonicalJoinPointIdentity ReadJoinPoint(BinaryReader reader)
+            => new CanonicalJoinPointIdentity(
+                ReadString(reader),
+                new CanonicalEpochGeneration(reader.ReadInt64()),
+                reader.ReadInt64(),
+                reader.ReadInt64(),
+                new SnapshotGeneration(reader.ReadInt64()),
+                new ImmutableDigest(ReadExact(reader, ImmutableDigest.Sha256Length)),
+                reader.ReadInt32(),
                 ReadString(reader));
 
         internal static void WriteCommitment(

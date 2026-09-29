@@ -39,6 +39,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         private CanonicalNativeStepPlan _armedPlan;
         private CanonicalNativeStepPlan _currentPlan;
         private SimulationTickLease _activeLease;
+        private readonly NativePhysicalGridStateContributor _physicalGrid = new();
 
         public string ContributorId => "native.layout.v7";
         public INativeLayoutStateAccessor LayoutState => _layout;
@@ -118,6 +119,25 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 _armedPlan = null;
                 _currentPlan = null;
                 InvalidateCursorHashCache();
+            }
+        }
+
+        public CanonicalNativeStepPlan AbandonArmedPlanForWorldLoad()
+        {
+            lock (_gate)
+            {
+                if (_activeLease != null)
+                    throw new InvalidOperationException(
+                        "A canonical native execution lease is active; a world"
+                        + " load cannot abandon the plan it is running on.");
+                CanonicalNativeStepPlan abandoned = _armedPlan;
+                // Only the arm. _currentPlan is the last plan that completed,
+                // and Capture reads it to build the rollback point the restore
+                // is about to be measured against; clearing it here would make
+                // that point unavailable at the one moment it is needed.
+                _armedPlan = null;
+                InvalidateCursorHashCache();
+                return abandoned;
             }
         }
 
@@ -277,11 +297,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 // before the restore that establishes that instant -- so as a
                 // precondition it can never hold.
                 //
-                // It is not dropped, it is moved: divergence in what those
-                // buckets do shows up in the per-tick state hash, which
-                // compares the two sides once they are at the same instant.
-                // Gating the join on it instead only made a joinable session
-                // impossible.
+                // This shape check does not establish equal bucket contents
+                // or entry timing. The separate physical-grid contributor
+                // checks cell state during play; this restore must still
+                // establish the native buffers from the actual save.
                 _layout.ValidateCursorShape(current, cursors);
                 RestoreCursorState(cursors);
                 InvalidateCursorHashCache();
@@ -290,6 +309,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 _hasFirstSimTickRun.SetValue(game, state.HasFirstSimTickRun);
                 _currentPlan = state.CurrentPlan;
             }
+        }
+
+        /// <summary>
+        /// Game.simSubTick, the 0-11 cursor within the current native frame.
+        /// </summary>
+        /// <remarks>
+        /// Captured and restored with the rest of the canonical native state,
+        /// so both peers agree on it. Paired with the lease's tick it names a
+        /// simulation sub-step uniquely, which is what lets a per-sub-tick
+        /// seed be the same on both peers.
+        /// </remarks>
+        internal int CurrentSimSubTick
+        {
+            get { lock (_gate) return (int)_simSubTick.GetValue(RequireGame()); }
         }
 
         public bool HasCompletedNativeStepPlan
@@ -487,22 +520,38 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         /// machine's history, not of the world. Two peers cannot agree on it,
         /// and restoring it does not help because subsequent registrations
         /// still happen at different moments. It was the only quantity
-        /// disagreeing at tick 131 while all eight real contributors matched,
-        /// so the simulation had not actually diverged. Kept visible here so
-        /// that if it ever does start tracking a real divergence, the evidence
-        /// is still in the seal.
+        /// disagreeing at tick 131 while the eight covered contributors
+        /// matched. That observation did not establish physical-state equality.
+        /// The registration cursor remains visible in the seal for diagnosis.
+        /// </remarks>
+        /// <remarks>
+        /// Per-window random states are diagnostic until the complete draw
+        /// stream has been validated for synchronization. Known presentation
+        /// consumers, including the deferred FX spawner, now have isolation
+        /// patches; that does not establish coverage of every consumer. A
+        /// difference here is reported without changing the combined digest
+        /// or the existing StateHashMismatch policy for formal contributors.
         /// </remarks>
         public IReadOnlyList<IReadOnlyStateHashContributor> ObservationContributors
-            => new IReadOnlyStateHashContributor[]
+        {
+            get
             {
-                new NativeDelegateContributor(
-                    "native.cursor-frame.v7",
-                    () => CaptureCursorField(cursor => cursor.NextBucketFrame)),
-            };
+                var observations = new List<IReadOnlyStateHashContributor>
+                {
+                    new NativeDelegateContributor(
+                        "native.cursor-frame.v7",
+                        () => CaptureCursorField(cursor => cursor.NextBucketFrame)),
+                };
+                observations.AddRange(
+                    CanonicalRandomWindowObservation.Contributors);
+                return observations;
+            }
+        }
 
         public IReadOnlyList<IReadOnlyStateHashContributor> SplitContributors
             => new IReadOnlyStateHashContributor[]
             {
+                _physicalGrid,
                 new NativeSimStepContributor(this),
                 new NativeDelegateContributor(
                     "native.cursor-index.v7",

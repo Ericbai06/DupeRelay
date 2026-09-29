@@ -8,7 +8,7 @@ using ONI_Together.Multiplayer.Host.Joining;
 namespace ONI_Together.Multiplayer.Host.Genesis
 {
     internal sealed class FreshHostGenesisControlExecutionSink
-        : IHostCanonicalControlExecutionSink
+        : ICanonicalControlExecutionSink
     {
         private readonly object _gate = new object();
         private readonly CanonicalCutIdentity _expected;
@@ -63,6 +63,17 @@ namespace ONI_Together.Multiplayer.Host.Genesis
             CommandExecutionContext context)
             => CommandExecutionResult.Failure(
                 "Fresh genesis cannot execute ControlRestore.");
+
+        /// <summary>
+        /// A join point can never be part of genesis: it re-points a running
+        /// session at an artifact cut from a world that already exists, and at
+        /// genesis there is no such session to re-point.
+        /// </summary>
+        public CommandExecutionResult ExecuteJoinPoint(
+            CanonicalJoinPointPayload payload,
+            CommandExecutionContext context)
+            => CommandExecutionResult.Failure(
+                "Fresh genesis cannot execute ControlJoinPoint.");
 
         private bool MatchesOrigin(
             CanonicalCutPayload payload,

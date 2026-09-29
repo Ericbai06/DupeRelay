@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Common.Syncing;
@@ -52,6 +53,64 @@ namespace ONI_Together.Multiplayer.Host.Joining
             }
         }
 
+        /// <summary>
+        /// The host's own execution of the join point it armed.
+        /// </summary>
+        /// <remarks>
+        /// By the time this runs the host has already reloaded the artifact --
+        /// AwaitingReloadQuorum comes first and ReloadQuorumClosed is what let
+        /// this tick start -- so there is nothing left to do but move the stage
+        /// on. The payload is checked against the stage anyway, because a
+        /// journalled frame that names a different artifact than the one the
+        /// host reloaded is the exact lie this whole mechanism exists to catch.
+        ///
+        /// A refusal maps to <c>Freeze(HandlerRejected)</c> on a client and to
+        /// a named failure on the host, rather than to a throw that reports
+        /// only a C# type name.
+        /// </remarks>
+        public CommandExecutionResult ExecuteJoinPoint(
+            CanonicalJoinPointPayload payload,
+            CommandExecutionContext context)
+        {
+            lock (_gate)
+            {
+                if (_state != CanonicalCutState.JoinPointScheduled
+                    || payload?.JoinPoint == null
+                    || _snapshot == null
+                    || !MatchesPublishedArtifact(payload.JoinPoint)
+                    || !MatchesContext(
+                        context,
+                        _joinPointExecution,
+                        ControlCommandContracts.JoinPointRegistrationId))
+                    return Fail<CommandExecutionResult>(
+                        "Typed join-point execution conflicts with the armed"
+                        + " join point.");
+                Transition(CanonicalCutState.JoinPointExecuting);
+                return CommandExecutionResult.Success;
+            }
+        }
+
+        /// <summary>
+        /// Whether the join point names the bytes this coordinator published.
+        /// </summary>
+        /// <remarks>
+        /// Snapshot id and native-save digest, not the snapshot generation:
+        /// the generation is a per-process counter allocated by whichever
+        /// process is loading, so it identifies a load and not a file. The
+        /// digest is what makes "the same bytes" checkable.
+        /// </remarks>
+        private bool MatchesPublishedArtifact(
+            CanonicalJoinPointIdentity joinPoint)
+        {
+            CanonicalSnapshotManifest manifest = _snapshot.Manifest;
+            return string.Equals(
+                    joinPoint.ArtifactId, manifest.SnapshotId,
+                    StringComparison.Ordinal)
+                && joinPoint.ArtifactDigest.Equals(manifest.NativeSaveDigest)
+                && joinPoint.CanonicalGeneration
+                    == manifest.PrefixAnchor.CanonicalGeneration;
+        }
+
         private void RequireCutTick(HostTickExecution execution)
         {
             if (execution.CanonicalGeneration != _cutExecution.CanonicalGeneration
@@ -77,6 +136,33 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     ControlCommandContracts.RestoreRegistrationId))
                 Fail<object>(
                     "Only the unique first post-CUT RESTORE tick may execute.");
+        }
+
+        /// <summary>
+        /// The tick that carries a join point must end at that exact command.
+        /// </summary>
+        /// <remarks>
+        /// Modelled on <see cref="RequireRestoreTick"/> but not equal to it: a
+        /// RESTORE is the unique first post-CUT tick and may therefore carry
+        /// exactly one command, while a join point is scheduled mid-session
+        /// onto <c>EarliestAdmissionTick</c> and shares its tick with whatever
+        /// gameplay commands were already admitted for it. What has to hold is
+        /// that it is the tick's <em>last</em> command -- the same shape CUT
+        /// uses -- so that everything the tick applies is inside the artifact
+        /// the join point names.
+        /// </remarks>
+        private void RequireJoinPointTick(HostTickExecution execution)
+        {
+            if (execution.CanonicalGeneration != _joinPointExecution.CanonicalGeneration
+                || execution.Tick != _joinPointExecution.Tick
+                || execution.LastExecutedSequence != _joinPointExecution.Sequence
+                || execution.Commands.Count == 0
+                || !MatchesCommand(
+                    execution.Commands[execution.Commands.Count - 1],
+                    _joinPointExecution,
+                    ControlCommandContracts.JoinPointRegistrationId))
+                Fail<object>(
+                    "Tick does not end at the exact typed join-point command.");
         }
 
         private void RequireCompletion(

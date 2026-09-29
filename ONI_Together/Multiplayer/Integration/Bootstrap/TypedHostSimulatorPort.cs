@@ -78,12 +78,18 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 ExecuteCommand(command);
         }
 
-        public ImmutableDigest ComputeStateHash(HostTickExecution execution)
+        public ImmutableDigest ComputeStateHash(
+            HostTickExecution execution,
+            StateHashSealPhase phase)
         {
             if (execution == null)
                 throw new ArgumentNullException(nameof(execution));
             return _dependencies.StateHash
-                .Collect(execution.Tick, execution.LastExecutedSequence)
+                .Collect(
+                    execution.CanonicalGeneration,
+                    execution.Tick,
+                    execution.LastExecutedSequence,
+                    phase)
                 .CombinedDigest;
         }
 

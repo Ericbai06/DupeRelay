@@ -1,9 +1,13 @@
 using System.Reflection;
+using ONI_Together.Multiplayer.Common.Control;
 using System.Runtime.ExceptionServices;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Host;
 using ONI_Together.Multiplayer.Host.Transport;
+using ONI_Together.Multiplayer.Host.Joining;
+using ONI_Together.Multiplayer.Integration.Runtime;
+using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.HeadlessTests;
 
@@ -15,6 +19,8 @@ internal static class AuthorityEgressDisconnectedPeerTests
         {
             DisconnectedFrozenPeerDoesNotTerminateOtherPeerHandoff();
             ReservationRejectionFromCurrentPeerRemainsTerminal();
+            DispatchAfterCommitPreservesOtherPeers();
+            SteamClosedIsNotAQueueOrPayloadFailure();
             Console.WriteLine("PASS authority egress disconnected peer contract");
             return 0;
         }
@@ -25,6 +31,107 @@ internal static class AuthorityEgressDisconnectedPeerTests
                 + error.GetType().Name + ": " + error.Message);
             return 1;
         }
+    }
+
+    private static void DispatchAfterCommitPreservesOtherPeers()
+    {
+        foreach (string scenario in new[] { "closed", "removed", "rebound", "rejected" })
+        {
+            var directory = new NetworkSessionTransportDirectory();
+            var sender = new NativeSender();
+            Invoke(directory, "BindPublisher", sender);
+            AuthorityEgressLeaseClaim first = Register(directory, 41, 1);
+            AuthorityEgressLeaseClaim other = Register(directory, 42, 1);
+            var ports = new ProductionAuthorityRuntimePorts(directory, directory, new UnusedIssuer());
+            object gate = CreateInternal("ONI_Together.Multiplayer.Host.AuthorityTransactionGate");
+            object transaction = CreateInternal("ONI_Together.Multiplayer.Host.Transport.AuthorityEgressTransaction",
+                gate, ports, new AuthorityTerminalFence());
+            // The transport seam only interprets the canonical category magic;
+            // it preserves these opaque authority bytes for the receiver codec.
+            var request = new AuthorityEgressRequest(new ImmutablePayload(BitConverter.GetBytes(0x46494e4fu)),
+                new[] { first, other });
+            using IDisposable prepared = (IDisposable)Invoke(transaction, "Reserve", request)!;
+            AuthorityDispatchHandoff handoff = CommitUnderGate(transaction, gate, prepared);
+            if (scenario == "closed") sender.FirstResult = NativeTransportSendResult.CarrierClosed;
+            if (scenario == "rejected") sender.FirstResult = NativeTransportSendResult.Rejected;
+            if (scenario == "removed")
+                Require(directory.TryRemoveCarrier(new TrustedTransportIdentity(41, false, 1, 1)), "remove failed");
+            if (scenario == "rebound") Register(directory, 41, 2);
+
+            bool failed = false;
+            try { ports.Dispatch(handoff); }
+            catch (InvalidOperationException error)
+            {
+                failed = true;
+                Require(error.Message.Contains("SendRejected", StringComparison.Ordinal), "unexpected dispatch failure");
+            }
+            Require(failed == (scenario == "rejected"), "post-commit disconnect was confused with a real rejection: " + scenario);
+            var receipts = ports.CaptureDeliveryReceipts();
+            if (scenario == "rejected")
+            {
+                Require(receipts.Last().Status == AuthorityDeliveryStatus.SendRejected, "real rejection was relabeled");
+                continue;
+            }
+            Require(sender.Delivered.SequenceEqual(new ulong[] { 42 }), "remaining peer did not receive exactly once");
+            Require(receipts.Count == 2 && receipts[1].Status == AuthorityDeliveryStatus.Published,
+                "other peer publication receipt is missing");
+            Require(receipts[0].Status == (scenario == "closed" ? AuthorityDeliveryStatus.CarrierClosed : AuthorityDeliveryStatus.BindingStale),
+                "departure evidence was lost");
+            var committed = (System.Collections.IDictionary)typeof(ProductionAuthorityRuntimePorts)
+                .GetField("_committed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ports)!;
+            Require(committed.Count == 0, "closed connection retained committed send debt");
+            bool duplicateRejected = false;
+            try { ports.Dispatch(handoff); }
+            catch (InvalidOperationException error) { duplicateRejected = error.Message.Contains("HandoffMissing", StringComparison.Ordinal); }
+            Require(duplicateRejected && sender.Delivered.Count == 1, "discharged handoff was replayed");
+        }
+    }
+
+    private static AuthorityEgressLeaseClaim Register(NetworkSessionTransportDirectory directory, ulong id, long generation)
+    {
+        var identity = new TrustedTransportIdentity(id, false, generation, 1);
+        var carrier = new NativeTransportCarrier(identity, new object());
+        Require(directory.TryRegisterCarrier(carrier), "carrier registration failed");
+        var binding = (ConnectionBinding)typeof(NetworkSessionTransportDirectory).GetMethod("CreateBinding",
+            BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, new object[] { identity })!;
+        Require((bool)Invoke(directory, "BindHostPeer", new AuthenticatedTransportConnection(identity, binding, carrier.Connection))!,
+            "authenticated test connection registration failed");
+        return new AuthorityEgressLeaseClaim(new LogicalPeerId(id.ToString()), binding, new PeerLeaseRevision(generation));
+    }
+
+    private static void SteamClosedIsNotAQueueOrPayloadFailure()
+    {
+        Type type = typeof(ProductionAuthorityRuntimePorts).Assembly.GetType(
+            "ONI_Together.Multiplayer.Integration.Transport.Native.Steam.SteamworksNativeTransportLifecycle")!;
+        MethodInfo classify = type.GetMethod("ClassifySendResult", BindingFlags.Static | BindingFlags.NonPublic)!;
+        NativeTransportSendResult Read(Steamworks.EResult result, bool closed)
+            => (NativeTransportSendResult)classify.Invoke(null, new object[] { result, closed })!;
+        Require(Read(Steamworks.EResult.k_EResultOK, false) == NativeTransportSendResult.Published, "success changed");
+        Require(Read(Steamworks.EResult.k_EResultNoConnection, false) == NativeTransportSendResult.CarrierClosed, "closed socket lost");
+        Require(Read(Steamworks.EResult.k_EResultInvalidState, true) == NativeTransportSendResult.CarrierClosed, "proven closed state lost");
+        Require(Read(Steamworks.EResult.k_EResultInvalidState, false) == NativeTransportSendResult.Rejected, "unproven state was discarded");
+        foreach (var result in new[] { Steamworks.EResult.k_EResultLimitExceeded, Steamworks.EResult.k_EResultInvalidParam,
+                     Steamworks.EResult.k_EResultIgnored, Steamworks.EResult.k_EResultFail })
+            Require(Read(result, true) == NativeTransportSendResult.Rejected, "real send failure was discarded: " + result);
+    }
+
+    private sealed class NativeSender : INativeTransportSender
+    {
+        internal NativeTransportSendResult FirstResult = NativeTransportSendResult.Published;
+        internal List<ulong> Delivered { get; } = new();
+        public NativeTransportSendResult TrySend(NativeTransportCarrier carrier, WirePayload payload)
+        {
+            var result = carrier.Identity.AuthenticatedSenderId == 41 ? FirstResult : NativeTransportSendResult.Published;
+            if (result == NativeTransportSendResult.Published) Delivered.Add(carrier.Identity.AuthenticatedSenderId);
+            return result;
+        }
+    }
+
+    private sealed class UnusedIssuer : IAuthorityAdmissionMaterialIssuer
+    {
+        public bool TryIssueInitial(InitialPeerAdmissionRequest request, out PeerAdmissionMaterial material) => throw new NotSupportedException();
+        public ReadyCommitToken Issue(AdmissionReadyTokenRequest request) => throw new NotSupportedException();
+        public ReadyCommitToken Issue(ReadyHandoffProof proof, ReadyHandoffRevision revision) => throw new NotSupportedException();
     }
 
     private static void DisconnectedFrozenPeerDoesNotTerminateOtherPeerHandoff()

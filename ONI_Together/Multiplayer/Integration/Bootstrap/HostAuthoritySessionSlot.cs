@@ -133,7 +133,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 generation.Admissions.Bind(coordinator.SessionAdmission);
                 generation.Admissions.BindJournalBacklog(coordinator);
                 if (captures != null)
+                {
                     generation.Admissions.BindSnapshotCaptures(captures);
+                    // The same object answers both, and the cast is how the
+                    // admission slot reaches the join point without this slot
+                    // growing a second optional parameter that every caller
+                    // would have to learn about.
+                    if (captures is IHostCanonicalJoinPointSource joinPoints)
+                        generation.Admissions.BindJoinPointSource(joinPoints);
+                }
                 _coordinator = coordinator;
                 _observations = observations;
             }

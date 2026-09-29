@@ -56,6 +56,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         {
             if (__instance == null)
                 return;
+            if (__instance is DissolvingElementDiseaseEmitter dissolving)
+                Simulation.CanonicalDissolvingInputs.Register(dissolving);
             NativeLifecyclePatchAdapter adapter = Installed();
             if (!adapter.TryReadAdmittedIdentityView(
                     __instance.gameObject, out NativeIdentity nativeIdentity))
@@ -84,8 +86,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             out NativeCleanupLease __state)
         {
             __state = null;
+            if (__instance is DissolvingElementDiseaseEmitter dissolving)
+                Simulation.CanonicalDissolvingInputs.Remove(dissolving);
             if (__instance is Game)
             {
+                ResetWorldTransientState();
                 MultiplayerRuntimeBootstrap.ResetSessionAfterWorldUnload();
                 return;
             }
@@ -109,6 +114,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 nativeIdentity,
                 NativeLifecycleObservationKind.CleanedUp);
             __state = new NativeCleanupLease(identity);
+        }
+
+        internal static void ResetWorldTransientState()
+        {
+            // Scene loading bypasses KMonoBehaviour.OnCleanUp. Sim.Start is
+            // also a boundary for these references and pending callbacks: the
+            // previous native world is gone, and saved objects have not yet
+            // been deserialized or spawned into the new one. The protocol
+            // session survives this boundary during a shared world reload.
+            Simulation.CanonicalSpawnClothesRefresh.ResetWorld();
+            Simulation.CanonicalElementChunkRegistration.ResetWorld();
+            Simulation.CanonicalDissolvingInputs.ResetWorld();
+            Simulation.CanonicalComponentLifecycle.ResetWorld();
+            Simulation.LoadedPrefabIdentity.ResetWorld();
         }
 
         public static void OnCleanUpPostfix(

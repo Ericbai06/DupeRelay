@@ -84,9 +84,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             if (failure != null) throw failure;
         }
 
-        public bool TrySend(NativeTransportCarrier carrier, WirePayload payload)
-            => _loopback.TrySend(carrier, payload)
-                || _steam.TrySend(carrier, payload);
+        public NativeTransportSendResult TrySend(NativeTransportCarrier carrier, WirePayload payload)
+        {
+            NativeTransportSendResult local = _loopback.TrySend(carrier, payload);
+            return local != NativeTransportSendResult.Rejected ? local : _steam.TrySend(carrier, payload);
+        }
 
         IReadOnlyList<NativeTransportPlayerStatus>
             INativeTransportStatusSource.CapturePlayers()

@@ -33,7 +33,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         IFreshHostRandomBindingPort,
         IInitialHostArtifactCapturePort,
         ICanonicalWireIngress,
-        Transport.IHostCanonicalSnapshotRefreshSource
+        Transport.IHostCanonicalSnapshotRefreshSource,
+        Transport.IHostCanonicalJoinPointSource
     {
         public const int MaximumWireBytes = 16 * 1024 * 1024;
         public const int MaximumProposalBytes = 1024 * 1024;
@@ -122,7 +123,55 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     client,
                     transportFault,
                     _mutations.Current?.Kind,
-                    CapturePlayers(role));
+                    GameBridge.Native.Simulation.NativeLiveBucketGraphSettling
+                        .Progress?.ToString(),
+                    CapturePlayers(role),
+                    ReadClientTicksBehind(role),
+                    role == MultiplayerRuntimeRole.Client
+                        ? _planes.ClientStatus
+                            .ReadMillisecondsSinceAuthorityFrame()
+                        : null,
+                    ReadPeerWorstTicksBehind(role));
+            }
+        }
+
+        /// <summary>
+        /// This client's own backlog, or null when it is not the client.
+        /// </summary>
+        /// <remarks>
+        /// The slot answers -1 when nothing is bound; that is an absence, not a
+        /// negative backlog, so it is published as null rather than as a number
+        /// a reader would have to know to distrust.
+        /// </remarks>
+        private int? ReadClientTicksBehind(MultiplayerRuntimeRole? role)
+        {
+            if (role != MultiplayerRuntimeRole.Client) return null;
+            int pending = _planes.ClientStatus.ReadPendingTickCount();
+            return pending < 0 ? (int?)null : pending;
+        }
+
+        /// <summary>
+        /// The worst extrapolated lag among this host's peers, or null.
+        /// </summary>
+        /// <remarks>
+        /// Advisory, exactly like the pacer that also reads it: a status read
+        /// must never be the reason a session fails, so a throw here becomes
+        /// "no answer" rather than an exception out of Read().
+        /// </remarks>
+        private long? ReadPeerWorstTicksBehind(MultiplayerRuntimeRole? role)
+        {
+            if (role != MultiplayerRuntimeRole.Host) return null;
+            try
+            {
+                Multiplayer.Host.Simulation.HostPeerPacing pacing =
+                    _planes.Host.ReadPeerPacing();
+                return pacing == null || !pacing.HasReports
+                    ? (long?)null
+                    : pacing.WorstTicksBehind;
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 
@@ -156,6 +205,103 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             return players;
         }
 
+        private IHostJoinPointReloadOwner _joinPointReloadOwner;
+
+        /// <summary>
+        /// Takes a canonical join point at the artifact the host has published:
+        /// the one instant at which every peer, the host included, round-trips
+        /// the same save bytes.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Two steps, in this order and no other. The control plane arms the
+        /// join point first -- committing the frame that names the artifact's
+        /// digest and moving the cut stage to AwaitingReloadQuorum, which holds
+        /// every tick -- and only then does the host reload. The artifact is
+        /// anchored at the host's last completed tick T0 and the frame rides
+        /// T0+1, so reloading after T0+1 had run would restore a world one tick
+        /// staler than the one the host was in and discard T0+1, while the
+        /// joiner, whose tail replay begins at T0+1, applied it.
+        /// </para>
+        /// <para>
+        /// Returns false if the current artifact or cut cannot schedule a common
+        /// reload, including a live peer without an artifact transfer channel.
+        /// This result does not certify independent client loading as equivalent
+        /// to the host's continuing native state.
+        /// </para>
+        /// <para>
+        /// A reload that cannot begin *after* the frame is committed is the one
+        /// unrecoverable case: the stage is holding every tick for a quorum
+        /// nobody can close. That fails loudly and terminates, because a host
+        /// frozen in silence is the failure this project has already paid for
+        /// twice.
+        /// </para>
+        /// </remarks>
+        public bool TryTakeHostJoinPoint()
+        {
+            HostAuthorityCoordinator coordinator;
+            IHostJoinPointReloadOwner owner;
+            lock (_sessionGate)
+            {
+                coordinator = _planes.Host.ReadCoordinator();
+                owner = _joinPointReloadOwner;
+            }
+            if (coordinator == null || owner == null)
+            {
+                ProductionLog.Log(
+                    "[join-point] not taking one: this process is not hosting a"
+                    + " canonical generation.");
+                return false;
+            }
+            if (!_sessionArtifacts.TryReadPublished(
+                    out SealedCanonicalArtifact artifact)
+                || artifact == null
+                || !artifact.IsCurrent())
+            {
+                ProductionLog.Log(
+                    "[join-point] not taking one: the sealed artifact lifecycle"
+                    + " holds no current published artifact.");
+                return false;
+            }
+            if (!coordinator.TryScheduleJoinPoint(
+                    artifact.Snapshot,
+                    artifact.SnapshotGeneration,
+                    out string refusal))
+                return false;
+            string failure = owner.BeginHostJoinPointReload(artifact);
+            if (failure.Length == 0) return true;
+            // The frame is journalled and the stage holds every tick for a
+            // quorum that now has nobody to close it. Say so and stop, rather
+            // than leave a host that has silently stopped simulating.
+            ProductionLog.LogError(
+                "[join-point] the join point was armed and the host's own"
+                + " reload then refused: " + failure
+                + ". The canonical cut is holding every tick for a reload"
+                + " quorum that cannot close, so this session is terminated"
+                + " rather than left frozen.");
+            SessionActivation?.TryTerminate();
+            return false;
+        }
+
+        /// <summary>
+        /// Releases the tick the armed join point named, once every peer that
+        /// owed the reload has taken it.
+        /// </summary>
+        internal void CloseHostJoinPointReloadQuorum()
+        {
+            HostAuthorityCoordinator coordinator;
+            lock (_sessionGate) coordinator = _planes.Host.ReadCoordinator();
+            if (coordinator == null)
+            {
+                ProductionLog.LogError(
+                    "[join-point] the host reload finished with no coordinator"
+                    + " to close the quorum on; the session ended underneath"
+                    + " it.");
+                return;
+            }
+            coordinator.CloseJoinPointReloadQuorum();
+        }
+
         internal void BindSessionActivation(ISessionActivationPort activation)
         {
             if (activation == null) throw new ArgumentNullException(nameof(activation));
@@ -167,6 +313,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 SessionActivation = activation;
                 _sessionActivationObserver = activation
                     as IClientSessionActivationObserver;
+                _joinPointReloadOwner = activation as IHostJoinPointReloadOwner;
             }
         }
 
@@ -252,6 +399,100 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
 
         internal void PumpClientHandshakeBeforeNativeTickCapture()
             => _sessionLifecycle.PumpClientHandshakeBeforeNativeTickCapture();
+
+        /// <summary>
+        /// Polls the session transport, and nothing else, across a world load.
+        /// </summary>
+        /// <remarks>
+        /// The only full transport pump is a Game.Update postfix, and there is
+        /// no Game during a scene swap -- a canonical join point takes about
+        /// 13.5 seconds of one on a small colony. Deliberately not the full
+        /// <see cref="PumpSessionTransportFromUpdate"/>: pending ticks and
+        /// client progress need a world. The join deadline alone also runs in
+        /// the main menu, where no Game.Update exists, but remains suspended
+        /// during the world reload.
+        ///
+        /// The outcome is logged once a second while the reload window is
+        /// open, because a join point that dies from transport silence would
+        /// otherwise leave no trace at all.
+        /// </remarks>
+        internal void PumpTransportAcrossWorldLoad()
+        {
+            bool reloading =
+                GameBridge.Native.NativeWorldReloadWindow.IsOpen;
+            bool pumped = _simulationLoop.PumpTransportFromUpdate();
+            RecordReloadPumpSpan(reloading, pumped);
+            if (!reloading)
+                PollJoinAdmissionDeadline();
+            if (!reloading) return;
+            Diagnostics.ProductionLog.EverySeconds(
+                "reload-pump",
+                1,
+                () => "[reload-pump] world reload in progress; transport pump "
+                    + (pumped ? "succeeded" : "FAILED"));
+        }
+
+        private int _reloadPumpCalls;
+        private int _reloadPumpFailures;
+        private long _reloadPumpOpenedAtMs;
+        private bool _reloadPumpWindowWasOpen;
+        private static readonly System.Diagnostics.Stopwatch ReloadPumpClock =
+            System.Diagnostics.Stopwatch.StartNew();
+
+        /// <summary>
+        /// Counts what the pump actually did while a reload window was open and
+        /// says so once the window closes.
+        /// </summary>
+        /// <remarks>
+        /// The throttled line above can only report a call that happened, so its
+        /// absence is ambiguous: it reads as a dead pump, and on the 2026-09-07
+        /// two-machine run it was read that way. It is not. ONI's world load is
+        /// synchronous inside one Unity frame -- App.LateUpdate calls
+        /// SceneManager.LoadScene and SaveLoader.OnSpawn deserializes the whole
+        /// colony with no yield -- so on that run the window was open from
+        /// 17:42:50.138 to 17:42:54.579 inside a single 6719 ms frame, and no
+        /// Update of any kind ran in it. No hook on the Unity main thread can
+        /// pump there, which is worth knowing before anyone moves this one
+        /// again.
+        ///
+        /// So report the span rather than the ticks inside it: how long the
+        /// window stood open and how many pumps fitted in it. Zero is the
+        /// honest, expected answer for a small colony, and a number that grows
+        /// with world size is what would say the premise had changed.
+        /// </remarks>
+        private void RecordReloadPumpSpan(bool reloading, bool pumped)
+        {
+            if (reloading)
+            {
+                if (!_reloadPumpWindowWasOpen)
+                {
+                    _reloadPumpWindowWasOpen = true;
+                    _reloadPumpCalls = 0;
+                    _reloadPumpFailures = 0;
+                    _reloadPumpOpenedAtMs = ReloadPumpClock.ElapsedMilliseconds;
+                }
+                _reloadPumpCalls++;
+                if (!pumped) _reloadPumpFailures++;
+                return;
+            }
+            if (!_reloadPumpWindowWasOpen) return;
+            _reloadPumpWindowWasOpen = false;
+            Diagnostics.ProductionLog.Log(
+                "[reload-pump] the world reload window was open for "
+                + (ReloadPumpClock.ElapsedMilliseconds - _reloadPumpOpenedAtMs)
+                + "ms and the transport pump ran " + _reloadPumpCalls
+                + " time(s) in it, " + _reloadPumpFailures + " of them refused."
+                + (_reloadPumpCalls == 0
+                    ? " Zero is expected: ONI loads a world synchronously inside"
+                        + " one Unity frame, so no Update runs across the swap."
+                    : string.Empty));
+        }
+
+        /// <summary>
+        /// Hands the session's sockets back before the process goes away.
+        /// </summary>
+        internal void StopSessionTransportForProcessExit()
+            => _sessionLifecycle.StopTransportForProcessExit();
 
         public CanonicalSnapshotCaptureSections Capture(
             CanonicalSnapshotCaptureRequest request)
@@ -678,10 +919,59 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                         out TrustedProposalIngress ingress,
                         out _))
                     return PersistentIngressStatus.Rejected;
-                return Map(WorldLoadDispatchGate.DispatchProposal(ingress));
+                GateDispatchStatus proposal =
+                    WorldLoadDispatchGate.DispatchProposal(
+                        ingress, out string refusal);
+                if (proposal == GateDispatchStatus.Rejected)
+                    ReportProposalRefusedToItsSubmitter(
+                        source, ingress, refusal);
+                return Map(proposal);
             }
 
             return PersistentIngressStatus.Rejected;
+        }
+
+        /// <summary>
+        /// Sends the authority's refusal back to the machine whose player
+        /// proposed the action.
+        /// </summary>
+        /// <remarks>
+        /// This ingress is the point that accepted the proposal from a peer, so
+        /// it is the point that can answer that peer. Best effort and never
+        /// throwing: the proposal is refused whether or not its author hears
+        /// why, and a delivery failure must not turn one player's rejected dig
+        /// into an ingress fault for everybody.
+        /// </remarks>
+        private void ReportProposalRefusedToItsSubmitter(
+            TrustedTransportIdentity submitter,
+            TrustedProposalIngress ingress,
+            string refusal)
+        {
+            try
+            {
+                if (!_sessionControl.TryReportProposalRefusal(
+                        submitter,
+                        new AuthorityProposalRefusal(
+                            ingress.Intent.ProposalId.Value,
+                            ingress.Intent.CausalKey,
+                            string.IsNullOrWhiteSpace(refusal)
+                                ? "the authority refused this proposal."
+                                : refusal)))
+                {
+                    ProductionLog.LogWarning(
+                        "[proposal] the refusal of "
+                        + ingress.Intent.ProposalId.Value
+                        + " could not be delivered to its submitter.");
+                }
+            }
+            catch (Exception error)
+            {
+                ProductionLog.LogWarning(
+                    "[proposal] the refusal of "
+                    + ingress.Intent.ProposalId.Value
+                    + " could not be reported: "
+                    + error.GetBaseException().Message);
+            }
         }
 
         private static CanonicalWireIngressResult MapCanonicalWireResult(

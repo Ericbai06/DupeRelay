@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using ONI_Together.Multiplayer.GameBridge.Build;
 using ONI_Together.Multiplayer.GameBridge.Tools;
+using ONI_Together.Multiplayer.GameBridge.World;
 using static ONI_Together.DebugTools.AgentControl.Actions.AgentActionArgs;
 
 namespace ONI_Together.DebugTools.AgentControl.Actions
@@ -31,6 +32,21 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 				+ " deconstruct, disinfect, empty pipe, harvest, mop, priority,"
 				+ " attack, capture, disconnect) to local production ingress.",
 				TrySubmitCellRangeProposal),
+			new AgentActionDescriptor(
+				"world.speed",
+				WorldContractIds.GameplaySpeedProposal.Value,
+				typeof(GameplaySpeedProposal),
+				Schema(SpeedArguments()),
+				Array.AsReadOnly(
+					SpeedArguments().Select(argument => argument.Name).ToArray()),
+				"Submit the same gameplay speed proposal as the in-game speed controls.",
+				TrySubmitSpeedProposal),
+		];
+
+		private static AgentArgumentSpec[] SpeedArguments() =>
+		[
+			Spec("speed", "string", "Pause or resume at the selected game speed.",
+				"paused", "resume"),
 		];
 
 		private static AgentArgumentSpec[] CellRangeArguments() =>
@@ -48,7 +64,7 @@ namespace ONI_Together.DebugTools.AgentControl.Actions
 				"basic", "high", "top_priority"),
 			Spec("priority_value", "integer", "Priority value."),
 			Spec("enabled_filters", "array",
-				"Ordered tool filter ids; empty for the tool default."),
+				"Exact enabled filter keys, such as ALL or DIGPLACER; empty disables all filters on filtered tools."),
 		];
 
 		private static AgentArgumentSpec[] BuildArguments() =>

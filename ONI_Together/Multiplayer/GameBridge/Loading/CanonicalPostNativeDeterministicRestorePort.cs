@@ -1,4 +1,5 @@
 using System;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
@@ -98,6 +99,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             // NativeSaveDigest, and it drifts during the frames a joiner waits
             // for the bucket graph to settle, which made this pass on one run
             // and fail on the next with no code change in between.
+            // The exclusion is not a workaround. Two peers were measured
+            // holding bit-identical grids at the joiner's first shared
+            // canonical tick -- same digest, same occupied-cell count, same
+            // mass and temperature totals -- which says the save round trip
+            // does reproduce the grid. What a restore-time comparison against
+            // the capture's seal reports instead is the distance the host
+            // travelled between sealing and being joined, which is not a
+            // defect and cannot be enforced.
             if (!ProductionSemanticSnapshotSealSource
                     .SealsMatchOnRestoredContributors(expected, observed))
             {
@@ -109,14 +118,34 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             }
         }
 
+        /// <remarks>
+        /// The rollback has to be able to run in exactly the states the restore
+        /// could not, or it reports the restore's own refusal a second time and
+        /// says nothing new. That is what a host's first join point measured:
+        /// "Canonical native state cannot restore over armed execution" twice
+        /// in one chain, once for the restore and once for the rollback, with
+        /// the real cause -- a plan armed for a tick in the world the reload had
+        /// just destroyed -- named nowhere. So the arm is released here too,
+        /// before the native restore that the arm would refuse.
+        ///
+        /// Releasing it is safe only because every path out of this method
+        /// rethrows: the caller terminates rather than resuming, so no tick loop
+        /// is left skipping on a plan this removed. It is still logged, because
+        /// an unexplained missing arm is the silent stall this project has
+        /// already paid for twice. A lease that is genuinely executing still
+        /// refuses, and that refusal is the more serious finding.
+        /// </remarks>
         private void RollBack(RestorePoint previous, Exception restoreFailure)
         {
             try
             {
                 _pendingCommands.RestorePendingCommands(previous.Pending);
                 if (previous.NativeSimulationState != null)
+                {
+                    ReleaseArmBeforeRollingBackNativeState();
                     _nativeSimulationState.RestoreNativeSimulationState(
                         previous.NativeSimulationState);
+                }
                 RestorePreviousRandom(previous.Random);
                 _ticks.Restore(previous.Tick);
             }
@@ -127,6 +156,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
                     restoreFailure,
                     rollbackFailure);
             }
+        }
+
+        private void ReleaseArmBeforeRollingBackNativeState()
+        {
+            CanonicalNativeStepPlan abandoned =
+                _nativeSimulationState.AbandonArmedPlanForWorldLoad();
+            if (abandoned == null) return;
+            ProductionLog.LogError(
+                "[join-point] the rollback after a failed post-native restore"
+                + " released a native step plan armed at delta "
+                + abandoned.DeltaTime.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + "; this session cannot tick again and its failure is the"
+                + " exception this rollback is unwinding.");
         }
 
         // A rollback point preserves what the restore is about to overwrite. A

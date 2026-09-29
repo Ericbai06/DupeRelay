@@ -119,6 +119,7 @@ class PlatformAdapterTests(unittest.TestCase):
     def test_macos_restart_opens_steam_game_url(self):
         target = production_api("Target")("local")
         with (
+            mock.patch.object(target, "game_running", return_value=True),
             mock.patch.object(oni_target.subprocess, "run") as run,
             mock.patch.object(target, "_wait_for_game_state") as wait,
             mock.patch.object(
@@ -142,6 +143,7 @@ class PlatformAdapterTests(unittest.TestCase):
     def test_macos_restart_recycles_steam_when_the_launch_is_swallowed(self):
         target = production_api("Target")("local")
         with (
+            mock.patch.object(target, "game_running", return_value=True),
             mock.patch.object(oni_target.subprocess, "run") as run,
             mock.patch.object(target, "_wait_for_game_state") as wait,
             mock.patch.object(
@@ -268,12 +270,11 @@ class PreflightTests(unittest.TestCase):
 
 
 class TypedTargetSelectorTests(unittest.TestCase):
-    def test_supports_cell_netid_player_and_rocket_identity(self):
+    def test_supports_cell_netid_and_player_identity(self):
         cases = (
             ("remote-dig", {"kind": "cell", "cell": 42}),
             ("door", {"kind": "netId", "netId": 9}),
             ("cursor", {"kind": "player", "playerId": "player:host"}),
-            ("rocket", {"kind": "rocket", "rocketNetId": 14, "padNetId": 15}),
         )
         for scenario, selector in cases:
             with self.subTest(scenario=scenario):
@@ -285,7 +286,6 @@ class TypedTargetSelectorTests(unittest.TestCase):
             ("remote-dig", {"kind": "cell"}),
             ("door", {"kind": "cell", "cell": 42}),
             ("cursor", {"kind": "player", "playerId": "player:host", "cell": 42}),
-            ("rocket", {"kind": "rocket", "rocketNetId": 14}),
         )
         for scenario, selector in cases:
             with self.subTest(scenario=scenario, selector=selector):
@@ -294,7 +294,7 @@ class TypedTargetSelectorTests(unittest.TestCase):
 
 
 class ScenarioExecutionSpecTests(unittest.TestCase):
-    def test_all_21_scenarios_have_fixed_native_execution_contracts(self):
+    def test_all_19_scenarios_have_fixed_native_execution_contracts(self):
         specs = production_api("SCENARIO_EXECUTION_SPECS")
 
         self.assertEqual(set(SCENARIOS), set(specs))

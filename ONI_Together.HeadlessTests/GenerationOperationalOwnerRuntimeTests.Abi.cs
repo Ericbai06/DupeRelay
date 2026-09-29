@@ -12,14 +12,27 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
     private static readonly string SteamManagedDirectory =
         ModAssemblyFixture.ResolveGameLibs();
     private const string ExpectedManifestFingerprint =
-        // Rebound 2026-08-18 after the 24 unbound dlc.* Harmony targets were
-        // retired: 122 -> 98 targets. The three assembly identities are
-        // unchanged (their MVIDs and SHA-256 are still asserted above), so the
-        // only fingerprint input that moved is the sorted target-entry list.
-        // Previously 86ad416baf2b795e4ed2f8b15aa06a4f14ff2800c5965c2c39e413811
-        // 06206dd, rebound 2026-08-10 when AmbienceManager.LateUpdate and
-        // InterfaceTool.LateUpdate joined the exact Native catalog.
-        "native-game-abi-v1:4f8a1e2a5a9e8b6889d3b82378586641570b02e8c3033a393b92909391518eb2";
+        // Verified against the installed game after the canonical unstable-dig
+        // sleep wake-clock substitution joined the inventory: 94 protocol
+        // targets plus 64
+        // infrastructure targets; assembly identities
+        // unchanged. The patchability sweep in this same run is what proves
+        // every one of them can carry a patch, which matters most for the two
+        // Random entry points: the other two the game calls -- `value` and
+        // `Range(float, float)` -- are InternalCall with no IL body and are
+        // deliberately absent here, so the draw counter sees 205 of 376 call
+        // sites. The 23 timeinstate readers and the 16 critter wall-clock
+        // gates are reached by scanning for their callee, so they are not
+        // targets in their own right and do not enter this fingerprint.
+        //
+        // It was 1923809376... at 114 targets, when AnimEvent.Play and
+        // FallingWater.SpawnLiquidSplash joined.
+        //
+        // It was a8ca5f42... at 112 targets, when
+        // StateMachine.BaseTransition.Register and
+        // FallingWater.SpawnLiquidTopDecor joined, and 846e9d48... at 110, when
+        // StateMachineUpdater.GetFrameCount and BucketGroup.AddBucket did.
+        "native-game-abi-v1:4df5f64f82be777dacc0dbec6e6b0ddff06610b3a1d6deaaab95b0f2dc3f6bf1";
 
     private static readonly AssemblyExpectation[] ExpectedAssemblies =
     [
@@ -68,14 +81,86 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         object assemblies = ReadIsolated(manifest, "Assemblies")!;
         string fingerprint = (string)ReadIsolated(manifest, "Fingerprint")!;
 
-        Require((int)ReadIsolated(targets, "Count")! == 98,
-            "installed Steam ABI did not resolve 98/98 targets");
+        Require((int)ReadIsolated(targets, "Count")! == 158,
+            "installed Steam ABI did not resolve 158/158 targets");
         Require((int)ReadIsolated(assemblies, "Count")! == 3,
             "installed Steam ABI did not retain three assembly identities");
+        VerifyRequiredPhysicsInventory(isolatedProduction, targets);
+        VerifyUtilityCallerBodies(isolatedProduction, catalog);
         Require(fingerprint == ExpectedManifestFingerprint,
             "installed Steam ABI manifest fingerprint changed: " + fingerprint);
-        Console.WriteLine("INFO steam-abi targets=98/98 assemblies=3 fingerprint="
+        Console.WriteLine("INFO steam-abi targets=158/158 assemblies=3 fingerprint="
             + fingerprint);
+    }
+
+    private static void VerifyUtilityCallerBodies(Assembly production, object catalog)
+    {
+        // Inspect the installed IL with Cecil: the game's bundled Mono Harmony
+        // emitter cannot execute inside a collectible .NET 8 load context.
+        using var game = Mono.Cecil.AssemblyDefinition.ReadAssembly(
+            Path.Combine(SteamManagedDirectory, "Assembly-CSharp.dll"));
+        MethodInfo get = catalog.GetType().GetMethod("Get")!;
+        foreach (string id in new[] { "game.update", "game.late-update" })
+        {
+            var target = (MethodInfo)InvokeIsolated(get, catalog, id)!;
+            var method = (Mono.Cecil.MethodDefinition)game.MainModule.LookupToken(target.MetadataToken);
+            var calls = method.Body.Instructions.Select(item => item.Operand)
+                .OfType<Mono.Cecil.MethodReference>()
+                .Where(item => item.Name == "Update" && item.DeclaringType is Mono.Cecil.GenericInstanceType)
+                .Select(item => (Mono.Cecil.GenericInstanceType)item.DeclaringType)
+                .Where(type => type.ElementType.Name == "UtilityNetworkManager`2").ToArray();
+            Require(calls.Count(type => type.GenericArguments[1].Name == "Vent") == 2
+                && calls.Count(type => type.GenericArguments[1].Name == "SolidConduit") == 1,
+                "installed utility caller lacks the exact three refresh calls: " + target.Name);
+        }
+        var wrongCaller = game.MainModule.Types.Single(type => type.Name == "Game")
+            .Methods.Single(method => method.Name == "LateUpdateComponents");
+        Require(!wrongCaller.Body.Instructions.Select(item => item.Operand)
+            .OfType<Mono.Cecil.MethodReference>().Any(method => method.Name == "Update"),
+            "overlay-only LateUpdateComponents unexpectedly contains a refresh");
+        var dissolveTarget = (MethodInfo)InvokeIsolated(get, catalog, "dissolving.make-bubbles")!;
+        var dissolve = (Mono.Cecil.MethodDefinition)game.MainModule.LookupToken(dissolveTarget.MetadataToken);
+        Require(dissolve.Body.Instructions.Select(item => item.Operand)
+            .OfType<Mono.Cecil.MethodReference>().Count(method => method.Name == "get_deltaTime"
+                && method.DeclaringType.FullName == "UnityEngine.Time") == 2,
+            "installed dissolving body does not contain exactly two delta-time reads");
+        var fxTarget = (MethodInfo)InvokeIsolated(get, catalog, "fx.deferred-spawn")!;
+        var blinkTarget = (MethodInfo)InvokeIsolated(get, catalog, "blink.random-delay")!;
+        var blink = (Mono.Cecil.MethodDefinition)game.MainModule.LookupToken(blinkTarget.MetadataToken);
+        Require(blink.Body.Instructions.Select(item => item.Operand).OfType<Mono.Cecil.MethodReference>()
+            .Count(method => method.DeclaringType.FullName == "UnityEngine.Random"
+                && method.Name == "Range" && method.ReturnType.FullName == "System.Single"
+                && method.Parameters.Count == 2
+                && method.Parameters.All(parameter => parameter.ParameterType.FullName == "System.Single")) == 1,
+            "installed blink delay must have one floating-point random draw");
+        var fx = (Mono.Cecil.MethodDefinition)game.MainModule.LookupToken(fxTarget.MetadataToken);
+        Require(fx.Body.Instructions.Select(item => item.Operand).OfType<Mono.Cecil.MethodReference>()
+            .Count(method => method.Name == "get_insideUnitCircle") == 1, "FX callback draw inventory changed");
+        var initializer = game.MainModule.Types.Single(type => type.Name == "Game")
+            .Methods.Single(method => method.Name == ".cctor").Body.Instructions;
+        int assignment = Enumerable.Range(0, initializer.Count).Single(index =>
+            initializer[index].OpCode.Code == Mono.Cecil.Cil.Code.Stsfld
+            && initializer[index].Operand is Mono.Cecil.FieldReference field
+            && field.Name == "GameInitializeFXSpawners_SpawnFX");
+        Require(assignment >= 2 && initializer[assignment - 2].OpCode.Code == Mono.Cecil.Cil.Code.Ldftn
+            && initializer[assignment - 2].Operand is Mono.Cecil.MethodReference bound && bound.FullName == fx.FullName,
+            "FX static field no longer binds the audited callback");
+        using var firstPass = Mono.Cecil.AssemblyDefinition.ReadAssembly(
+            Path.Combine(SteamManagedDirectory, "Assembly-CSharp-firstpass.dll"));
+        foreach (var expected in new[] {
+            ("KComponentSpawn", "Update", new[] { "SetInCleanUpPhase", "Spawn", "get_deltaTime", "RenderEveryTick" }),
+            ("KComponentSpawn", "FixedUpdate", new[] { "SetInCleanUpPhase", "Spawn" }),
+            ("KComponentCleanUp", "Update", new[] { "SetInCleanUpPhase", "CleanUp" }),
+            ("KComponentCleanUp", "FixedUpdate", new[] { "SetInCleanUpPhase" }) })
+        {
+            var body = firstPass.MainModule.Types.Single(type => type.Name == expected.Item1)
+                .Methods.Single(method => method.Name == expected.Item2).Body;
+            string[] calls = body.Instructions.Where(item => item.OpCode.Code is Mono.Cecil.Cil.Code.Call or Mono.Cecil.Cil.Code.Callvirt)
+                .Select(item => ((Mono.Cecil.MethodReference)item.Operand).Name).ToArray();
+            Require(calls.SequenceEqual(expected.Item3), "installed component lifecycle frame body drifted: "
+                + expected.Item1 + "." + expected.Item2);
+        }
+        Console.WriteLine("PASS actual Game.Update/LateUpdate contain the three refresh calls; overlay method does not");
     }
 
     private static object? InvokeIsolated(

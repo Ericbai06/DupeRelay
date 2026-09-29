@@ -78,7 +78,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 
         void INativeTransportLifecycle.Stop() => Stop();
 
-        bool INativeTransportSender.TrySend(
+        NativeTransportSendResult INativeTransportSender.TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload)
             => TrySend(carrier, payload);
@@ -134,7 +134,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             }
         }
 
-        private bool TrySend(
+        private NativeTransportSendResult TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload)
         {
@@ -143,19 +143,20 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             {
                 if (!_started || _terminal
                     || !ReferenceEquals(_carrier, carrier))
-                    return false;
+                    return NativeTransportSendResult.Rejected;
                 carriers = _carriers;
             }
             if (payload == null || !NativeIngress.TryEncode(
                     payload, out byte[] nativeWire))
-                return false;
+                return NativeTransportSendResult.Rejected;
             CanonicalWireIngressResult result = _ingress.Dispatch(
                 nativeWire, carrier.Identity);
             if (result == CanonicalWireIngressResult.Terminal)
             {
                 lock (_gate) _terminal = true;
             }
-            return result == CanonicalWireIngressResult.Applied;
+            return result == CanonicalWireIngressResult.Applied
+                ? NativeTransportSendResult.Published : NativeTransportSendResult.Rejected;
         }
 
         private void Stop()

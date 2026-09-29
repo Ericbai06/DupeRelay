@@ -151,6 +151,43 @@ namespace ONI_Together.Multiplayer.Common.Session
                 out failure);
     }
 
+    public sealed class AuthorityProposalRefusalCodec
+    {
+        public int SchemaVersion { get; }
+        public int MaximumMessageBytes { get; }
+
+        public AuthorityProposalRefusalCodec(
+            int schemaVersion, int maximumMessageBytes)
+        {
+            SessionControlWire.ValidateBounds(schemaVersion, maximumMessageBytes);
+            SchemaVersion = schemaVersion;
+            MaximumMessageBytes = maximumMessageBytes;
+        }
+
+        public ImmutablePayload Encode(AuthorityProposalRefusal refusal)
+        {
+            if (refusal == null) throw new ArgumentNullException(nameof(refusal));
+            return SessionControlWire.Encode(
+                SessionControlDiscriminant.ProposalRefusal,
+                SchemaVersion,
+                MaximumMessageBytes,
+                writer => SessionControlWire.WriteProposalRefusal(writer, refusal));
+        }
+
+        public bool TryDecode(
+            ImmutablePayload canonicalBytes,
+            out AuthorityProposalRefusal refusal,
+            out string failure)
+            => SessionControlWire.TryDecode(
+                canonicalBytes,
+                SessionControlDiscriminant.ProposalRefusal,
+                SchemaVersion,
+                MaximumMessageBytes,
+                SessionControlWire.ReadProposalRefusal,
+                out refusal,
+                out failure);
+    }
+
     internal static class SessionControlWire
     {
         private const uint WireSignature = 0x53503331;
@@ -376,6 +413,22 @@ namespace ONI_Together.Multiplayer.Common.Session
 
         internal static ClientAdmissionRefusal ReadRefusal(BinaryReader reader)
             => new ClientAdmissionRefusal(ReadString(reader));
+
+        internal static void WriteProposalRefusal(
+            BinaryWriter writer,
+            AuthorityProposalRefusal refusal)
+        {
+            WriteString(writer, refusal.ProposalId);
+            WriteString(writer, refusal.CausalKey);
+            WriteString(writer, refusal.Reason);
+        }
+
+        internal static AuthorityProposalRefusal ReadProposalRefusal(
+            BinaryReader reader)
+            => new AuthorityProposalRefusal(
+                ReadString(reader),
+                ReadString(reader),
+                ReadString(reader));
 
         internal static void WriteProgress(
             BinaryWriter writer,

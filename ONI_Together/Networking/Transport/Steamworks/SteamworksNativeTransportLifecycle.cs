@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Integration.Transport;
 using ONI_Together.Multiplayer.Integration.Transport.Native.Lan;
+using ONI_Together.Multiplayer.Integration.Transport.Steamworks;
 using Steamworks;
 
 namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
@@ -146,7 +147,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
 
         void INativeTransportLifecycle.Stop() => StopNative();
 
-        bool INativeTransportSender.TrySend(
+        NativeTransportSendResult INativeTransportSender.TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload)
             => TrySend(carrier, payload);
@@ -246,6 +247,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             try
             {
                 SteamAPI.RunCallbacks();
+                SteamLobby.RefreshGameInfo();
                 HSteamNetPollGroup poll;
                 HSteamNetConnection? client;
                 int budget;
@@ -282,6 +284,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
 
         private void StopNative()
         {
+            Callback<SteamNetConnectionStatusChangedCallback_t> statusCallback;
             INativeCarrierEventSink carriers;
             HSteamListenSocket listen;
             HSteamNetPollGroup poll;
@@ -290,6 +293,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             List<NativeTransportCarrier> hostCarriers;
             lock (_gate)
             {
+                statusCallback = _statusCallback;
                 carriers = _carrierEvents;
                 listen = _listenSocket;
                 poll = _pollGroup;
@@ -313,6 +317,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             try
             {
+                // The SDK dispatcher owns a strong reference until Dispose
+                // unregisters it. Dropping our field alone retains the session.
+                statusCallback?.Dispose();
                 if (client.HasValue)
                     SteamNetworkingSockets.CloseConnection(
                         client.Value, 0, "transport stopped", false);
@@ -330,7 +337,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
         }
 
-        private bool TrySend(
+        private NativeTransportSendResult TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload)
         {
@@ -339,22 +346,38 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 || !IsWireCategory(payload.Category)
                 || !IsExactCarrier(carrier, connection))
             {
-                return false;
+                return NativeTransportSendResult.Rejected;
             }
             if (!NativeIngress.TryEncode(payload, out byte[] nativeWire))
             {
-                return false;
+                return NativeTransportSendResult.Rejected;
             }
             if (payload.Category != WirePayloadCategory.SnapshotTransfer
-                || nativeWire.Length < MaximumSteamSendBytes)
+                || nativeWire.Length < SteamWireTransfer.FragmentBytes)
                 return SendCanonical(connection, nativeWire);
             ulong transferId = NextWireTransferId();
-            foreach (byte[] frame in SteamWireTransfer.Fragment(nativeWire, transferId))
+            System.Collections.Generic.IReadOnlyList<byte[]> frames =
+                SteamWireTransfer.Fragment(nativeWire, transferId);
+            // The joiner's side of this is the one stretch of a join with no
+            // other signal at all: it has been admitted, its deadline is
+            // running, and until the last fragment lands nothing else is said.
+            // Both halves are stated so a stalled transfer can be read off two
+            // logs instead of guessed at.
+            ProductionLog.Log(
+                "[/Steam] sending transfer " + transferId + ": "
+                + nativeWire.Length + " bytes in " + frames.Count
+                + " fragment(s).");
+            for (int index = 0; index < frames.Count; index++)
             {
-                if (!SendCanonical(connection, frame))
-                    return false;
+                NativeTransportSendResult sent = SendCanonical(connection, frames[index]);
+                if (sent == NativeTransportSendResult.Published) continue;
+                ProductionLog.LogWarning(
+                    "[/Steam] transfer " + transferId + " stopped at fragment "
+                    + index + " of " + frames.Count
+                    + "; Steam refused the send.");
+                return sent;
             }
-            return true;
+            return NativeTransportSendResult.Published;
         }
 
         private void AbortStart()
@@ -435,6 +458,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 data.m_info.m_szConnectionDescription);
             if (IsHostMode())
             {
+                // Steam dispatches these callbacks process-wide, including
+                // sockets owned by other listeners and previous sessions.
+                if (!IsHostConnection(data)) return;
                 if (state == ESteamNetworkingConnectionState
                     .k_ESteamNetworkingConnectionState_Connecting)
                 {
@@ -472,6 +498,15 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         private bool IsHostMode()
         {
             lock (_gate) return _listenSocket.m_HSteamListenSocket != 0;
+        }
+
+        private bool IsHostConnection(SteamNetConnectionStatusChangedCallback_t data)
+        {
+            lock (_gate)
+                return _listenSocket.m_HSteamListenSocket != 0
+                    && (data.m_info.m_hListenSocket.m_HSteamListenSocket
+                            == _listenSocket.m_HSteamListenSocket
+                        || _hostCarriers.ContainsKey(data.m_hConn.m_HSteamNetConnection));
         }
 
         private void AcceptHostConnection(HSteamNetConnection connection)

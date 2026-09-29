@@ -36,7 +36,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
         public NativeWorldLoadResult LoadNative(
             CanonicalSnapshot snapshot,
             SnapshotGeneration snapshotGeneration,
-            WorldLoadCapability capability)
+            WorldLoadCapability capability,
+            NativeWorldLoadPurpose purpose = NativeWorldLoadPurpose.Genesis)
         {
             if (snapshot == null)
                 throw new ArgumentNullException(nameof(snapshot));
@@ -56,7 +57,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             var request = new NativeWorldLoadRequest(
                 capability,
                 NativeWorldLoadKind.SnapshotArtifact,
-                identity);
+                identity,
+                purpose);
             BeginPending(snapshot, snapshotGeneration, request);
             try
             {

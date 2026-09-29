@@ -69,6 +69,22 @@ namespace ONI_Together.Multiplayer.GameBridge.Tools
                 _ => throw new ArgumentOutOfRangeException(nameof(action))
             };
 
+        public IReadOnlyList<HarmonyIngressBinding> CellDragNestedIngresses(
+            CellDragToolKind kind)
+            => kind switch
+            {
+                CellDragToolKind.Deconstruct => new[]
+                {
+                    BuildingLifecycle(BuildingLifecycleAction.QueueDeconstruction)
+                },
+                CellDragToolKind.Cancel => new[]
+                {
+                    BuildingLifecycle(BuildingLifecycleAction.CancelDeconstruction),
+                    BuildingLifecycle(BuildingLifecycleAction.CancelConstruction)
+                },
+                _ => Array.Empty<HarmonyIngressBinding>()
+            };
+
         private HarmonyIngressBinding Require(string targetId)
             => _bindings.TryGetValue(targetId, out HarmonyIngressBinding binding)
                 ? binding

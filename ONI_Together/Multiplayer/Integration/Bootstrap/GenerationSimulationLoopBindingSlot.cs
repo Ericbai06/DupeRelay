@@ -139,15 +139,23 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                         "A detached loop slot has no generation to clear.");
                 RequireGeneration(generation);
                 RequireNoActiveLease();
-                // Named with its caller because a detach that leaves the native
-                // port still armed makes every later frame throw "An armed plan
-                // cannot target a detached generation slot", and the throw site
-                // says nothing about which path detached the slot. Detaching is
-                // a once-per-session event, so the stack costs nothing.
-                Diagnostics.ProductionLog.LogWarning(
+                // Detaching is routine teardown, so it logs like routine
+                // teardown. It used to carry Environment.StackTrace at warning
+                // level, which every session terminate then printed as a
+                // multi-frame stack under [WARNING] -- visually identical to an
+                // unhandled exception, and it cost real time during acceptance
+                // before anyone established that nothing had gone wrong.
+                //
+                // The phase it detached from is the part that was ever load
+                // bearing: a detach that leaves the native port armed makes
+                // every later frame throw "An armed plan cannot target a
+                // detached generation slot", and that throw names no path. The
+                // caller identity behind it is a Debug-level concern.
+                Diagnostics.ProductionLog.Log(
                     "[loop-slot] detaching generation=" + generation
-                    + " fromPhase=" + _phase
-                    + " via " + Environment.StackTrace);
+                    + " fromPhase=" + _phase + ".");
+                Diagnostics.ProductionLog.Debug(
+                    "[loop-slot] detach caller: " + Environment.StackTrace);
                 _driver = null;
                 _genesisPlan = null;
                 _phase = GenerationSimulationLoopBindingPhase.Detached;

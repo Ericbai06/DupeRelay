@@ -92,6 +92,28 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Abi
             // entered by SaveGame's state machine during OnPrefabInit.
             if (method.DeclaringType is { IsGenericType: true })
                 return "generic-declaring-type-shares-native-code";
+            // A generic *method* shares its code body the same way, and a
+            // non-generic declaring type does not save it. This was tried:
+            // SimAndRenderScheduler.Schedule<T> was patched for all five sim
+            // interfaces via MakeGenericMethod, on the reasoning that `this` is
+            // SimAndRenderScheduler in every instantiation so no wrapper could
+            // declare a receiver another instantiation would fail to cast to.
+            // The receiver was never the problem. Mono handed all five
+            // instantiations to whichever body was patched, so the prefix ran
+            // with its arguments bound at the wrong types: the live rig logged
+            // "'ConversationManager SIM_200ms' updater 'Game' has no usable
+            // KPrefabID.InstanceID" -- a bucket name and an updater that cannot
+            // belong together, because UpdaterManager<T>.Add derives the name
+            // from updater.GetType(). The cast then failed for real inside
+            // KMonoBehaviour.Spawn at IL offset 0x0005d, the
+            // SimAndRenderScheduler.instance.Add call:
+            // "System.InvalidCastException: Specified cast is not valid".
+            // Game.OnSpawn aborted, the world spawn never completed, and the
+            // host sat in HostLoading emitting "[pre-generation] tick N ignored
+            // in state Unarmed" forever. Refused here, offline, rather than
+            // rediscovered on a two-machine rig.
+            if (method.IsGenericMethod)
+                return "generic-method-shares-native-code";
             try
             {
                 if (method.GetMethodBody() == null)

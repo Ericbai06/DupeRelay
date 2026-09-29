@@ -78,7 +78,15 @@ namespace ONI_Together.Diagnostics
 
         private static void AppendSeals(StringBuilder text, long tick)
         {
-            text.AppendLine("--- local seals (per contributor) ---");
+            // Named, because a tick number only identifies a moment within one
+            // generation: numbering restarts at 1 after a rehost. The retained
+            // seals all belong to one generation by construction, so stating it
+            // once is enough -- and it is what tells a reader whether the seals
+            // below describe the session the desync happened in.
+            text.Append("--- local seals (per contributor), generation ")
+                .Append(StateHashCollector.RecentSealGeneration?.ToString()
+                    ?? "none")
+                .AppendLine(" ---");
             IReadOnlyList<StateHashSeal> seals =
                 StateHashCollector.CaptureRecentSeals();
             int written = 0;

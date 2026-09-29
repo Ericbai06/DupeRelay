@@ -6,10 +6,13 @@ two typed control-plane queries that the two-machine acceptance run proved
 actually work:
 
 ``query state_hash_seals``
-    ``{"count": int, "seals": [{"tick": int, "lastExecutedSequence": int,
+    ``{"count": int, "canonicalGeneration": int|None, "seals":
+    [{"tick": int, "canonicalGeneration": int, "lastExecutedSequence": int,
     "combined": hex, "contributors": {id: hex}, "observations": {id: hex}}]}``
     -- a ring of recent per-tick seals, produced by
-    ``Multiplayer/GameBridge/Simulation/StateHashCollector.cs``.
+    ``Multiplayer/GameBridge/Simulation/StateHashCollector.cs``. Tick numbers
+    restart at 1 on every rehost, so seals are scoped to one canonical
+    generation before anything is compared; see :func:`latest_generation_seals`.
 
 ``query replay``
     ``{"availability": str, "canonicalGeneration": int|None,
@@ -23,12 +26,11 @@ transport that fetches the payloads lives in :mod:`scripts.oni_integration`.
 Two rules carry the weight, and both exist because their absence produced false
 verdicts before:
 
-* **Compare only at equal ``lastExecutedSequence``.** Two peers at the same tick
-  that have executed a different number of commands are *supposed* to hold
-  different state. Treating that as divergence reports lag as desync; treating a
-  matching tick alone as agreement lets a peer that has executed nothing at all
-  look synchronized. Such ticks are "not comparable", counted separately, and
-  never scored either way.
+* **Compare sequence and state at the same simulation point.** Peers at the
+  same generation, tick and phase must have executed the same command prefix.
+  A different sequence there is an ordering failure, even when another tick
+  agrees. A peer still on an earlier tick has no observation for the later
+  point; that absence alone is not an ordering failure.
 * **A verdict needs comparable ticks.** An empty overlap is not a pass. This is
   the ``queued is not PASS`` rule: absence of contradiction is not evidence of
   agreement.
@@ -41,7 +43,9 @@ HEX: Final = "0123456789abcdefABCDEF"
 
 class Seal(TypedDict):
     tick: int
+    canonicalGeneration: int | None
     lastExecutedSequence: int
+    phase: str | None
     combined: str
     contributors: dict[str, str]
     observations: dict[str, str]
@@ -49,6 +53,11 @@ class Seal(TypedDict):
 
 class Verdict(TypedDict):
     passed: bool
+    # Seals actually compared, and how many distinct ticks they cover. The
+    # two differ: a generation's first tick contributes a pre/post pair, so
+    # it is two comparisons at one tick. Reporting only ticks would understate
+    # the work and hide the pair all over again.
+    comparedSeals: int
     comparedTicks: int
     skippedTicks: int
     failures: list[str]
@@ -112,21 +121,67 @@ def parse_seal_payload(payload: Any) -> list[Seal]:
         if not _is_hex(item.get("combined")):
             failures.append(f"{label}.combined is not a hex digest")
             continue
+        generation = item.get("canonicalGeneration")
+        phase = item.get("phase")
         seals.append(Seal(
             tick=tick,
+            canonicalGeneration=generation if _is_index(generation) else None,
             lastExecutedSequence=sequence,
+            phase=phase if isinstance(phase, str) and phase else None,
             combined=str(item["combined"]).lower(),
             contributors=_digest_map(
                 item.get("contributors", {}), f"{label}.contributors", failures),
             observations=_digest_map(
                 item.get("observations", {}), f"{label}.observations", failures),
         ))
-    ticks = [seal["tick"] for seal in seals]
-    if len(set(ticks)) != len(ticks):
-        failures.append("state_hash_seals repeats a tick")
+    seals = latest_generation_seals(seals)
+    keys = [seal_key(seal) for seal in seals]
+    if len(set(keys)) != len(keys):
+        failures.append(
+            "state_hash_seals repeats a seal key (generation, tick, phase) "
+            "within one generation")
     if failures:
         raise ValueError("; ".join(failures))
     return sorted(seals, key=lambda seal: seal["tick"])
+
+
+def seal_key(seal: Seal) -> tuple:
+    """Pair the same simulation point, keeping pre/post phases distinct."""
+    return (
+        seal["canonicalGeneration"],
+        seal["tick"],
+        seal["phase"],
+    )
+
+
+def latest_generation_seals(seals: list[Seal]) -> list[Seal]:
+    """Keep only the generation the capture ends in.
+
+    Tick numbering restarts at 1 on every rehost, so a ring that spans a
+    rehost holds two entries per tick number that describe unrelated worlds.
+    Comparing across that boundary is how a host and peer that agree get
+    reported as diverged.
+
+    The explicit per-seal generation decides it where the build sends one.
+    Older captures carry no generation, so the ring is cut at the last point
+    the tick number steps backwards -- entries arrive in ring order, which is
+    what makes that readable at all, and why this runs before the seals are
+    sorted by tick.
+    """
+    generations = {
+        seal["canonicalGeneration"] for seal in seals
+        if seal["canonicalGeneration"] is not None
+    }
+    if generations:
+        newest = max(generations)
+        return [
+            seal for seal in seals if seal["canonicalGeneration"] == newest
+        ]
+    start = 0
+    for index in range(1, len(seals)):
+        if seals[index]["tick"] < seals[index - 1]["tick"]:
+            start = index
+    return seals[start:]
 
 
 def _contributor_failures(tick: int, host: Seal, peer: Seal) -> list[str]:
@@ -159,29 +214,37 @@ def compare_seals(
     peer_payload: Any,
     minimum_compared: int = 1,
 ) -> Verdict:
-    """Compare two seal captures tick by tick at equal executed sequence."""
-    host = {seal["tick"]: seal for seal in parse_seal_payload(host_payload)}
-    peer = {seal["tick"]: seal for seal in parse_seal_payload(peer_payload)}
+    """Compare command prefixes and states at shared simulation points."""
+    host = {seal_key(seal): seal for seal in parse_seal_payload(host_payload)}
+    peer = {seal_key(seal): seal for seal in parse_seal_payload(peer_payload)}
     failures: list[str] = []
-    compared = skipped = 0
-    for tick in sorted(set(host) & set(peer)):
-        host_seal, peer_seal = host[tick], peer[tick]
-        if (host_seal["lastExecutedSequence"]
-                != peer_seal["lastExecutedSequence"]):
-            # Not a divergence: the peers have executed a different number of
-            # commands, so they are entitled to hold different state here.
-            skipped += 1
-            continue
-        compared += 1
+    shared = set(host) & set(peer)
+    compared = len(shared)
+    compared_ticks = len({key[1] for key in shared})
+    # Overlapping tick numbers without a matching generation and phase.
+    host_ticks = {key[1] for key in host}
+    peer_ticks = {key[1] for key in peer}
+    skipped = len(
+        (host_ticks & peer_ticks) - {key[1] for key in shared})
+    for key in sorted(shared, key=lambda item: (item[1], str(item[2]))):
+        host_seal, peer_seal = host[key], peer[key]
+        if host_seal["lastExecutedSequence"] != peer_seal["lastExecutedSequence"]:
+            failures.append(
+                f"generation {key[0]} tick {key[1]} phase {key[2]}: "
+                "executed sequence differs "
+                f"(host {host_seal['lastExecutedSequence']} "
+                f"peer {peer_seal['lastExecutedSequence']})")
         if host_seal["combined"] != peer_seal["combined"]:
-            failures.extend(_contributor_failures(tick, host_seal, peer_seal))
+            failures.extend(
+                _contributor_failures(key[1], host_seal, peer_seal))
     if compared < minimum_compared:
         failures.append(
-            f"only {compared} tick(s) were comparable at an equal executed "
-            f"sequence, need {minimum_compared}; {skipped} overlapping tick(s) "
-            "were skipped and no agreement can be claimed")
-    return Verdict(passed=not failures, comparedTicks=compared,
-                   skippedTicks=skipped, failures=failures)
+            f"only {compared} seal(s) were comparable on the full key, need "
+            f"{minimum_compared}; {skipped} overlapping tick(s) matched no "
+            "key and no agreement can be claimed")
+    return Verdict(passed=not failures, comparedSeals=compared,
+                   comparedTicks=compared_ticks, skippedTicks=skipped,
+                   failures=failures)
 
 
 def compare_replay_lockstep(host_replay: Any, peer_replay: Any) -> Verdict:
@@ -198,8 +261,8 @@ def compare_replay_lockstep(host_replay: Any, peer_replay: Any) -> Verdict:
             failures.append(
                 f"{label} replay lacks a non-negative lastAppliedTick")
     if failures:
-        return Verdict(passed=False, comparedTicks=0, skippedTicks=0,
-                       failures=failures)
+        return Verdict(passed=False, comparedSeals=0, comparedTicks=0,
+                       skippedTicks=0, failures=failures)
     host_sequence = host_replay["lastExecutedSequence"]
     peer_sequence = peer_replay["lastExecutedSequence"]
     if host_sequence != peer_sequence:
@@ -217,5 +280,7 @@ def compare_replay_lockstep(host_replay: Any, peer_replay: Any) -> Verdict:
         failures.append(
             f"replay state hash differs at an equal executed sequence: "
             f"host {host_hash} peer {peer_hash}")
-    return Verdict(passed=not failures, comparedTicks=0 if failures else 1,
+    return Verdict(passed=not failures,
+                   comparedSeals=0 if failures else 1,
+                   comparedTicks=0 if failures else 1,
                    skippedTicks=0, failures=failures)

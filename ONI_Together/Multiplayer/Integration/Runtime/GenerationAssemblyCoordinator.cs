@@ -324,11 +324,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
-        [Obsolete("Client activation must supply an exact snapshot activation factory.")]
-        public GenerationRuntime AssembleClient(ClientAssemblyRequest request)
-            => throw new InvalidOperationException(
-                "Client generation assembly requires an exact snapshot activation factory.");
-
         public void TerminateSession()
         {
             lock (_gate)

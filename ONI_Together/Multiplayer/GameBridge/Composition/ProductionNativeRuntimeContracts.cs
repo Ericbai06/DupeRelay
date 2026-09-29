@@ -251,7 +251,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Composition
         IActiveSimulationWorldSource ActiveWorlds { get; }
         IReadOnlyWorldSnapshotStatePort SnapshotState { get; }
         IIncubationPendingLifecyclePort PendingIncubations { get; }
-        IProductionPresentationPort Presentation { get; }
         ICanonicalNativeStepPlanPort NativeStepPlans { get; }
         ICanonicalNativeSimulationStatePort NativeSimulationState { get; }
         IPreGenerationNativeTickFactsSource PreGenerationNativeTickFacts { get; }

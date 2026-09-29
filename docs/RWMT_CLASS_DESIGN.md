@@ -2,6 +2,16 @@
 
 **状态：设计基线；源码实施 `PARTIAL / NO-GO`。**
 
+> **reconnect 相关的设计已整体废止（2026-08）。** reconnect 子树（约 8,100 行）已从源码删除，
+> 每次 join 都是一次全新 admission：host 先释放被顶替的 peer lease，再 attach 一份新的，
+> 客户端不携带也不校验 reconnect proof。本文各分册里出现的 `ReconnectClaim`、
+> `ReconnectTransaction`、`ReserveReconnect`、`ReconnectCredentialVerifier` /
+> `ReconnectCredentialProof`、`ReconnectCodec`、`ClientReconnect` 等名字在树里 grep 全部为零，
+> 其中 `ClientReconnect` 更是 contract test 明令禁止出现的 token。凡涉及 reconnect 的段落
+> **一律按"被推翻的方向"读，不是待实现的目标**；标题里的 "reconnect"（第 7 册）保留为历史
+> 编号锚点。已就地加了废止说明的是 [05 §5.4](rwmt/05-host-authority-commit.md) 与
+> [07 §7.3](rwmt/07-client-snapshot-cut-reconnect.md)。
+
 本文是 ONI Together 下一次同步改造的类、目录、依赖和不变量合同。它以
 [RWMT `ScheduledCommand`](https://raw.githubusercontent.com/rwmt/Multiplayer/4a3be276bbf90cc597abfa5b299935ca8eeeb285/Source/Common/ScheduledCommand.cs)
 与 [RWMT `Sync`](https://raw.githubusercontent.com/rwmt/Multiplayer/4a3be276bbf90cc597abfa5b299935ca8eeeb285/Source/Client/Syncing/Sync.cs)

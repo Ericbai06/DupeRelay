@@ -17,30 +17,37 @@ namespace ONI_Together.Multiplayer.Host.Simulation
     internal sealed class HostPeerProgressLedger
     {
         /// <summary>
-        /// A report is only worth acting on for a while. Past this the peer is
-        /// treated as having no opinion rather than as standing still, so a
-        /// peer that stops reporting slows nobody down -- the carrier timeout
-        /// is what removes it.
+        /// How long a peer may say nothing before the host stops waiting for
+        /// it, retires it, and says so.
         /// </summary>
         /// <remarks>
-        /// Wall clock, and that is the whole point. This was denominated in
-        /// host ticks, and the hold it feeds is what stops host ticks: a peer
-        /// only needed to reach <see cref="HostPeerPacing.DrowningTicks"/> to
-        /// freeze the session, and freezing the session froze the very clock
-        /// that was supposed to expire its report. Ninety to latch the gate
-        /// shut, six hundred to be forgotten, and no ticks in between -- so the
-        /// second number could never arrive and the hold lasted the rest of the
-        /// session. Observed 2026-08-16: a peer disconnected at t2460, its last
-        /// report went on ageing without it, and the host stood still reporting
-        /// "worst 91 ticks behind" for seven minutes about a machine that had
-        /// already left. A timeout must never be measured in the units its own
-        /// expiry stops producing.
+        /// Wall clock, and that is the whole point -- but for *removal*, not
+        /// for disarming the hold. Denominating it in host ticks is what
+        /// deadlocked this before: the hold stops host ticks, so the clock that
+        /// was supposed to expire the report stopped with it, and the host
+        /// stood still reporting "worst 91 ticks behind" for seven minutes
+        /// about a machine that had already left (observed 2026-08-16). A
+        /// timeout must never be measured in the units its own expiry stops
+        /// producing.
         ///
-        /// Three seconds is roughly eighteen missed reports at the client's
-        /// 160ms cadence: past any frame hitch or collection pause, far short
-        /// of the carrier timeout that actually removes a peer.
+        /// The fix for that was to discard the report after three seconds,
+        /// which cured the deadlock by making the gate fail *open*: a peer that
+        /// went quiet became a peer with no opinion, and
+        /// <see cref="HostPeerPacing.MayAdvance"/> let the host run away from
+        /// it. Measured 2026-08-30: a client froze at tick 35160 while the host
+        /// advanced to 40673, the gap growing linearly for nine minutes, and
+        /// neither end reported anything wrong. RimWorld Multiplayer does not
+        /// expire its reports at all -- <c>ExtrapolatedTicksBehind</c> keeps
+        /// growing, so silence makes a player *more* overdue, never less
+        /// relevant -- and escapes the deadlock by putting removal on a clock
+        /// the hold cannot stop. This is that, on this codebase's wall clock.
+        ///
+        /// Thirty seconds is past any collection pause, autosave or world
+        /// reload, and far short of the nine minutes of silence that provoked
+        /// it. The report itself is never dropped for age: only a retirement
+        /// removes it, so extrapolation always has something to extrapolate.
         /// </remarks>
-        internal const long ReportStalenessMilliseconds = 3000;
+        internal const long PeerSilenceRemovalMilliseconds = 30000;
 
         private readonly object _gate = new object();
         private readonly Dictionary<LogicalPeerId, Report> _reports = new();
@@ -102,25 +109,18 @@ namespace ONI_Together.Multiplayer.Host.Simulation
                 long worstBehind = 0;
                 long slowestFrameMicroseconds = 0;
                 bool anyKeepingUp = false;
-                bool anyFresh = false;
+                bool anyReports = false;
                 List<string> drowning = null;
-                List<LogicalPeerId> expired = null;
+                List<LogicalPeerId> unresponsive = null;
                 foreach (KeyValuePair<LogicalPeerId, Report> entry in _reports)
                 {
                     Report report = entry.Value;
-                    if (nowMs - report.ReceivedAtRealtimeMs > ReportStalenessMilliseconds)
-                    {
-                        // Dropped, not merely skipped. Nothing else empties this
-                        // ledger -- a peer that leaves and comes back arrives
-                        // under a fresh logical id on the LAN transport, so its
-                        // old entry is never overwritten and would sit here
-                        // ageing for the rest of the host's session.
-                        (expired ??= new List<LogicalPeerId>()).Add(entry.Key);
-                        continue;
-                    }
-                    anyFresh = true;
+                    anyReports = true;
                     // The report was true when it was sent; every tick the host
                     // has taken since then is another tick the peer is behind.
+                    // No age check guards this on purpose: an old report is not
+                    // an absent opinion, it is an increasingly overdue one, and
+                    // treating it as absent is what let the host run away.
                     long behind = report.TicksBehind
                         + Math.Max(0, hostTick - report.ReceivedAtTick);
                     if (behind > worstBehind) worstBehind = behind;
@@ -129,16 +129,22 @@ namespace ONI_Together.Multiplayer.Host.Simulation
                     if (behind < HostPeerPacing.KeepingUpTicks) anyKeepingUp = true;
                     if (behind > HostPeerPacing.DrowningTicks)
                         (drowning ??= new List<string>()).Add(entry.Key.Value);
+                    if (nowMs - report.ReceivedAtRealtimeMs
+                            > PeerSilenceRemovalMilliseconds)
+                        (unresponsive ??= new List<LogicalPeerId>()).Add(entry.Key);
                 }
-                if (expired != null)
-                    foreach (LogicalPeerId peer in expired)
-                        _reports.Remove(peer);
+                // Named, not removed here. Reading the pace is not the same act
+                // as deciding a peer is gone: the pacer reads this too, and it
+                // swallows exceptions because it is advisory. Only a retirement
+                // empties this ledger, so extrapolation always has something to
+                // extrapolate and the removal is always someone's decision.
                 return new HostPeerPacing(
-                    anyFresh,
+                    anyReports,
                     anyKeepingUp,
                     worstBehind,
                     slowestFrameMicroseconds,
-                    drowning);
+                    drowning,
+                    unresponsive);
             }
         }
     }
@@ -161,8 +167,18 @@ namespace ONI_Together.Multiplayer.Host.Simulation
         /// </summary>
         public const long KeepingUpTicks = 40;
 
-        /// <summary>Whether any peer reported recently enough to be believed.</summary>
-        public bool HasFreshReports { get; }
+        /// <summary>
+        /// Whether any peer has ever reported and not since been retired.
+        /// </summary>
+        /// <remarks>
+        /// Deliberately not "fresh". This used to mean "reported within three
+        /// seconds", and <see cref="MayAdvance"/> reads it, so a peer that went
+        /// quiet stopped counting as a peer at all and the host was released to
+        /// run away from it. A report has no expiry now; only a retirement
+        /// takes one out of the ledger, so false here means what it says --
+        /// nobody is in this session but the host.
+        /// </remarks>
+        public bool HasReports { get; }
 
         public bool AnyKeepingUp { get; }
         public long WorstTicksBehind { get; }
@@ -174,25 +190,46 @@ namespace ONI_Together.Multiplayer.Host.Simulation
         public bool AnyDrowning => Drowning != null && Drowning.Count > 0;
 
         /// <summary>
+        /// Peers that have said nothing for
+        /// <see cref="HostPeerProgressLedger.PeerSilenceRemovalMilliseconds"/>,
+        /// or null. Reading this does not retire them; the host decides.
+        /// </summary>
+        public IReadOnlyList<LogicalPeerId> Unresponsive { get; }
+
+        public bool AnyUnresponsive
+            => Unresponsive != null && Unresponsive.Count > 0;
+
+        /// <summary>
         /// The host may take this tick when nobody is drowning and somebody is
-        /// keeping up. With no fresh reports at all -- a solo host, or one whose
-        /// peers have gone quiet -- it runs unimpeded.
+        /// keeping up. With no reports at all -- a solo host, or one whose peers
+        /// have all been retired -- it runs unimpeded.
         /// </summary>
         public bool MayAdvance
-            => !HasFreshReports || (AnyKeepingUp && !AnyDrowning);
+            => !HasReports || (AnyKeepingUp && !AnyDrowning);
 
         public HostPeerPacing(
-            bool hasFreshReports,
+            bool hasReports,
             bool anyKeepingUp,
             long worstTicksBehind,
             long slowestFrameMicroseconds,
             IReadOnlyList<string> drowning)
+            : this(hasReports, anyKeepingUp, worstTicksBehind,
+                slowestFrameMicroseconds, drowning, null) { }
+
+        public HostPeerPacing(
+            bool hasReports,
+            bool anyKeepingUp,
+            long worstTicksBehind,
+            long slowestFrameMicroseconds,
+            IReadOnlyList<string> drowning,
+            IReadOnlyList<LogicalPeerId> unresponsive)
         {
-            HasFreshReports = hasFreshReports;
+            HasReports = hasReports;
             AnyKeepingUp = anyKeepingUp;
             WorstTicksBehind = worstTicksBehind;
             SlowestFrameMicroseconds = slowestFrameMicroseconds;
             Drowning = drowning;
+            Unresponsive = unresponsive;
         }
     }
 }

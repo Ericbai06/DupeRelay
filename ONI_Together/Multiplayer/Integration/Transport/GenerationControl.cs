@@ -264,6 +264,20 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             control?.Ingress.TerminateClient();
         }
 
+        /// <summary>
+        /// False when no generation is active: there is no authority to have
+        /// refused anything and no peer to answer.
+        /// </summary>
+        public bool TryReportProposalRefusal(
+            TrustedTransportIdentity submitter,
+            AuthorityProposalRefusal refusal)
+        {
+            ProductionSessionControl control;
+            lock (_gate) control = _active;
+            return control != null
+                && control.Ingress.TryReportProposalRefusal(submitter, refusal);
+        }
+
         internal void ReleaseExact(
             ProductionSessionControl control,
             ProductionSessionControl exactControl)

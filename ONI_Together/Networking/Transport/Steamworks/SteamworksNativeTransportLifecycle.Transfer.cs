@@ -8,11 +8,40 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
     /// </summary>
     public static class SteamWireTransfer
     {
+        /// <summary>
+        /// Steam's own ceiling on one reliable message, which nothing this
+        /// transport sends may reach.
+        /// </summary>
         internal const int MaximumMessageBytes = 512 * 1024;
+
+        /// <summary>
+        /// The size this transport actually cuts a fragment to.
+        /// </summary>
+        /// <remarks>
+        /// This used to be <see cref="MaximumMessageBytes"/>, so every fragment
+        /// of a world snapshot went out one byte under Steam's absolute
+        /// per-message ceiling. Two machines showed what that costs: the same
+        /// 2.3MB snapshot that LiteNetLib hands over in four seconds took
+        /// sixty-nine over Steam on the one join that finished, and did not
+        /// arrive at all on the two that did not -- while the unfragmented
+        /// admission on the very same connection was delivered every time and
+        /// the connection itself stayed up for four minutes afterwards. A
+        /// half-megabyte reliable message is the size at which Steam's own
+        /// receive buffering and flow control stop being able to keep a
+        /// fragment in flight, and it is the only thing on that path that
+        /// differs from the LAN leg that never fails.
+        ///
+        /// Sixty-four kilobytes is an eighth of the ceiling: a 2.3MB snapshot
+        /// becomes thirty-six fragments, which one poll budget of sixteen
+        /// clears in three frames.
+        /// </remarks>
+        internal const int FragmentBytes = 64 * 1024;
         private const int HeaderBytes = 29;
-        private const int MaximumChunkBytes = MaximumMessageBytes - HeaderBytes - 1;
+        private const int MaximumChunkBytes = FragmentBytes - HeaderBytes - 1;
         private const uint Magic = 0x46545753;
-        private const byte Version = 1;
+        // Bumped with the fragment size: a peer on the old size would otherwise
+        // read a header it agrees with and a chunk count it does not.
+        private const byte Version = 2;
 
         public static IReadOnlyList<byte[]> Fragment(
             byte[] canonicalWire,
@@ -107,7 +136,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 && chunkLength > 0
                 && chunkLength <= MaximumChunkBytes
                 && message.Length == HeaderBytes + chunkLength
-                && message.Length < MaximumMessageBytes;
+                && message.Length < FragmentBytes;
         }
 
         private static int ReadInt32(byte[] bytes, int offset)
@@ -150,6 +179,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         private byte[] _buffer;
 
         internal bool IsPending => _buffer != null;
+
+        /// <summary>
+        /// What this reassembler is holding, for the log.
+        /// </summary>
+        /// <remarks>
+        /// A transfer that never completes is silent by construction -- the
+        /// carrier accepts fragments and says nothing until the last one -- so
+        /// a joiner that stalls mid-transfer looked exactly like a joiner that
+        /// received nothing at all. These three tell the two apart.
+        /// </remarks>
+        internal ulong PendingTransferId => _transferId;
+        internal int AcceptedFragments => _nextIndex;
+        internal int FragmentCount => _fragmentCount;
 
         public bool TryAccept(byte[] message, out byte[] canonicalWire)
         {

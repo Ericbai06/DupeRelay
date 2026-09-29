@@ -175,7 +175,7 @@ namespace ONI_Together.Multiplayer.Host.Simulation
                 // Pacing is advisory. It must never be the reason a tick fails.
                 return intervalMs;
             }
-            if (pacing == null || !pacing.HasFreshReports)
+            if (pacing == null || !pacing.HasReports)
                 return intervalMs;
             double floorMs = pacing.SlowestFrameMicroseconds / 1000.0;
             double pacedMs = Math.Max(intervalMs, floorMs);
@@ -288,7 +288,17 @@ namespace ONI_Together.Multiplayer.Host.Simulation
 
     public interface IHostStateHashPort
     {
-        ImmutableDigest ComputeStateHash(HostTickExecution execution);
+        /// <summary>
+        /// Seals the state at one exact moment inside a tick.
+        /// </summary>
+        /// <remarks>
+        /// The phase has no default on purpose. A generation's first tick is
+        /// sealed twice under one tick label, so a caller that does not say
+        /// which moment it means is producing a seal nothing can key on.
+        /// </remarks>
+        ImmutableDigest ComputeStateHash(
+            HostTickExecution execution,
+            GameBridge.Simulation.StateHashSealPhase phase);
     }
 
     internal sealed class FrozenTickBucket

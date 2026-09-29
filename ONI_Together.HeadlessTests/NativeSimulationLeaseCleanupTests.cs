@@ -145,6 +145,8 @@ internal static class NativeSimulationLeaseCleanupTests
         public void Arm(CanonicalNativeStepPlan plan)
             => throw new NotSupportedException();
         public void Clear() => throw new NotSupportedException();
+        public CanonicalNativeStepPlan AbandonArmedPlanForWorldLoad()
+            => throw new NotSupportedException();
         public CanonicalNativeSimulationState Capture()
             => throw new NotSupportedException();
         public void Restore(CanonicalNativeSimulationState state)

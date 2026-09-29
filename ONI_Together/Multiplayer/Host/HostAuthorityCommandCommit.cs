@@ -187,8 +187,18 @@ namespace ONI_Together.Multiplayer.Host
                     _scheduler.Schedule(commands[index]);
                 }
                 planReservations.CommitAfterJournalAppend();
-                foreach (PreparedAuthorityEgress reservation in reservations)
-                    handoffs.Add(_egress.CommitResponsibilityUnderGate(reservation));
+                for (int index = 0; index < reservations.Count; index++)
+                {
+                    // Per frame, in journal order: the tail cursor is a prefix
+                    // of the journal, so it may only ever step one appended
+                    // frame at a time and only for the leases this frame's
+                    // outbox reservation retained.
+                    _leases.RecordTailAccepted(
+                        reservations[index].Request.FrozenRemoteLiveLeases,
+                        submissions[index].Frame);
+                    handoffs.Add(
+                        _egress.CommitResponsibilityUnderGate(reservations[index]));
+                }
             }
             catch (Exception exception)
             {

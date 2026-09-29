@@ -42,7 +42,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 _plan = RestorePlan(restore, inputs);
             if (RequiresPublishedSnapshot(_state))
                 _snapshot = RequirePublishedSnapshot(restore, inputs);
-            _captureResumptionPending = _state == CanonicalCutState.Capturing;
         }
 
         internal HostCutCoordinatorRestoreState CaptureRestoreState()

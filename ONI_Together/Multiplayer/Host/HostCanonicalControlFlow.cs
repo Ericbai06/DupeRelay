@@ -14,136 +14,34 @@ namespace ONI_Together.Multiplayer.Host
 {
     public sealed partial class HostAuthorityCoordinator
     {
-        public bool TryBeginOrAttachCut(
-            CanonicalCutRequest request,
-            out CanonicalSnapshot snapshot)
-        {
-            if (request == null) throw new ArgumentNullException(nameof(request));
-            snapshot = null;
-            CanonicalCutPlan plan;
-            var handoffs = new List<AuthorityDispatchHandoff>();
-            bool scheduled = false;
-            try
-            {
-                lock (_gate.SyncRoot)
-                {
-                    EnsureActive();
-                    if (_cut.Published != null)
-                    {
-                        if (!_cut.MatchesRequest(request))
-                            throw new HostAuthorityTerminalException(
-                                HostAuthorityFailureCode.InvalidStateTransition,
-                                "Published CUT has a different snapshot identity.");
-                        snapshot = _cut.Published;
-                        return true;
-                    }
-                    if (_cut.Plan == null)
-                    {
-                        ScheduleCutMarker(request, handoffs);
-                        scheduled = true;
-                    }
-                    else if (!_cut.MatchesRequest(request))
-                        throw new HostAuthorityTerminalException(
-                            HostAuthorityFailureCode.InvalidStateTransition,
-                            "Active CUT has a different snapshot identity.");
-                    if (scheduled)
-                    {
-                        plan = null;
-                    }
-                    else if (!_cut.TryBeginCapture(
-                        _scheduler.CurrentTick,
-                        _scheduler.LastExecutedSequence,
-                        _hostAppliedReceipt,
-                        out plan))
-                    {
-                        return false;
-                    }
-                }
-                if (scheduled)
-                {
-                    DispatchOutsideGate(handoffs);
-                    return false;
-                }
-                CanonicalSnapshotCaptureSections sections = request.Capture
-                    .Capture(plan.CaptureRequest);
-                CanonicalSnapshot captured = CanonicalSnapshot.Create(
-                    plan.CaptureRequest,
-                    sections);
-                lock (_gate.SyncRoot)
-                {
-                    EnsureActive();
-                    snapshot = _cut.Publish(plan, captured);
-                    return true;
-                }
-            }
-            catch (HostAuthorityTerminalException exception)
-            {
-                TerminalizeOutsideGate(exception);
-                throw;
-            }
-            catch (Exception exception)
-            {
-                var terminal = new HostAuthorityTerminalException(
-                    HostAuthorityFailureCode.InvalidStateTransition,
-                    "Canonical snapshot capture failed: "
-                    + exception.GetType().FullName + ".");
-                TerminalizeOutsideGate(terminal);
-                throw terminal;
-            }
-        }
-
-        public WorldLoadTransitionResult ScheduleRestoreAfterReload(
-            CanonicalSnapshot snapshot,
-            SnapshotGeneration snapshotGeneration,
-            HostWorldReloadFence reload)
-        {
-            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            if (snapshotGeneration.Value <= 0)
-                throw new ArgumentOutOfRangeException(nameof(snapshotGeneration));
-            if (reload == null) throw new ArgumentNullException(nameof(reload));
-            var handoffs = new List<AuthorityDispatchHandoff>();
-            WorldLoadTransitionResult transition = null;
-            try
-            {
-                lock (_gate.SyncRoot)
-                {
-                    EnsureActive();
-                    if (!ReferenceEquals(snapshot, _cut.Published)
-                        || reload.State.Phase
-                            != WorldLoadLifecyclePhase.Continuing
-                        || reload.Capability == null
-                        || !reload.Capability.SnapshotGeneration.HasValue
-                        || reload.Capability.SnapshotGeneration.Value
-                            != snapshotGeneration)
-                        throw new HostAuthorityTerminalException(
-                            HostAuthorityFailureCode.InvalidStateTransition,
-                            "RESTORE requires the exact continuing host reload artifact.");
-                    SequenceAllocation allocation = ScheduleRestoreMarker(
-                        snapshot,
-                        handoffs);
-                    WorldLoadTransitionResult advanced = reload
-                        .AdvanceToReloadQuorum();
-                    if (!advanced.Succeeded)
-                        throw new HostAuthorityTerminalException(
-                            HostAuthorityFailureCode.InvalidStateTransition,
-                            advanced.Failure);
-                    _cut.MarkRestoreScheduled(
-                        snapshot,
-                        allocation.CanonicalGeneration,
-                        allocation.Tick,
-                        allocation.Sequence);
-                    transition = advanced;
-                }
-                DispatchOutsideGate(handoffs);
-                return transition;
-            }
-            catch (HostAuthorityTerminalException exception)
-            {
-                TerminalizeOutsideGate(exception);
-                throw;
-            }
-        }
-
+        /// <summary>
+        /// The canonical control commands this coordinator publishes after genesis.
+        /// </summary>
+        /// <remarks>
+        /// There is no seam here that begins a cut. The Global Cut is made once per
+        /// canonical generation, at genesis, before this coordinator exists:
+        /// FreshGenesisTickTransaction publishes J1 as the CutAnchor -- a TickStart
+        /// carrying the single registered ControlCut -- then J2 as its completion,
+        /// captures the artifact, and hands this coordinator a HostAuthoritySeed
+        /// whose cut stage is already Published. That is the order docs/rwmt/07
+        /// section 7.5 fixes, down to "J1 is CutAnchor and there is no separate
+        /// ControlCut frame".
+        ///
+        /// A public TryBeginOrAttachCut(CanonicalCutRequest) used to sit here,
+        /// named in the older API sketch in docs/rwmt/05. It had no caller, and it
+        /// could not acquire one: its ScheduleCutMarker appended a standalone
+        /// ControlCut command frame, which is exactly the shape 7.5 forbids. What a
+        /// joiner needs is not a second cut but the served snapshot re-pointed at
+        /// the moment the host is in now, which is ReadSnapshotRefreshPoint plus
+        /// PublishRefreshedSnapshot -- no marker journalled, no stage moved.
+        ///
+        /// A public ScheduleRestoreAfterReload(snapshot, generation, reload) went
+        /// with it: the Continuing-phase twin of
+        /// <see cref="ScheduleRestoreAfterCompletedReload"/>, also with no caller.
+        /// The live host reload path drives the Completed-phase one through
+        /// HostAuthoritySessionSlot, and HostAdmissionReadinessContractTests pins
+        /// that route.
+        /// </remarks>
         public void ScheduleRestoreAfterCompletedReload(
             SnapshotGeneration snapshotGeneration,
             HostWorldReloadFence reload)
@@ -187,36 +85,151 @@ namespace ONI_Together.Multiplayer.Host
             }
         }
 
-        private void ScheduleCutMarker(
-            CanonicalCutRequest request,
+        /// <summary>
+        /// Arms the canonical join point every peer, the host included, will
+        /// round-trip the published artifact at.
+        /// </summary>
+        /// <remarks>
+        /// Admission has already published a newly captured world. Loading that
+        /// world and continuing the host's existing world are not equivalent:
+        /// the save does not retain all native and managed transient state.
+        /// A short interval since the previous join point therefore cannot
+        /// replace this common reload with independent client loading.
+        ///
+        /// False means no reload was scheduled. It does not establish that an
+        /// admission can safely continue without a common loaded baseline.
+        ///
+        /// The live-peer refusal is the load-bearing one and is not a
+        /// simplification. A peer whose lease is already Live has no channel
+        /// that delivers an artifact -- the snapshot transfer runs at
+        /// admission, for a peer that is joining -- so
+        /// ClientSessionSlot.BeginJoinPointReload parks it and then refuses by
+        /// name, which becomes Freeze(HandlerRejected) and ends that player's
+        /// session. Taking a join point that would do that to a live player is
+        /// worse than not taking one, so the host does not.
+        ///
+        /// On true the caller owes the host's own reload of the same artifact,
+        /// and then <see cref="CloseJoinPointReloadQuorum"/>. Until that closes,
+        /// the cut stage is AwaitingReloadQuorum and holds every tick.
+        /// </remarks>
+        public bool TryScheduleJoinPoint(
+            CanonicalSnapshot snapshot,
+            SnapshotGeneration snapshotGeneration,
+            out string refusal)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            if (snapshotGeneration.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(snapshotGeneration));
+            var handoffs = new List<AuthorityDispatchHandoff>();
+            try
+            {
+                lock (_gate.SyncRoot)
+                {
+                    refusal = WhyNoJoinPointLocked(snapshot);
+                    if (refusal.Length != 0)
+                    {
+                        Diagnostics.ProductionLog.Log(
+                            "[join-point] not taking one: " + refusal
+                            + "; no common reload was scheduled.");
+                        return false;
+                    }
+                    SequenceAllocation allocation = ScheduleJoinPointMarker(
+                        snapshot, snapshotGeneration, handoffs);
+                    _cut.MarkJoinPointArmed(
+                        snapshot,
+                        allocation.CanonicalGeneration,
+                        allocation.Tick,
+                        allocation.Sequence);
+                    Diagnostics.ProductionLog.Log(
+                        "[join-point] armed at tick " + allocation.Tick
+                        + " sequence " + allocation.Sequence
+                        + " snapshotGeneration " + snapshotGeneration.Value
+                        + " digest "
+                        + snapshot.Manifest.NativeSaveDigest.ToHex()
+                        + "; every tick is held until the reload quorum closes.");
+                }
+                DispatchOutsideGate(handoffs);
+                return true;
+            }
+            catch (HostAuthorityTerminalException exception)
+            {
+                TerminalizeOutsideGate(exception);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Why this moment is not one to take a join point at, or empty.
+        /// </summary>
+        private string WhyNoJoinPointLocked(CanonicalSnapshot snapshot)
+        {
+            if (_terminal) return "the host authority is terminal";
+            if (!_cut.IsLive)
+                return "the canonical cut is "
+                    + _cut.Progress.State + " rather than Live";
+            if (!ReferenceEquals(snapshot, _cut.Published))
+                return "the artifact offered is not the one the cut published";
+            foreach (HostPeerAuthorityLease lease in _leases.Snapshot())
+                if (lease.Stage == HostPeerLeaseStage.Live)
+                    return "peer " + lease.Peer.Value + " is already live and"
+                        + " has no channel that could deliver the artifact";
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// Closes the quorum and releases the one tick the join point named.
+        /// </summary>
+        public void CloseJoinPointReloadQuorum()
+        {
+            try
+            {
+                lock (_gate.SyncRoot)
+                {
+                    EnsureActive();
+                    _cut.ReloadQuorumClosed();
+                }
+                Diagnostics.ProductionLog.Log(
+                    "[join-point] the reload quorum closed; the join-point tick"
+                    + " may now start.");
+            }
+            catch (HostAuthorityTerminalException exception)
+            {
+                TerminalizeOutsideGate(exception);
+                throw;
+            }
+        }
+
+        private SequenceAllocation ScheduleJoinPointMarker(
+            CanonicalSnapshot snapshot,
+            SnapshotGeneration snapshotGeneration,
             ICollection<AuthorityDispatchHandoff> handoffs)
         {
             SequenceAllocation allocation = _sequencer.Preview(
                 _scheduler.EarliestAdmissionTick);
-            long markerOrdinal = checked(_journal.Head.FrameOrdinal + 1);
-            var identity = new CanonicalCutIdentity(
-                request.SnapshotId,
-                allocation.CanonicalGeneration,
-                allocation.Tick,
-                allocation.Sequence,
-                markerOrdinal,
-                _configuration.ProtocolVersion,
-                _configuration.GameBuildId);
-            AuthorityFrameSubmission submission = CommitControlCommand(
-                ControlCommandContracts.CutRegistrationId,
-                ControlCommandContracts.CutKind,
-                new CanonicalCutPayload(identity),
+            CanonicalSnapshotManifest manifest = snapshot.Manifest;
+            CommitControlCommand(
+                ControlCommandContracts.JoinPointRegistrationId,
+                ControlCommandContracts.JoinPointKind,
+                new CanonicalJoinPointPayload(
+                    new CanonicalJoinPointIdentity(
+                        manifest.SnapshotId,
+                        allocation.CanonicalGeneration,
+                        allocation.Tick,
+                        allocation.Sequence,
+                        snapshotGeneration,
+                        // The bytes, named by their own digest. This is what
+                        // makes "every peer loaded the same artifact"
+                        // checkable rather than assumed, and it is only
+                        // knowable because the artifact is cut before the frame
+                        // that names it -- which is why the reload comes first.
+                        manifest.NativeSaveDigest,
+                        _configuration.ProtocolVersion,
+                        manifest.GameBuildId)),
                 allocation,
-                "control-cut:" + request.SnapshotId,
+                "control-joinpoint:" + manifest.SnapshotId + "#" + allocation.Tick,
                 handoffs);
             _scheduler.FenceAdmissionsAfter(allocation.Tick);
-            _cut.Start(
-                request,
-                identity,
-                submission.Frame.Commitment,
-                _leases.Snapshot(),
-                _configuration.Proposals.Fingerprint,
-                _configuration.Registry.Fingerprint);
+            return allocation;
         }
 
         private SequenceAllocation ScheduleRestoreMarker(

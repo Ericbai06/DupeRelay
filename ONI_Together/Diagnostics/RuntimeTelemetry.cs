@@ -184,10 +184,14 @@ namespace ONI_Together.Diagnostics
         }
 
         private static long _stampUpdateEnd;
+#if DEBUG
         private static long _stampLate;
+#endif
         private static long _stampEnd;
+#if DEBUG
         private static long _segUpdateToLate;
         private static long _segLateToEnd;
+#endif
         private static long _segEndToUpdate;
 
         /// <summary>Closes the Game.Update segment and opens the LateUpdate one.</summary>

@@ -143,17 +143,30 @@ namespace ONI_Together.Multiplayer.Host.Joining
         /// The host holds its ticks instead, exactly as RimWorld's Multiplayer
         /// pauses the host for the duration of a join.
         /// </remarks>
-        internal bool HasJoiningPeer
+        internal bool HasJoiningPeer => JoiningPeers.Count > 0;
+
+        /// <summary>
+        /// Every peer the host is currently standing still for.
+        /// </summary>
+        /// <remarks>
+        /// The hold used to be able to answer only "yes" or "no", so when it
+        /// ended it could not say whether the peer it had been waiting for went
+        /// live or simply left -- and it announced the first either way. Naming
+        /// them is also what lets a hold that runs out of budget drop the exact
+        /// peer that never arrived instead of resuming beside it forever.
+        /// </remarks>
+        internal IReadOnlyList<LogicalPeerId> JoiningPeers
         {
             get
             {
+                var joining = new List<LogicalPeerId>();
                 foreach (HostPeerAuthorityLease lease in Snapshot())
                 {
                     if (lease.Stage is HostPeerLeaseStage.Loading
                         or HostPeerLeaseStage.ReadyReserved)
-                        return true;
+                        joining.Add(lease.Peer);
                 }
-                return false;
+                return joining.AsReadOnly();
             }
         }
 
@@ -170,6 +183,37 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     lease.LeaseRevision));
             }
             return claims.AsReadOnly();
+        }
+
+        /// <summary>
+        /// Advances every frozen live peer's tail cursor onto the journal frame
+        /// its outbox has just taken responsibility for.
+        /// </summary>
+        /// <remarks>
+        /// The claims are the ones the egress transaction <em>retained</em>, not
+        /// the ones it was handed: a peer whose transport no longer resolves is
+        /// skipped by <see cref="AuthorityEgressTransaction.Reserve"/> and was
+        /// never given this frame, so its cursor must not claim it. A peer can
+        /// never come back from being skipped -- the carrier registry only ever
+        /// replaces a peer with a strictly greater connection generation, and
+        /// the lease binding pins the old one -- so a skip freezes that cursor
+        /// rather than punching a hole in it.
+        ///
+        /// This is the only writer of the cursor after Ready. Without it the
+        /// cursor stayed pinned at the value admission gave it for the rest of
+        /// the session, and every consumer -- the applied-receipt frontier in
+        /// <see cref="RecordApplied"/>, the Ready proof equality in
+        /// HostReadyHandoffService, and the tail persisted into
+        /// HostAuthorityReplaySeed -- was reading a fact that stopped being
+        /// true the moment the peer went live.
+        /// </remarks>
+        internal void RecordTailAccepted(
+            IReadOnlyList<AuthorityEgressLeaseClaim> claims,
+            AuthorityFrame frame)
+        {
+            if (claims == null) throw new ArgumentNullException(nameof(claims));
+            foreach (AuthorityEgressLeaseClaim claim in claims)
+                RecordTailAccepted(claim, frame);
         }
 
         internal void RecordTailAccepted(
@@ -310,11 +354,33 @@ namespace ONI_Together.Multiplayer.Host.Joining
             return acknowledged;
         }
 
+        /// <summary>
+        /// Turns an acknowledged handoff into live ownership, and stamps the
+        /// peer's tail cursor onto the journal head it is now live against.
+        /// </summary>
+        /// <remarks>
+        /// Admission deliberately records the cursor at the snapshot anchor and
+        /// nothing past it, because at that moment the peer has been given only
+        /// the snapshot. It is given the rest before it can get here: the
+        /// snapshot transfer carries every journal frame after the anchor with
+        /// it, and the host holds its own ticks for the whole of a join, so the
+        /// head does not move while the joiner loads. The instant the lease
+        /// turns Live it enters FreezeLiveEgress and the very next frame the
+        /// host appends is <c>head + 1</c> -- so the cursor has to say
+        /// <c>head</c> here, or RecordTailAccepted would refuse the first live
+        /// frame for skipping the whole backlog.
+        ///
+        /// This is the same fact HostAuthorityJournalBacklog already asserts in
+        /// prose: the backlog frames "are what that record asserts the joiner
+        /// was given". Nothing wrote the record.
+        /// </remarks>
         internal HostPeerAuthorityLease CommitReady(
             ReadyHandoffProof proof,
             ReadyHandoffRevision revision,
-            ReadyCommitToken token)
+            ReadyCommitToken token,
+            JournalPrefixCommitment journalHead)
         {
+            if (journalHead == null) throw new ArgumentNullException(nameof(journalHead));
             HostPeerAuthorityLease lease = Read(proof?.Peer);
             ReadyHandoffRecord ready = lease.Ready;
             if (ready == null
@@ -331,14 +397,29 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 throw new HostAuthorityTerminalException(
                     HostAuthorityFailureCode.InvalidStateTransition,
                     "Ready commit requires the exact acknowledged handoff.");
-            HostPeerAuthorityLease live = lease.WithReady(
-                new ReadyHandoffRecord(
-                    ready.Proof,
-                    ready.Revision,
-                    ready.Token,
-                    ReadyHandoffStage.Committed),
-                HostPeerLeaseStage.Live);
+            if (journalHead.CanonicalGeneration
+                    != lease.TailAccepted.Commitment.CanonicalGeneration
+                || journalHead.FrameOrdinal
+                    < lease.TailAccepted.Commitment.FrameOrdinal
+                || journalHead.LastPublishedCommandSequence
+                    < lease.TailAccepted.Commitment.LastPublishedCommandSequence)
+                throw new HostAuthorityTerminalException(
+                    HostAuthorityFailureCode.JournalConflict,
+                    "Ready commit cannot move a peer tail off its own journal lineage.");
+            HostPeerAuthorityLease live = lease
+                .WithTail(new TailAcceptedCursor(
+                    lease.Peer,
+                    lease.LeaseRevision,
+                    journalHead))
+                .WithReady(
+                    new ReadyHandoffRecord(
+                        ready.Proof,
+                        ready.Revision,
+                        ready.Token,
+                        ReadyHandoffStage.Committed),
+                    HostPeerLeaseStage.Live);
             _leases[live.Peer] = live;
+            _accepted[live.Peer][journalHead.FrameOrdinal] = journalHead;
             return live;
         }
 

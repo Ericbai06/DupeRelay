@@ -29,7 +29,6 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
     public sealed class ProductionCommandPlaneFactory : IMultiplayerCommandPlaneFactory
     {
         private readonly ProductionCommandPlaneDependencies _dependencies;
-        private readonly IProductionPresentationPort _presentation;
         private readonly ProductionAuthorityRuntimePorts _authority;
         private readonly IHostAuthorityLifecycleBindingProjection _lifecycleBindings;
         private readonly ClientSessionSlot _clientSlot;
@@ -37,14 +36,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         public ProductionCommandPlaneFactory(
             ProductionCommandPlaneDependencies dependencies,
             ProductionAuthorityRuntimePorts authority,
-            IProductionPresentationPort presentation,
             IHostAuthorityLifecycleBindingProjection lifecycleBindings,
             ClientSessionSlot clientSlot)
         {
             _dependencies = dependencies ?? throw new ArgumentNullException(nameof(dependencies));
             _authority = authority ?? throw new ArgumentNullException(nameof(authority));
-            _presentation = presentation
-                ?? throw new ArgumentNullException(nameof(presentation));
             _lifecycleBindings = lifecycleBindings
                 ?? throw new ArgumentNullException(nameof(lifecycleBindings));
             _clientSlot = clientSlot ?? throw new ArgumentNullException(nameof(clientSlot));
@@ -112,8 +108,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _clientSlot,
                 _clientSlot,
                 clientRuntimeFactory
-                    ?? throw new ArgumentNullException(nameof(clientRuntimeFactory)),
-                _presentation);
+                    ?? throw new ArgumentNullException(nameof(clientRuntimeFactory)));
         }
     }
 }

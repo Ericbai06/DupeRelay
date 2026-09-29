@@ -16,14 +16,6 @@ using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.Multiplayer.Integration.Bootstrap
 {
-    public interface IProductionCommandModule
-    {
-        string ModuleId { get; }
-        void RegisterProposals(ProposalRegistryBuilder builder);
-        void RegisterExecutions(SyncRegistryBuilder builder);
-        void RegisterPlanners(HostCommandPlannerRegistryBuilder builder);
-    }
-
     public interface ITrustedProposalIdentityResolver
     {
         bool TryResolve(
@@ -72,6 +64,18 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         /// no bound client to ask.
         /// </summary>
         int ReadPendingTickCount();
+
+        /// <summary>
+        /// Milliseconds since an authority frame last landed, or null when none
+        /// has in this session.
+        /// </summary>
+        /// <remarks>
+        /// Counts contact, not backlog. <see cref="ReadPendingTickCount"/> is
+        /// derived from frames that arrived, so a client receiving nothing
+        /// reads zero pending and looks healthy -- this is the field that
+        /// separates "caught up" from "cut off".
+        /// </remarks>
+        long? ReadMillisecondsSinceAuthorityFrame();
     }
 
     public sealed class MultiplayerCommandPlanes
@@ -83,7 +87,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public IClientSessionBoundary ClientSessions { get; }
         public IClientRuntimeStatusSource ClientStatus { get; }
         public IClientSessionRuntimeFactory ClientRuntimeFactory { get; }
-        public IProductionPresentationPort Presentation { get; }
 
         public MultiplayerCommandPlanes(
             HostAuthoritySessionSlot host,
@@ -92,8 +95,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             ISimulationLoopSink clientSimulation,
             IClientSessionBoundary clientSessions,
             IClientRuntimeStatusSource clientStatus,
-            IClientSessionRuntimeFactory clientRuntimeFactory,
-            IProductionPresentationPort presentation)
+            IClientSessionRuntimeFactory clientRuntimeFactory)
         {
             Host = host ?? throw new ArgumentNullException(nameof(host));
             HostSessions = hostSessions
@@ -107,8 +109,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 ?? throw new ArgumentNullException(nameof(clientStatus));
             ClientRuntimeFactory = clientRuntimeFactory
                 ?? throw new ArgumentNullException(nameof(clientRuntimeFactory));
-            Presentation = presentation
-                ?? throw new ArgumentNullException(nameof(presentation));
         }
     }
 

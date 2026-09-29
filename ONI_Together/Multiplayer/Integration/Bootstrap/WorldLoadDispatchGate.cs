@@ -35,7 +35,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private readonly object _gate = new object();
         private readonly HostAuthoritySessionSlot _host;
         private readonly IClientCommandPlane _client;
-        private readonly IProductionPresentationPort _presentation;
         private readonly NativeMutationGate _mutations;
         private readonly WorldLoadLifecycleStateMachine _lifecycle;
         private WorldLoadDispatchPhase _phase = WorldLoadDispatchPhase.Quarantined;
@@ -52,7 +51,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 throw new ArgumentNullException(nameof(planes));
             _host = planes.Host;
             _client = planes.Client;
-            _presentation = planes.Presentation;
             _mutations = mutations
                 ?? throw new ArgumentNullException(nameof(mutations));
             _lifecycle = lifecycle
@@ -103,8 +101,21 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     _generation.HasValue ? _generation.Value.Value : 0);
         }
 
-        public GateDispatchStatus DispatchProposal(TrustedProposalIngress proposal)
+        /// <summary>
+        /// Routes one proposal to the authority and returns its answer,
+        /// including the authority's own reason when it refused.
+        /// </summary>
+        /// <remarks>
+        /// The reason is an output rather than only a log line because the
+        /// refusal belongs at the origin of the action, and the origin may be
+        /// another machine. The caller that accepted the proposal from a peer
+        /// is the one that can answer that peer.
+        /// </remarks>
+        public GateDispatchStatus DispatchProposal(
+            TrustedProposalIngress proposal,
+            out string refusal)
         {
+            refusal = null;
             lock (_gate)
             {
                 if (_phase == WorldLoadDispatchPhase.Terminal)
@@ -117,13 +128,13 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                         proposal, out AuthorityProposalOutcome outcome)
                     && outcome.IsAccepted)
                     return GateDispatchStatus.Applied;
+                refusal = DescribeRejection(outcome);
                 // The authority's own reason for refusing a player's action
-                // exists only in this outcome; the caller sees the bare enum,
-                // so a refused dig reported "Rejected" and nothing else.
+                // exists only in this outcome; the caller used to see the bare
+                // enum, so a refused dig reported "Rejected" and nothing else.
                 Diagnostics.ProductionLog.LogWarning(
                     "[proposal] the authority refused "
-                    + proposal.Intent.ProposalId.Value + ": "
-                    + DescribeRejection(outcome));
+                    + proposal.Intent.ProposalId.Value + ": " + refusal);
                 return GateDispatchStatus.Rejected;
             }
         }
@@ -158,39 +169,6 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     return EnterTerminalWithoutCallback();
                 _phase = WorldLoadDispatchPhase.Live;
                 return GateDispatchStatus.Applied;
-            }
-        }
-
-        public GateDispatchStatus DispatchPresentation(
-            IProductionPresentationMessage presentation)
-        {
-            if (presentation == null)
-                return GateDispatchStatus.Rejected;
-            if (Phase == WorldLoadDispatchPhase.Terminal)
-                return GateDispatchStatus.Terminal;
-            if (Phase != WorldLoadDispatchPhase.Live)
-                return GateDispatchStatus.Quarantined;
-            return TryApplyPresentation(
-                    "production-presentation/" + presentation.GetType().FullName,
-                    () => _presentation.TryPresent(presentation))
-                ? GateDispatchStatus.Applied
-                : GateDispatchStatus.Rejected;
-        }
-
-        internal bool TryApplyPresentation(string operationId, Func<bool> apply)
-        {
-            if (string.IsNullOrWhiteSpace(operationId))
-                throw new ArgumentException(
-                    "Presentation operation id is required.", nameof(operationId));
-            if (apply == null)
-                throw new ArgumentNullException(nameof(apply));
-            lock (_gate)
-            {
-                if (_phase != WorldLoadDispatchPhase.Live)
-                    return false;
-                using IDisposable scope = _mutations.EnterPresentation(
-                    new PresentationMutationContext(operationId));
-                return apply();
             }
         }
 

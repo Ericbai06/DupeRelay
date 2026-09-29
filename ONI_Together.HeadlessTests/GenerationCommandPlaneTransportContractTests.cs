@@ -204,19 +204,19 @@ internal static class GenerationCommandPlaneTransportContractTests
         string lifecycle = Type(source, "SessionTransportLifecycle");
         string sender = Method(lifecycle, "TrySend");
 
-        Require(sender, "bool INativeTransportSender.TrySend(");
+        Require(sender, "NativeTransportSendResult INativeTransportSender.TrySend(");
         Require(sender, "NativeTransportCarrier carrier,");
         Require(sender, "WirePayload payload)");
         RequireOrdered(sender,
             "if (carrier == null || payload == null)",
-            "return false;",
+            "return NativeTransportSendResult.Rejected;",
             "INativeTransportLifecycle native = CaptureNative();",
             "if (native == null)",
-            "return false;",
+            "return NativeTransportSendResult.Rejected;",
             "try",
             "return native.TrySend(carrier, payload);",
             "catch (Exception)",
-            "return false;");
+            "return NativeTransportSendResult.Rejected;");
         RequireAbsent(sender, "return true;");
         RequireAbsent(sender,
             "return native != null && native.TrySend(carrier, payload);");

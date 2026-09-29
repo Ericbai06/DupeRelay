@@ -167,7 +167,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
 
         void INativeTransportLifecycle.Stop() => StopNative();
 
-        bool INativeTransportSender.TrySend(
+        NativeTransportSendResult INativeTransportSender.TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload)
             => TrySend(carrier, payload);
@@ -528,7 +528,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 ReportTerminal(TransportFaultCause.NativeIngressTerminal);
         }
 
-        private bool TrySend(
+        private NativeTransportSendResult TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload)
         {
@@ -536,7 +536,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 || payload == null
                 || !IsWireCategory(payload.Category))
             {
-                return false;
+                return NativeTransportSendResult.Rejected;
             }
             if (!IsExactCarrier(carrier, peer))
             {
@@ -544,25 +544,31 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                     "litenet.inexact-carrier", 5.0,
                     () => "[/LiteNet] send dropped: the carrier is not exact"
                         + " for its peer.");
-                return false;
+                return NativeTransportSendResult.Rejected;
             }
+            if (peer.ConnectionState == ConnectionState.Disconnected
+                || peer.ConnectionState == ConnectionState.ShutdownRequested)
+                return NativeTransportSendResult.CarrierClosed;
             if (!NativeIngress.TryEncode(payload, out byte[] nativeWire))
-                return false;
+                return NativeTransportSendResult.Rejected;
             try
             {
                 // One send, whole. LiteNetLib fragments past the MTU and its
                 // reliable window decides how fast that actually goes out.
                 peer.Send(nativeWire, DeliveryMethod.ReliableOrdered);
                 RuntimeTelemetry.RecordSent(nativeWire.Length);
-                return true;
+                return NativeTransportSendResult.Published;
             }
             catch (Exception exception)
             {
+                if (peer.ConnectionState == ConnectionState.Disconnected
+                    || peer.ConnectionState == ConnectionState.ShutdownRequested)
+                    return NativeTransportSendResult.CarrierClosed;
                 ReportTerminal(TransportFaultCause.NativePumpThrew, null, exception);
                 ProductionLog.LogWarning(
                     "[/LiteNet] Native send failed: "
                     + exception.GetBaseException().Message);
-                return false;
+                return NativeTransportSendResult.Rejected;
             }
         }
 

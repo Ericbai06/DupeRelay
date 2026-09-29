@@ -36,8 +36,6 @@ EXPECTED_SELECTOR_KIND = {
     "chat": "sender",
     "cursor": "player",
     "entity-lifecycle": "netId",
-    "dlc-runtime": "dlc",
-    "rocket": "rocket",
 }
 
 
@@ -50,7 +48,7 @@ def production_runner_api(name):
 
 
 class ScenarioDriverCatalogTests(unittest.TestCase):
-    def test_all_21_specs_bind_callable_production_drivers(self):
+    def test_all_19_specs_bind_callable_production_drivers(self):
         specs = production_contract_api("SCENARIO_EXECUTION_SPECS")
         registry = production_runner_api("DRIVER_REGISTRY")
 

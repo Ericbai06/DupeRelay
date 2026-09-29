@@ -2,7 +2,7 @@
 
 ## Install from Steam Workshop
 
-Subscribe to the current ONI ONLINE Workshop item, wait for Steam to finish downloading it, and then start Oxygen Not Included.
+The current [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3768243603) is Private and still displays ONI ONLINE 1.10.0. Its owner can subscribe and wait for Steam to finish downloading it. Other developers should build from source below. The repository display name is DupeRelay; the current game-facing Mod name remains ONI ONLINE.
 
 1. Open **Mods**.
 2. Enable `ONI ONLINE` for the active DLC.
@@ -13,7 +13,7 @@ Every player must use an `ONI_Together.dll` with the same SHA-256 and enable the
 
 ## Install from source
 
-Source installation uses the repository's existing MSBuild deployment targets. Docker is not required. The default environment is Windows with PowerShell, Git, the .NET 8 SDK, and a legally installed Steam copy of Oxygen Not Included.
+Source installation uses the repository's existing MSBuild deployment targets. Docker is not required. The example below uses Windows paths with PowerShell, Git, the .NET 8 SDK, and a legally installed Steam copy of Oxygen Not Included. The latest gameplay validation was macOS-to-macOS; the Windows examples are setup instructions, not a Windows runtime acceptance claim. See the [current validation record](docs/validation-2026-09-29.md).
 
 Clone the personal development fork:
 
@@ -80,12 +80,7 @@ Steam play uses a friends-only lobby created by the host. Each participant must 
 
 Steam sessions use SteamNetworkingSockets for NAT traversal and relay selection. They do not require a public IP address, router port forwarding, VPN, Tailscale, or another LAN tunnel. Both Steam clients must be online, and every peer must pass the DLL SHA-256 and active-DLC checks listed above.
 
-Direct LAN is a separate transport. It defaults to:
-
-- UDP `8080` for live traffic;
-- TCP `8081` for large save transfers.
-
-The configurable UDP range is `1..65534`. When the UDP port changes, allow the adjacent TCP port through the firewall as well.
+Direct LAN is a separate LiteNetLib transport. Use the host's configured address and UDP port; the recorded two-machine test explicitly used port `8080`. The native carrier sends reliable ordered messages and uses LiteNetLib fragmentation for larger snapshots. The earlier adjacent-TCP-port setup belongs to the retired transport path.
 
 ## Build the Workshop directory
 

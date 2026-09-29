@@ -41,7 +41,8 @@ namespace ONI_Together.Multiplayer.Host.Transport
         PayloadRejected = 3,
         SendRejected = 4,
         HandoffMissing = 5,
-        TerminalInvalidated = 6
+        TerminalInvalidated = 6,
+        CarrierClosed = 7
     }
 
     public sealed class AuthorityDeliveryCorrelation

@@ -58,7 +58,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 preRoot.Protocol.NativeRuntime.SnapshotArtifacts,
                 preRoot.Protocol.NativeRuntime.WorldLoads,
                 new ProductionHostLifecycleRegistryOrigin(
-                    preRoot.Identities.Lifecycles));
+                    preRoot.Identities.Lifecycles),
+                preRoot.Identities.Lifecycles);
             root.BindSessionActivation(activation);
             return root;
         }
@@ -177,8 +178,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 clientSlot,
                 clientSlot,
                 clientSlot,
-                preRoot.Generation.SessionFactories,
-                preRoot.Protocol.NativeRuntime.Presentation);
+                preRoot.Generation.SessionFactories);
         }
     }
 

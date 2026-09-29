@@ -20,10 +20,34 @@ internal static class SyncCatalogSourceScanner
 
     public static SyncCatalogScan Scan(IReadOnlyList<SyncVariantInput> inputs)
     {
+        // One Roslyn compilation over the whole production source per variant,
+        // and eight variants -- measured at 89 of the headless suite's 144
+        // seconds, against 4 seconds for the MSBuild evaluation that feeds it.
+        // The scans share nothing, so they run concurrently.
+        //
+        // Concatenated in variant order rather than completion order, and that
+        // is load-bearing rather than tidiness: BuildEntry reads Bootstrap off
+        // group.First(), and Bootstrap is not one of the fields Identity groups
+        // by. Two candidates that differ only there therefore resolve by
+        // position, so completion order would make the catalog -- and the
+        // fingerprints pinned against it -- vary run to run.
+        var perVariant = new List<SyncEntryCandidate>[inputs.Count];
+        var perVariantErrors = new List<SurfaceError>[inputs.Count];
+        Parallel.For(0, inputs.Count, index =>
+        {
+            var scanned = new List<SyncEntryCandidate>();
+            var failures = new List<SurfaceError>();
+            ScanVariant(inputs[index], scanned, failures);
+            perVariant[index] = scanned;
+            perVariantErrors[index] = failures;
+        });
         var candidates = new List<SyncEntryCandidate>();
         var errors = new List<SurfaceError>();
-        foreach (SyncVariantInput input in inputs)
-            ScanVariant(input, candidates, errors);
+        for (int index = 0; index < inputs.Count; index++)
+        {
+            candidates.AddRange(perVariant[index]);
+            errors.AddRange(perVariantErrors[index]);
+        }
 
         SyncEntry[] entries = candidates
             .GroupBy(Identity)
@@ -53,7 +77,8 @@ internal static class SyncCatalogSourceScanner
             $"SyncCatalog-{input.Variant.Configuration}-{input.Variant.Platform}",
             trees,
             BuildReferences(input, errors),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            // Match the repository build option in Directory.Build.props.
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
 
         AddCompilationErrors(compilation, input.Variant, errors);
         CatalogPacketRegistrationExtractor.Extract(
@@ -109,7 +134,7 @@ internal static class SyncCatalogSourceScanner
         {
             references.TryAdd(
                 Path.GetFileName(canonical),
-                MetadataReference.CreateFromFile(canonical));
+                ReferenceForFile(canonical));
         }
         catch (Exception error) when (error is IOException or BadImageFormatException or
                                      UnauthorizedAccessException)
@@ -119,6 +144,24 @@ internal static class SyncCatalogSourceScanner
                 $"{variant.Key}:{canonical}:{error.Message}"));
         }
     }
+
+    /// <summary>
+    /// One metadata reference per file for the life of the process.
+    /// </summary>
+    /// <remarks>
+    /// Same reason as SyncSurfaceScanner.PlatformReferences: the metadata
+    /// behind a file reference is finalizable, and a scan that builds its own
+    /// and drops them lets the collector unmap a PE image a later compilation
+    /// is still binding against. Roslyn reports that as a bare
+    /// NullReferenceException from inside its metadata reader, which is
+    /// indistinguishable from a real contract failure.
+    /// </remarks>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<
+        string, MetadataReference> FileReferences = new(StringComparer.Ordinal);
+
+    private static MetadataReference ReferenceForFile(string canonical)
+        => FileReferences.GetOrAdd(
+            canonical, path => MetadataReference.CreateFromFile(path));
 
     private static void AddCompilationErrors(
         CSharpCompilation compilation,

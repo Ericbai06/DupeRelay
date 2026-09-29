@@ -1,6 +1,7 @@
 using System;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.GameBridge.Composition;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 
@@ -196,6 +197,21 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (!HostGenesisOriginRoles.IsHostGenesisOrigin(
                         completion.Capability.Role))
                 {
+                    return null;
+                }
+                // Purpose, not role: a mid-session join point reloads under the
+                // same HostCanonicalReload role, and capturing a fresh-host
+                // random state for it would record a fact for a genesis that
+                // has already happened and that nobody will ever claim. The
+                // operation-generation bookkeeping above still runs, so the
+                // next genuine genesis is not refused as stale.
+                if (completion.Request.Purpose
+                    == NativeWorldLoadPurpose.JoinPoint)
+                {
+                    Diagnostics.ProductionLog.Log(
+                        "[join-point] mid-session reload at operation "
+                        + operation + " captures no fresh-host random state;"
+                        + " this session's genesis is already sealed.");
                     return null;
                 }
                 HostGenesisOriginRoles.RequireConsistentNativeShape(

@@ -118,6 +118,14 @@ internal static partial class CatalogHarmonyTargetResolver
                 invocation.Expression is MemberAccessExpressionSyntax access)
                 return ResolveSignatureExpression(model, access.Expression,
                     propertySetter: true);
+            // Unwrapped rather than given its own kind: the registration names
+            // the accessor itself ("get_x"), and Roslyn returns the accessor
+            // from GetMembers under that name, so the plain method lookup
+            // already finds it.
+            if (method?.Name == "AsPropertyGetter" &&
+                invocation.Expression is MemberAccessExpressionSyntax getter)
+                return ResolveSignatureExpression(model, getter.Expression,
+                    propertySetter: false);
             if (method?.Name == "WithParameterNames" &&
                 invocation.Expression is MemberAccessExpressionSyntax chained)
                 return ResolveSignatureExpression(model, chained.Expression,
@@ -142,8 +150,7 @@ internal static partial class CatalogHarmonyTargetResolver
         int offset = method.TypeArguments.Length == 1 ? 0 : 1;
         INamedTypeSymbol? declaringType = offset == 0
             ? method.TypeArguments[0] as INamedTypeSymbol
-            : model.GetTypeInfo(arguments.FirstOrDefault()?.Expression!).Type
-                as INamedTypeSymbol;
+            : ResolveDeclaredType(model, arguments.FirstOrDefault()?.Expression);
         if (declaringType is null || arguments.Length < offset + 3)
             return CatalogHarmonyTarget.Empty;
         string methodName = ConstantString(model,
@@ -161,5 +168,20 @@ internal static partial class CatalogHarmonyTargetResolver
         return ResolveMember(declaringType, methodName,
             propertySetter ? HarmonyMemberKind.Setter : HarmonyMemberKind.Method,
             parameterTypes);
+    }
+
+    private static INamedTypeSymbol? ResolveDeclaredType(
+        SemanticModel model, ExpressionSyntax? expression)
+    {
+        if (expression is TypeOfExpressionSyntax typeOf)
+            return model.GetTypeInfo(typeOf.Type).Type as INamedTypeSymbol;
+        if (expression is not InvocationExpressionSyntax call
+            || CatalogSymbolHelpers.InvocationMethod(model, call)?.Name != "GetNestedType"
+            || call.Expression is not MemberAccessExpressionSyntax access)
+            return null;
+        INamedTypeSymbol? parent = ResolveDeclaredType(model, access.Expression);
+        string name = ConstantString(model,
+            call.ArgumentList.Arguments.Take(1).Select(argument => argument.Expression));
+        return parent?.GetTypeMembers(name).SingleOrDefault();
     }
 }

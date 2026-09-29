@@ -24,7 +24,8 @@ internal static class PresentationEntryContractTests
         Require(catalog, "Signature<MainMenu>(nameof(MainMenu.OnPrefabInit)");
         Require(catalog, "menu.pause-configure-buttons");
         Require(catalog, "Signature<PauseScreen>(\"ConfigureButtonInfos\"");
-        Require(manifest, "ExpectedInfrastructureTargetCount = 4");
+        Require(manifest, "ExpectedInfrastructureTargetCount = 64");
+        Require(manifest, "game.unsafe-sim-200ms");
         Require(bootstrap, "PatchPresentationEntries(harmony, catalog);");
         Require(bootstrap, "MainMenuEntryPoint.OnPrefabInitPostfix");
         Require(bootstrap, "PauseMenuEntryPoint.ConfigureButtonInfosPostfix");

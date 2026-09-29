@@ -8,11 +8,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 {
     public static partial class SteamLobby
     {
-        private static readonly object FactGate = new object();
         private static Callback<LobbyCreated_t> _lobbyCreated;
         private static Callback<GameLobbyJoinRequested_t> _lobbyJoinRequested;
         private static Callback<LobbyChatUpdate_t> _lobbyChatUpdate;
-        private static ISteamLobbyFactSink _factSink;
         private static System.Action _onLobbyCreatedSuccess;
         private static System.Action<string> _onLobbyCreatedError;
         private static Func<bool> _canStartPendingLobby;
@@ -23,11 +21,25 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         private static ulong _activeLobbyHostId;
         private static ushort _pendingVirtualPort;
         private static bool _pendingRequiresPassword;
+        private static bool _pendingIsPrivate;
+        private static bool _activeIsPrivate;
         private static bool _activeRequiresPassword;
         private static ushort _activeVirtualPort;
         private static LobbyJoinAttempt _pendingJoin;
         private static bool _initialized;
+        private static bool _launchInviteChecked;
         private static Action<ulong> _lobbyReadyHandler;
+        private static SteamInviteReceivedHandler _inviteReceivedHandler;
+
+        /// <summary>
+        /// How an accepted invite reaches the UI: the lobby, whether its host
+        /// requires a password, and the names to show while asking.
+        /// </summary>
+        public delegate void SteamInviteReceivedHandler(
+            ulong lobbyId,
+            bool requiresPassword,
+            string lobbyName,
+            string hostName);
 
         public static readonly List<CSteamID> LobbyMembers = new List<CSteamID>();
         public static CSteamID CurrentLobby { get; private set; } = CSteamID.Nil;
@@ -36,11 +48,39 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         public static ushort CurrentVirtualPort => _activeVirtualPort;
         public static int MaxLobbySize { get; private set; }
 
-        public static event System.Action<CSteamID> OnLobbyMembersRefreshed;
-        public static event System.Action<ulong> OnLobbyReadyForSession;
-
         internal static void SetLobbyReadyHandler(Action<ulong> handler)
             => _lobbyReadyHandler = handler;
+
+        internal static void SetInviteReceivedHandler(
+            SteamInviteReceivedHandler handler)
+            => _inviteReceivedHandler = handler;
+
+        /// <summary>
+        /// The invite path for a game that was not running: Steam launches it
+        /// with "+connect_lobby &lt;id&gt;" instead of firing the join-requested
+        /// callback. Checked once per process, after Steam is up.
+        /// </summary>
+        public static void CheckLaunchInvite()
+        {
+            if (_launchInviteChecked || !SteamManager.Initialized) return;
+            _launchInviteChecked = true;
+            string[] arguments = Environment.GetCommandLineArgs();
+            for (int index = 0; index < arguments.Length - 1; index++)
+            {
+                if (!string.Equals(
+                        arguments[index], "+connect_lobby",
+                        StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!ulong.TryParse(arguments[index + 1], out ulong lobbyId)
+                    || lobbyId == 0)
+                    return;
+                ProductionLog.Log(
+                    "[SteamLobby] Launch invite: lobby=" + lobbyId + ".");
+                RequestLobbyMetadata(
+                    new CSteamID(lobbyId), HandleInvitedLobbyMetadata);
+                return;
+            }
+        }
 
         private sealed class LobbyJoinAttempt
         {
@@ -63,18 +103,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             }
         }
 
-        public static void BindLobbyFactSink(ISteamLobbyFactSink sink)
-        {
-            if (sink == null) throw new ArgumentNullException(nameof(sink));
-            lock (FactGate)
-            {
-                if (_factSink != null)
-                    throw new InvalidOperationException(
-                        "The Steam  lobby-fact sink is already bound.");
-                _factSink = sink;
-            }
-        }
-
         public static void Initialize()
         {
             if (!SteamManager.Initialized || _initialized) return;
@@ -89,17 +117,24 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
         /// Opens a Steam lobby for one session.
         /// </summary>
         /// <remarks>
-        /// <paramref name="requiresPassword"/> is stated by the caller rather
-        /// than read from the saved configuration: a lobby password is a
-        /// session input, and the metadata this writes has to describe the
-        /// session actually being opened. It is advertising only -- what
-        /// enforces the password is the host's admission of each hello -- so a
-        /// joiner cannot get in by lying about having read it.
+        /// <paramref name="requiresPassword"/> and <paramref name="isPrivate"/>
+        /// are stated by the caller rather than read from the saved
+        /// configuration: both are session inputs, and the metadata this writes
+        /// has to describe the session actually being opened. The password is
+        /// advertising only -- what enforces it is the host's admission of each
+        /// hello -- so a joiner cannot get in by lying about having read it.
+        ///
+        /// <paramref name="isPrivate"/> is the other kind of gate, and Steam
+        /// rather than this mod enforces it: a friends-only lobby is not
+        /// enterable by someone the host did not invite or befriend. It
+        /// replaces a <c>lobbyType</c> parameter that every caller passed and
+        /// nothing ever read -- the type was recomputed from configuration
+        /// two lines down, so the argument was decoration.
         /// </remarks>
         public static void CreateLobby(
             ushort virtualPort,
             bool requiresPassword,
-            ELobbyType lobbyType = ELobbyType.k_ELobbyTypePublic,
+            bool isPrivate,
             System.Action onSuccess = null,
             System.Action<string> onError = null,
             Func<bool> canStart = null)
@@ -130,22 +165,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _canStartPendingLobby = canStart;
             _pendingVirtualPort = virtualPort;
             _pendingRequiresPassword = requiresPassword;
+            _pendingIsPrivate = isPrivate;
             _pendingCreateGeneration = ++_nextCreateGeneration;
-            ELobbyType configured = Configuration.Instance.Host.Lobby.IsPrivate
-                ? ELobbyType.k_ELobbyTypeFriendsOnly
-                : ELobbyType.k_ELobbyTypePublic;
-            SteamMatchmaking.CreateLobby(configured, MaxLobbySize);
+            SteamMatchmaking.CreateLobby(
+                isPrivate
+                    ? ELobbyType.k_ELobbyTypeFriendsOnly
+                    : ELobbyType.k_ELobbyTypePublic,
+                MaxLobbySize);
         }
 
         public static void LeaveLobby()
         {
             CancelPendingJoin();
             ClearPendingLobbyCreation();
-            PublishLobbyFact(
-                SteamLobbyFactKind.LobbyLeft,
-                LobbyFactContext(
-                    _activeLobbyGeneration, CurrentLobby, _activeLobbyHostId),
-                "leave request");
             TryLeaveLobby(CurrentLobby, "leave request");
             ClearLobbyState();
             SteamRichPresence.Clear();
@@ -170,18 +202,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _activeLobbyHostId = SteamUser.GetSteamID().m_SteamID;
             _activeVirtualPort = _pendingVirtualPort;
             _activeRequiresPassword = _pendingRequiresPassword;
+            _activeIsPrivate = _pendingIsPrivate;
             WriteHostLobbyMetadata(_activeVirtualPort);
-            PublishLobbyFact(
-                SteamLobbyFactKind.HostLobbyCreated,
-                LobbyFactContext(
-                    _activeLobbyGeneration, CurrentLobby, _activeLobbyHostId),
-                string.Empty);
             SteamRichPresence.SetLobbyInfo(CurrentLobby, "Multiplayer - Hosting Lobby");
             RefreshLobbyMembers();
             System.Action success = _onLobbyCreatedSuccess;
             ClearPendingLobbyCreation();
             success?.Invoke();
-            UpdateGameInfo();
         }
 
         private static void WriteHostLobbyMetadata(ushort virtualPort)
@@ -194,8 +221,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
                 CurrentLobby,
                 "virtual_port",
                 virtualPort.ToString(CultureInfo.InvariantCulture));
-            bool privateLobby = Configuration.Instance.Host.Lobby.IsPrivate;
-            SteamMatchmaking.SetLobbyData(CurrentLobby, "visibility", privateLobby ? "private" : "public");
+            // The session's visibility, not the saved setting: this used to be
+            // read from configuration a second time, so a setting changed
+            // between opening the lobby and writing its metadata advertised a
+            // gate the lobby did not have.
+            SteamMatchmaking.SetLobbyData(
+                CurrentLobby, "visibility", _activeIsPrivate ? "private" : "public");
             SteamMatchmaking.SetLobbyData(CurrentLobby, "is_spacedout", DlcManager.IsExpansion1Active() ? "1" : "0");
             // The session's own password, not a saved setting: a lobby that
             // advertised the last launch's configuration would be telling
@@ -218,10 +249,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 
         private static void FailPendingLobbyCreation(string reason)
         {
-            PublishLobbyFact(
-                SteamLobbyFactKind.LobbyOperationFailed,
-                LobbyFactContext(_pendingCreateGeneration, CurrentLobby, 0),
-                reason);
             System.Action<string> failure = _onLobbyCreatedError;
             ClearPendingLobbyCreation();
             LeaveLobby();
@@ -236,6 +263,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _canStartPendingLobby = null;
             _pendingVirtualPort = 0;
             _pendingRequiresPassword = false;
+            _pendingIsPrivate = false;
             _pendingCreateGeneration = 0;
         }
 
@@ -289,7 +317,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             }
             if (!Succeeded(ioFailure, callback))
             {
-                FailPendingLobbyJoin(generation, "Steam lobby entry was rejected.", lobbyId);
+                var response = (EChatRoomEnterResponse)callback.m_EChatRoomEnterResponse;
+                ProductionLog.LogWarning("[SteamLobby] Entry response=" + response
+                    + " code=" + callback.m_EChatRoomEnterResponse + " ioFailure=" + ioFailure);
+                FailPendingLobbyJoin(generation, DescribeEntryFailure(ioFailure, response), lobbyId);
                 return;
             }
             string host = SteamMatchmaking.GetLobbyData(lobbyId, "host");
@@ -317,22 +348,54 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             _activeLobbyGeneration = generation;
             _activeLobbyHostId = hostId;
             _activeVirtualPort = virtualPort;
-            PublishLobbyFact(
-                SteamLobbyFactKind.ClientLobbyEntered,
-                LobbyFactContext(generation, lobbyId, hostId),
-                string.Empty);
             SteamRichPresence.SetLobbyInfo(CurrentLobby, "Multiplayer - In Lobby");
             RefreshLobbyMembers();
             System.Action<CSteamID> success = attempt.OnJoined;
             CompletePendingJoin(generation);
             success?.Invoke(CurrentLobby);
-            OnLobbyReadyForSession?.Invoke(hostId);
-            _lobbyReadyHandler?.Invoke(hostId);
+            // One owner per lobby entry. The ambient handler is the owner of
+            // entries nobody in this process asked for -- an accepted invite --
+            // and of entries whose initiator deliberately left the session to
+            // it. An attempt that brought its own continuation has already
+            // begun the join by the line above, so calling the ambient handler
+            // as well begins a second one, which the activation state machine
+            // answers "join is not accepted in this state". That refusal was
+            // logged on every Steam join, immediately before the join that did
+            // work: a guaranteed rejection followed by a recovery, which reads
+            // as a defect every time anyone looks at the log.
+            if (success == null) _lobbyReadyHandler?.Invoke(hostId);
         }
 
         private static bool Succeeded(bool ioFailure, LobbyEnter_t callback)
             => !ioFailure && (EChatRoomEnterResponse)callback.m_EChatRoomEnterResponse
                 == EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess;
+
+        internal static string DescribeEntryFailure(bool ioFailure, EChatRoomEnterResponse response)
+        {
+            if (ioFailure)
+                return "Steam could not reach this lobby. Check your connection and try again.";
+            return response switch
+            {
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseDoesntExist =>
+                    "This Steam lobby has closed. Ask the host for a new lobby code.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseFull =>
+                    "This Steam lobby is full. Ask the host to make room.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseNotAllowed =>
+                    "Steam has not granted access to this lobby. Ask the host for an invitation.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseRatelimitExceeded =>
+                    "Steam is limiting repeated join attempts. Wait a moment before trying again.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseMemberBlockedYou =>
+                    "A member of this lobby has blocked your Steam account.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseYouBlockedMember =>
+                    "You have blocked a member of this Steam lobby.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseBanned =>
+                    "Your Steam account is banned from this lobby.",
+                EChatRoomEnterResponse.k_EChatRoomEnterResponseLimited or
+                    EChatRoomEnterResponse.k_EChatRoomEnterResponseCommunityBan =>
+                    "Steam account restrictions prevent joining this lobby.",
+                _ => "Steam could not enter this lobby. Try again or ask the host to reopen it.",
+            };
+        }
 
         private static void FailPendingLobbyJoin(
             long generation,
@@ -342,10 +405,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             LobbyJoinAttempt attempt = _pendingJoin;
             if (attempt == null || attempt.Generation != generation) return;
             System.Action<string> failure = attempt.OnError;
-            PublishLobbyFact(
-                SteamLobbyFactKind.LobbyOperationFailed,
-                LobbyFactContext(generation, lobbyId, 0),
-                reason);
             attempt.Result?.Cancel();
             _pendingJoin = null;
             TryLeaveLobby(lobbyId, "failed join");
@@ -390,33 +449,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
             int count = SteamMatchmaking.GetNumLobbyMembers(CurrentLobby);
             for (int index = 0; index < count; index++)
             {
-                CSteamID member = SteamMatchmaking.GetLobbyMemberByIndex(CurrentLobby, index);
-                LobbyMembers.Add(member);
-                OnLobbyMembersRefreshed?.Invoke(member);
+                LobbyMembers.Add(
+                    SteamMatchmaking.GetLobbyMemberByIndex(CurrentLobby, index));
             }
         }
 
         public static List<CSteamID> GetAllLobbyMembers()
             => InLobby ? new List<CSteamID>(LobbyMembers) : new List<CSteamID>();
 
-        public static bool IsCurrentLobbyMember(ulong clientId)
-        {
-            if (!InLobby || clientId == 0) return false;
-            return LobbyMembers.Exists(member => member.m_SteamID == clientId);
-        }
-
         public static bool LobbyRequiresPassword(CSteamID lobbyId)
             => TryGetLobbyPasswordRequirement(lobbyId, out bool required) && required;
-
-        public static void SetLobbyVisibility(bool isPrivate)
-        {
-            if (!IsLocalLobbyOwner()) return;
-            SteamMatchmaking.SetLobbyType(CurrentLobby,
-                isPrivate ? ELobbyType.k_ELobbyTypeFriendsOnly : ELobbyType.k_ELobbyTypePublic);
-            SteamMatchmaking.SetLobbyData(CurrentLobby, "visibility", isPrivate ? "private" : "public");
-            Configuration.Instance.Host.Lobby.IsPrivate = isPrivate;
-            Configuration.Instance.Save();
-        }
 
         public static string GetLocalRegion()
         {
@@ -426,26 +468,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 
         private static bool IsLocalLobbyOwner()
             => InLobby && SteamMatchmaking.GetLobbyOwner(CurrentLobby) == SteamUser.GetSteamID();
-
-        private static void PublishLobbyFact(
-            SteamLobbyFactKind kind,
-            SteamLobbyFactContext context,
-            string reason)
-        {
-            if (context == null) return;
-            ISteamLobbyFactSink sink;
-            lock (FactGate) sink = _factSink;
-            sink?.Publish(new SteamLobbyFact(
-                kind, context, reason));
-        }
-
-        private static SteamLobbyFactContext LobbyFactContext(
-            long generation,
-            CSteamID lobbyId,
-            ulong hostId)
-            => generation > 0
-                ? new SteamLobbyFactContext(generation, lobbyId, hostId)
-                : null;
 
         private static void TryLeaveLobby(CSteamID lobby, string context)
         {
@@ -460,9 +482,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 
         private static void ClearLobbyState()
         {
+            _hostWorldReady = false;
             CurrentLobby = CSteamID.Nil;
             MaxLobbySize = 0;
             _activeRequiresPassword = false;
+            _activeIsPrivate = false;
             _activeLobbyGeneration = 0;
             _activeLobbyHostId = 0;
             _activeVirtualPort = 0;

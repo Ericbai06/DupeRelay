@@ -149,14 +149,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 out observedConnection);
         }
 
-        public bool TrySend(
+        public NativeTransportSendResult TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload)
         {
             ProductionSessionControl active = Capture();
-            return active != null
-                && ((INativeTransportSender)active.TransportLifecycle)
-                    .TrySend(carrier, payload);
+            return active == null ? NativeTransportSendResult.Rejected
+                : ((INativeTransportSender)active.TransportLifecycle).TrySend(carrier, payload);
         }
 
         private ProductionSessionControl Capture()

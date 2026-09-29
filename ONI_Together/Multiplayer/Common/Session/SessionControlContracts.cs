@@ -12,7 +12,7 @@ namespace ONI_Together.Multiplayer.Common.Session
         // appended silently: a peer speaking 3 has no proof field, and the only
         // safe reading of one is "refuse", which is what an unsupported schema
         // already does at decode.
-        public const int CurrentSchemaVersion = 4;
+        public const int CurrentSchemaVersion = 5;
         public const int MaximumMessageBytes = 262144;
     }
 
@@ -35,7 +35,20 @@ namespace ONI_Together.Multiplayer.Common.Session
         /// into a terminal in about sixteen seconds. Pressing fast-forward was
         /// enough to disconnect everyone slower than the host.
         /// </remarks>
-        Progress = 5
+        Progress = 5,
+
+        /// <summary>
+        /// The authority's answer to a proposal it refused, sent back to the
+        /// peer that submitted it.
+        /// </summary>
+        /// <remarks>
+        /// A refusal is a domain outcome, not a transport event, and it belongs
+        /// at the origin of the action. Without this it existed only in the
+        /// host's own log: a player on a client machine whose dig or priority
+        /// change the authority rejected saw the action quietly not happen,
+        /// with nothing anywhere on their own machine saying why.
+        /// </remarks>
+        ProposalRefusal = 6
     }
 
     public interface ISessionControlMessage
@@ -365,6 +378,48 @@ namespace ONI_Together.Multiplayer.Common.Session
 
         public ClientAdmissionRefusal(string reason)
             => Reason = SessionControlValues.RequireIdentity(reason, nameof(reason));
+    }
+
+    /// <summary>
+    /// The authority's refusal of one proposal, addressed to the peer that
+    /// submitted it.
+    /// </summary>
+    /// <remarks>
+    /// It names the proposal and the submitter's own causal key, so a client
+    /// can tie the answer to the action its player took, and it carries the
+    /// authority's reason verbatim -- the host does not get to substitute a
+    /// friendlier one, because the reason is the entire value of the message.
+    ///
+    /// Diagnostic, not authoritative: nothing in the simulation depends on it
+    /// arriving. A client that never receives one is exactly as correct as one
+    /// that does, only less informed.
+    /// </remarks>
+    public sealed class AuthorityProposalRefusal : ISessionControlMessage
+    {
+        /// <summary>The frozen proposal registration that was refused.</summary>
+        public string ProposalId { get; }
+
+        /// <summary>The submitter's own key for the action it proposed.</summary>
+        public string CausalKey { get; }
+
+        /// <summary>The authority's reason, as the authority stated it.</summary>
+        public string Reason { get; }
+
+        public SessionControlDiscriminant Discriminant
+            => SessionControlDiscriminant.ProposalRefusal;
+
+        public AuthorityProposalRefusal(
+            string proposalId,
+            string causalKey,
+            string reason)
+        {
+            ProposalId = SessionControlValues.RequireIdentity(
+                proposalId, nameof(proposalId));
+            CausalKey = SessionControlValues.RequireIdentity(
+                causalKey, nameof(causalKey));
+            Reason = SessionControlValues.RequireIdentity(
+                reason, nameof(reason));
+        }
     }
 
     /// <summary>

@@ -5,6 +5,26 @@ internal static partial class Program
     private static readonly string RepositoryRoot = FindRepositoryRoot();
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "lifecycle-cleanup-regression")
+            return CanonicalComponentLifecycleRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "harmony-nested-tool-execution-regression")
+            return HarmonyNestedToolExecutionRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "bucket-dispatch-regression")
+            return CanonicalBucketDispatchRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "canonical-entombed-item-regression")
+            return CanonicalEntombedItemDispatchRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "canonical-ordered-due-queue-regression")
+            return CanonicalOrderedDueQueueRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "canonical-sleep-wake-clock-regression")
+            return CanonicalSleepWakeClockRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "work-completion-clock-regression")
+            return CanonicalWorkCompletionClockRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-world-transient-regression")
+            return NativeWorldTransientStateRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "steam-host-connection-cleanup-regression")
+            return SteamHostConnectionCleanupRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "steam-callback-cleanup-regression")
+            return SteamCallbackCleanupRegressionTests.RunCli();
         if (args.Length > 0 && string.Equals(args[0], "fault-debug-only",
                 StringComparison.OrdinalIgnoreCase))
             return FaultDebugOnlyAssemblyTests.Run(args.Skip(1).ToArray());
@@ -106,6 +126,26 @@ internal static partial class Program
                 StringComparison.OrdinalIgnoreCase))
             return JournalContractTests.RunCli();
 
+        if (args.Length > 0 && string.Equals(args[0],
+                "host-peer-tail-cursor-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return HostPeerTailCursorContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "join-catch-up-continuity-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return JoinCatchUpContinuityContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "wired-seam-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return WiredSeamContractTests.RunCli();
+
+        if (args.Length > 0 && string.Equals(args[0],
+                "bucket-graph-settle-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return BucketGraphSettleContractTests.RunCli();
+
         if (args.Length > 0 && string.Equals(
                 args[0], "client-snapshot-tail-contract-red",
                 StringComparison.OrdinalIgnoreCase))
@@ -199,6 +239,26 @@ internal static partial class Program
                 StringComparison.OrdinalIgnoreCase))
             return HostCanonicalBootstrapTickContractTests.RunCli();
 
+        if (args.Length > 0 && string.Equals(args[0],
+                "canonical-join-point-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return CanonicalJoinPointControlContractTests.RunCli();
+        if (args.Length > 0 && string.Equals(args[0],
+                "canonical-join-point-cut-stage-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return CanonicalJoinPointCutStageContractTests.RunCli();
+        if (args.Length > 0 && string.Equals(args[0],
+                "canonical-join-point-world-reload-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return CanonicalJoinPointWorldReloadContractTests.RunCli();
+        if (args.Length > 0 && string.Equals(args[0],
+                "client-canonical-control-sink-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return ClientCanonicalControlSinkContractTests.RunCli();
+        if (args.Length > 0 && string.Equals(args[0],
+                "canonical-reload-window-contract-red",
+                StringComparison.OrdinalIgnoreCase))
+            return CanonicalReloadWindowContractTests.RunCli();
         if (args.Length > 0 && string.Equals(args[0],
                 "host-canonical-control-binding-contract-red",
                 StringComparison.OrdinalIgnoreCase))
@@ -470,11 +530,112 @@ internal static partial class Program
 
         (string Name, Action Test)[] tests =
         [
+            // First, because every source-reading suite below stands on it: a
+            // negative assertion that "this identifier is absent" is only worth
+            // anything if the comments really came out of the text first, and
+            // the helper that takes them out has been wrong in both directions.
+            ("Comment stripping is shared, blanks by span, and keeps lines", SourceCommentBlankingContractTests.Verify),
+            ("Debug tool target camera window is bounded", ToolTargetQueryContractTests.Verify),
+            ("Steam lobby entry failures preserve the actual cause", SteamEntryFailureRegressionTests.Verify),
+            ("Steam invites publish and consume the loaded colony identity", SteamColonyMetadataRegressionTests.Verify),
+            ("Debug cell watch selection cadence and retention are bounded", CellSampleWatchRegressionTests.Verify),
+            // Beside the sample-response guard because it is the other half of
+            // the same arithmetic: the per-band named cells are what that
+            // response has no room for, so they are recorded in the same seal
+            // and read through their own query, with their own budget.
+            ("Per-band cell census names cells without touching the sample cap", GridCellCensusRegressionTests.Verify),
+            ("Solid mass is measured, one band is dumped, and its writers are watched", SolidMassAttributionRegressionTests.Verify),
+            ("Debug native frame counters preserve submissions and readbacks", NativeFrameCounterRegressionTests.Verify),
+            ("Disconnected client indicator survives leaving live state", SessionTerminalIndicatorRegressionTests.Verify),
+            ("Canonical tool commands authorize only their declared nested building callbacks", HarmonyNestedToolExecutionRegressionTests.Verify),
+            ("Canonical native frames refresh sunlight before capturing inputs", CanonicalSunlightBoundaryRegressionTests.Verify),
+            ("Canonical sessions replace the scheduler's local first-step offset", CanonicalSchedulerOffsetRegressionTests.Verify),
+            ("Canonical sub-steps draw from a canonical random stream", CanonicalRandomStreamRegressionTests.Verify),
+            ("Falling water advances on the canonical clock, not the render clock", CanonicalFallingWaterRegressionTests.Verify),
+            ("Path probing runs as one ordered bounded batch per canonical sub-step", CanonicalPathProbeRegressionTests.Verify),
+            ("Scheduled game-time callbacks are dispatched on the canonical clock", CanonicalGameSchedulerRegressionTests.Verify),
+            ("Falling terrain lands only on canonical sub-steps", CanonicalUnstableGroundRegressionTests.Verify),
+            ("Native initial random state is set before its worker starts", CanonicalNativeSeedRegressionTests.Verify),
+            ("New native worlds retire pending managed work before loading entities", NativeWorldTransientStateRegressionTests.Verify),
+            ("Entombed pickups enqueue native writes in saved-entity order", CanonicalEntombedItemDispatchRegressionTests.Verify),
+            ("Sealed thermal objects use bounded readback and physical selection", ThermalProbeRegressionTests.Verify),
+            ("Bucket observations distinguish state identity from dispatch order", BucketObservationIdentityRegressionTests.Verify),
+            ("Loaded spawn clothing refresh is ordered only within its canonical pump", CanonicalSpawnClothesRefreshRegressionTests.Verify),
+            ("Loaded idle queries isolate their one random budget draw", CanonicalIdleQueryRandomRegressionTests.Verify),
+            ("Loaded idle timers isolate their duration draw", CanonicalIdleTimerRandomRegressionTests.Verify),
+            ("Loaded emote timers reproduce scheduled delays", CanonicalEmoteTimerRandomRegressionTests.Verify),
+            ("Physical inputs cross the canonical frame boundary", CanonicalPhysicalInputBoundaryRegressionTests.Verify),
+            ("Physical grid hashes preserve all cell state bits", NativePhysicalGridStateRegressionTests.Verify),
+            ("Thermal histories sample canonical simulation frames", CanonicalThermalSamplingRegressionTests.Verify),
+            ("Utility inputs run only on canonical simulation time", CanonicalUtilityInputsRegressionTests.Verify),
+            ("Thermal registrations preserve payloads in stable native allocation order", CanonicalElementChunkRegistrationRegressionTests.Verify),
+            ("Resource activation closes the render-dependent merge window", CanonicalResourceActivationRegressionTests.Verify),
+            ("Dissolving materials use canonical time and stable object order", CanonicalDissolvingInputsRegressionTests.Verify),
+            ("Component lifecycle cannot compact a canonical gravity pass from a render frame", CanonicalComponentLifecycleRegressionTests.Verify),
+            ("Speech and FX callbacks cannot advance gameplay random state", CanonicalPresentationCallbackRegressionTests.Verify),
+            ("Loaded comets initialize from physical state and restore the random stream", CanonicalCometInitializationRegressionTests.Verify),
+            ("Climbable tree selection canonicalizes structural candidates", CanonicalClimbableTreeSelectionRegressionTests.Verify),
+            // Next to the scheduler-offset contract because they are two halves
+            // of the same axis: that one removed the per-process first-step
+            // discount a registration was stamped with, this one removes the
+            // per-process sub-tick it was placed on.
+            ("Sub-tick placement follows the updater's name, not registration order", CanonicalBucketAxisRegressionTests.Verify),
+            ("Liquid fall speed is keyed by entity id, not by a Unity instance id", CanonicalFallSpeedKeyRegressionTests.Verify),
+            ("Flopping critters move without asking the local camera", CanonicalFlopVisibilityRegressionTests.Verify),
+            // After the bucket axis, because this step is only interpretable
+            // once the scheduling variable underneath it is gone: dwell times
+            // could not be compared while the two peers were updating the same
+            // entity on different sub-ticks.
+            ("Storage tile filter decisions are stable", CanonicalStorageTileSelectionRegressionTests.Verify),
+            ("Desync evidence preserves grid bits and bounded retention", AgentDesyncCaptureRegressionTests.Verify),
+            ("Desync message evidence records inputs without changing simulation", DesyncMessagesRegressionTests.Verify),
+            ("Loaded worlds restore the live prefab allocator", CanonicalPrefabAllocatorRegressionTests.Verify),
+            ("Loaded trait deadlines are independent of process random state", CanonicalLoadedTraitRandomRegressionTests.Verify),
+            ("Unstable dig rechecks use stable canonical deadlines", CanonicalOrderedDueQueueRegressionTests.Verify),
+            ("Utility shuffles use canonical random coordinates", CanonicalUtilityRandomRegressionTests.Verify),
+            ("Wall-clock gates read the canonical clock, and never Time.time", CanonicalWallClockGateRegressionTests.Verify),
+            ("Shared worker completion preserves timer domains and animation completion", CanonicalWorkCompletionClockRegressionTests.Verify),
+            ("Sleeping workers preserve one canonical wake deadline", CanonicalSleepWakeClockRegressionTests.Verify),
+            ("Canonical bucket dispatch preserves factory identities and registration graph", CanonicalBucketDispatchRegressionTests.Verify),
+            // Beside the wall-clock gates, because it is the instrument that
+            // says whether that substitution finished the job: dwell records
+            // now carry how they were stamped, and the census counts the two
+            // origins per navigator, so the residual difference after a join
+            // point is attributable rather than guessable.
+            ("Dwell records say whether they were stamped at entry or lazily", CanonicalDwellStampRegressionTests.Verify),
+            ("World animation advances on the canonical clock, UI on the render clock", CanonicalAnimationClockRegressionTests.Verify),
+            // Immediately after the animation clock, because it is the
+            // exposure that repair created: pulling AnimEventManager.Update
+            // inside the seeded window put the whole sound-event surface on the
+            // canonical draw stream, where a camera position or a Time.time
+            // deadline decides whether a peer takes the draw.
+            ("Presentation draws borrow the canonical stream and give it back", CanonicalPresentationDrawBracketRegressionTests.Verify),
+            ("Critter search timers are keyed by entity id, and draws are counted per window", CanonicalSearchTimerOffsetRegressionTests.Verify),
+            // The first inert step of the canonical join point: the third
+            // control command exists and every sink that cannot execute one
+            // refuses it by name. Nothing publishes a join point yet.
+            ("The canonical join point is a third control command every stale sink refuses", CanonicalJoinPointControlContractTests.Verify),
+            ("The canonical join point has its own cut stages and its own reload recycle",
+                () => RunSubcommand(
+                    CanonicalJoinPointCutStageContractTests.RunCli,
+                    "canonical join point cut stage")),
+            ("A mid-session world reload is told from a session's first one by purpose",
+                () => RunSubcommand(
+                    CanonicalJoinPointWorldReloadContractTests.RunCli,
+                    "canonical join point world reload")),
+            ("A client binds the canonical control plane and hands it back",
+                () => RunSubcommand(
+                    ClientCanonicalControlSinkContractTests.RunCli,
+                    "client canonical control sink")),
+            ("The transport survives a world reload and no action is raised across one",
+                () => RunSubcommand(
+                    CanonicalReloadWindowContractTests.RunCli,
+                    "canonical reload window")),
             ("packet discovery follows runtime registration", PacketDiscoveryFollowsRuntime),
             ("packet structure errors are reported", PacketStructureErrorsAreReported),
             ("Harmony patches expose entrypoints", HarmonyPatchesExposeEntrypoints),
             ("production sync surface is structurally complete", ProductionSurfaceIsComplete),
-            ("runtime registration excludes abstract packets", RegistrationExcludesAbstract),
+            ("the legacy packet plane stays retired", LegacyPacketPlaneStaysRetired),
             ("Personality precedes MinionIdentity.OnSpawn", PersonalityPrecedesOnSpawn),
             ("Flatulence runs on every peer except printing-pod previews", FlatulenceRunsOnEveryPeerExceptPreview),
             ("controller precedes SetMinion", ControllerPrecedesSetMinion),
@@ -496,6 +657,7 @@ internal static partial class Program
             ("Release excludes fault injection surface", FaultDebugOnlyAssemblyTests.ReleaseAssemblyExcludesFaultSurface),
             ("Debug excludes removed fault injection surface", FaultDebugOnlyAssemblyTests.DebugAssemblyExcludesFaultSurface),
             ("catalog finds method Harmony and dynamic patch", SyncCatalogTests.CatalogFindsMethodHarmonyAndDynamicPatch),
+            ("catalog resolves nested infrastructure callback", SyncCatalogTests.CatalogResolvesNestedInfrastructureCallback),
             ("catalog finds event subscribe and unsubscribe", SyncCatalogTests.CatalogFindsEventSubscribeAndUnsubscribe),
             ("catalog finds Trigger publisher", SyncCatalogTests.CatalogFindsTriggerPublisher),
             ("catalog links coroutine to IEnumerator", SyncCatalogTests.CatalogLinksCoroutineToIterator),
@@ -647,10 +809,271 @@ internal static partial class Program
                 ReleaseEntryPointHygieneContractTests.VerifyAll),
             ("Proposal ingress routes are patched into the game",
                 NativeIngressInstallationContractTests.VerifyAll),
+            // Next to the ingress installation contract because it guards the
+            // other way a Harmony target can be wrong: not unwired, but wired
+            // to a shape Mono cannot patch. SimAndRenderScheduler.Schedule<T>
+            // was patched per instantiation and took the host's world spawn
+            // down on the live rig; this refuses the shape offline instead.
+            ("A generic method is refused as a Harmony target before a rig finds out",
+                NativeGenericTargetRefusalRegressionTests.VerifyAll),
             ("A departed player can rejoin and a refused one is told why",
                 SessionRejoinAndRefusalContractTests.VerifyAll),
+            // Sits next to the refusal contract because it guards the other
+            // half of the same live defect: the refusal itself was reported
+            // correctly, and reporting it at LogType.Error is what armed ONI's
+            // crash dialog and killed the joiner on its next scene load.
+            ("The mod never raises a Unity error, which would quit the game",
+                ModErrorSeverityContractTests.VerifyAll),
             ("A joiner reproduces the host lifecycle seal, or is told which entry did not",
                 LifecycleRestoreReproductionContractTests.VerifyAll),
+            // Beside it because it answers the question that one raises: the
+            // seal and the snapshot section are two readers of one list, and
+            // both are canonical only because the snapshot orders it.
+            ("The lifecycle encoding and its seal are ordered, not insertion-ordered",
+                LifecycleEncodingCanonicalOrderContractTests.VerifyAll),
+            // Three contracts that guard live-verified defects and were
+            // reachable only as named CLI subcommands, so nothing ran them
+            // between one person remembering to and the next. A contract
+            // outside the default run rots silently, which is the failure mode
+            // the state-hash seal generation defect took.
+            ("state hash seals are scoped to one canonical generation",
+                () => RunSubcommand(
+                    StateHashObservationContractTests.RunCli,
+                    "state hash observation")),
+            ("session activation owner table and route are frozen",
+                () => RunSubcommand(
+                    SessionActivationOwnerContractTests.RunCli,
+                    "session activation owner")),
+            ("Steam lobby UI flow is frozen",
+                () => RunSubcommand(
+                    SteamLobbyUiFlowContractTests.RunCli,
+                    "Steam lobby UI flow")),
+            ("A live peer's accepted journal cursor follows the journal",
+                () => RunSubcommand(
+                    HostPeerTailCursorContractTests.RunCli,
+                    "host peer tail accepted cursor")),
+            // Beside it because it guards the other half of the same
+            // fact: the cursor stamp at Ready commit asserts a hand-over, and
+            // the join point is the first thing that appended a frame the
+            // joiner was never handed.
+            ("A joiner is handed every frame appended while it was loading",
+                () => RunSubcommand(
+                    JoinCatchUpContinuityContractTests.RunCli,
+                    "join catch-up continuity")),
+            ("Every fail-closed seam still has both of its halves",
+                () => RunSubcommand(
+                    WiredSeamContractTests.RunCli,
+                    "wired seam")),
+            ("A joiner's wait for the bucket graph is bounded and audible",
+                () => RunSubcommand(
+                    BucketGraphSettleContractTests.RunCli,
+                    "bucket graph settle")),
+            // The rest of the contract CLIs. Every one of these was reachable
+            // only by typing its subcommand, which is how two of them
+            // (host-canonical-bootstrap-tick, unique-world-load-lifecycle)
+            // came to be pinning code that no longer existed without anyone
+            // hearing about it. They are all self-contained and fast; the four
+            // that stay out -- catalog, coverage-migrate, release-audit and
+            // save-artifact-catalog-dlc-regression -- are argument-taking
+            // tools, not contracts, and need a project path, a built assembly
+            // or a real ONI save plus its Managed directory to say anything.
+            ("A client's applied checkpoint and its store stay fail closed",
+                () => RunSubcommand(
+                    ClientAppliedCheckpointContractTests.RunCli,
+                    "client applied checkpoint")),
+            ("A client's checkpoint store keeps nothing on disk",
+                () => RunSubcommand(
+                    ClientAppliedCheckpointContractTests.RunStoreContractCli,
+                    "client checkpoint store")),
+            ("A client session survives a second join in one process",
+                () => RunSubcommand(
+                    ClientCheckpointSessionRegressionTests.RunCli,
+                    "client checkpoint session regressions")),
+            ("A locally completed tick is not armed twice",
+                () => RunSubcommand(
+                    ClientPendingTickNoRearmTests.RunCli,
+                    "client pending tick no rearm")),
+            ("A client's session activation is exact",
+                () => RunSubcommand(
+                    ClientSessionActivationContractTests.RunCli,
+                    "client session activation")),
+            ("A client session owner closes over exactly its own session",
+                () => RunSubcommand(
+                    ClientSessionOwnerClosureContractTests.RunCli,
+                    "client session owner closure")),
+            ("Retired configuration knobs stay unreadable",
+                () => RunSubcommand(
+                    ConfigurationRetiredSettingsContractTests.RunCli,
+                    "configuration retired settings")),
+            ("The debug session actions stay Debug-only",
+                () => RunSubcommand(
+                    DebugSessionActionContractTests.RunCli,
+                    "debug session action")),
+            ("Entity lifecycle commands encode and decode as one contract",
+                () => RunSubcommand(
+                    EntityLifecycleCommandContractTests.RunCli,
+                    "entity lifecycle command")),
+            ("Entity lifecycle execution is registered and fail closed",
+                () => RunSubcommand(
+                    EntityLifecycleExecutionContractTests.RunCli,
+                    "entity lifecycle execution")),
+            ("The entity lifecycle owner graph has one owner per edge",
+                () => RunSubcommand(
+                    EntityLifecycleOwnerGraphContractTests.RunCli,
+                    "entity lifecycle owner graph")),
+            ("Every entity family route has exactly one materializer",
+                () => RunSubcommand(
+                    EntityMaterializerRegistryContractTests.RunCli,
+                    "entity materializer registry")),
+            ("A native completion says which generation completed",
+                () => RunSubcommand(
+                    GenerationNativeCompletionLoggingContractTests.RunCli,
+                    "generation native completion logging")),
+            ("A native plan rearm says why it rearmed",
+                () => RunSubcommand(
+                    GenerationNativePlanRearmLoggingContractTests.RunCli,
+                    "generation native plan rearm logging")),
+            ("The operational owner coordinator runs against the installed ABI",
+                () => RunSubcommand(
+                    GenerationOperationalOwnerCoordinatorRuntimeContractTests.RunCli,
+                    "generation operational owner coordinator runtime")),
+            ("A generation provider assembles only from a complete composition",
+                () => RunSubcommand(
+                    GenerationProviderAssemblyCompositionContractTests.RunCli,
+                    "generation provider assembly composition")),
+            ("Generation provider composition integrates as one graph",
+                () => RunSubcommand(
+                    GenerationProviderCompositionIntegrationContractTests.RunCli,
+                    "generation provider composition integration")),
+            ("The generation provider's operational owner is typed",
+                () => RunSubcommand(
+                    ProductionGenerationProviderOperationalOwnerContractTests.RunCli,
+                    "generation provider operational owner")),
+            ("A generation provider root terminates every wire it opened",
+                () => RunSubcommand(
+                    GenerationProviderRootWireTerminationContractTests.RunCli,
+                    "generation provider root wire termination")),
+            ("A Harmony patch cannot escape its terminal containment",
+                () => RunSubcommand(
+                    HarmonyPatchTerminalContainmentTests.RunCli,
+                    "harmony patch terminal containment")),
+            ("Host activation commits through the pump exactly once",
+                () => RunSubcommand(
+                    HostActivationCommitPumpContractTests.RunCli,
+                    "host activation commit pump")),
+            ("The host is ready to admit before it says so",
+                () => RunSubcommand(
+                    HostAdmissionReadinessContractTests.RunCli,
+                    "host admission readiness")),
+            ("A host routes only its exact canonical bootstrap tick",
+                () => RunSubcommand(
+                    HostCanonicalBootstrapTickContractTests.RunCli,
+                    "host canonical bootstrap tick")),
+            ("Canonical control binds to exactly one execution slot",
+                () => RunSubcommand(
+                    HostCanonicalControlBindingContractTests.RunCli,
+                    "host canonical control binding")),
+            ("A host failure names its own root cause",
+                () => RunSubcommand(
+                    HostDebugRootCauseRegressionTests.RunCli,
+                    "host debug root cause regression")),
+            ("A host genesis completion is consumed by the world it belongs to",
+                () => RunSubcommand(
+                    HostGenesisCompletionMigrationContractTests.RunCli,
+                    "host genesis completion migration")),
+            ("Host native element-resource spawns become canonical commands",
+                () => RunSubcommand(
+                    HostNativeAuthorityContractTests.RunCli,
+                    "host native element resource lifecycle")),
+            ("Every English string a player can see is spelled once",
+                () => RunSubcommand(
+                    MultiplayerEnglishCopyContractTests.RunCli,
+                    "multiplayer english copy")),
+            ("The lobby screen shows what the session is actually doing",
+                () => RunSubcommand(
+                    MultiplayerLobbyUserVisibleContractTests.RunCli,
+                    "multiplayer lobby user visible")),
+            ("The lobby screen refreshes while a session runs",
+                () => RunSubcommand(
+                    MultiplayerLobbyUserVisibleContractTests.RunLiveRefreshCli,
+                    "multiplayer lobby live refresh")),
+            ("The every-tick debug probe stays out of Release",
+                () => RunSubcommand(
+                    NativeSimEveryTickDebugProbeContractTests.RunCli,
+                    "native sim every-tick debug probe")),
+            ("A native simulation lease is released by the session that took it",
+                () => RunSubcommand(
+                    NativeSimulationLeaseCleanupTests.RunCli,
+                    "native simulation lease cleanup")),
+            ("Immigrant rehydration cannot reach random generation",
+                () =>
+                {
+                    ImmigrantRehydrationRngContractTests
+                        .RestoredOfferRehydrationCannotReachRandomGeneration();
+                    ImmigrantRehydrationRngContractTests
+                        .HarmonyReshufflePrefixesBindToInstalledTargetParameters();
+                }),
+            ("A joiner's snapshot transfer matches the rwmt contract",
+                () => RunSubcommand(
+                    RwmtSnapshotTransferContractTests.RunCli,
+                    "rwmt snapshot transfer")),
+            ("A Steam client is promoted only by its own admission",
+                () => RunSubcommand(
+                    SteamClientAdmissionPromotionContractTests.RunCli,
+                    "steam client admission promotion")),
+            ("A lease does not cross from one transport to another",
+                () => RunSubcommand(
+                    SteamCrossTransportLeaseContractTests.RunCli,
+                    "steam cross-transport lease")),
+            ("A Steam ingress exception names its cause",
+                () => RunSubcommand(
+                    SteamIngressExceptionCauseContractTests.RunCli,
+                    "steam ingress exception cause")),
+            ("A terminal Steam ingress names its cause",
+                () => RunSubcommand(
+                    SteamIngressTerminalCauseContractTests.RunCli,
+                    "steam ingress terminal cause")),
+            ("A pre-generation Steam admission is refused, not dropped",
+                () => RunSubcommand(
+                    SteamPreGenerationAdmissionIngressContractTests.RunCli,
+                    "steam pre-generation admission ingress")),
+            ("A snapshot larger than one datagram is fragmented and rebuilt",
+                () => RunSubcommand(
+                    SteamSnapshotFragmentationTests.RunCli,
+                    "steam snapshot fragmentation")),
+            ("A departed Steam peer releases its own native connection",
+                () => RunSubcommand(SteamHostConnectionCleanupRegressionTests.RunCli,
+                    "steam host connection cleanup")),
+            ("Stopping Steam unregisters the session callback",
+                () => RunSubcommand(SteamCallbackCleanupRegressionTests.RunCli,
+                    "steam callback cleanup")),
+            ("A Steam transport fault reports its details",
+                () => RunSubcommand(
+                    SteamTransportFaultDetailsContractTests.RunCli,
+                    "steam transport fault details")),
+            ("A transport pump reports a typed outcome",
+                () => RunSubcommand(
+                    TransportPumpOutcomeContractTests.RunCli,
+                    "transport pump outcome")),
+            ("One world load completes as exactly itself",
+                () => RunSubcommand(
+                    UniqueWorldLoadLifecycleContractTests.RunCli,
+                    "unique world-load lifecycle")),
+            ("Egress retains only the peers whose outbox took the frame",
+                () => RunSubcommand(
+                    AuthorityEgressDisconnectedPeerTests.RunCli,
+                    "authority egress disconnected peer")),
+            ("An authority delivery receipt binds to its exact attempt",
+                () => RunSubcommand(
+                    AuthorityDeliveryReceiptContractTests.RunCli,
+                    "authority delivery receipt")),
+            ("The release assembly audit still refuses every shape it must",
+                () => RunSubcommand(
+                    () => ReleaseAssemblyAuditFixtureTests.Run(
+                        new[] { "release-audit-fixture" },
+                        Console.Out,
+                        Console.Error),
+                    "release assembly audit fixture")),
         ];
 
         IEnumerable<(string Name, Action Test)> selected = tests;
@@ -675,6 +1098,22 @@ internal static partial class Program
             return 2;
         }
 
+        // Kicked off before the loop so the suite's single most expensive
+        // check -- the real-project catalog scan -- runs underneath the
+        // subprocess-bound checks ahead of it instead of stalling them. The
+        // fixture behind it is locked and keyed, so whichever check reaches it
+        // first either finds the answer or waits for exactly one computation.
+        // Faults are deliberately dropped: the checks that need the scan run it
+        // themselves and report their own failure.
+        Task warmUp = selectedTests.Any(entry =>
+            entry.Name.StartsWith("actual ONI ", StringComparison.Ordinal))
+            ? Task.Run(() =>
+            {
+                try { ProductionCatalogCommandTests.WarmUpActualCatalog(); }
+                catch { }
+            })
+            : Task.CompletedTask;
+
         int failures = 0;
         foreach ((string name, Action test) in selectedTests)
         {
@@ -690,9 +1129,20 @@ internal static partial class Program
             }
         }
 
+        warmUp.Wait();
         Console.WriteLine(
             $"{selectedTests.Length - failures}/{selectedTests.Length} passed");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Runs a contract that reports through a process exit code, and turns a
+    /// non-zero code into the failure the default run understands.
+    /// </summary>
+    private static void RunSubcommand(Func<int> contract, string name)
+    {
+        if (contract() != 0)
+            throw new InvalidOperationException(name + " contract failed");
     }
 
     private static void PacketDiscoveryFollowsRuntime()
@@ -744,13 +1194,48 @@ internal static partial class Program
         Equal(0, scan.Errors.Count);
     }
 
-    private static void RegistrationExcludesAbstract()
+    /// <summary>
+    /// The reflection-driven packet registry is gone, and so are the marker
+    /// interfaces it discovered types by.
+    /// </summary>
+    /// <remarks>
+    /// This replaces a check that the helper's discovery predicate excluded
+    /// abstract types. The helper had no caller anywhere -- the flat packet
+    /// plane it served was retired -- so the check was verifying a property of
+    /// code that could never run. What is worth pinning now is that nothing
+    /// brings it back: an assembly-scanning registrar is the mechanism by which
+    /// a type becomes part of the protocol without anyone declaring it, which
+    /// is precisely what the frozen registries exist to prevent.
+    /// </remarks>
+    private static void LegacyPacketPlaneStaysRetired()
     {
-        string helper = File.ReadAllText(Path.Combine(
-            RepositoryRoot, "Shared/Helpers/PacketRegistrationHelper.cs"));
+        string[] retired =
+        [
+            "Shared/Helpers/PacketRegistrationHelper.cs",
+            "Shared/Interfaces/Networking/IPacket.cs",
+            "Shared/Interfaces/Networking/IPacketSkipRegistration.cs",
+        ];
+        foreach (string relative in retired)
+            True(!File.Exists(Path.Combine(RepositoryRoot, relative)),
+                "a retired legacy packet source is back in the tree: " + relative);
 
-        True(SyncSurfaceScanner.RegistrationHelperExcludesAbstract(helper),
-            "AutoRegisterPackets does not exclude abstract packet types");
+        string[] offenders = new[] { "Shared", "ONI_Together" }
+            .Select(area => Path.Combine(RepositoryRoot, area))
+            .Where(Directory.Exists)
+            .SelectMany(area => Directory.EnumerateFiles(
+                area, "*.cs", SearchOption.AllDirectories))
+            .Where(path => !path.Contains(
+                    $"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
+                    StringComparison.Ordinal)
+                && !path.Contains(
+                    $"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}",
+                    StringComparison.Ordinal))
+            .Where(path => File.ReadAllText(path).Contains(
+                "AutoRegisterPackets", StringComparison.Ordinal))
+            .ToArray();
+        True(offenders.Length == 0,
+            "an assembly-scanning packet registrar reappeared: "
+            + string.Join(", ", offenders));
     }
 
     private static void PersonalityPrecedesOnSpawn()

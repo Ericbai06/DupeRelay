@@ -171,7 +171,7 @@ internal static class ReadyClaimSendLinearizationContractTests
             "peer.LeaseBinding)",
             "_carriers.TryResolveHostPeerCarrier(",
             "WirePayloadCategory.SessionControl",
-            "return _sender.TrySend(carrier, payload);");
+            "return _sender.TrySend(carrier, payload) == NativeTransportSendResult.Published;");
     }
 
     private static void PersistedLeaseAttachRejectsMismatchedSender()

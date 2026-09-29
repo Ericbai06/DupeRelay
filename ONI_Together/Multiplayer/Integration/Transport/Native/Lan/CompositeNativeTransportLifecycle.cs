@@ -90,9 +90,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             if (failure != null) throw failure;
         }
 
-        public bool TrySend(NativeTransportCarrier carrier, WirePayload payload)
-            => _loopback.TrySend(carrier, payload)
-                || _liteNet.TrySend(carrier, payload);
+        public NativeTransportSendResult TrySend(NativeTransportCarrier carrier, WirePayload payload)
+        {
+            NativeTransportSendResult local = _loopback.TrySend(carrier, payload);
+            return local != NativeTransportSendResult.Rejected ? local : _liteNet.TrySend(carrier, payload);
+        }
 
         IReadOnlyList<NativeTransportPlayerStatus>
             INativeTransportStatusSource.CapturePlayers()

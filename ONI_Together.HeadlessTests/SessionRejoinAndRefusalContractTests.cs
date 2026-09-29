@@ -21,6 +21,9 @@ internal static class SessionRejoinAndRefusalContractTests
         LedgerReleaseDropsEverythingKeyedOnThePeer();
         RefusalIsSentToTheJoinerAndOnlyTrustedFromTheHost();
         JoinCarriesAnAdmissionDeadline();
+        AnAdmittedJoinerHasADeadlineForTheWorldItWasPromised();
+        TheHostTickHoldForAJoinerIsBoundedAndSaysHowItEnded();
+        AQuittingProcessClosesItsSessionTransport();
         SessionResetForgetsThePreviousSnapshotLineage();
         GenerationSlotsAdmitARepeatOfTheSameGeneration();
         AHostDerivesItsLifecycleRegistryFromTheWorldItLoads();
@@ -31,7 +34,340 @@ internal static class SessionRejoinAndRefusalContractTests
         AMissingPasswordFieldIsNotAnEmptyPassword();
         TheLobbyPasswordIsStatedPerSessionAndNeverPersisted();
         NoSecondLobbyPasswordMechanismSurvives();
+        ARefusedAttemptLeavesTheLocalPortJoinable();
+        AnAuthorityRefusalIsReportedAtItsOrigin();
+        ARefusalIsReadableBySomethingOtherThanAHumanReadingTheLog();
+        OneOwnerBeginsOneSteamJoin();
+        RoutineTeardownDoesNotLogLikeAFailure();
         EveryTeardownEntryPointHasACaller();
+    }
+
+    /// <summary>
+    /// An attempt the host refused hands the local port back, so the next
+    /// attempt is not refused by the failure of the last one.
+    /// </summary>
+    /// <remarks>
+    /// Terminated is scoped to the world, not to the process: the reset that
+    /// returns it to Idle is driven by the world unload. A join refused during
+    /// its handshake never loads a world, so that trigger can never fire for
+    /// it, and the owner parked in a state whose row rejects host and join
+    /// alike -- one mistyped lobby password cost a redundant terminate before
+    /// the next attempt could even be dispatched, and the session query kept
+    /// reporting the joiner's own attempted password as lobbyPasswordRequired.
+    ///
+    /// The fix is the missing trigger, not a wider table: a failure that did
+    /// take the world still stays Terminated until that world unloads.
+    ///
+    /// The state machine was only half of it. The redundant terminate was also
+    /// releasing the bootstrap incarnation back to the preload source, and the
+    /// failure path was not -- so fixing only the state would have handed the
+    /// next join a Terminal bootstrap. Both halves are pinned here.
+    /// </remarks>
+    private static void ARefusedAttemptLeavesTheLocalPortJoinable()
+    {
+        string owner = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionActivationOwner.cs");
+        string support = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionActivationOwner.Support.cs");
+
+        // Exactly the states in which a world belongs to this session. Anything
+        // else failed before the game was asked to replace the world.
+        // Expression bodied, so it is sliced to its statement rather than to a
+        // brace block.
+        string holds = Expression(owner, "private static bool HoldsTheWorld(");
+        foreach (string state in new[]
+                 {
+                     "SessionState.HostLoading", "SessionState.HostLive",
+                     "SessionState.ClientLoading", "SessionState.ClientLive",
+                 })
+            Require(holds, state);
+        foreach (string state in new[]
+                 {
+                     "SessionState.Idle", "SessionState.HostArming",
+                     "SessionState.ClientJoining", "SessionState.Terminated",
+                 })
+            RequireAbsent(holds, state);
+
+        RequireOrdered(Method(owner, "SettleUnsuccessfulAttempt"),
+            "if (_terminating || HoldsTheWorld(failedFrom)) return;",
+            "ClearSessionBindings(detail);",
+            "_owedRootSessionReset = true;");
+
+        // Every failure path states which state it failed from, before the
+        // teardown that overwrites it.
+        foreach (string failure in new[] { "FailHost", "FailSession" })
+            RequireOrdered(Method(owner, failure),
+                "SessionState failedFrom = _state;",
+                "TerminateFailedAttempt(ref detail);",
+                "SetState(SessionState.Terminated",
+                "SettleUnsuccessfulAttempt(failedFrom",
+                "return Terminal(");
+        RequireOrdered(
+            MemberBody(owner,
+                "void IClientSessionActivationObserver.OnClientTransportFault("),
+            "SessionState failedFrom = _state;",
+            "TerminateFailedAttempt(ref detail);",
+            "SetState(SessionState.Terminated, detail);",
+            "SettleUnsuccessfulAttempt(failedFrom, detail);",
+            "DrainOwedRootSessionReset();");
+
+        // Handing back means handing back everything, including the two fields
+        // that outlived the attempt and misreported it.
+        string clear = Method(owner, "ClearSessionBindings");
+        RequireOrdered(clear,
+            "_lobbyPasswordRequired = null;",
+            "_admissionDeadlineStamp = 0;",
+            "SetState(SessionState.Idle, detail);");
+
+        // The root reset the redundant terminate used to perform is owed and
+        // drained outside the owner's lock, which is the order TryTerminate
+        // documents. Every entry point that can incur the debt pays it.
+        RequireOrdered(Method(owner, "DrainOwedRootSessionReset"),
+            "if (!_owedRootSessionReset) return;",
+            "_owedRootSessionReset = false;",
+            "_root.ResetSession();");
+        foreach (string entry in new[]
+                 {
+                     "TryBeginHost", "TryBeginClient",
+                     "PollAdmissionDeadline", "HandleClientAdmissionInstalled",
+                 })
+            Require(Method(owner, entry), "DrainOwedRootSessionReset();");
+
+        // Still fail-closed where it should be: the Terminated row does not
+        // learn to accept a join.
+        Require(owner,
+            "handlers[(int)SessionState.Terminated, (int)SessionAction.Join] = Reject(");
+
+        // The verdict is stated rather than inferred from the state name, since
+        // the state no longer distinguishes "nothing has happened" from "the
+        // host said no". Every failure path records it; a new attempt and a
+        // deliberate stop clear it; the query and the entry panel both read it.
+        foreach (string failure in new[]
+                 { "FailHost", "FailSession", "HandleTerminate" })
+            Require(Method(owner, failure), "_lastAttemptFailure");
+        Require(
+            MemberBody(owner,
+                "void IClientSessionActivationObserver.OnClientTransportFault("),
+            "_lastAttemptFailure = detail;");
+        foreach (string entry in new[] { "HandleHost", "HandleClient" })
+            Require(Method(owner, entry), "_lastAttemptFailure = null;");
+        Require(Method(owner, "Read"), "_lastAttemptFailure);");
+
+        string queries = Source("DebugTools/DebugMenu.AgentQueries.cs");
+        RequireOrdered(queries,
+            "string lastFailure = status.LastFailure;",
+            "|| !string.IsNullOrWhiteSpace(lastFailure)");
+        Require(
+            Source("Multiplayer/Integration/Presentation/SessionEntryPresenter.cs"),
+            "true, true, false, status.LastFailure ?? string.Empty);");
+
+        // The second half. Terminating the attempt leaves the preload source
+        // holding the same incarnation, and PrepareBootstrap hands back what it
+        // holds, so the next join would receive a Terminal bootstrap.
+        string terminateFailed = Method(support, "TerminateFailedAttempt");
+        RequireOrdered(terminateFailed,
+            "_sessions.ReleaseClientAttempt(_bootstrap);",
+            "_sessions.ClearPendingClientAttempt();");
+        RequireAbsent(terminateFailed, "_bootstrap?.TerminateAttempt();");
+    }
+
+    /// <summary>
+    /// The authority's refusal of a proposal reaches the machine whose player
+    /// proposed it.
+    /// </summary>
+    /// <remarks>
+    /// Reproduced with a priority the host refused as invalid: the host logged
+    /// "the authority refused ...: Tool priority is invalid." and the client
+    /// that submitted it logged nothing beyond the generic bridge
+    /// acknowledgement, so the player who acted could not discover that their
+    /// action had been rejected. A refusal is a domain outcome and belongs at
+    /// the origin of the action -- which for a client's proposal is another
+    /// machine.
+    /// </remarks>
+    private static void AnAuthorityRefusalIsReportedAtItsOrigin()
+    {
+        // The reason leaves the gate as a value, not only as a log line.
+        string gate = Source(
+            "Multiplayer/Integration/Bootstrap/WorldLoadDispatchGate.cs");
+        RequireOrdered(gate,
+            "public GateDispatchStatus DispatchProposal(",
+            "TrustedProposalIngress proposal,",
+            "out string refusal)");
+        RequireOrdered(Method(gate, "DispatchProposal"),
+            "refusal = DescribeRejection(outcome);",
+            "return GateDispatchStatus.Rejected;");
+
+        // The ingress that accepted the proposal from a peer answers that peer.
+        string root = Source(
+            "Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs");
+        RequireOrdered(Method(root, "ReceiveNonSessionWire"),
+            "WorldLoadDispatchGate.DispatchProposal(",
+            "ingress, out string refusal);",
+            "if (proposal == GateDispatchStatus.Rejected)",
+            "ReportProposalRefusedToItsSubmitter(");
+        RequireOrdered(Method(root, "ReportProposalRefusedToItsSubmitter"),
+            "_sessionControl.TryReportProposalRefusal(",
+            "new AuthorityProposalRefusal(",
+            "ingress.Intent.ProposalId.Value,",
+            "ingress.Intent.CausalKey,");
+
+        // Same session-control family, same schema, so composition cannot get a
+        // second schema for one message set.
+        string contracts = Source(
+            "Multiplayer/Common/Session/SessionControlContracts.cs");
+        Require(contracts, "ProposalRefusal = 6");
+        string ingress = Source(
+            "Multiplayer/Integration/Transport/SessionControlIngress.cs");
+        RequireOrdered(ingress,
+            "internal AuthorityProposalRefusalCodec ProposalRefusal { get; }",
+            "ProposalRefusal = new AuthorityProposalRefusalCodec(",
+            "Hello.SchemaVersion, Hello.MaximumMessageBytes);");
+
+        // Only the host refuses, so a peer cannot manufacture refusals for
+        // another peer's actions.
+        RequireOrdered(Method(ingress, "HandleProposalRefusal"),
+            "if (!source.SenderIsHost)",
+            "return SessionControlIngressStatus.Rejected;",
+            "ProductionLog.LogWarning(",
+            "\"[proposal] the authority refused this machine's \"",
+            "return SessionControlIngressStatus.Applied;");
+        RequireOrdered(Method(ingress, "TryReportProposalRefusal"),
+            "_bindings.TryResolveHostPeer(",
+            "_hostTransport.TrySendRefusal(",
+            "_proposalRefusalCodec.Encode(refusal));");
+
+        // And the host's own submitter hears the same reason locally.
+        string intents = Source(
+            "Multiplayer/Integration/Bootstrap/RoleAwareIntentPort.cs");
+        RequireOrdered(intents,
+            "private static IntentSubmissionOutcome CreateHostOutcome(",
+            "string refusal)");
+        RequireOrdered(Method(intents, "CreateHostOutcome"),
+            "\"Host-local canonical proposal was not queued: \" + status + \".\"",
+            "? string.Empty",
+            ": \" \" + refusal));");
+    }
+
+    /// <summary>
+    /// The refusal that reached the origin machine is readable by the thing
+    /// that submitted the proposal, not only by a human reading Player.log.
+    /// </summary>
+    /// <remarks>
+    /// The second half of the same defect. Carrying the reason home fixed the
+    /// player's machine being uninformed; it did not fix the *submitter* being
+    /// uninformed. An invalid priority submitted from a client was refused by
+    /// the authority immediately and definitively, and the agent-control CLI
+    /// reported <c>verification_timeout</c> -- "no answer arrived" about a
+    /// question that had been answered and whose answer was sitting in this
+    /// process's own log.
+    ///
+    /// Per the rwmt model a refused Intent has a verdict; only its execution is
+    /// absent. A waiter that can only observe executions cannot tell a verdict
+    /// of no from silence, so the verdict is published where it can be read as
+    /// one, keyed by the submitter's own causal key -- the proposal id names
+    /// the frozen registration and is shared by every submission of that
+    /// action, so it cannot tell two of them apart.
+    /// </remarks>
+    private static void ARefusalIsReadableBySomethingOtherThanAHumanReadingTheLog()
+    {
+        // Receiving the refusal records it; the log line is not the only sink.
+        string ingress = Source(
+            "Multiplayer/Integration/Transport/SessionControlIngress.cs");
+        RequireOrdered(Method(ingress, "HandleProposalRefusal"),
+            "ProductionLog.LogWarning(",
+            "ProposalRefusalLedger.Record(refusal);",
+            "return SessionControlIngressStatus.Applied;");
+
+        // The store keeps the correlation key and the authority's own words,
+        // and stays bounded: it is process-scoped state holding session-scoped
+        // facts, which is this repository's recurring defect.
+        string ledger = Source(
+            "Multiplayer/Common/Session/ProposalRefusalLedger.cs");
+        RequireOrdered(ledger,
+            "public static class ProposalRefusalLedger",
+            "private const int Capacity = 64;",
+            "public static void Record(AuthorityProposalRefusal refusal)",
+            "public static IReadOnlyList<ProposalRefusalRecord> CaptureRecent()");
+        RequireOrdered(Type(ledger, "ProposalRefusalRecord"),
+            "public long Ordinal { get; }",
+            "public string ProposalId { get; }",
+            "public string CausalKey { get; }",
+            "public string Reason { get; }");
+
+        // And a reader outside the process can ask for it.
+        string queries = Source("DebugTools/DebugMenu.AgentQueries.cs");
+        RequireOrdered(queries,
+            "\"state_hash_seals\", \"proposal_refusals\",",
+            "\"proposal_refusals\" => ProposalRefusals(request),");
+        RequireOrdered(Method(queries, "ProposalRefusals"),
+            "ProposalRefusalLedger.CaptureRecent()",
+            "[\"ordinal\"] = record.Ordinal,",
+            "[\"proposalId\"] = record.ProposalId,",
+            "[\"causalKey\"] = record.CausalKey,",
+            "[\"reason\"] = record.Reason,");
+
+        // The queued receipt hands back the key the answer will arrive under,
+        // so no reader has to rebuild the bridge's private string format.
+        string control = Source("DebugTools/DebugMenu.AgentControl.cs");
+        RequireOrdered(Method(control, "SubmitCatalogAction"),
+            "string causalKey = \"agent-control.\" + descriptor.Name + \":\" + request.Id;",
+            "[\"causalKey\"] = causalKey,",
+            "[\"state\"] = \"queued\",");
+    }
+
+    /// <summary>
+    /// A Steam lobby entry begins exactly one client activation.
+    /// </summary>
+    /// <remarks>
+    /// Two producers raced on every Steam join: the attempt's own continuation
+    /// and the process-wide handler that exists for invites accepted outside
+    /// the mod's UI. The second one always lost, so every Steam join logged
+    /// "Steam join activation code=Rejected detail=join is not accepted in this
+    /// state" immediately before the join that worked -- a guaranteed rejection
+    /// followed by a recovery, reproduced 2 of 2.
+    /// </remarks>
+    private static void OneOwnerBeginsOneSteamJoin()
+    {
+        string lobby = Source("Networking/Transport/Steamworks/SteamLobby.cs");
+        RequireOrdered(Method(lobby, "OnLobbyEntered"),
+            "System.Action<CSteamID> success = attempt.OnJoined;",
+            "success?.Invoke(CurrentLobby);",
+            "if (success == null) _lobbyReadyHandler?.Invoke(hostId);");
+        // The two events beside it had no subscriber anywhere in the tree, so
+        // they were a third and fourth apparent producer that produced nothing.
+        RequireAbsent(lobby, "OnLobbyReadyForSession");
+        RequireAbsent(lobby, "OnLobbyMembersRefreshed");
+    }
+
+    /// <summary>
+    /// Ending a session looks like ending a session, in the log as well.
+    /// </summary>
+    /// <remarks>
+    /// Two lines cost real investigation time during a two-machine acceptance
+    /// run. A full managed stack trace at WARNING on every terminate is
+    /// visually indistinguishable from an unhandled exception; and a warning
+    /// whose own detail clause says the condition was fine ("did not return to
+    /// Idle: No world-load operation is active", 4 of 4 host terminates) trains
+    /// everyone to ignore the line that would report a fence that really was
+    /// stuck.
+    /// </remarks>
+    private static void RoutineTeardownDoesNotLogLikeAFailure()
+    {
+        string slot = Source(
+            "Multiplayer/Integration/Bootstrap/GenerationSimulationLoopBindingSlot.cs");
+        string detach = Method(slot, "ClearExact");
+        RequireOrdered(detach,
+            "Diagnostics.ProductionLog.Log(",
+            "\"[loop-slot] detaching generation=\"",
+            "Diagnostics.ProductionLog.Debug(",
+            "Environment.StackTrace);");
+        RequireAbsent(detach, "LogWarning");
+
+        string fence = Source("Multiplayer/Host/Joining/HostWorldReloadFence.cs");
+        RequireOrdered(Method(fence, "ResetAfterTeardown"),
+            "bool alreadyIdle =",
+            "_lifecycle.State.Phase == WorldLoadLifecyclePhase.Idle;",
+            "return result.Succeeded || alreadyIdle");
     }
 
     /// <summary>
@@ -54,8 +390,18 @@ internal static class SessionRejoinAndRefusalContractTests
         RequireOrdered(Method(service, "Admit"),
             "ValidateHello(hello);",
             "_ports.Issuer.TryIssueInitial(");
+        // Pinned by structure, not by wording: every frozen-configuration
+        // check runs, the manifest comparison is the last of them, and only
+        // then is the password consulted. The refusal text names which of the
+        // five identities diverged, so pinning a fixed sentence here would
+        // pin away the only thing that made a real two-machine refusal
+        // diagnosable.
         RequireOrdered(Method(service, "ValidateHello"),
-            "throw Reject(\"hello does not match the frozen host authority configuration.\");",
+            "hello.ProtocolVersion != _configuration.ProtocolVersion",
+            "hello.GameBuildId, _configuration.GameBuildId",
+            "hello.ProposalRegistryFingerprint.Equals(",
+            "hello.ExecutionRegistryFingerprint.Equals(",
+            "!hello.FrozenManifest.Bytes.Equals(_ports.FrozenManifest.Bytes)",
             "if (!_ports.LobbyAccess.Accepts(hello.LobbyPassword))",
             "throw Reject(LobbyAccessPolicy.RefusalReason);");
 
@@ -115,8 +461,12 @@ internal static class SessionRejoinAndRefusalContractTests
             "LobbyPassword = lobbyPassword",
             "?? throw new ArgumentNullException(nameof(lobbyPassword));");
         // The wire schema moved, so a peer that predates the field is refused at
-        // decode rather than reaching the host with nothing to compare.
-        Require(contracts, "public const int CurrentSchemaVersion = 4;");
+        // decode rather than reaching the host with nothing to compare. It
+        // moved again at 5 when the session-control family gained the
+        // authority's proposal refusal: a peer that predates that message is
+        // now refused at its hello rather than meeting an undecodable
+        // discriminant mid-session and killing the ingress over a diagnostic.
+        Require(contracts, "public const int CurrentSchemaVersion = 5;");
 
         string codecs = Source("Multiplayer/Common/Session/SessionControlCodecs.cs");
         Require(Method(codecs, "WriteHello"),
@@ -158,7 +508,11 @@ internal static class SessionRejoinAndRefusalContractTests
         {
             string type = Type(activation, request);
             Require(type, "public LobbySessionPassword LobbyPassword { get; }");
-            Require(type, "?? throw new ArgumentNullException(nameof(lobbyPassword));");
+            // That a null password is refused, not how the refusal is spelled.
+            // The host request checks it with a statement rather than `??`
+            // because it has to read the value again afterwards, to refuse a
+            // password on a lobby Steam itself gates.
+            Require(type, "ArgumentNullException(nameof(lobbyPassword))");
         }
 
         string password = Source("Multiplayer/Common/Session/LobbyPassword.cs");
@@ -509,10 +863,6 @@ internal static class SessionRejoinAndRefusalContractTests
         RequireOrdered(Method(owner, "HandleClient"),
             "SetState(SessionState.ClientJoining,",
             "ArmAdmissionDeadline();");
-        // Cleared the moment admission lands: the snapshot transfer and world
-        // load that follow are long and must not be on this clock.
-        Require(Method(owner, "HandleClientAdmissionInstalled"),
-            "_admissionDeadlineStamp = 0;");
         string poll = Method(owner, "PollAdmissionDeadline");
         RequireOrdered(poll,
             "if (_state != SessionState.ClientJoining",
@@ -525,6 +875,157 @@ internal static class SessionRejoinAndRefusalContractTests
             "Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs");
         Require(Method(root, "PumpSessionTransportFromUpdate"),
             "PollJoinAdmissionDeadline();");
+    }
+
+    /// <summary>
+    /// Every stretch of ClientJoining is on a clock, including the one after
+    /// the host has said yes.
+    /// </summary>
+    /// <remarks>
+    /// Two machines produced the failure this pins. A Steam joiner was admitted,
+    /// installed the admission -- which cleared the deadline outright, because
+    /// only the admission leg had one -- and then waited for a world snapshot
+    /// that never came. The host holds every tick for an admitted peer that is
+    /// not live, so the host's world sat at zero ticks per second for over four
+    /// minutes and neither process was ever going to notice. The rule this
+    /// keeps is not "add a timeout": it is that no reachable state inside
+    /// ClientJoining may be entered with the stamp cleared and nothing armed.
+    /// </remarks>
+    private static void AnAdmittedJoinerHasADeadlineForTheWorldItWasPromised()
+    {
+        string owner = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionActivationOwner.cs");
+        string installed = Method(owner, "HandleClientAdmissionInstalled");
+        // The exact line that made the wait unbounded. It must not come back,
+        // in this method or under any other name that disarms the clock while
+        // the owner is still ClientJoining.
+        RequireAbsent(installed, "_admissionDeadlineStamp = 0;");
+        RequireOrdered(installed,
+            "if (_state != SessionState.ClientJoining)",
+            "ArmClientMaterialDeadline();");
+
+        // One clock on two legs, not two clocks: both arms stamp the same
+        // field and the same poll reads it.
+        string arm = Method(owner, "ArmClientMaterialDeadline");
+        RequireOrdered(arm,
+            "ClientMaterialLeg",
+            "_joinDeadlineBudget = ClientMaterialDeadline;",
+            "_admissionDeadlineStamp = System.Diagnostics.Stopwatch.GetTimestamp();");
+        // The guard that makes it a deadline at all: the caller re-enters every
+        // frame the material is pending, so an unguarded re-stamp would push
+        // the expiry out forever and read exactly like having no deadline.
+        Require(arm, "return;");
+        RequireOrdered(arm, "if (string.Equals(", "return;", "_joinDeadlineLeg = ClientMaterialLeg;");
+
+        // The poll must measure against the armed leg's budget, not against the
+        // admission budget it started life with.
+        string poll = Method(owner, "PollAdmissionDeadline");
+        Require(poll, "_joinDeadlineBudget.TotalSeconds");
+        RequireAbsent(poll, "AdmissionDeadline.TotalSeconds");
+        // And it must say which leg ran out, or the player is told the host
+        // never admitted a join the host did admit.
+        Require(poll, "its world snapshot did not");
+
+        Require(owner, "TimeSpan ClientMaterialDeadline =");
+    }
+
+    /// <summary>
+    /// A process on its way out hands its sockets back.
+    /// </summary>
+    /// <remarks>
+    /// Quitting mid-session used to leave LiteNetLib's NetManager running: the
+    /// peer never saw a disconnect and waited out its full DisconnectTimeout --
+    /// thirty seconds of a host reserving egress for a machine that had exited
+    /// -- where a deliberate leave costs it nothing. The manager's receive
+    /// thread was also still live through Mono's teardown, which is where one
+    /// exit in ten turned into a SIGBUS.
+    ///
+    /// The chain is pinned end to end because every link of it is a link
+    /// nothing else calls; one of them dropping is the whole hook gone, and a
+    /// quit is not a path anyone re-tests by hand.
+    /// </remarks>
+    private static void AQuittingProcessClosesItsSessionTransport()
+    {
+        string trace = Source("Diagnostics/ProcessExitTrace.cs");
+        Require(Method(trace, "Install"), "Application.quitting += ReportQuitting;");
+        Require(Method(trace, "ReportQuitting"),
+            "StopSessionTransportForProcessExit();");
+
+        string bootstrap = Source(
+            "Multiplayer/Integration/Bootstrap/MultiplayerRuntimeBootstrap.cs");
+        Require(Method(bootstrap, "StopSessionTransportForProcessExit"),
+            "root?.StopSessionTransportForProcessExit();");
+
+        string root = Source(
+            "Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs");
+        Require(root,
+            "internal void StopSessionTransportForProcessExit()");
+        Require(root, "_sessionLifecycle.StopTransportForProcessExit();");
+
+        string bridge = Source(
+            "Multiplayer/Integration/Runtime/ProductionSessionLifecycleBridge.cs");
+        string stop = Method(bridge, "StopTransportForProcessExit");
+        RequireOrdered(stop,
+            "_activeRuntime?.Control.TransportLifecycle",
+            "_pendingClientBootstrap?.TransportLifecycle",
+            "transport.TryStop()");
+        // Only the sockets: a quitting process must not also start the world
+        // unload and root reset a deliberate leave runs.
+        RequireAbsent(stop, "TerminateSession");
+        RequireAbsent(stop, "ResetSession");
+    }
+
+    /// <summary>
+    /// The host's tick hold for a joiner is bounded, ends by dropping that
+    /// joiner, and reports what actually ended it.
+    /// </summary>
+    /// <remarks>
+    /// Both halves were observed. The budget used to expire into a warning and
+    /// a resume with the lease still at Loading, so the peer was never dropped
+    /// and every later tick re-entered the expired branch; and the resume line
+    /// announced "every admitted peer is live" even when what ended the hold
+    /// was the joiner giving up and leaving -- which is how it ended, twice, in
+    /// the run this was written from.
+    /// </remarks>
+    private static void TheHostTickHoldForAJoinerIsBoundedAndSaysHowItEnded()
+    {
+        string coordinator = Source("Multiplayer/Host/HostAuthorityCoordinator.cs");
+        Require(coordinator,
+            "TimeSpan JoiningPeerTickHoldBudget");
+        // Comment-stripped, because these pins are about code that runs. A
+        // mutation check found the difference: commenting the release out left
+        // every substring the test looked for intact and the suite green.
+        string hold = Uncommented(Method(coordinator, "HoldForJoiningPeerLocked"));
+        // Entering the hold and running it out are one method, so the bound
+        // cannot be removed without removing the hold.
+        RequireOrdered(hold,
+            "_joiningHold = System.Diagnostics.Stopwatch.StartNew();",
+            "if (_joiningHold.Elapsed <= JoiningPeerTickHoldBudget)",
+            "return true;",
+            "ProductionLog.LogWarning(",
+            "_leases.ReleasePeer(peer);",
+            "return false;");
+        // A hold that only resumed left the lease behind; dropping it is what
+        // makes the next tick free.
+        Require(hold, "_peerProgress.Forget(peer);");
+        // The resume line is derived, never asserted.
+        Require(hold, "DescribeHoldOutcomeLocked()");
+        RequireAbsent(hold,
+            "\"[join-hold] every admitted peer is live; host ticks resume.\"");
+
+        string outcome = Uncommented(Method(coordinator, "DescribeHoldOutcomeLocked"));
+        RequireOrdered(outcome,
+            "_leases.ContainsPeer(peer)",
+            "every admitted peer is live",
+            "the joining peer left before it went live");
+
+        // The hold is still what the tick gate consults.
+        Require(Uncommented(coordinator), "|| HoldForJoiningPeerLocked()");
+
+        string ledger = Source(
+            "Multiplayer/Host/Joining/HostPeerAuthorityLeaseLedger.cs");
+        Require(ledger, "IReadOnlyList<LogicalPeerId> JoiningPeers");
+        Require(ledger, "internal bool HasJoiningPeer => JoiningPeers.Count > 0;");
     }
 
     private static void SessionResetForgetsThePreviousSnapshotLineage()
@@ -672,6 +1173,31 @@ internal static class SessionRejoinAndRefusalContractTests
         return Body(source, marker, methodName);
     }
 
+    /// <summary>
+    /// The text of one expression-bodied member, from its declaration to the
+    /// semicolon that ends it.
+    /// </summary>
+    private static string Expression(string source, string declaration)
+    {
+        int marker = source.IndexOf(declaration, StringComparison.Ordinal);
+        Require(marker >= 0, "declaration is missing: " + declaration);
+        int end = source.IndexOf(';', marker);
+        Require(end > marker, "expression body is unterminated: " + declaration);
+        return source.Substring(marker, end - marker);
+    }
+
+    /// <summary>
+    /// The brace body of one member found by its literal declaration text, for
+    /// declarations no access modifier introduces -- an explicit interface
+    /// implementation, for instance.
+    /// </summary>
+    private static string MemberBody(string source, string declaration)
+    {
+        int marker = source.IndexOf(declaration, StringComparison.Ordinal);
+        Require(marker >= 0, "declaration is missing: " + declaration);
+        return Body(source, marker, declaration);
+    }
+
     private static string Body(string source, int marker, string name)
     {
         int openBrace = source.IndexOf('{', marker);
@@ -719,6 +1245,26 @@ internal static class SessionRejoinAndRefusalContractTests
         }
         throw Failure("repository root was not found");
     }
+
+    /// <summary>
+    /// The same source with its comments blanked out.
+    /// </summary>
+    /// <remarks>
+    /// A substring pin cannot tell a statement from a statement that has been
+    /// commented out, and a mutation check proved it: commenting the peer
+    /// release out of the join-hold expiry left the suite entirely green. Pins
+    /// that are about behaviour read this instead of the raw text.
+    ///
+    /// This used to truncate each line at its first <c>"//"</c>, on the
+    /// argument that it needed to stop a comment hiding a statement rather
+    /// than be a C# lexer. That form threw away a whole line's code after a
+    /// trailing comment, saw nothing of a <c>/* */</c> block, and would have
+    /// cut a string literal containing <c>"//"</c> in half. It now forwards to
+    /// <see cref="SourceCommentBlanking"/>, which is a real lexer and blanks
+    /// only what Roslyn calls a comment.
+    /// </remarks>
+    private static string Uncommented(string source)
+        => SourceCommentBlanking.Uncommented(source);
 
     private static void Require(string source, string token)
         => Require(

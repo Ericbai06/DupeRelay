@@ -146,7 +146,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                             owners.Lifecycles.CreateIdentityReservationPort(),
                             owners.PendingCommands),
                         owners.HostLifecycle,
-                        preRoot.Protocol.BuildFacts.GameBuildId),
+                        preRoot.Protocol.BuildFacts.GameBuildId,
+                        preRoot.Protocol.ControlExecution),
                     preRoot.Generation.SessionSimulationLoop);
                 var publication = new ProductionGenerationPublicationPort(
                     owners.Artifacts,

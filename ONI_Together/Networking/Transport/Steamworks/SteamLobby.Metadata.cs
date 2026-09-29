@@ -61,6 +61,21 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
 				return;
 			}
 
+			// The invite is the UI's to act on, not the transport's: a
+			// password-protected lobby needs a prompt, and even an open one
+			// should land the player on the page that reports the join. The
+			// old behaviour -- auto-join open lobbies, silently drop protected
+			// ones -- is kept only for a process with no UI handler installed.
+			SteamInviteReceivedHandler handler = _inviteReceivedHandler;
+			if (handler != null)
+			{
+				handler(
+					lobbyId.m_SteamID,
+					requiresPassword,
+					SteamMatchmaking.GetLobbyData(lobbyId, "colony_name"),
+					SteamMatchmaking.GetLobbyData(lobbyId, "hostname"));
+				return;
+			}
 			if (requiresPassword)
 			{
 				ProductionLog.LogWarning(

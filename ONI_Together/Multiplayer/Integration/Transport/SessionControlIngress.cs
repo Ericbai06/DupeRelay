@@ -30,6 +30,22 @@ namespace ONI_Together.Multiplayer.Integration.Transport
 
         bool InvalidateClient(ConnectionGeneration connectionGeneration);
         void TerminateClient();
+
+        /// <summary>
+        /// Sends the authority's refusal of one proposal back to the peer that
+        /// submitted it. Host side; false when it could not be delivered.
+        /// </summary>
+        /// <remarks>
+        /// A refusal is a domain outcome and belongs at the origin of the
+        /// action. Before this it lived only in the host's log, so a player on
+        /// a client machine whose proposal the authority rejected saw the
+        /// action simply not happen -- reproduced with a priority value the
+        /// host refused as invalid, where the client logged nothing beyond the
+        /// generic bridge acknowledgement.
+        /// </remarks>
+        bool TryReportProposalRefusal(
+            TrustedTransportIdentity submitter,
+            AuthorityProposalRefusal refusal);
     }
 
     public sealed class SessionControlCodecs
@@ -46,6 +62,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         /// <summary>Same schema family as the rest, by construction.</summary>
         internal ClientProgressReportCodec Progress { get; }
 
+        /// <summary>Same schema family as the rest, by construction.</summary>
+        internal AuthorityProposalRefusalCodec ProposalRefusal { get; }
+
         public SessionControlCodecs(
             ClientHelloCodec hello,
             ClientAdmissionCodec admission)
@@ -55,6 +74,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             Refusal = new ClientAdmissionRefusalCodec(
                 Hello.SchemaVersion, Hello.MaximumMessageBytes);
             Progress = new ClientProgressReportCodec(
+                Hello.SchemaVersion, Hello.MaximumMessageBytes);
+            ProposalRefusal = new AuthorityProposalRefusalCodec(
                 Hello.SchemaVersion, Hello.MaximumMessageBytes);
         }
     }
@@ -107,6 +128,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private readonly ClientAdmissionCodec _admissionCodec;
         private readonly ClientAdmissionRefusalCodec _refusalCodec;
         private readonly ClientProgressReportCodec _progressCodec;
+        private readonly AuthorityProposalRefusalCodec _proposalRefusalCodec;
         private readonly ITrustedTransportBindingResolver _bindings;
         private readonly IAdmissionConnectionPromotion _promotions;
         private readonly IHostSessionAdmissionPort _hostAdmissions;
@@ -127,6 +149,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             _admissionCodec = codecs.Admission;
             _refusalCodec = codecs.Refusal;
             _progressCodec = codecs.Progress;
+            _proposalRefusalCodec = codecs.ProposalRefusal;
             _bindings = host.Bindings;
             _promotions = host.Promotions;
             _hostAdmissions = host.Admissions;
@@ -176,6 +199,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             if (_progressCodec.TryDecode(
                     canonicalBytes, out ClientProgressReport progress, out _))
                 return HandleProgress(progress, source);
+            if (_proposalRefusalCodec.TryDecode(
+                    canonicalBytes,
+                    out AuthorityProposalRefusal proposalRefusal,
+                    out _))
+                return HandleProposalRefusal(proposalRefusal, source);
             ProductionLog.LogWarning(
                 "[session-control] a framed message carried the session control"
                 + " magic but matched no codec, from " + Describe(source));
@@ -238,6 +266,64 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             // one frame later, through the handshake pump that carries the
             // reason with it.
             return SessionControlIngressStatus.Applied;
+        }
+
+        /// <summary>
+        /// Reports at the origin that the authority refused this machine's own
+        /// proposal.
+        /// </summary>
+        /// <remarks>
+        /// Only the host refuses, so a peer cannot use this to invent refusals
+        /// for another peer's actions. It is Applied either way: this is a
+        /// message the client asked for by proposing, fully handled here, and
+        /// nothing about the session is wrong because one arrived.
+        /// </remarks>
+        private SessionControlIngressStatus HandleProposalRefusal(
+            AuthorityProposalRefusal refusal,
+            TrustedTransportIdentity source)
+        {
+            if (!source.SenderIsHost)
+            {
+                ProductionLog.LogWarning(
+                    "[proposal] a refusal was ignored because it did not come"
+                    + " from the host, " + Describe(source));
+                return SessionControlIngressStatus.Rejected;
+            }
+            ProductionLog.LogWarning(
+                "[proposal] the authority refused this machine's "
+                + refusal.ProposalId + " (" + refusal.CausalKey + "): "
+                + refusal.Reason);
+            // And somewhere a reader that is not a human tailing Player.log can
+            // find it. A submitter waiting on this proposal has its verdict the
+            // moment this returns; without the ledger it waits out its own
+            // timeout and reports silence instead of the reason.
+            ProposalRefusalLedger.Record(refusal);
+            return SessionControlIngressStatus.Applied;
+        }
+
+        public bool TryReportProposalRefusal(
+            TrustedTransportIdentity submitter,
+            AuthorityProposalRefusal refusal)
+        {
+            if (submitter == null || refusal == null) return false;
+            try
+            {
+                return _bindings.TryResolveHostPeer(
+                        submitter, out TrustedTransportBinding peer)
+                    && peer != null
+                    && _hostTransport.TrySendRefusal(
+                        peer, _proposalRefusalCodec.Encode(refusal));
+            }
+            catch (Exception error)
+            {
+                // A refusal that cannot be delivered must not take the host
+                // down. It is already in the host's own log, and the proposal
+                // was refused whether or not its author ever hears about it.
+                ProductionLog.LogWarning(
+                    "[proposal] the refusal could not be sent to "
+                    + Describe(submitter) + ": " + error.Message);
+                return false;
+            }
         }
 
         private void SendRefusal(TrustedTransportBinding peer, string reason)
@@ -321,6 +407,18 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 ProductionLog.Log(
                     "[session-control] hello admitted: " + published
                     + " for " + Describe(source));
+                // After the admission, and only for one that was applied. The
+                // joiner's lease has to exist first -- the host is already
+                // holding every tick for it, which is the window the host's own
+                // reload spends -- and the artifact the join point names has to
+                // be the one this joiner was actually served.
+                //
+                // The re-cut contains a new native save, so elapsed time since
+                // an earlier join point cannot make a common reload optional.
+                // Scheduling refusals remain visible for paths that cannot yet
+                // distribute this artifact to every affected live peer.
+                if (published == SessionControlIngressStatus.Applied)
+                    _hostAdmissions.TryTakeJoinPointForAdmission();
                 return published;
             }
             catch (ArgumentException error)

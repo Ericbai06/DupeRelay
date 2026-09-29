@@ -124,8 +124,16 @@ internal static class UniqueWorldLoadLifecycleContractTests
         // to release.
         Require(lifecycle.ResetTerminalAfterSessionTeardown().Succeeded,
             "Session teardown could not idle the world-load lifecycle.");
-        Require(fence.ResetAfterTeardown().Length != 0,
-            "A fence whose operation is already released should say so.");
+        // Re-pinned to the contract ResetAfterTeardown now states in its own
+        // remarks: an already-Idle shared lifecycle is success, not failure.
+        // The old pin demanded a non-empty failure string here, so it started
+        // failing the moment that warning was silenced -- and, being reachable
+        // only as a named subcommand, said nothing for the rest of the
+        // acceptance. What actually has to hold is that the benign answer is
+        // silent AND the fence still drops the finished operation, which the
+        // two assertions after the second reload prove.
+        Require(fence.ResetAfterTeardown().Length == 0,
+            "An already-idle teardown reported a failure it should not have.");
 
         WorldLoadOperationGeneration second = DriveOneCanonicalReload(
             fence, snapshots.Next());

@@ -84,7 +84,7 @@ def _add_run_parser(sub):
 def build_parser():
     parser = argparse.ArgumentParser(description="ONI Together real multiplayer integration runner")
     parser.add_argument("--host", default="local")
-    parser.add_argument("--client", default="eric@100.87.209.104")
+    parser.add_argument("--client", default="mm")
     parser.add_argument("--host-platform", choices=("macos", "windows"), default="macos")
     parser.add_argument("--client-platform", choices=("macos", "windows"), default="macos")
     parser.add_argument("--mcp-url", default="http://127.0.0.1:8788/mcp/")

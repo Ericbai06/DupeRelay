@@ -110,7 +110,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     claim.LeaseRevision,
                     handoff.Request.CanonicalMessage);
                 AuthorityDeliveryReceipt receipt = DispatchCommitted(request);
-                if (receipt.Status != AuthorityDeliveryStatus.Published)
+                if (receipt.Status != AuthorityDeliveryStatus.Published
+                    && receipt.Status != AuthorityDeliveryStatus.BindingStale
+                    && receipt.Status != AuthorityDeliveryStatus.CarrierClosed)
                 {
                     throw new InvalidOperationException(
                         "Authority dispatch publication was not accepted: "

@@ -82,6 +82,21 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             }
         }
 
+        /// <summary>
+        /// Retires the previous session attempt's verdict, for callers about
+        /// to start an asynchronous Steam lobby operation.
+        /// </summary>
+        /// <remarks>
+        /// Silent when the runtime is not installed: this only retires a stale
+        /// reading, so with no port there is no stale reading to retire.
+        /// </remarks>
+        public static void NoteSessionAttemptStarting()
+        {
+            ISessionActivationPort activation;
+            lock (Gate) activation = _root?.SessionActivation;
+            activation?.NoteAttemptStarting();
+        }
+
         public static bool TryReadSaveArtifactCatalog(
             out ISaveArtifactCatalogPort catalog)
         {
@@ -97,6 +112,27 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             MultiplayerPersistentRoot root;
             lock (Gate) root = _root;
             root?.PumpClientHandshakeBeforeNativeTickCapture();
+        }
+
+        /// <summary>
+        /// The transport pump that survives a scene swap.
+        /// </summary>
+        internal static void PumpTransportAcrossWorldLoad()
+        {
+            MultiplayerPersistentRoot root;
+            lock (Gate) root = _root;
+            root?.PumpTransportAcrossWorldLoad();
+        }
+
+        /// <summary>
+        /// Closes any live session transport as the process exits, so the peer
+        /// on the other end sees a disconnect instead of a timeout.
+        /// </summary>
+        public static void StopSessionTransportForProcessExit()
+        {
+            MultiplayerPersistentRoot root;
+            lock (Gate) root = _root;
+            root?.StopSessionTransportForProcessExit();
         }
 
         internal static bool TryLoadHostSave(

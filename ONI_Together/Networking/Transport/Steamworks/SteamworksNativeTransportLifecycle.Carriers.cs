@@ -104,7 +104,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 ResetWireReassemblerLocked(connection.m_HSteamNetConnection);
                 carriers = _carrierEvents;
             }
-            if (carrier != null) carriers?.TryRemoveCarrier(carrier.Identity);
+            try
+            {
+                if (carrier != null) carriers?.TryRemoveCarrier(carrier.Identity);
+            }
+            finally
+            {
+                // ClosedByPeer/ProblemDetectedLocally still retain a local
+                // Steam object, including failures before carrier registration.
+                Close(connection, "native peer departed");
+            }
         }
 
         private void DrainPollGroup(HSteamNetPollGroup poll, int budget)
@@ -244,6 +253,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             bytes = new byte[message.m_cbSize];
             Marshal.Copy(message.m_pData, bytes, 0, message.m_cbSize);
+            // Both drains -- host poll group and client connection -- read
+            // their bytes here, so this is the one place that sees every
+            // inbound Steam byte exactly once.
+            RuntimeTelemetry.RecordReceived(bytes.Length);
             return true;
         }
 
@@ -260,12 +273,42 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 return true;
             }
             SteamWireReassembler reassembler = WireReassembler(connection);
+            bool wasPending = reassembler.IsPending;
             if (!reassembler.TryAccept(message, out byte[] canonicalWire))
             {
-                if (!reassembler.IsPending) ResetWireReassembler(connection);
+                if (!reassembler.IsPending)
+                {
+                    // Either a fragment this reassembler could not place, or a
+                    // header it could not read. Both used to return here in
+                    // silence, which is how a joiner came to sit through a
+                    // four-minute host freeze with nothing in its own log.
+                    ProductionLog.LogWarning(
+                        "[/Steam] a transfer fragment was dropped"
+                        + (wasPending
+                            ? " and the transfer it belonged to was abandoned"
+                            : string.Empty)
+                        + " (" + message.Length + " bytes).");
+                    ResetWireReassembler(connection);
+                    return false;
+                }
+                // The first fragment and every eighth after it. A stalled
+                // transfer has to say where it stopped, not only that it
+                // started; one line per eight fragments is four or five lines
+                // for a world snapshot and the difference between "nothing
+                // arrived" and "it stopped at twenty of thirty-six".
+                int accepted = reassembler.AcceptedFragments;
+                if (accepted == 1 || accepted % 8 == 0)
+                    ProductionLog.Log(
+                        "[/Steam] receiving transfer "
+                        + reassembler.PendingTransferId + ": fragment "
+                        + accepted + " of " + reassembler.FragmentCount
+                        + " arrived.");
                 return false;
             }
             ResetWireReassembler(connection);
+            ProductionLog.Log(
+                "[/Steam] a transfer completed: " + canonicalWire.Length
+                + " bytes reassembled.");
             ingress = _ingress.Dispatch(canonicalWire, source);
             return true;
         }
@@ -421,7 +464,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 or WirePayloadCategory.Ready
                 or WirePayloadCategory.SnapshotTransfer;
 
-        private static bool SendCanonical(
+        private static NativeTransportSendResult SendCanonical(
             HSteamNetConnection connection,
             byte[] bytes)
         {
@@ -429,23 +472,51 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             if (bytes == null || bytes.Length == 0
                 || bytes.Length >= MaximumSteamSendBytes)
             {
-                return false;
+                return NativeTransportSendResult.Rejected;
             }
             IntPtr buffer = Marshal.AllocHGlobal(bytes.Length);
             try
             {
                 Marshal.Copy(bytes, 0, buffer, bytes.Length);
-                return SteamNetworkingSockets.SendMessageToConnection(
+                EResult result = SteamNetworkingSockets.SendMessageToConnection(
                     connection,
                     buffer,
                     (uint)bytes.Length,
                     ReliableNoNagle,
-                    out _) == EResult.k_EResultOK;
+                    out _);
+                // Steam may close the socket before SteamManager.Update has
+                // delivered its status callback. Preserve that fact without
+                // invoking departure observers inside the publication locks.
+                bool closed = result == EResult.k_EResultInvalidState
+                    && SteamNetworkingSockets.GetConnectionInfo(connection, out SteamNetConnectionInfo_t info)
+                    && ShouldRemoveCarrier(info.m_eState);
+                NativeTransportSendResult sent = ClassifySendResult(result, closed);
+                // Counted only when Steam accepted the message, and counted
+                // here rather than at the caller because every Steam send --
+                // whole payload or transfer fragment -- funnels through this
+                // one method. Without it the telemetry line reports
+                // tx=0 rx=0 for the entire life of every Steam session, which
+                // reads exactly like a transport that never moved a byte.
+                if (sent == NativeTransportSendResult.Published)
+                    RuntimeTelemetry.RecordSent(bytes.Length);
+                else
+                    ProductionLog.WarnEverySeconds("steam.send." + result, 5.0,
+                        () => "[/Steam] send returned " + result + " (" + sent + ").");
+                return sent;
             }
             finally
             {
                 Marshal.FreeHGlobal(buffer);
             }
+        }
+
+        internal static NativeTransportSendResult ClassifySendResult(EResult result, bool connectionClosed)
+        {
+            if (result == EResult.k_EResultOK) return NativeTransportSendResult.Published;
+            if (result == EResult.k_EResultNoConnection
+                || (result == EResult.k_EResultInvalidState && connectionClosed))
+                return NativeTransportSendResult.CarrierClosed;
+            return NativeTransportSendResult.Rejected;
         }
 
         private bool IsCurrentClientConnection(HSteamNetConnection connection)

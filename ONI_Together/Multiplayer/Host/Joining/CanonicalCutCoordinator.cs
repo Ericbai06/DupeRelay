@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Control;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Protocol;
@@ -10,7 +11,7 @@ using ONI_Together.Multiplayer.Host.Simulation;
 namespace ONI_Together.Multiplayer.Host.Joining
 {
     internal sealed partial class CanonicalCutCoordinator
-        : IHostCanonicalControlExecutionSink
+        : ICanonicalControlExecutionSink
     {
         private readonly object _gate = new object();
         private CanonicalCutState _state = CanonicalCutState.Idle;
@@ -20,7 +21,8 @@ namespace ONI_Together.Multiplayer.Host.Joining
         private CanonicalSnapshot _snapshot;
         private CanonicalControlExecutionIdentity _cutExecution;
         private CanonicalControlExecutionIdentity _restoreExecution;
-        private bool _captureResumptionPending;
+        private CanonicalControlExecutionIdentity _joinPointExecution;
+        private long _lastJoinPointTick;
 
         internal bool BlocksAdmissions
         {
@@ -58,7 +60,17 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     return _state == CanonicalCutState.CutCompleted
                         || _state == CanonicalCutState.Capturing
                         || _state == CanonicalCutState.Published
-                        || _state == CanonicalCutState.Terminal;
+                        || _state == CanonicalCutState.Terminal
+                        // The quorum is entered first and left last: the whole
+                        // point of the reordering is that nobody simulates
+                        // anything while the artifact is being reloaded.
+                        || _state == CanonicalCutState.AwaitingReloadQuorum
+                        // JoinPointScheduled is deliberately absent: by the
+                        // time the stage reaches it the reload is already done
+                        // and the only thing left is the tick that carries the
+                        // command, exactly as RestoreScheduled does. Holding
+                        // there would stop the tick that executes it.
+                        || _state == CanonicalCutState.JoinPointExecuting;
             }
         }
 
@@ -83,7 +95,9 @@ namespace ONI_Together.Multiplayer.Host.Joining
                         _plan?.Identity,
                         _plan?.PrefixAnchor,
                         _cutExecution,
-                        _restoreExecution);
+                        _restoreExecution,
+                        _joinPointExecution,
+                        _lastJoinPointTick);
             }
         }
 
@@ -109,56 +123,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             slot?.ReleaseExact(this);
         }
 
-        internal CanonicalCutPlan Start(
-            CanonicalCutRequest request,
-            CanonicalCutIdentity identity,
-            JournalPrefixCommitment markerCommitment,
-            IReadOnlyList<HostPeerAuthorityLease> peers,
-            ProposalRegistryFingerprint proposals,
-            SyncRegistryFingerprint registry)
-        {
-            lock (_gate)
-            {
-                if (_state != CanonicalCutState.Idle)
-                    return Fail<CanonicalCutPlan>(
-                        "Canonical cut is already active.");
-                var anchor = new CommandPrefixAnchor(
-                    identity.CanonicalGeneration,
-                    identity.CutTick,
-                    identity.CutSequence,
-                    identity.MarkerFrameOrdinal,
-                    markerCommitment);
-                var capture = new CanonicalSnapshotCaptureRequest(
-                    request.SnapshotId,
-                    identity.GameBuildId,
-                    anchor,
-                    proposals,
-                    registry);
-                _plan = new CanonicalCutPlan(
-                    identity,
-                    anchor,
-                    FreezePeers(peers),
-                    capture);
-                _cutExecution = new CanonicalControlExecutionIdentity(
-                    identity.CanonicalGeneration,
-                    identity.CutTick,
-                    identity.CutSequence,
-                    CommandKind.ControlCut);
-                Transition(CanonicalCutState.AwaitingExecution);
-                return _plan;
-            }
-        }
-
-        internal bool MatchesRequest(CanonicalCutRequest request)
-        {
-            lock (_gate)
-                return request != null && _plan != null
-                    && string.Equals(
-                        request.SnapshotId,
-                        _plan.Identity.SnapshotId,
-                        StringComparison.Ordinal);
-        }
-
         internal void AuthorizeTickStart(HostTickExecution execution)
         {
             if (execution == null) throw new ArgumentNullException(nameof(execution));
@@ -177,6 +141,15 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     RequireRestoreTick(execution);
                     return;
                 }
+                if (_state == CanonicalCutState.JoinPointScheduled)
+                {
+                    RequireJoinPointTick(execution);
+                    return;
+                }
+                // Reached by JoinPointExecuting and AwaitingReloadQuorum on
+                // purpose. Both are held states; a tick that starts inside one
+                // is a hold that did not hold, and this is the loud failure
+                // that names the boundary instead of letting it through.
                 Fail<object>("Tick start crossed a held canonical CUT boundary.");
             }
         }
@@ -202,58 +175,53 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     Transition(CanonicalCutState.Live);
                     return;
                 }
+                if (_state == CanonicalCutState.JoinPointExecuting)
+                {
+                    RequireCompletion(
+                        execution, receipt, _joinPointExecution, "JOINPOINT");
+                    // The host's copy of the mark the joiner already keeps.
+                    // Only the client recorded it, so every canonical
+                    // coordinate derived from it -- which seals the evidence
+                    // probes retain, and which of them carry their expensive
+                    // row payloads -- was measured from the join point on one
+                    // peer and from tick zero on the other, and the two peers
+                    // therefore kept rows for different seals. Recorded here,
+                    // at the completion of the join-point tick, because that is
+                    // the same canonical tick the joiner records it at: the
+                    // number has to be equal on both peers, and so does the
+                    // instant at which each of them starts using it.
+                    //
+                    // Keyed by generation inside the observation, so this
+                    // cannot leak into the next session; a leaf lock, so it
+                    // cannot deadlock against this one.
+                    Multiplayer.GameBridge.Native.Simulation
+                        .CanonicalJoinPointObservation.NoteExecuted(
+                            _joinPointExecution.CanonicalGeneration.Value,
+                            _joinPointExecution.Tick);
+                    ProductionLog.Log(
+                        "[join-point] host completed the join-point tick "
+                        + _joinPointExecution.Tick + " sequence "
+                        + _joinPointExecution.Sequence
+                        + "; both peers now anchor on that tick.");
+                    // Straight back to Live, because by here the reload has
+                    // already happened. The stage order used to be the other
+                    // way round -- execute the join-point tick, then reload --
+                    // and that reloaded a world one tick staler than the one
+                    // the host was in: the artifact this command names is
+                    // anchored at the host's last completed tick T0, and the
+                    // command itself rides T0+1. Reloading after T0+1 threw
+                    // T0+1's simulation away on the host while the joiner,
+                    // whose tail begins at T0+1, applied it. Reloading first
+                    // and running T0+1 afterwards is what makes both peers run
+                    // the same tick on the same bytes.
+                    Transition(CanonicalCutState.Live);
+                    return;
+                }
                 if (_state == CanonicalCutState.AwaitingExecution
-                    || _state == CanonicalCutState.RestoreScheduled)
+                    || _state == CanonicalCutState.RestoreScheduled
+                    || _state == CanonicalCutState.JoinPointScheduled)
                     Fail<object>(
                         "Canonical control tick completed without its typed handler.");
-            }
-        }
-
-        internal bool TryBeginCapture(
-            long completedTick,
-            long lastExecutedSequence,
-            AppliedSimulationReceipt receipt,
-            out CanonicalCutPlan plan)
-        {
-            lock (_gate)
-            {
-                plan = _plan;
-                bool resumingCapture = _state == CanonicalCutState.Capturing
-                    && _captureResumptionPending;
-                if (_state != CanonicalCutState.CutCompleted
-                    && !resumingCapture)
-                    return false;
-                if (!IsExactReceipt(
-                        receipt,
-                        _cutExecution,
-                        completedTick,
-                        lastExecutedSequence))
-                    return Fail<bool>(
-                        "Snapshot capture is not at the exact completed CUT boundary.");
-                if (resumingCapture)
-                    _captureResumptionPending = false;
-                else
-                    Transition(CanonicalCutState.Capturing);
-                return true;
-            }
-        }
-
-        internal CanonicalSnapshot Publish(
-            CanonicalCutPlan plan,
-            CanonicalSnapshot snapshot)
-        {
-            lock (_gate)
-            {
-                if (_state != CanonicalCutState.Capturing
-                    || !ReferenceEquals(plan, _plan)
-                    || snapshot == null
-                    || !snapshot.Manifest.PrefixAnchor.Equals(
-                        plan.PrefixAnchor))
-                    return Fail<CanonicalSnapshot>(
-                        "Snapshot conflicts with the active global cut.");
-                _snapshot = snapshot;
-                Transition(CanonicalCutState.Published);
-                return snapshot;
             }
         }
 
@@ -316,6 +284,95 @@ namespace ONI_Together.Multiplayer.Host.Joining
                     sequence,
                     CommandKind.ControlRestore);
                 Transition(CanonicalCutState.RestoreScheduled);
+            }
+        }
+
+        /// <summary>
+        /// Arms the reload every peer owes, and the unique tick that follows it.
+        /// </summary>
+        /// <remarks>
+        /// Deliberately not <see cref="MarkRestoreScheduled"/>. That one
+        /// refuses unless the stage is Published, the snapshot is
+        /// reference-equal to the published one, the tick is exactly
+        /// <c>CutTick + 1</c> and the sequence is past the cut's. A mid-session
+        /// join point is by construction not the first post-CUT tick, so every
+        /// one of those guards is wrong here and only the shapes of them
+        /// transfer:
+        ///
+        /// - the stage must be Live, because a join point taken while a cut is
+        ///   still capturing or publishing would race the artifact it names;
+        /// - the snapshot must be the one <see cref="ReplacePublishedSnapshot"/>
+        ///   most recently installed, so the bytes every peer is told to load
+        ///   are the bytes the host actually cut;
+        /// - the tick must be strictly past the RESTORE that opened this
+        ///   generation, which is the only ordering fact available to a
+        ///   mid-session control command.
+        ///
+        /// This moves to AwaitingReloadQuorum, not to JoinPointScheduled, and
+        /// the difference is the whole correction. The published artifact is
+        /// anchored at the host's last completed tick T0
+        /// (<see cref="HostAuthorityCoordinator.ReadSnapshotRefreshPoint"/>
+        /// reads <c>receipt.CompletedTick</c>), and the join-point command is
+        /// allocated onto T0+1. If the reload ran after T0+1 had executed, the
+        /// host would restore a world one tick staler than the one it was in
+        /// and discard T0+1, while the joiner -- whose tail replay starts at
+        /// anchor+1 = T0+1 -- would apply it. So the reload is armed here,
+        /// before any of it runs, and <see cref="ReloadQuorumClosed"/> is what
+        /// releases the tick that carries the command.
+        /// </remarks>
+        internal void MarkJoinPointArmed(
+            CanonicalSnapshot snapshot,
+            CanonicalEpochGeneration generation,
+            long tick,
+            long sequence)
+        {
+            lock (_gate)
+            {
+                if (_state != CanonicalCutState.Live
+                    || snapshot == null
+                    || !ReferenceEquals(snapshot, _snapshot)
+                    || _plan == null
+                    || generation != _plan.Identity.CanonicalGeneration
+                    || _restoreExecution == null
+                    || tick <= _restoreExecution.Tick
+                    || sequence <= _restoreExecution.Sequence
+                    || tick <= _lastJoinPointTick)
+                    Fail<object>(
+                        "A join point must name a live canonical generation, the"
+                        + " published artifact, and a tick past the RESTORE that"
+                        + " opened it.");
+                _joinPointExecution = new CanonicalControlExecutionIdentity(
+                    generation,
+                    tick,
+                    sequence,
+                    CommandKind.ControlJoinPoint);
+                _lastJoinPointTick = tick;
+                // Held from here. Nothing ticks until every peer that owes the
+                // reload has taken it.
+                Transition(CanonicalCutState.AwaitingReloadQuorum);
+            }
+        }
+
+        /// <summary>
+        /// Releases the one tick the armed join point named, once every peer
+        /// that owed the reload has taken it.
+        /// </summary>
+        /// <remarks>
+        /// The only edge out of AwaitingReloadQuorum that is not the terminal
+        /// one. It does not go to Live: the join-point command is still sitting
+        /// on tick T0+1 and has to execute, and JoinPointScheduled is the one
+        /// stage in which <see cref="AuthorizeTickStart"/> will let exactly
+        /// that tick start and refuse every other.
+        /// </remarks>
+        internal void ReloadQuorumClosed()
+        {
+            lock (_gate)
+            {
+                if (_state != CanonicalCutState.AwaitingReloadQuorum
+                    || _joinPointExecution == null)
+                    Fail<object>(
+                        "A reload quorum can only close on an armed join point.");
+                Transition(CanonicalCutState.JoinPointScheduled);
             }
         }
 

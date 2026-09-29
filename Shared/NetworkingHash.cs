@@ -1,24 +1,9 @@
 using System;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Shared
 {
     public static class NetworkingHash
     {
-        public static int ForString(string identity)
-        {
-            if (identity == null)
-                throw new ArgumentNullException(nameof(identity));
-
-            using var sha256 = SHA256.Create();
-            byte[] bytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(identity));
-            return bytes[0]
-                | bytes[1] << 8
-                | bytes[2] << 16
-                | bytes[3] << 24;
-        }
-
         public static int ForConfigKey(string configKey)
         {
             if (configKey == null)

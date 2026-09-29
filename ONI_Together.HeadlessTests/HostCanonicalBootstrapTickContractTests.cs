@@ -87,11 +87,35 @@ internal static class HostCanonicalBootstrapTickContractTests
             "_phase != WorldLoadDispatchPhase.Live",
             "return GateDispatchStatus.Quarantined;");
 
-        string presentation = Method(gateType, "DispatchPresentation");
+        // Re-pinned, not weakened. This used to require the same phase clause
+        // on a DispatchPresentation method; the presentation plane was retired
+        // (ProductionPresentationPlane, ProductionPresentationContracts and
+        // NativeProductionPresentationPort are all gone from the tree) and the
+        // contract had been pinning a method that no longer exists, so the CLI
+        // failed on every run nobody made. What is left to guard is that it
+        // stays retired, and that the gate's other dispatch seam is at least as
+        // strict as the proposal one: a Ready commit is only accepted while the
+        // world is Loading, and is refused rather than quarantined otherwise.
+        foreach (string retired in new[]
+                 {
+                     "Multiplayer/Integration/Presentation/ProductionPresentationPlane.cs",
+                     "Multiplayer/GameBridge/Composition/ProductionPresentationContracts.cs",
+                     "Multiplayer/GameBridge/Native/Composition/NativeProductionPresentationPort.cs"
+                 })
+        {
+            if (File.Exists(Path.Combine(
+                    FindRepositoryRoot(), "ONI_Together", retired)))
+                throw Failure("a retired presentation plane source is back: " + retired);
+        }
+        RequireAbsent(gateType, "DispatchPresentation");
+
+        string readyCommitted = Method(gateType, "DispatchReadyCommitted");
         RequireOrdered(
-            presentation,
-            "Phase != WorldLoadDispatchPhase.Live",
-            "return GateDispatchStatus.Quarantined;");
+            readyCommitted,
+            "_phase == WorldLoadDispatchPhase.Terminal",
+            "return GateDispatchStatus.Terminal;",
+            "_phase != WorldLoadDispatchPhase.Loading",
+            "return GateDispatchStatus.Rejected;");
     }
 
     private static string Source(string relativePath)

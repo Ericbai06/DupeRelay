@@ -419,6 +419,39 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? Array.Empty<NativeTransportPlayerStatus>();
         }
 
+        /// <summary>
+        /// Closes the session's sockets on the way out of the process.
+        /// </summary>
+        /// <remarks>
+        /// Nothing used to. A player who quits mid-session takes the process
+        /// with them and LiteNetLib's NetManager is never stopped, so the peer
+        /// it was talking to never receives a disconnect and waits out its full
+        /// DisconnectTimeout -- thirty seconds of a host holding egress for a
+        /// machine that has exited -- instead of the RemoteConnectionClose it
+        /// would get from a deliberate leave. Stopping the manager also joins
+        /// its receive thread, which is the thread that was still running
+        /// through Mono's own teardown when an exit turned into a SIGBUS.
+        ///
+        /// Deliberately only the transport: a quitting process has no use for
+        /// the session teardown that follows a player pressing Leave, and
+        /// running world unloads and root resets from the quit handler would be
+        /// a second teardown racing Unity's. TryStop is idempotent and swallows
+        /// its own failures, so this is safe on a session that already ended.
+        /// </remarks>
+        internal void StopTransportForProcessExit()
+        {
+            SessionTransportLifecycle transport;
+            lock (_gate)
+            {
+                transport = _activeRuntime?.Control.TransportLifecycle
+                    ?? _pendingClientBootstrap?.TransportLifecycle;
+            }
+            if (transport == null) return;
+            Diagnostics.ProductionLog.LogWarning(
+                "[process-exit] closing the session transport: "
+                + transport.TryStop() + ".");
+        }
+
         internal void BindHostActivationCommitted(System.Action callback)
         {
             if (callback == null) throw new ArgumentNullException(nameof(callback));

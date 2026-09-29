@@ -8,20 +8,31 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Steamworks
     {
         private static CallResult<LobbyMatchList_t> _lobbyListResult;
         private static Action<List<LobbyListEntry>> _onLobbyListReceived;
+        private static readonly LobbyGameInfoRefreshGate GameInfoRefresh = new();
+        private static bool _hostWorldReady;
 
-        public static void UpdateGameInfo()
+        internal static void MarkHostWorldReady()
         {
-            if (!IsLocalLobbyOwner()) return;
+            _hostWorldReady = true;
+            RefreshGameInfo();
+        }
+
+        internal static void RefreshGameInfo()
+        {
+            if (!_hostWorldReady || !IsLocalLobbyOwner()
+                || Game.Instance == null || SaveGame.Instance == null) return;
             try
             {
-                SteamMatchmaking.SetLobbyData(
-                    CurrentLobby,
-                    "colony_name",
-                    SaveGame.Instance?.BaseName ?? "Unknown Colony");
+                string colony = SaveGame.Instance.BaseName;
                 int cycle = GameClock.Instance?.GetCycle() ?? 0;
-                SteamMatchmaking.SetLobbyData(CurrentLobby, "cycle", cycle.ToString());
                 int alive = global::Components.LiveMinionIdentities?.Count ?? 0;
                 int total = global::Components.MinionIdentities?.Count ?? 0;
+                string signature = colony + "|" + cycle + "|" + alive + "|" + total;
+                double now = (double)System.Diagnostics.Stopwatch.GetTimestamp()
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (!GameInfoRefresh.ShouldPublish(CurrentLobby.m_SteamID, signature, now)) return;
+                SteamMatchmaking.SetLobbyData(CurrentLobby, "colony_name", colony);
+                SteamMatchmaking.SetLobbyData(CurrentLobby, "cycle", cycle.ToString());
                 SteamMatchmaking.SetLobbyData(CurrentLobby, "duplicant_alive", alive.ToString());
                 SteamMatchmaking.SetLobbyData(CurrentLobby, "duplicant_count", total.ToString());
             }

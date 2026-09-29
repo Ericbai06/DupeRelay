@@ -224,6 +224,22 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         bool TryRefreshSnapshotForAdmission();
 
         /// <summary>
+        /// Takes a canonical join point on the artifact this admission was
+        /// served, if this is a moment to take one.
+        /// </summary>
+        /// <remarks>
+        /// After the admission, not before: the joiner's lease has to exist so
+        /// the host is already holding its ticks for it, and the artifact the
+        /// join point names has to be the one the joiner was actually served.
+        ///
+        /// False is the ordinary answer and costs nothing -- no published
+        /// artifact, a cut that is not live, the rate limit, a peer already
+        /// live. The admission continues on today's synchronous path either
+        /// way, which is what makes this safe to call unconditionally.
+        /// </remarks>
+        bool TryTakeJoinPointForAdmission();
+
+        /// <summary>
         /// Records a live client's own report of how far behind it is.
         /// </summary>
         /// <remarks>
@@ -248,6 +264,21 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     /// <summary>
     /// Captures and publishes a replacement canonical artifact.
     /// </summary>
+    /// <summary>
+    /// Takes the canonical join point every peer round-trips the served
+    /// artifact at.
+    /// </summary>
+    /// <remarks>
+    /// Separate from <see cref="IHostCanonicalSnapshotRefreshSource"/> even
+    /// though the same object answers both, because they are different
+    /// decisions: the refresh re-points the served artifact at the moment the
+    /// host is in, and this one asks every peer including the host to load it.
+    /// </remarks>
+    public interface IHostCanonicalJoinPointSource
+    {
+        bool TryTakeHostJoinPoint();
+    }
+
     public interface IHostCanonicalSnapshotRefreshSource
     {
         bool TryCaptureAndPublishRefreshed(

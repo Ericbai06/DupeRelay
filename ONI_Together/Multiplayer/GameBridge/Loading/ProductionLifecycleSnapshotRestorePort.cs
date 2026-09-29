@@ -66,6 +66,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
     public interface IHostLifecycleRegistryOriginPort
     {
         void ResetBeforeHostWorldLoad();
+
+        /// <summary>
+        /// The same release, mid-session, keeping the entity-id frontier.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="ResetBeforeHostWorldLoad"/> drops the frontier to 1 and
+        /// re-derives it by adoption, which is right when the registry is about
+        /// to be filled by the only world this session will have. A join point
+        /// reloads inside a session that is already running: the journal refers
+        /// to ids the allocator has already handed out, and a frontier back at
+        /// 1 would hand the next new entity a number the journal already means
+        /// something else by.
+        /// </remarks>
+        void ResetBeforeHostJoinPointReload();
     }
 
     public interface ICanonicalPostNativeDeterministicRestorePort

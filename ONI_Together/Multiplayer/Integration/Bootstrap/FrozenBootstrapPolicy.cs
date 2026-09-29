@@ -196,6 +196,53 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 CodecFacts.MaximumProposalBytes,
                 CodecFacts.MaximumReadyBytes);
             Manifest = new FrozenManifest(EncodeManifest());
+            ReportManifestIdentity();
+        }
+
+        /// <summary>
+        /// Writes the manifest and every identity that goes into it, once,
+        /// at freeze time.
+        /// </summary>
+        /// <remarks>
+        /// The admission gate compares the whole manifest as one opaque
+        /// payload, so a refusal can only ever say "these bytes differ". That
+        /// is true and useless: two machines running byte-identical DLLs
+        /// against the same game build still got refused, and nothing on
+        /// either side said which of the fourteen contributing identities had
+        /// moved. This line is the other half of that refusal -- diff it
+        /// between the two Player.log files and the divergent field names
+        /// itself.
+        /// </remarks>
+        private void ReportManifestIdentity()
+        {
+            Diagnostics.ProductionLog.Log(
+                "[frozen-manifest] digest=" + Manifest.Digest.ToHex()
+                + " bytes=" + Manifest.Bytes.Length
+                + " kleiBuild=" + BuildFacts.KleiBuild
+                + " gameBuildId=" + BuildFacts.GameBuildId
+                + " modSha256=" + BuildFacts.ModAssemblySha256.ToHex()
+                + " modVersion=" + BuildFacts.ModVersion
+                + " activeDlc=[" + string.Join(",", BuildFacts.ActiveDlcIds.ToArray())
+                + "] gameAbi=" + BuildFacts.GameAbi.AssemblyIdentity
+                + "/" + BuildFacts.GameAbi.ModuleVersionId.ToString("D")
+                + " firstpassAbi=" + BuildFacts.GameFirstpassAbi.AssemblyIdentity
+                + "/" + BuildFacts.GameFirstpassAbi.ModuleVersionId.ToString("D")
+                + " proposals=" + ProposalRegistryFingerprint.Digest.ToHex()
+                + " executions=" + ExecutionRegistryFingerprint.Digest.ToHex()
+                + " planners=" + PlannerRegistryFingerprint.Digest.ToHex()
+                + " patches=" + PatchRegistryFingerprint.Digest.ToHex()
+                + " codecs=" + CodecFacts.Fingerprint.ToHex()
+                + " nativeRuntime=" + NativeRuntimeFacts.Fingerprint.ToHex()
+                + " nativeRuntimeType=" + NativeRuntimeFacts.RuntimeTypeIdentity
+                + " nativeRuntimeMvid="
+                + NativeRuntimeFacts.AssemblyModuleVersionId.ToString("D")
+                + " registrationSources=["
+                + string.Join(",", NativeRuntimeFacts.RegistrationSourceIds.ToArray())
+                + "] random=" + Determinism.RandomAlgorithmVersion
+                + "/" + Determinism.RandomSchemaVersion
+                + " capacities=" + ClientSessionCapacities.Commands
+                + "/" + ClientSessionCapacities.JournalFrames
+                + "/" + ClientSessionCapacities.PendingTicks + ".");
         }
 
         internal static FrozenBootstrapPolicy Freeze(

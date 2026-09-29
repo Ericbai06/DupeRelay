@@ -214,13 +214,6 @@ def _scenario_action_request(scenario, selector, trigger):
             "cell": selector["targetCell"],
             "distance": 0,
         }
-    if scenario == "dlc-runtime":
-        return "bionic.select_remote_dock", {
-            "target_net_id": 0,
-            "dock_net_id": 0,
-        }
-    if scenario == "rocket":
-        return "rocket.settings", {"target_net_id": selector["rocketNetId"]}
     raise ScenarioRuntimeCapabilityError(
         f"{scenario}: no exact production packet action exists in actionCatalog")
 
@@ -392,12 +385,14 @@ def evaluate_sync_evidence(seals, replay):
         tick_by_tick = compare_seals(seals["host"], seals["client"])
     except ValueError as error:
         return {"passed": False, "failures": [f"state_hash_seals: {error}"],
-                "lockstep": lockstep, "comparedTicks": 0}
+                "lockstep": lockstep, "comparedSeals": 0,
+                "comparedTicks": 0}
     failures = list(lockstep["failures"]) + list(tick_by_tick["failures"])
     return {
         "passed": not failures,
         "failures": failures,
         "lockstep": lockstep,
+        "comparedSeals": tick_by_tick["comparedSeals"],
         "comparedTicks": tick_by_tick["comparedTicks"],
         "skippedTicks": tick_by_tick["skippedTicks"],
     }
@@ -539,15 +534,17 @@ def _execute_control_action(args, host, client):
             raise RuntimeError(
                 "rejoin-client missing AgentBridge operations: "
                 + ", ".join(missing))
-        before = _control_call(client, "query.session", {})
-        before_generation = before.get("connectionGeneration")
-        if (not isinstance(before_generation, int)
-                or isinstance(before_generation, bool)):
-            raise RuntimeError("query.session returned an invalid connectionGeneration")
+        # No "newer connection generation" check: connectionGeneration counts
+        # a generation inside one session, not across a process, so a fresh
+        # join reports 1 again -- measured at 1 on every join and rejoin of a
+        # live two-machine run. Requiring it to exceed the previous session's
+        # made this action unable to ever finish. What proves the new session
+        # is a different one is the terminate below reaching Terminated/Idle
+        # first, which is already waited on.
         if args.transport == "steam":
             if not args.lobby_code or args.address is not None or args.port is not None:
                 raise RuntimeError(
-                    "Steam reconnect requires --lobby-code and no LAN endpoint")
+                    "Steam rejoin requires --lobby-code and no LAN endpoint")
             join_arguments = {
                 "transport": "steam",
                 "lobbyCode": args.lobby_code,
@@ -555,9 +552,9 @@ def _execute_control_action(args, host, client):
         else:
             if not args.address or args.port is None or not 1 <= args.port <= 65534:
                 raise RuntimeError(
-                    "LAN reconnect requires --address and --port 1..65534")
+                    "LAN rejoin requires --address and --port 1..65534")
             if args.lobby_code is not None:
-                raise RuntimeError("LAN reconnect does not accept --lobby-code")
+                raise RuntimeError("LAN rejoin does not accept --lobby-code")
             join_arguments = {
                 "transport": "lan",
                 "hostAddress": args.address,
@@ -602,15 +599,11 @@ def _execute_control_action(args, host, client):
                 if _join_session_failed(observed):
                     raise RuntimeError(
                         _session_failure_message("join", observed))
-                generation = observed.get("connectionGeneration")
                 complete = (
                     observed.get("inSession") is True
                     and observed.get("transport") == args.transport
                     and observed.get("role") == "client"
                     and observed.get("state") == "ClientLive"
-                    and isinstance(generation, int)
-                    and not isinstance(generation, bool)
-                    and generation > before_generation
                 )
                 if complete:
                     return {
@@ -618,7 +611,6 @@ def _execute_control_action(args, host, client):
                         "target": "client",
                         "operation": "action.session.join",
                         "transport": args.transport,
-                        "beforeGeneration": before_generation,
                         "session": observed,
                     }
             now = time.monotonic()
@@ -634,7 +626,7 @@ def _execute_control_action(args, host, client):
                     + f"lastQueryError={last_query_error}")
             time.sleep(POLL_INTERVAL)
         raise RuntimeError(
-            "session.join did not reconnect with a newer connection generation")
+            "session.join did not reach ClientLive after the terminate")
     return None
 
 

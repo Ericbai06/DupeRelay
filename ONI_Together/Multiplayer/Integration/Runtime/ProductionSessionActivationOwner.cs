@@ -5,6 +5,7 @@ using Klei;
 using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Composition;
+using ONI_Together.Multiplayer.GameBridge.Entity;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Native;
 using ONI_Together.Multiplayer.Host.Admission;
@@ -12,6 +13,7 @@ using ONI_Together.Multiplayer.Host.Joining;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using ONI_Together.Multiplayer.Integration.Transport;
 using ONI_Together.Multiplayer.Integration.Transport.Native.Lan;
+using ONI_Together.Multiplayer.Integration.Transport.Steamworks;
 using UnityEngine;
 
 namespace ONI_Together.Multiplayer.Integration.Runtime
@@ -30,6 +32,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
           IHostWorldLoadCompletionObserver,
           IUnclaimedWorldLoadCompletionObserver,
           IHostSaveLoadPort,
+          IHostJoinPointReloadOwner,
           IWorldUnloadSessionResetObserver
     {
         private static readonly int SessionStateCount =
@@ -65,8 +68,29 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         /// has ended.
         /// </summary>
         private bool? _lobbyPasswordRequired;
+
+        /// <summary>
+        /// Why the most recent attempt ended unsuccessfully, kept until the
+        /// next attempt begins or the session is deliberately stopped.
+        /// </summary>
+        private string _lastAttemptFailure;
         private bool _terminating;
         private long _admissionDeadlineStamp;
+        private TimeSpan _joinDeadlineBudget = AdmissionDeadline;
+        private string _joinDeadlineLeg = AdmissionLeg;
+
+        /// <summary>
+        /// A root session reset an unsuccessful attempt owes, to be run once
+        /// this owner's lock is released.
+        /// </summary>
+        /// <remarks>
+        /// The root takes its session gate first and this owner's second, so
+        /// resetting it from inside the owner's lock would invert that order.
+        /// <see cref="TryTerminate"/> states the same rule for the path where a
+        /// player ends a session deliberately; this is the same debt owed by
+        /// the path where the host refuses one.
+        /// </remarks>
+        private bool _owedRootSessionReset;
 
         /// <summary>
         /// The host's half of what the joiner already had.
@@ -93,18 +117,51 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private readonly IHostLifecycleRegistryOriginPort _lifecycleOrigin;
 
         /// <summary>
+        /// The host's own half of a canonical join point.
+        /// </summary>
+        private readonly ProductionHostJoinPointReload _joinPointReload;
+
+        /// <summary>
         /// How long a joiner waits for the host's admission before giving up.
         /// </summary>
         /// <remarks>
-        /// Covers only the admission leg -- hello sent to admission installed --
-        /// which is sub-second on a healthy LAN; the snapshot transfer and world
-        /// load that follow it run without a deadline. A host that refuses a
-        /// hello only writes its reason to its own log and sends the joiner
-        /// nothing, so without this the joiner sits in ClientJoining forever
-        /// with no error to show the player.
+        /// The admission leg -- hello sent to admission installed -- which is
+        /// sub-second on a healthy LAN. A host that refuses a hello only writes
+        /// its reason to its own log and sends the joiner nothing, so without
+        /// this the joiner sits in ClientJoining forever with no error to show
+        /// the player.
         /// </remarks>
         private static readonly TimeSpan AdmissionDeadline =
             TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// How long an admitted joiner waits for the world it was promised.
+        /// </summary>
+        /// <remarks>
+        /// This leg used to have no deadline at all, and that is the whole of
+        /// the second defect a two-machine Steam run produced. The joiner was
+        /// admitted, the admission installed, the stamp was cleared -- and the
+        /// snapshot never arrived. The host, meanwhile, holds every tick for an
+        /// admitted peer that is not yet live, so a joiner with no clock froze
+        /// the host's world for as long as anyone was willing to watch: four
+        /// minutes of zero ticks per second, ended only by a person killing the
+        /// client. Nothing in either process was going to notice.
+        ///
+        /// This is the same stamp and the same poll, on a second leg, rather
+        /// than a second timeout beside the first: one clock, re-armed when the
+        /// thing it is measuring changes.
+        ///
+        /// Steam snapshot delivery can make progress yet take longer than the
+        /// former ninety-second limit: a live join received 8 of 22 fragments
+        /// before that limit ended it. Give the transfer eight minutes, below
+        /// the host's twelve-minute joining-peer hold budget, so a slow relay
+        /// can complete while a genuinely stalled join still ends on its own.
+        /// </remarks>
+        private static readonly TimeSpan ClientMaterialDeadline =
+            TimeSpan.FromMinutes(8);
+
+        private const string AdmissionLeg = "admission";
+        private const string ClientMaterialLeg = "material";
 
         public ProductionSessionActivationOwner(
             MultiplayerPersistentRoot root,
@@ -117,7 +174,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ProductionWorldLoadCompletionRouter worldLoads,
             ISnapshotArtifactPort snapshotArtifacts,
             INativeWorldLoadPort nativeWorldLoads,
-            IHostLifecycleRegistryOriginPort lifecycleOrigin)
+            IHostLifecycleRegistryOriginPort lifecycleOrigin,
+            LifecycleRegistry lifecycles)
         {
             _lifecycleOrigin = lifecycleOrigin
                 ?? throw new ArgumentNullException(nameof(lifecycleOrigin));
@@ -138,6 +196,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 ?? throw new ArgumentNullException(nameof(snapshotArtifacts));
             _worldLoads = nativeWorldLoads
                 ?? throw new ArgumentNullException(nameof(nativeWorldLoads));
+            _joinPointReload = new ProductionHostJoinPointReload(
+                lifecycles ?? throw new ArgumentNullException(nameof(lifecycles)),
+                lifecycleOrigin,
+                _worldLoads,
+                _hostReloadFence,
+                _localWorldResume,
+                _nativeRuntime.NativeSimulationState);
             _handlers = CreateStateHandlerTable(this);
             _state = SessionState.Idle;
             worldLoads.BindHostObserver(this);
@@ -157,27 +222,38 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         SessionActivationOutcome IHostSaveLoadPort.TryLoadHostSave(
             string artifactId,
             HostActivationRequest request)
-            => TryLoadHostSave(artifactId, request);
+        {
+            SessionActivationOutcome outcome =
+                TryLoadHostSave(artifactId, request);
+            DrainOwedRootSessionReset();
+            return outcome;
+        }
 
         public SessionActivationOutcome TryBeginHost(
             HostActivationRequest request)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
+            SessionActivationOutcome outcome;
             lock (_gate)
             {
-                if (_state == SessionState.Idle
-                    && !TryReadHostPrecondition(out string detail))
-                    return Rejected(detail);
-                return DispatchHost(request);
+                outcome = _state == SessionState.Idle
+                    && !TryReadHostPrecondition(out string detail)
+                        ? Rejected(detail)
+                        : DispatchHost(request);
             }
+            DrainOwedRootSessionReset();
+            return outcome;
         }
 
         public SessionActivationOutcome TryBeginClient(
             ClientActivationRequest request)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
+            SessionActivationOutcome outcome;
             lock (_gate)
-                return DispatchClient(request);
+                outcome = DispatchClient(request);
+            DrainOwedRootSessionReset();
+            return outcome;
         }
 
         private SessionActivationOutcome TryLoadHostSave(
@@ -205,6 +281,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     _selectedHostArtifact = null;
                 return outcome;
             }
+            // No DrainOwedRootSessionReset here: this method holds the gate
+            // across its whole body, and every caller reaches it through
+            // IHostSaveLoadPort.TryLoadHostSave, which drains outside it.
         }
 
         public SessionActivationOutcome TryTerminate()
@@ -224,11 +303,23 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             return outcome;
         }
 
+        /// <inheritdoc />
+        public void NoteAttemptStarting()
+        {
+            _root.ClearTransportFault();
+            lock (_gate)
+                _lastAttemptFailure = null;
+        }
+
         public SessionActivationStatus Read()
         {
             lock (_gate)
                 return new SessionActivationStatus(
-                    _state, _transport, _detail, _lobbyPasswordRequired);
+                    _state,
+                    _transport,
+                    _detail,
+                    _lobbyPasswordRequired,
+                    _lastAttemptFailure);
         }
 
         void IHostWorldLoadCompletionObserver.OnHostWorldSpawned(
@@ -284,6 +375,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             _selectedHostArtifact = null;
             _transport = null;
             _lobbyPasswordRequired = null;
+            _admissionDeadlineStamp = 0;
+            _joinDeadlineLeg = AdmissionLeg;
+            _joinDeadlineBudget = AdmissionDeadline;
             ReleaseUnallocatedHostGeneration();
             string reloadFailure = _hostReloadFence.ResetAfterTeardown();
             if (reloadFailure.Length != 0)
@@ -335,6 +429,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             HostActivationRequest request)
         {
             _root.ClearTransportFault();
+            // A new attempt supersedes the last one's verdict.
+            _lastAttemptFailure = null;
             _transport = request.Transport;
             _lobbyPasswordRequired = request.LobbyPassword.IsRequired;
             SetState(SessionState.HostArming, "host transport and reload are arming");
@@ -416,6 +512,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ClientActivationRequest request)
         {
             _root.ClearTransportFault();
+            _lastAttemptFailure = null;
             _transport = request.Transport;
             _lobbyPasswordRequired = request.LobbyPassword.IsRequired;
             SetState(SessionState.ClientJoining,
@@ -452,9 +549,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 if (_state != SessionState.ClientJoining)
                     return;
-                // The admission landed; the transfer and world load that follow
-                // are not on a deadline.
-                _admissionDeadlineStamp = 0;
+                // The admission landed. The transfer that follows gets the next
+                // leg of the same deadline; clearing the stamp here is what left
+                // the host holding its ticks for a joiner that would never arm.
+                ArmClientMaterialDeadline();
                 _localAuthority = authority
                     ?? throw new InvalidOperationException(
                         "Client admission callback returned no authority identity.");
@@ -474,6 +572,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 SetState(SessionState.ClientLoading,
                     "client snapshot load is awaiting ReadyCommitted");
             }
+            DrainOwedRootSessionReset();
         }
 
         void IClientSessionActivationObserver.OnClientReadyCommitted()
@@ -506,12 +605,16 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 // out of Game.SimEveryTick and strand the generation slot.
                 if (_state == SessionState.Idle || _state == SessionState.Terminated)
                     return;
+                SessionState failedFrom = _state;
                 string detail = "transport fault: " + outcome.FaultCause;
                 if (outcome.Inner != null)
                     detail += ": " + outcome.Inner.Message;
                 TerminateFailedAttempt(ref detail);
                 SetState(SessionState.Terminated, detail);
+                _lastAttemptFailure = detail;
+                SettleUnsuccessfulAttempt(failedFrom, detail);
             }
+            DrainOwedRootSessionReset();
         }
 
         /// <summary>
@@ -531,6 +634,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         /// </remarks>
         private SessionActivationOutcome HandleTerminate()
         {
+            // Stopping deliberately is not a failure, whatever preceded it.
+            _lastAttemptFailure = null;
             _terminating = true;
             try
             {
@@ -565,11 +670,26 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         private void OnHostWorldSpawned(NativeWorldLoadCompletion completion)
         {
+            // Discriminated on the session's own state, deliberately not on the
+            // lifecycle role. HostCanonicalReload is the genesis role -- it is
+            // what arms the genesis pump five lines down -- so a completion
+            // diverted away from this method on the strength of its role would
+            // leave nothing armed and the host in HostLoading for good, which
+            // is the exact stall this project has already paid for twice. What
+            // actually differs mid-session is that the session is already live,
+            // and that is what the guard below has always tested.
+            if (completion != null
+                && completion.Request.Purpose == NativeWorldLoadPurpose.JoinPoint)
+            {
+                OnHostWorldReloadedAtJoinPoint(completion);
+                return;
+            }
             lock (_gate)
             {
                 if (_state != SessionState.HostLoading)
                     throw new InvalidOperationException(
-                        "Host world spawn arrived outside HostLoading.");
+                        "Host world spawn arrived outside HostLoading, in "
+                        + _state + ".");
                 if (completion == null
                     || completion.Capability.Role
                         != WorldLoadLifecycleRole.HostCanonicalReload
@@ -614,6 +734,126 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             _localWorldResume.ResumeAfterWorldLoad();
         }
 
+        /// <summary>
+        /// Reloads the host's own world at a join point the control plane has
+        /// already armed.
+        /// </summary>
+        /// <remarks>
+        /// The generation's deterministic state port is read here rather than
+        /// injected because it belongs to the running generation and there is
+        /// no running generation until a session is live -- which is exactly
+        /// the precondition a join point has.
+        /// </remarks>
+        public string BeginHostJoinPointReload(SealedCanonicalArtifact artifact)
+        {
+            if (artifact == null) throw new ArgumentNullException(nameof(artifact));
+            GenerationRuntime runtime;
+            lock (_gate)
+            {
+                if (_state != SessionState.HostLive)
+                    return "the session is " + _state + " rather than HostLive";
+                runtime = _runtime;
+            }
+            if (runtime == null)
+                return "the live host session holds no generation runtime";
+            if (runtime.Simulation.CanonicalGeneration
+                != artifact.PrefixAnchor.CanonicalGeneration)
+                return "the artifact belongs to canonical generation "
+                    + artifact.PrefixAnchor.CanonicalGeneration
+                    + " and this host is running "
+                    + runtime.Simulation.CanonicalGeneration;
+            return _joinPointReload.TryBegin(
+                artifact.Snapshot,
+                artifact.SnapshotGeneration,
+                runtime.Simulation.DeterministicState);
+        }
+
+        /// <summary>
+        /// The host's world came back from a mid-session join-point reload.
+        /// </summary>
+        /// <remarks>
+        /// Everything the genesis path does after a spawn is wrong here and is
+        /// deliberately not done: no canonical generation is minted, no layout
+        /// is sealed, no fresh-host activation is prepared and nothing is armed
+        /// for the genesis pump. A completion that reached TryActivateFreshHost
+        /// mid-session would silently restart the session as generation N+1
+        /// with a new journal and new leases, which is why the purpose is read
+        /// before the lock rather than inside the genesis branch.
+        ///
+        /// The assertion is on the way in: the session must already be live and
+        /// on a canonical generation. A join point taken by a session that is
+        /// not running is not a recoverable state, and a terminated session
+        /// that names the mismatch beats a silent generation bump.
+        /// </remarks>
+        private void OnHostWorldReloadedAtJoinPoint(
+            NativeWorldLoadCompletion completion)
+        {
+            lock (_gate)
+            {
+                if (_state != SessionState.HostLive
+                    || !_hostCanonicalGeneration.HasValue)
+                {
+                    string detail =
+                        "a join-point world reload completed in session state "
+                        + _state + " with canonical generation "
+                        + (_hostCanonicalGeneration.HasValue
+                            ? _hostCanonicalGeneration.Value.ToString()
+                            : "none")
+                        + ", which is not a live host session";
+                    ProductionLog.LogError("[join-point] " + detail);
+                    _joinPointReload.AbandonInFlight(detail);
+                    SetState(SessionState.Terminated, detail);
+                    return;
+                }
+            }
+            // Outside the gate, for the same reason ResumeAfterWorldLoad is:
+            // the reload's completion path ends by pressing play, and the root
+            // takes its session gate before this owner's.
+            string failure = _joinPointReload.CompleteAfterWorldSpawned(
+                completion);
+            if (failure.Length == 0)
+            {
+                _root.CloseHostJoinPointReloadQuorum();
+                return;
+            }
+            // Deliberately SetState and not TryTerminate. Terminated is a
+            // world-scoped absorbing state here: RecoverToIdleAfterFailedAttempt
+            // refuses to owe a root reset from any state that HoldsTheWorld, and
+            // HostLive is one, so the reset that returns this owner to Idle is
+            // the world unload. Tearing the session down from inside a world the
+            // player is still standing in would be a different decision than the
+            // one this path is making.
+            //
+            // The cost is stated rather than hidden: the host's transport stays
+            // open, so every connected peer keeps a live socket and simply stops
+            // receiving frames. There is no wire message for "the host is going
+            // and here is why" -- SessionControlDiscriminant has no such value --
+            // and no client-side liveness deadline either:
+            // ReadMillisecondsSinceAuthorityFrame is advisory, feeding the status
+            // read and the on-screen lag indicator and nothing that ends a
+            // session. A peer therefore stays ClientLive until its player quits.
+            // Adding the message would mean a new discriminant and a protocol
+            // schema bump, sent from a path that has just proven this process's
+            // own deterministic state inconsistent, immediately after a scene
+            // swap where only the bare transport pump runs. That is not a cheap
+            // notice; it is a new egress path on the least trustworthy frame of
+            // the session. So the peers are named in the log instead, and
+            // whoever reads two logs after a rig run is told to expect the other
+            // one to end in silence rather than in a reason.
+            ProductionLog.LogError(
+                "[join-point] the host's join-point reload did not complete: "
+                + failure
+                + ". This session is terminated but its transport stays open,"
+                + " so every connected peer keeps a live socket, stops"
+                + " receiving frames and is never told why -- there is no"
+                + " control message for it. Expect the peer's log to end in"
+                + " silence at this tick, not in a failure of its own.");
+            lock (_gate)
+                SetState(
+                    SessionState.Terminated,
+                    "the host's join-point reload did not complete: " + failure);
+        }
+
         private void OnUnclaimedWorldSpawned()
         {
             ProductionLog.Debug("[host] unclaimed world spawn entered.");
@@ -652,6 +892,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private void BeginPendingHostAfterUnclaimedLoad(
             HostActivationRequest request)
         {
+            // The gate is taken to read the state and released before
+            // TryBeginHost, which takes it again itself. Holding it across the
+            // call made the owner's lock reentrant over a path that may end by
+            // resetting the root, which is the lock order TryTerminate forbids.
             lock (_gate)
             {
                 if (_state != SessionState.Idle)
@@ -661,15 +905,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                         + _state);
                     return;
                 }
-                ProductionLog.Debug("[host] deferred host activation beginning.");
-                SessionActivationOutcome outcome = TryBeginHost(request);
-                if (outcome.Code == SessionActivationOutcomeCode.Rejected)
-                {
-                    ProductionLog.LogWarning(
-                        "Deferred host activation was rejected: " + outcome.Detail);
-                    _detail = outcome.Detail;
-                }
             }
+            ProductionLog.Debug("[host] deferred host activation beginning.");
+            SessionActivationOutcome outcome = TryBeginHost(request);
+            if (outcome.Code != SessionActivationOutcomeCode.Rejected) return;
+            ProductionLog.LogWarning(
+                "Deferred host activation was rejected: " + outcome.Detail);
+            lock (_gate) _detail = outcome.Detail;
         }
 
         private void CommitHostActivation()
@@ -686,34 +928,137 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     throw new InvalidOperationException(
                         "Host world activation did not commit the exact root generation.");
                 SetState(SessionState.HostLive, "host session is live");
+                if (_transport == SessionTransportKind.Steam)
+                    SteamLobby.MarkHostWorldReady();
             }
         }
 
         private SessionActivationOutcome FailHost(string detail)
         {
+            SessionState failedFrom = _state;
             TerminateFailedAttempt(ref detail);
             SetState(SessionState.Terminated, "host activation rejected: " + detail);
-            return Rejected(_detail);
+            _lastAttemptFailure = _detail;
+            string reported = _detail;
+            SettleUnsuccessfulAttempt(failedFrom, reported);
+            return Terminal(reported);
         }
 
         private SessionActivationOutcome FailSession(string detail)
         {
+            SessionState failedFrom = _state;
             TerminateFailedAttempt(ref detail);
             SetState(SessionState.Terminated, detail);
-            return Rejected(detail);
+            _lastAttemptFailure = detail;
+            SettleUnsuccessfulAttempt(failedFrom, detail);
+            return Terminal(detail);
+        }
+
+        /// <summary>
+        /// Whether a session in this state has already asked the game to
+        /// replace the world, and so owns a world unload that will drive its
+        /// reset.
+        /// </summary>
+        private static bool HoldsTheWorld(SessionState state)
+            => state is SessionState.HostLoading
+                or SessionState.HostLive
+                or SessionState.ClientLoading
+                or SessionState.ClientLive;
+
+        /// <summary>
+        /// Hands the owner back to Idle after an attempt that failed before it
+        /// took the world, keeping the failure as the state's detail.
+        /// </summary>
+        /// <remarks>
+        /// Terminated is a world-scoped absorbing state, not a process-scoped
+        /// one: the reset that returns it to Idle is driven by the world
+        /// unload. A join the host refuses during its handshake -- a wrong
+        /// lobby password is the ordinary case -- never loads a world, so that
+        /// trigger can never fire for it. The owner therefore parked in
+        /// Terminated, where the table rejects host and join alike and only a
+        /// redundant terminate clears it, and the session query kept reporting
+        /// the joiner's own attempted password through lobbyPasswordRequired as
+        /// though a session were running.
+        ///
+        /// This is not "give the Terminated row a Join handler". A failure that
+        /// did take the world still stays Terminated until that world unloads,
+        /// so a session that died under a live colony remains fail-closed and
+        /// still distinguishable from an attempt that never started one. What
+        /// this supplies is the missing trigger for the single case the chosen
+        /// trigger cannot reach.
+        /// </remarks>
+        private void SettleUnsuccessfulAttempt(
+            SessionState failedFrom, string detail)
+        {
+            // A termination already in flight owns the reset and runs it on the
+            // way out; reentering here would tear down a teardown.
+            if (_terminating || HoldsTheWorld(failedFrom)) return;
+            ClearSessionBindings(detail);
+            _owedRootSessionReset = true;
+        }
+
+        /// <summary>
+        /// Runs the root session reset an unsuccessful attempt owes, outside
+        /// this owner's lock.
+        /// </summary>
+        private void DrainOwedRootSessionReset()
+        {
+            lock (_gate)
+            {
+                if (!_owedRootSessionReset) return;
+                _owedRootSessionReset = false;
+            }
+            _root.ResetSession();
         }
 
         private void ArmAdmissionDeadline()
-            => _admissionDeadlineStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        {
+            _joinDeadlineLeg = AdmissionLeg;
+            _joinDeadlineBudget = AdmissionDeadline;
+            _admissionDeadlineStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
 
         /// <summary>
-        /// Fails a join whose admission never arrives, from Game.Update.
+        /// Moves the one join deadline onto the leg that follows admission.
+        /// </summary>
+        /// <remarks>
+        /// The caller re-enters every frame the material is pending -- the
+        /// handshake pump republishes an installed admission until the state
+        /// moves -- so only the first crossing may stamp the clock. Re-stamping
+        /// it here would be the same defect this replaces, wearing a deadline.
+        /// </remarks>
+        private void ArmClientMaterialDeadline()
+        {
+            if (string.Equals(
+                    _joinDeadlineLeg, ClientMaterialLeg, StringComparison.Ordinal))
+                return;
+            _joinDeadlineLeg = ClientMaterialLeg;
+            _joinDeadlineBudget = ClientMaterialDeadline;
+            _admissionDeadlineStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+
+        /// <summary>
+        /// Fails a join that stops making progress, from Game.Update.
         /// </summary>
         internal void PollAdmissionDeadline()
         {
             // Claimed under the gate, failed outside it: every other FailSession
             // caller runs ungated, and SetState takes this same gate on the way
-            // down.
+            // down. This was left flagged as a latent race; it is not one, and
+            // the reason is worth writing down rather than re-deriving. There
+            // is one thread. Transport events reach this owner only through
+            // explicit polls -- LiteNetLib runs with UnsyncedEvents off and
+            // Steam delivers on RunCallbacks -- UI actions arrive on Update,
+            // and this poll is itself an Update; the mod starts no thread of
+            // its own anywhere, which WiredSeamContractTests now checks rather
+            // than assumes. Within that one thread the stamp is cleared under
+            // the gate before the failure runs, so the deadline cannot fire
+            // twice. Taking the gate across FailSession would be the actively
+            // wrong fix: it ends in SettleUnsuccessfulAttempt and, through the
+            // owed reset, in _root.ResetSession(), which is exactly the lock
+            // order BeginPendingHostAfterUnclaimedLoad documents as forbidden.
+            string expiredLeg;
+            double budgetSeconds;
             lock (_gate)
             {
                 if (_state != SessionState.ClientJoining
@@ -724,15 +1069,23 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     (System.Diagnostics.Stopwatch.GetTimestamp()
                         - _admissionDeadlineStamp)
                     / (double)System.Diagnostics.Stopwatch.Frequency;
-                if (elapsedSeconds < AdmissionDeadline.TotalSeconds)
+                if (elapsedSeconds < _joinDeadlineBudget.TotalSeconds)
                     return;
                 _admissionDeadlineStamp = 0;
+                expiredLeg = _joinDeadlineLeg;
+                budgetSeconds = _joinDeadlineBudget.TotalSeconds;
             }
-            string detail = "the host did not admit this join within "
-                + AdmissionDeadline.TotalSeconds.ToString("F0")
-                + "s; the host's log names the refusal reason.";
+            string detail = string.Equals(
+                    expiredLeg, ClientMaterialLeg, StringComparison.Ordinal)
+                ? "the host admitted this join but its world snapshot did not"
+                    + " arrive within " + budgetSeconds.ToString("F0")
+                    + "s; the host's log names the transfer it sent."
+                : "the host did not admit this join within "
+                    + budgetSeconds.ToString("F0")
+                    + "s; the host's log names the refusal reason.";
             ProductionLog.LogWarning("[client-activation] " + detail);
             FailSession(detail);
+            DrainOwedRootSessionReset();
         }
 
         private static SessionStateHandler[,] CreateStateHandlerTable(

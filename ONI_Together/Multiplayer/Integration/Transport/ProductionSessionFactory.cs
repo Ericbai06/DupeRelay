@@ -278,6 +278,49 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     ?? throw new ArgumentNullException(nameof(captures));
         }
 
+        private IHostCanonicalJoinPointSource _joinPoints;
+
+        public void BindJoinPointSource(IHostCanonicalJoinPointSource joinPoints)
+        {
+            lock (_gate)
+                _joinPoints = joinPoints
+                    ?? throw new ArgumentNullException(nameof(joinPoints));
+        }
+
+        /// <summary>
+        /// Asks the host to take a canonical join point on the artifact this
+        /// admission was served.
+        /// </summary>
+        /// <remarks>
+        /// Returns whether the published snapshot has a common reload scheduled.
+        /// A false result is not proof that continuing the host and independently
+        /// loading the joiner is deterministic; the native save omits transient
+        /// state. Refusals retain their diagnostic reason.
+        /// </remarks>
+        public bool TryTakeJoinPointForAdmission()
+        {
+            IHostCanonicalJoinPointSource joinPoints;
+            lock (_gate) joinPoints = _joinPoints;
+            if (joinPoints == null)
+            {
+                ONI_Together.Diagnostics.ProductionLog.Log(
+                    "[join-point] not taking one: this admission slot has no"
+                    + " join-point source bound.");
+                return false;
+            }
+            try
+            {
+                return joinPoints.TryTakeHostJoinPoint();
+            }
+            catch (Exception error)
+            {
+                ONI_Together.Diagnostics.ProductionLog.LogError(
+                    "[join-point] the common reload could not be scheduled: "
+                    + error);
+                return false;
+            }
+        }
+
         /// <summary>
         /// Re-cuts the served snapshot onto the moment the host is in now.
         /// </summary>
@@ -360,10 +403,23 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 facts.RebindRefreshedSnapshot(
                     generation, point.StateHash, transfer, artifact);
                 coordinator.PublishRefreshedSnapshot(artifact.Snapshot);
+                // The host's live grid at the instant of the re-cut, beside
+                // the tick it was cut at. The joiner reports the digest this
+                // capture sealed and the digest it got by loading the artifact
+                // the same capture wrote; those two have been measured to
+                // differ. This line decides which half is wrong -- if it equals
+                // the sealed digest, the seal is honest and a save round-trip
+                // does not reproduce the grid; if it does not, the seal is not
+                // describing the host's grid at all.
                 ONI_Together.Diagnostics.ProductionLog.Log(
                     "[snapshot-refresh] re-cut the served world at tick "
                     + point.PrefixAnchor.CutTick + " frame "
-                    + point.PrefixAnchor.MarkerOrdinal + ".");
+                    + point.PrefixAnchor.MarkerOrdinal
+                    + "; host live grid "
+                    + System.BitConverter.ToString(
+                        new GameBridge.Native.NativeGridWorldSnapshotStatePort()
+                            .GridDigest.ToArray()).Replace("-", string.Empty)
+                    + ".");
                 return true;
             }
             catch (InvalidOperationException error)

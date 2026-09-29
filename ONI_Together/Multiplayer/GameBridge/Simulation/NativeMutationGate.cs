@@ -1,24 +1,42 @@
 using System;
 using System.Collections.Generic;
-using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.Common.Syncing;
 
 namespace ONI_Together.Multiplayer.GameBridge.Simulation
 {
+    /// <summary>
+    /// The contexts in which this process is allowed to mutate native game
+    /// state.
+    /// </summary>
+    /// <remarks>
+    /// There is exactly one, and it is deliberate. A second kind --
+    /// <c>LoadApplication</c>, entered through a <c>NativeMutationGate.EnterLoad</c>
+    /// -- was declared alongside it and never produced by anything, which left
+    /// the <c>CommandExecution | LoadApplication</c> masks on the entity
+    /// materializers half-dead and suggested a load-time mutation path that does
+    /// not exist. It does not exist because a restore does not materialize
+    /// anything: the joiner's world comes back through the game's own save
+    /// loader, and ProductionLifecycleSnapshotRestorePort re-binds the
+    /// identities that loader hands back. The entity materializers and the
+    /// destruction coordinator are reachable only through
+    /// <see cref="NativeMutationCommandExecutor"/>, which is command execution
+    /// by construction -- the rwmt rule that native effects are a consequence
+    /// of executing a canonical command and of nothing else.
+    ///
+    /// Reintroducing a load context means reintroducing its entry point in the
+    /// same change. NativeMutationAdmissionContractTests refuses a kind that
+    /// nothing can enter.
+    /// </remarks>
     public enum NativeMutationContextKind
     {
-        CommandExecution = 1,
-        LoadApplication = 2,
-        Presentation = 3
+        CommandExecution = 1
     }
 
     [Flags]
     public enum NativeMutationAdmission
     {
         None = 0,
-        CommandExecution = 1,
-        LoadApplication = 2,
-        Presentation = 4
+        CommandExecution = 1
     }
 
     public abstract class NativeMutationContext
@@ -43,38 +61,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         }
     }
 
-    public sealed class LoadApplicationContext : NativeMutationContext
-    {
-        public CanonicalEpochGeneration CanonicalGeneration { get; }
-        public string LoadId { get; }
-
-        public LoadApplicationContext(
-            CanonicalEpochGeneration canonicalGeneration,
-            string loadId)
-            : base(NativeMutationContextKind.LoadApplication)
-        {
-            if (canonicalGeneration.Value <= 0)
-                throw new ArgumentOutOfRangeException(nameof(canonicalGeneration));
-            if (string.IsNullOrWhiteSpace(loadId))
-                throw new ArgumentException("Load id is required.", nameof(loadId));
-            CanonicalGeneration = canonicalGeneration;
-            LoadId = loadId;
-        }
-    }
-
-    public sealed class PresentationMutationContext : NativeMutationContext
-    {
-        public string OperationId { get; }
-
-        public PresentationMutationContext(string operationId)
-            : base(NativeMutationContextKind.Presentation)
-        {
-            if (string.IsNullOrWhiteSpace(operationId))
-                throw new ArgumentException("Presentation operation id is required.", nameof(operationId));
-            OperationId = operationId;
-        }
-    }
-
     public sealed class NativeMutationGate
     {
         private readonly Stack<NativeMutationContext> _contexts = new();
@@ -85,20 +71,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         public IDisposable EnterExecution(CommandExecutionContext context)
             => Enter(new ExecutionMutationContext(context));
 
-        public IDisposable EnterLoad(LoadApplicationContext context)
-            => Enter(context ?? throw new ArgumentNullException(nameof(context)));
-
-        public IDisposable EnterPresentation(PresentationMutationContext context)
-            => Enter(context ?? throw new ArgumentNullException(nameof(context)));
-
         public void Require(NativeMutationAdmission admission, string operation)
         {
             NativeMutationContext current = Current;
             NativeMutationAdmission actual = current?.Kind switch
             {
                 NativeMutationContextKind.CommandExecution => NativeMutationAdmission.CommandExecution,
-                NativeMutationContextKind.LoadApplication => NativeMutationAdmission.LoadApplication,
-                NativeMutationContextKind.Presentation => NativeMutationAdmission.Presentation,
                 _ => NativeMutationAdmission.None
             };
             if (actual == NativeMutationAdmission.None || (admission & actual) == 0)

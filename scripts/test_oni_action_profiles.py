@@ -13,8 +13,6 @@ ACTION_PROFILES = {
     "animation": "primary-minion-working-loop",
     "motion": "offset-one-cell-one-tick",
     "entity-lifecycle": "deactivate-reactivate-same-prefab",
-    "dlc-runtime": "next-admissible-state-restore",
-    "rocket": "next-reachable-boarding-restore",
 }
 
 PREPARED_SELECTORS = {
@@ -26,11 +24,6 @@ PREPARED_SELECTORS = {
     "animation": {"kind": "cell", "cell": 95028},
     "motion": {"kind": "netId", "netId": 41},
     "entity-lifecycle": {"kind": "netId", "netId": 41},
-    "dlc-runtime": {
-        "kind": "dlc", "dlcFamily": "SpacedOut",
-        "prefab": "ScoutRover", "identity": "rover-7",
-    },
-    "rocket": {"kind": "rocket", "rocketNetId": 71, "padNetId": 72},
 }
 
 

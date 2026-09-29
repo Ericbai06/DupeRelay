@@ -253,6 +253,28 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
         }
     }
 
+    /// <summary>
+    /// Turns an entity descriptor into the canonical bytes an
+    /// <see cref="EntityLifecycleCommand"/> carries, and back.
+    /// </summary>
+    /// <remarks>
+    /// The two families are at different stages and it is worth saying which.
+    /// ElementResource is complete in both directions: a native spawn is
+    /// captured, ProductionHostNativeCommandPlanner encodes the descriptor into
+    /// a Create command, the journal carries it, and
+    /// ElementResourceEntityLifecycleMaterializer decodes and materializes it
+    /// on every peer.
+    ///
+    /// GenericPrefab has the whole consumer half -- registry route, native
+    /// adapter, materializer, decoder, and four contract suites pinning them --
+    /// and no producer, because nothing classifies a generic prefab spawn as a
+    /// host native capture. <see cref="EncodeGenericPrefab"/> therefore has no
+    /// caller today and is not dead: it is the seam the producer will call.
+    /// Writing that producer means adding a HostNativeReceiverClassification
+    /// value and the matching branch in ProductionHostNativeCommandPlanner, and
+    /// nothing else -- everything downstream of the encode already exists.
+    /// WiredSeamContractTests refuses either direction disappearing on its own.
+    /// </remarks>
     public static class EntityLifecycleDescriptorPayloadCodec
     {
         private const int SchemaVersion = 1;

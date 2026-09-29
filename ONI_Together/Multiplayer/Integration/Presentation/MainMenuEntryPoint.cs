@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
 using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Integration.Bootstrap;
+using ONI_Together.Multiplayer.Integration.Runtime;
 using UnityEngine;
 
 namespace ONI_Together.Multiplayer.Integration.Presentation
@@ -13,6 +15,53 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
 
         private sealed class MultiplayerButtonBindingMarker : MonoBehaviour
         {
+        }
+
+        /// <summary>
+        /// Keeps asking to install the Steam join listener until Steam is up.
+        /// </summary>
+        /// <remarks>
+        /// The listener install is a no-op while SteamManager is still coming
+        /// up, and the main menu regularly appears first. A single install
+        /// call at menu build silently lost the race, and with it every
+        /// accepted invite until the player opened the multiplayer page by
+        /// hand. Once Steam is ready this also runs the one-shot check for a
+        /// "+connect_lobby" launch, which is how an invite arrives when the
+        /// game was not running to hear the callback.
+        /// </remarks>
+        private sealed class SteamJoinListenerRetryDriver : MonoBehaviour
+        {
+            private const float RetryIntervalSeconds = 0.5f;
+            private float _nextAttempt;
+
+            private void Update()
+            {
+                if (Time.unscaledTime < _nextAttempt) return;
+                _nextAttempt = Time.unscaledTime + RetryIntervalSeconds;
+                if (!SteamManager.Initialized) return;
+                MultiplayerLobbyDialog.InstallSteamJoinListener();
+                ONI_Together.Multiplayer.Integration.Transport.Steamworks
+                    .SteamLobby.CheckLaunchInvite();
+                Destroy(this);
+            }
+        }
+
+        /// <summary>
+        /// Keeps a joining client's socket and deadline moving while the main
+        /// menu is still on screen and Game.Update does not exist.
+        /// </summary>
+        private sealed class MainMenuJoinPumpDriver : MonoBehaviour
+        {
+            private void Update()
+            {
+                if (!MultiplayerRuntimeBootstrap.TryReadSessionActivation(
+                        out ISessionActivationPort activation)
+                    || activation.Read().State != SessionState.ClientJoining)
+                    return;
+                MultiplayerRuntimeBootstrap.PumpTransportAcrossWorldLoad();
+                ProductionLog.EverySeconds("main-menu-join-pump", 5,
+                    () => "[main-menu-join-pump] client transport and deadline polled.");
+            }
         }
 
         internal static void OnPrefabInitPostfix(MainMenu __instance)
@@ -32,8 +81,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 return false;
 
             // The main menu is where an invite gets accepted, so this is where
-            // the Steam join callbacks have to already be listening.
+            // the Steam join callbacks have to already be listening. The
+            // install is retried until Steam itself is ready; see the driver.
             MultiplayerLobbyDialog.InstallSteamJoinListener();
+            if (menu.buttonParent.GetComponent<SteamJoinListenerRetryDriver>()
+                == null)
+                menu.buttonParent.AddComponent<SteamJoinListenerRetryDriver>();
+            if (menu.buttonParent.GetComponent<MainMenuJoinPumpDriver>() == null)
+                menu.buttonParent.AddComponent<MainMenuJoinPumpDriver>();
 
             string labelText = MultiplayerButtonLabel;
             KButton[] existingButtons = menu.buttonParent

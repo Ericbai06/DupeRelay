@@ -55,7 +55,17 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     return ClientStateHashResult.Failure(
                         "State hash request has an invalid simulation frontier.");
                 return ClientStateHashResult.Success(
-                    _collector.Collect(tick, lastExecutedSequence).CombinedDigest);
+                    _collector
+                        .Collect(
+                            canonicalGeneration,
+                            tick,
+                            lastExecutedSequence,
+                            // A client seals once per tick, after it has
+                            // applied that tick, so it can only ever be
+                            // comparing post-execution state with the host.
+                            GameBridge.Simulation.StateHashSealPhase
+                                .PostExecution)
+                        .CombinedDigest);
             }
         }
     }

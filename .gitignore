@@ -432,3 +432,8 @@ CLAUDE.md
 # LoopX 私有目标状态与注册表（不入库）
 .loopx/
 .codex/goals/
+
+# Local agent state and raw runtime captures (publish curated docs instead)
+.codex/
+/test-results/
+/live-test-2026-09-05.md

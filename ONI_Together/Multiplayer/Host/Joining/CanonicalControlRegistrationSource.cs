@@ -5,7 +5,19 @@ using ONI_Together.Multiplayer.Common.Syncing;
 
 namespace ONI_Together.Multiplayer.Host.Joining
 {
-    public interface IHostCanonicalControlExecutionSink
+    /// <summary>
+    /// Whatever executes a canonical control command on this peer.
+    /// </summary>
+    /// <remarks>
+    /// It was <c>IHostCanonicalControlExecutionSink</c>, and the <c>Host</c> in
+    /// the name is the reason nobody ever looked for a client binding: the
+    /// registry a client uses is the same frozen instance the host uses, so a
+    /// client already holds every control registration and only ever had
+    /// nothing bound behind it. A join point is the first control command a
+    /// client must execute rather than refuse, and RequireBound's throw is what
+    /// stood in the way.
+    /// </remarks>
+    public interface ICanonicalControlExecutionSink
     {
         CommandExecutionResult ExecuteCut(
             CanonicalCutPayload payload,
@@ -14,14 +26,18 @@ namespace ONI_Together.Multiplayer.Host.Joining
         CommandExecutionResult ExecuteRestore(
             CanonicalRestorePayload payload,
             CommandExecutionContext context);
+
+        CommandExecutionResult ExecuteJoinPoint(
+            CanonicalJoinPointPayload payload,
+            CommandExecutionContext context);
     }
 
     public sealed class CanonicalControlExecutionSlot
     {
         private readonly object _gate = new object();
-        private IHostCanonicalControlExecutionSink _sink;
+        private ICanonicalControlExecutionSink _sink;
 
-        public void Bind(IHostCanonicalControlExecutionSink sink)
+        public void Bind(ICanonicalControlExecutionSink sink)
         {
             if (sink == null) throw new ArgumentNullException(nameof(sink));
             lock (_gate)
@@ -34,7 +50,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
         }
 
         public IDisposable BindTemporary(
-            IHostCanonicalControlExecutionSink sink)
+            ICanonicalControlExecutionSink sink)
         {
             if (sink == null) throw new ArgumentNullException(nameof(sink));
             lock (_gate)
@@ -63,12 +79,20 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 return RequireBound().ExecuteRestore(payload, context);
         }
 
+        internal CommandExecutionResult ExecuteJoinPoint(
+            CanonicalJoinPointPayload payload,
+            CommandExecutionContext context)
+        {
+            lock (_gate)
+                return RequireBound().ExecuteJoinPoint(payload, context);
+        }
+
         /// <summary>
         /// Unbinds the permanent sink installed by <see cref="Bind"/>, which
         /// otherwise outlived its session: the next host's authority coordinator
         /// found the slot still bound and its assembly failed closed.
         /// </summary>
-        public void ReleaseExact(IHostCanonicalControlExecutionSink sink)
+        public void ReleaseExact(ICanonicalControlExecutionSink sink)
         {
             if (sink == null) throw new ArgumentNullException(nameof(sink));
             lock (_gate)
@@ -80,12 +104,12 @@ namespace ONI_Together.Multiplayer.Host.Joining
             }
         }
 
-        private IHostCanonicalControlExecutionSink RequireBound()
+        private ICanonicalControlExecutionSink RequireBound()
             => _sink ?? throw new InvalidOperationException(
                 "Canonical control execution is not bound to the host coordinator.");
 
         private void ReleaseTemporary(
-            IHostCanonicalControlExecutionSink sink)
+            ICanonicalControlExecutionSink sink)
         {
             lock (_gate)
             {
@@ -99,11 +123,11 @@ namespace ONI_Together.Multiplayer.Host.Joining
         private sealed class TemporaryBinding : IDisposable
         {
             private CanonicalControlExecutionSlot _owner;
-            private IHostCanonicalControlExecutionSink _sink;
+            private ICanonicalControlExecutionSink _sink;
 
             internal TemporaryBinding(
                 CanonicalControlExecutionSlot owner,
-                IHostCanonicalControlExecutionSink sink)
+                ICanonicalControlExecutionSink sink)
             {
                 _owner = owner;
                 _sink = sink;
@@ -113,7 +137,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
             {
                 CanonicalControlExecutionSlot owner = _owner;
                 if (owner == null) return;
-                IHostCanonicalControlExecutionSink sink = _sink;
+                ICanonicalControlExecutionSink sink = _sink;
                 owner.ReleaseTemporary(sink);
                 _owner = null;
                 _sink = null;
@@ -146,6 +170,13 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 ControlCommandContracts.RestoreExecutionSchemaId,
                 new CanonicalRestorePayloadCodec(),
                 new RestoreExecutor(_slot)));
+            builder.Add(Create(
+                ControlCommandContracts.JoinPointRegistrationId,
+                ControlCommandContracts.JoinPointKind,
+                ControlCommandContracts.JoinPointHandlerId,
+                ControlCommandContracts.JoinPointExecutionSchemaId,
+                new CanonicalJoinPointPayloadCodec(),
+                new JoinPointExecutor(_slot)));
         }
 
         private static ISyncRegistration Create<TPayload>(
@@ -234,6 +265,20 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 CanonicalControlTarget resolvedTarget,
                 CommandExecutionContext context)
                 => _slot.ExecuteRestore(payload, context);
+        }
+
+        private sealed class JoinPointExecutor
+            : ITypedCommandExecutor<CanonicalJoinPointPayload, CanonicalControlTarget>
+        {
+            private readonly CanonicalControlExecutionSlot _slot;
+            internal JoinPointExecutor(CanonicalControlExecutionSlot slot)
+                => _slot = slot;
+
+            public CommandExecutionResult Execute(
+                CanonicalJoinPointPayload payload,
+                CanonicalControlTarget resolvedTarget,
+                CommandExecutionContext context)
+                => _slot.ExecuteJoinPoint(payload, context);
         }
     }
 }

@@ -71,7 +71,13 @@ namespace ONI_Together.Multiplayer.Host
                 ImmutableDigest stateHash =
                     Common.Syncing.StateHashCadence.ShouldSeal(frozen.Execution.Tick)
                         ? _ports.Simulation.StateHash
-                            .ComputeStateHash(frozen.Execution)
+                            .ComputeStateHash(
+                                frozen.Execution,
+                                // The ordinary tick seal: the state the
+                                // TickCompletion publishes, after this tick's
+                                // commands and native step have run.
+                                GameBridge.Simulation.StateHashSealPhase
+                                    .PostExecution)
                         : Common.Syncing.StateHashCadence.Unsealed;
                 Diagnostics.RuntimeTelemetry.RecordPhase(
                     Diagnostics.RuntimeTelemetry.PhaseStateHash, phaseStart);

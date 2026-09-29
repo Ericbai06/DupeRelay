@@ -123,7 +123,11 @@ internal static class ClientCheckpointSessionRegressionTests
             .Single(type => type.Identifier.ValueText == "ClientSessionRuntimeFactory");
         MethodDeclarationSyntax create = factory.Members
             .OfType<MethodDeclarationSyntax>()
-            .Single(method => method.Identifier.ValueText == "CreateRuntime");
+            // CreateBoundRuntime, not CreateRuntime: CreateRuntime is now the
+            // one-line guard that takes the process-lived control-execution
+            // slot and hands it back if anything below throws. The ordering
+            // this pins is unchanged and still lives in one method.
+            .Single(method => method.Identifier.ValueText == "CreateBoundRuntime");
         InvocationExpressionSyntax[] calls = create.DescendantNodes()
             .OfType<InvocationExpressionSyntax>().ToArray();
         int restore = Array.FindIndex(calls,

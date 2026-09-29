@@ -151,6 +151,13 @@ namespace ONI_Together.DebugTools
 				{
 					["correlation"] = request.Id,
 					["proposalId"] = descriptor.ProposalId,
+					// The key the authority's refusal comes back under, handed
+					// to the caller rather than left to be reconstructed from
+					// this method's private string format. A caller that has to
+					// rebuild it is a second copy of the rule, and this
+					// repository's recurring defect is exactly that: two lists,
+					// one of which grows.
+					["causalKey"] = causalKey,
 					["state"] = "queued",
 					["scope"] = "intent_port",
 				});
@@ -173,6 +180,33 @@ namespace ONI_Together.DebugTools
 				["ready"] = status.Success,
 				["status"] = status.Reason,
 			});
+		}
+
+		// Optional arguments for the two UI entrances, which are driven far
+		// more often with no arguments at all than with any.
+		private static ulong ReadUlong(
+			JObject arguments, string name, ulong fallback)
+			=> arguments?[name] == null
+			   || !ulong.TryParse(
+				   arguments[name].ToString(),
+				   System.Globalization.NumberStyles.None,
+				   System.Globalization.CultureInfo.InvariantCulture,
+				   out ulong value)
+				? fallback
+				: value;
+
+		private static bool ReadBool(
+			JObject arguments, string name, bool fallback)
+			=> arguments?[name] == null
+			   || !bool.TryParse(arguments[name].ToString(), out bool value)
+				? fallback
+				: value;
+
+		private static string ReadString(
+			JObject arguments, string name, string fallback)
+		{
+			string value = arguments?[name]?.ToString();
+			return string.IsNullOrWhiteSpace(value) ? fallback : value;
 		}
 
 		private static AgentControlResponse ExecuteSessionAction(
@@ -257,7 +291,9 @@ namespace ONI_Together.DebugTools
 				.Concat(SessionActionNames).ToArray();
 			private static readonly string[] SessionActionNames =
 				{ "session.host", "session.join", "session.terminate",
-				  "diagnostics.desync_report" };
+				  "diagnostics.desync_report", "diagnostics.watch_cells",
+				  "diagnostics.desync_capture",
+				  "ui.open_lobby", "ui.simulate_invite" };
 
 			public AgentControlResponse Query(
 				AgentControlRequest request, string name, JObject parameters)
@@ -273,6 +309,21 @@ namespace ONI_Together.DebugTools
 			public AgentControlResponse Execute(
 				AgentControlRequest request, string name, JObject arguments)
 			{
+				if (name == "diagnostics.watch_cells")
+					return AgentCellSampleWatch.Configure(request, arguments);
+				if (name == "diagnostics.desync_capture")
+				{
+					try
+					{
+						return AgentControlResponse.Ok(request.Id, request.Operation,
+							AgentDesyncCapture.Configure(arguments));
+					}
+					catch (Exception error)
+					{
+						return AgentControlResponse.Fail(request.Id, request.Operation,
+							AgentControlError.NonRetryable("capture_failed", error.Message));
+					}
+				}
 				if (AgentActionCatalog.TryDescribe(
 						name, out AgentActionDescriptor descriptor))
 					return SubmitCatalogAction(request, descriptor, arguments);
@@ -287,6 +338,33 @@ namespace ONI_Together.DebugTools
 						{
 							["directory"] = Diagnostics.DesyncReport.Directory
 								?? "(unbound)",
+						});
+				}
+				// The two entrances a screenshot cannot reach on its own: the
+				// lobby page is opened by a main-menu click, and the invite
+				// prompt by a friend's invitation arriving from Steam.
+				if (name == "ui.open_lobby")
+				{
+					Multiplayer.Integration.Presentation.MultiplayerLobbyDialog
+						.OpenFromMainMenu();
+					return AgentControlResponse.Ok(
+						request.Id, request.Operation, new JObject
+						{
+							["opened"] = true,
+						});
+				}
+				if (name == "ui.simulate_invite")
+				{
+					Multiplayer.Integration.Presentation.MultiplayerLobbyDialog
+						.DebugSimulateInvite(
+							ReadUlong(arguments, "lobby_id", 109775240000000000UL),
+							ReadBool(arguments, "requires_password", true),
+							ReadString(arguments, "lobby_name", "Rust Belt"),
+							ReadString(arguments, "host_name", "Testy McHost"));
+					return AgentControlResponse.Ok(
+						request.Id, request.Operation, new JObject
+						{
+							["simulated"] = true,
 						});
 				}
 				if (SessionActionNames.Contains(name, StringComparer.Ordinal))
@@ -371,6 +449,66 @@ namespace ONI_Together.DebugTools
 						["additionalProperties"] = false,
 						["required"] = new JArray(),
 						["properties"] = new JObject(),
+					}));
+				descriptors.Add(SessionDescriptor(
+					"diagnostics.desync_capture", typeof(AgentDesyncCapture),
+					"Arm or freeze bounded every-tick full-grid and physical-input evidence; no watched cells required.",
+					new JObject
+					{
+						["type"] = "object", ["additionalProperties"] = false,
+						["required"] = new JArray("operation"),
+						["properties"] = new JObject
+						{
+							["operation"] = new JObject { ["type"] = "string", ["enum"] = new JArray("arm", "freeze", "disarm") },
+							["runId"] = new JObject { ["type"] = "string" },
+							["maxFrames"] = new JObject { ["type"] = "integer" },
+							["maxBytes"] = new JObject { ["type"] = "integer" },
+						},
+					}));
+				descriptors.Add(SessionDescriptor(
+					"diagnostics.watch_cells", typeof(AgentCellSampleWatch),
+					"Capture selected native cells at canonical post-execution ticks; empty cells disables observation.",
+					new JObject
+					{
+						["type"] = "object", ["additionalProperties"] = false,
+						["required"] = new JArray("cells"),
+						["properties"] = new JObject
+						{
+							["cells"] = new JObject { ["type"] = "array", ["maxItems"] = 8 },
+						},
+					}));
+				descriptors.Add(SessionDescriptor(
+					"ui.open_lobby",
+					typeof(Multiplayer.Integration.Presentation
+						.MultiplayerLobbyDialog),
+					"Open the multiplayer lobby page, which is otherwise only"
+					+ " reachable by a main-menu click.",
+					new JObject
+					{
+						["type"] = "object",
+						["additionalProperties"] = false,
+						["required"] = new JArray(),
+						["properties"] = new JObject(),
+					}));
+				descriptors.Add(SessionDescriptor(
+					"ui.simulate_invite",
+					typeof(Multiplayer.Integration.Presentation
+						.MultiplayerLobbyDialog),
+					"Drive the Steam invite path without a second account, so"
+					+ " the invited player's prompt can be inspected.",
+					new JObject
+					{
+						["type"] = "object",
+						["additionalProperties"] = false,
+						["required"] = new JArray(),
+						["properties"] = new JObject
+						{
+							["lobby_id"] = new JObject { ["type"] = "string" },
+							["requires_password"] =
+								new JObject { ["type"] = "boolean" },
+							["lobby_name"] = new JObject { ["type"] = "string" },
+							["host_name"] = new JObject { ["type"] = "string" },
+						},
 					}));
 				return new JArray(descriptors);
 			}

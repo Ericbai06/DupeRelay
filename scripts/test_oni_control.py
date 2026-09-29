@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from pathlib import PureWindowsPath
 import tempfile
+import itertools
 import unittest
 from unittest import mock
 
@@ -119,9 +120,9 @@ class ParserTests(unittest.TestCase):
             (("screenshot", "--args", '{"includeUi":false}'),
              "screenshot", {"includeUi": False}),
             (("session", "host", "--transport", "lan",
-              "--address", "100.90.102.77", "--port", "7777"),
+              "--address", "192.0.2.20", "--port", "7777"),
              "action.session.host",
-             {"transport": "lan", "bindAddress": "100.90.102.77", "port": 7777}),
+             {"transport": "lan", "bindAddress": "192.0.2.20", "port": 7777}),
             (("session", "join", "--transport", "steam",
               "--lobby-code", "ABC-123"),
              "action.session.join",
@@ -165,7 +166,7 @@ class ParserTests(unittest.TestCase):
             [("host", "macos", "local")],
             oni_control.resolve_endpoint_specs(parsed),
         )
-        self.assertEqual("eric@100.87.209.104", parsed.client)
+        self.assertEqual("mm", parsed.client)
         self.assertEqual("macos", parsed.client_platform)
 
     def test_session_arguments_fail_closed(self):
@@ -189,7 +190,7 @@ class ParserTests(unittest.TestCase):
     def test_session_host_uses_typed_action_and_save_artifact(self):
         parsed = self.parse(
             "--target", "host", "session", "host", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
             "--artifact-id", "colony-1",
         )
 
@@ -197,7 +198,7 @@ class ParserTests(unittest.TestCase):
             (
                 "action.session.host",
                 {
-                    "bindAddress": "100.90.102.77",
+                    "bindAddress": "192.0.2.20",
                     "port": 7777,
                     "transport": "lan",
                     "artifactId": "colony-1",
@@ -236,7 +237,7 @@ class ParserTests(unittest.TestCase):
 
         join = self.parse(
             "--target", "client", "session", "join", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
             "--password", "EXAMPLE_ONLY",
         )
         self.assertEqual(
@@ -276,7 +277,7 @@ class ParserTests(unittest.TestCase):
             ("--target", "host", "session", "host", "--transport", "lan",
              "--address", "0.0.0.0", "--port", "7777"),
             ("--target", "client", "session", "join", "--transport", "lan",
-             "--address", "100.90.102.77", "--port", "7777"),
+             "--address", "192.0.2.20", "--port", "7777"),
             ("--target", "client", "session", "join", "--transport", "steam",
              "--lobby-code", "109775241058992817"),
         ):
@@ -418,7 +419,7 @@ class TargetRuleTests(unittest.TestCase):
     def test_session_host_returns_error_state_without_waiting_for_timeout(self):
         parsed = oni_control.build_parser().parse_args((
             "--target", "host", "session", "host", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ))
 
         class FailedSessionClient:
@@ -467,137 +468,6 @@ class TargetRuleTests(unittest.TestCase):
             "transport server failed to start.",
             str(raised.exception),
         )
-
-    @unittest.skip("legacy session.leave is not a supported CLI command")
-    def test_session_leave_waits_until_transport_is_disconnected(self):
-        parsed = oni_control.build_parser().parse_args((
-            "--target", "client", "session", "leave",
-        ))
-
-        class SessionClient:
-            def __init__(self, platform, name):
-                pass
-
-            def call(self, op, args, timeout):
-                if op == "session.leave":
-                    return {
-                        "v": 1, "id": "leave", "ok": True,
-                        "result": {"state": "disconnect-requested"},
-                    }
-                return {
-                    "v": 1, "id": "query", "ok": True,
-                    "result": {
-                        "inSession": False,
-                        "teardownComplete": True,
-                    },
-                }
-
-        result = oni_control.execute(parsed, client_factory=SessionClient)
-
-        self.assertTrue(result["ok"])
-        self.assertEqual("completed", result["result"]["state"])
-
-    @unittest.skip("legacy session.exit is not a supported CLI command")
-    def test_session_exit_waits_for_frontend_without_process_restart(self):
-        parsed = oni_control.build_parser().parse_args((
-            "--target", "client", "session", "terminate",
-        ))
-        observations = iter((
-            {
-                "inSession": False, "scene": "backend",
-                "transportConnected": False,
-                "clientState": "Disconnected",
-                "serverState": "Stopped",
-                "teardownComplete": True,
-            },
-            {
-                "inSession": False, "scene": "frontend",
-                "transportConnected": False,
-                "clientState": "Disconnected",
-                "serverState": "Stopped",
-                "teardownComplete": True,
-            },
-        ))
-
-        class SessionClient:
-            def __init__(self, platform, name):
-                pass
-
-            def call(self, op, args, timeout):
-                if op == "session.exit":
-                    return {
-                        "v": 1, "id": "exit", "ok": True,
-                        "result": {"state": "frontend-requested"},
-                    }
-                return {
-                    "v": 1, "id": "query", "ok": True,
-                    "result": next(observations),
-                }
-
-        with mock.patch.object(oni_control.time, "sleep"):
-            result = oni_control.execute(parsed, client_factory=SessionClient)
-
-        self.assertTrue(result["ok"])
-        self.assertEqual("completed", result["result"]["state"])
-        self.assertEqual("frontend", result["result"]["session"]["scene"])
-
-    @unittest.skip("legacy session.exit is not a supported CLI command")
-    def test_session_exit_treats_error_as_transitional_until_reset_completes(self):
-        parsed = oni_control.build_parser().parse_args((
-            "--target", "client", "--timeout", "5", "session", "exit",
-        ))
-        observations = iter((
-            {
-                "inSession": False,
-                "scene": "frontend",
-                "state": "Error",
-                "clientState": "Disconnected",
-                "serverState": "Error",
-                "transportConnected": False,
-                "teardownComplete": False,
-            },
-            {
-                "inSession": False,
-                "scene": "frontend",
-                "state": "Error",
-                "clientState": "Error",
-                "serverState": "Stopped",
-                "transportConnected": False,
-                "teardownComplete": False,
-            },
-            {
-                "inSession": False,
-                "scene": "frontend",
-                "state": "Disconnected",
-                "clientState": "Disconnected",
-                "serverState": "Stopped",
-                "transportConnected": False,
-                "teardownComplete": True,
-            },
-        ))
-
-        class SessionClient:
-            def __init__(self, platform, name):
-                pass
-
-            def call(self, op, args, timeout):
-                if op == "session.exit":
-                    return {
-                        "v": 1, "id": "exit", "ok": True,
-                        "result": {"state": "frontend-requested"},
-                    }
-                return {
-                    "v": 1, "id": "query", "ok": True,
-                    "result": next(observations),
-                }
-
-        with mock.patch.object(oni_control.time, "sleep"):
-            result = oni_control.execute(parsed, client_factory=SessionClient)
-
-        self.assertTrue(result["ok"])
-        self.assertEqual("completed", result["result"]["state"])
-        self.assertEqual(
-            "Disconnected", result["result"]["session"]["clientState"])
 
     def test_interrupted_session_mutation_recovers_by_query_without_replay(self):
         parsed = oni_control.build_parser().parse_args((
@@ -660,7 +530,7 @@ class TargetRuleTests(unittest.TestCase):
     def test_session_response_timeout_queries_state_without_replaying_mutation(self):
         parsed = oni_control.build_parser().parse_args((
             "--target", "client", "session", "join", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ))
         calls = []
 
@@ -709,589 +579,373 @@ class TargetRuleTests(unittest.TestCase):
             calls,
         )
 
-    @unittest.skip("process.quit is a separate CLI command")
-    def test_session_quit_waits_for_the_game_process_to_stop(self):
-        parsed = oni_control.build_parser().parse_args((
-            "--target", "client", "session", "quit",
-        ))
+    # The session payload the running build actually returns, taken from a
+    # live Steam join 30s in -- the moment the old lease declared it failed.
+    # It reached ClientLive ~12s later untouched.
+    STEAM_CONNECTING = {
+        "availability": "Available",
+        "activationState": "ClientJoining",
+        "state": "ClientJoining",
+        "inSession": False,
+        "role": None,
+        "transport": "steam",
+        "lobbyCode": None,
+        "lobbyPasswordRequired": False,
+        "worldLoadPhase": "Quarantined",
+        "canonicalGeneration": None,
+        "clientCanonicalGeneration": None,
+        "connectionGeneration": None,
+        "clientEpochState": None,
+        "isLive": False,
+        "pending": False,
+        "pendingDetail": "client hello is awaiting authenticated host admission",
+        "failed": False,
+        "lastError": None,
+        "detail": "host admission installed; client snapshot material is pending",
+    }
 
-        class SessionClient:
-            def __init__(self, platform, name):
-                self.transport = mock.Mock()
-                self.transport.game_running.side_effect = [True, False]
+    def test_healthy_steam_connect_survives_the_old_thirty_second_gate(self):
+        """The reproduced defect, pinned as a regression.
 
-            def call(self, op, args, timeout):
-                return {
-                    "v": 1, "id": "quit", "ok": True,
-                    "result": {"state": "quit-requested"},
-                }
-
-        with mock.patch.object(oni_control.time, "sleep"):
-            result = oni_control.execute(parsed, client_factory=SessionClient)
-
-        self.assertTrue(result["ok"])
-        self.assertEqual("completed", result["result"]["state"])
-
-    def test_session_join_progress_lease_consumes_product_progress(self):
-        lease = oni_control._SessionJoinLease(10.0)
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 7,
-                "appliedThrough": 100,
-                "syncPhase": "worldData",
-                "progressRevision": 10,
-            },
-            20.0,
-        )
-        self.assertIsNone(lease.expired(64.9))
-
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 7,
-                "appliedThrough": 100,
-                "syncPhase": "worldData",
-                "progressRevision": 10,
-                "lastProgressAgeMs": 0,
-            },
-            64.9,
-        )
-        self.assertEqual(
-            ("sync_stall", oni_control.SESSION_JOIN_SYNC_STALL_TIMEOUT),
-            lease.expired(65.0),
-        )
-
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 7,
-                "appliedThrough": 100,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 10,
-            },
-            64.9,
-        )
-        self.assertIsNone(lease.expired(109.8))
-
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 7,
-                "appliedThrough": 100,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 11,
-            },
-            109.8,
-        )
-        self.assertIsNone(lease.expired(154.7))
-
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 7,
-                "appliedThrough": 101,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 11,
-            },
-            154.7,
-        )
-        self.assertIsNone(lease.expired(199.6))
-
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 8,
-                "appliedThrough": 0,
-                "syncPhase": "worldData",
-                "progressRevision": 0,
-            },
-            199.6,
-        )
-        self.assertEqual(8, lease.snapshot_generation)
-        self.assertEqual(0, lease.applied_through)
-        self.assertIsNone(lease.expired(244.5))
-
-    def test_session_join_lease_consumes_canonical_join_point_progress(self):
+        Steam lobby resolution reports nothing observable while it runs. The
+        lease it replaced read that silence through fields the build stopped
+        sending, so it failed every Steam join at exactly 30s while the join
+        was healthy. Identical readings must not fail one inside the stall
+        budget.
+        """
         lease = oni_control._SessionJoinLease(0.0)
-        scheduled = {
-            "transportConnected": True,
-            "connectionGeneration": 4,
-            "canonicalGeneration": 9,
-            "canonicalState": "CutScheduled",
-            "syncPhase": "canonicalCutScheduled",
-            "journalFrameCount": 0,
-            "journalBytes": 0,
-            "lastOrdinal": 30,
-            "snapshotReady": False,
-            "globalPeerQuorumReady": False,
-        }
-        lease.observe(scheduled, 10.0)
-        self.assertEqual(9, lease.canonical_generation)
-        self.assertEqual(30, lease.last_ordinal)
-        self.assertIsNone(lease.expired(54.9))
 
-        capturing = {
-            **scheduled,
-            "canonicalState": "Capturing",
-            "syncPhase": "canonicalCapturing",
-            "journalFrameCount": 1,
-            "journalBytes": 128,
-            "lastOrdinal": 31,
-        }
-        lease.observe(capturing, 54.9)
-        self.assertEqual(1, lease.journal_frame_count)
-        self.assertIsNone(lease.expired(99.8))
+        for moment in (1.0, 10.0, 20.0, 30.0, 45.0, 60.0):
+            lease.observe(dict(self.STEAM_CONNECTING), moment)
+            self.assertIsNone(
+                lease.expired(moment),
+                f"a healthy Steam join was failed at {moment:g}s")
 
-        snapshot = {
-            **capturing,
-            "canonicalState": "Ready",
-            "syncPhase": "canonicalSnapshotReady",
-            "snapshotReady": True,
-            "appliedThrough": 1,
-            "totalParts": 1,
-        }
-        lease.observe(snapshot, 99.8)
-        self.assertTrue(lease.snapshot_ready)
-        self.assertEqual(1, lease.applied_through)
-        self.assertIsNone(lease.expired(144.7))
+        live = dict(self.STEAM_CONNECTING)
+        live.update({
+            "state": "ClientLive", "activationState": "ClientLive",
+            "inSession": True, "role": "client", "isLive": True,
+            "worldLoadPhase": "Live", "clientEpochState": "Gameplay",
+            "canonicalGeneration": 1, "clientCanonicalGeneration": 1,
+            "connectionGeneration": 1,
+        })
+        lease.observe(live, 61.0)
+        self.assertIsNone(lease.expired(61.0))
 
-        quorum = {
-            **snapshot,
-            "syncPhase": "canonicalQuorumReady",
-            "globalPeerQuorumReady": True,
-        }
-        lease.observe(quorum, 144.7)
-        self.assertTrue(lease.global_peer_quorum_ready)
-        self.assertIsNone(lease.expired(189.6))
+    def test_lease_reads_only_fields_query_session_reports(self):
+        """The pin that would have caught this.
 
-        next_generation = {
-            **scheduled,
-            "canonicalGeneration": 10,
-            "journalFrameCount": 0,
-            "journalBytes": 0,
-            "lastOrdinal": 40,
-        }
-        lease.observe(next_generation, 189.6)
-        self.assertEqual(10, lease.canonical_generation)
-        self.assertFalse(lease.snapshot_ready)
-        self.assertFalse(lease.global_peer_quorum_ready)
-        self.assertEqual(0, lease.journal_frame_count)
-        self.assertIsNone(lease.expired(234.5))
-
-    def test_session_join_tail_head_and_revision_do_not_renew_lease(self):
+        850551e deleted transportConnected, syncPhase, snapshotGeneration and
+        the rest from the game side; the lease kept consuming them, so it saw
+        no progress ever and silently became a wall clock. A payload made
+        only of the retired vocabulary must move nothing.
+        """
         lease = oni_control._SessionJoinLease(0.0)
-        tail = {
+        retired = {
             "transportConnected": True,
-            "connectionGeneration": 4,
-            "canonicalGeneration": 9,
+            "syncPhase": "worldData",
             "snapshotGeneration": 7,
-            "worldLoadOperationGeneration": 3,
-            "worldLoadPhase": "AwaitingTailReplay",
-            "syncPhase": "worldLoadAwaitingTailReplay",
-            "tailThroughOrdinal": 30,
-            "tailHeadOrdinal": 40,
-            "journalFrameCount": 10,
-            "journalBytes": 1000,
-            "lastOrdinal": 40,
-            "appliedThrough": 10,
-            "progressRevision": 20,
+            "appliedThrough": 100,
+            "progressRevision": 10,
+            "canonicalState": "Ready",
+            "journalFrameCount": 4,
+            "journalBytes": 900,
+            "lastOrdinal": 30,
+            "tailThroughOrdinal": 12,
+            "snapshotReady": True,
+            "globalPeerQuorumReady": True,
+            "lastProgressAgeMs": 0,
         }
-        lease.observe(tail, 10.0)
 
-        lease.observe(
-            {
-                **tail,
-                "tailHeadOrdinal": 50,
-                "journalFrameCount": 20,
-                "journalBytes": 2000,
-                "lastOrdinal": 50,
-                "appliedThrough": 20,
-                "progressRevision": 30,
-                "lastProgressAgeMs": 0,
-            },
-            54.9,
-        )
+        lease.observe(retired, 60.0)
 
-        self.assertEqual(30, lease.tail_through_ordinal)
-        self.assertEqual(-1, lease.progress_revision)
-        self.assertEqual(
-            ("sync_stall", oni_control.SESSION_JOIN_SYNC_STALL_TIMEOUT),
-            lease.expired(55.0),
-        )
+        self.assertEqual(0.0, lease.last_progress_at)
+        self.assertEqual({}, lease.ranks)
+        self.assertEqual({}, lease.counters)
+        self.assertEqual(set(), lease.latched)
 
-    def test_session_join_tail_through_ordinal_must_advance_monotonically(self):
+    def test_join_expires_only_after_nothing_changes_for_the_stall_budget(self):
         lease = oni_control._SessionJoinLease(0.0)
-        tail = {
-            "transportConnected": True,
-            "connectionGeneration": 4,
-            "canonicalGeneration": 9,
-            "worldLoadOperationGeneration": 3,
-            "worldLoadPhase": "AwaitingTailReplay",
-            "syncPhase": "worldLoadAwaitingTailReplay",
-            "tailThroughOrdinal": 30,
-            "tailHeadOrdinal": 40,
-            "progressRevision": 20,
-        }
-        lease.observe(tail, 10.0)
-        lease.observe({**tail, "tailThroughOrdinal": 31}, 54.9)
+        lease.observe(dict(self.STEAM_CONNECTING), 5.0)
 
-        self.assertEqual(31, lease.tail_through_ordinal)
-        self.assertIsNone(lease.expired(99.8))
-
-        lease.observe(
-            {
-                **tail,
-                "tailThroughOrdinal": 30,
-                "tailHeadOrdinal": 50,
-                "progressRevision": 30,
-            },
-            99.8,
-        )
-        self.assertEqual(31, lease.tail_through_ordinal)
+        self.assertIsNone(
+            lease.expired(5.0 + oni_control.SESSION_JOIN_STALL_TIMEOUT - 0.1))
         self.assertEqual(
-            ("sync_stall", oni_control.SESSION_JOIN_SYNC_STALL_TIMEOUT),
-            lease.expired(99.9),
+            ("no_progress", oni_control.SESSION_JOIN_STALL_TIMEOUT),
+            lease.expired(5.0 + oni_control.SESSION_JOIN_STALL_TIMEOUT),
         )
 
-    def test_session_join_lease_tracks_world_load_generation_and_phase(self):
+    def test_ranked_milestones_renew_the_lease_in_order(self):
         lease = oni_control._SessionJoinLease(0.0)
-        lease.observe({
-            "transportConnected": True,
-            "connectionGeneration": 2,
-        }, 5.0)
-        self.assertIsNone(lease.expired(124.9))
-        self.assertEqual(
-            ("world_load", oni_control.SESSION_JOIN_WORLD_LOAD_TIMEOUT),
-            lease.expired(125.0),
-        )
-
-        lease.observe({
-            "transportConnected": True,
-            "connectionGeneration": 2,
-            "worldLoad": {
-                "operationGeneration": 7,
-                "role": "ClientCanonicalReload",
-                "phase": "Loading",
-            },
-            "syncPhase": "worldLoadLoading",
-        }, 80.0)
-        self.assertEqual(7, lease.world_load_operation_generation)
-        self.assertEqual("Loading", lease.world_load_phase)
-        self.assertIsNone(lease.expired(124.9))
-
-        lease.observe({
-            "transportConnected": True,
-            "connectionGeneration": 2,
-            "worldLoadOperationGeneration": 7,
-            "worldLoadPhase": "AwaitingWorldSpawn",
-            "syncPhase": "worldLoadAwaitingWorldSpawn",
-        }, 124.9)
-        self.assertEqual("AwaitingWorldSpawn", lease.world_load_phase)
-        self.assertIsNone(lease.expired(169.8))
-
-        lease.observe({
-            "transportConnected": True,
-            "connectionGeneration": 2,
-            "worldLoadOperationGeneration": 7,
-            "worldLoadPhase": "Loading",
-            "syncPhase": "worldLoadLoading",
-        }, 169.8)
-        self.assertEqual("AwaitingWorldSpawn", lease.world_load_phase)
-        self.assertEqual(
-            ("sync_stall", oni_control.SESSION_JOIN_SYNC_STALL_TIMEOUT),
-            lease.expired(169.9),
-        )
-
-        lease.observe({
-            "transportConnected": True,
-            "connectionGeneration": 2,
-            "worldLoadOperationGeneration": 8,
-            "worldLoadPhase": "Loading",
-            "syncPhase": "worldLoadLoading",
-        }, 169.8)
-        self.assertEqual(8, lease.world_load_operation_generation)
-        self.assertEqual("Loading", lease.world_load_phase)
-        self.assertIsNone(lease.expired(214.7))
-
-    def test_session_join_grid_convergence_stalls_without_strict_progress(self):
-        lease = oni_control._SessionJoinLease(0.0)
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 3,
-                "appliedThrough": 5277,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 12,
-            },
-            20.0,
-        )
-        for now, revision in ((40.0, 12), (50.0, 11), (64.9, 12)):
+        for moment, state, phase, epoch in (
+                (10.0, "ClientJoining", "Quarantined", None),
+                (100.0, "ClientLoading", "Loading", "Loading"),
+                (200.0, "ClientLoading", "Loading", "SnapshotValidated"),
+                (300.0, "ClientLoading", "Loading", "Prepared"),
+                (400.0, "ClientLive", "Live", "Gameplay")):
             lease.observe(
                 {
-                    "transportConnected": True,
-                    "snapshotGeneration": 3,
-                    "appliedThrough": 5277,
-                    "syncPhase": "gridConvergence",
-                    "progressRevision": revision,
-                    "lastProgressAgeMs": 0,
+                    "state": state,
+                    "worldLoadPhase": phase,
+                    "clientEpochState": epoch,
                 },
-                now,
+                moment,
             )
-        self.assertEqual(12, lease.progress_revision)
+            self.assertIsNone(lease.expired(moment))
+            self.assertEqual(moment, lease.last_progress_at)
+
         self.assertEqual(
-            ("sync_stall", oni_control.SESSION_JOIN_SYNC_STALL_TIMEOUT),
-            lease.expired(65.0),
+            {"state": 3, "worldLoadPhase": 2, "clientEpochState": 5},
+            lease.ranks,
         )
 
-    def test_session_join_progress_revision_must_exceed_high_water(self):
+    def test_repeating_a_milestone_does_not_renew_the_lease(self):
+        """Monotone, so a join that flaps still expires.
+
+        A lease that renewed on any change would be renewed forever by two
+        readings alternating, which is a stuck join wearing a healthy face.
+        """
+        lease = oni_control._SessionJoinLease(0.0)
+        lease.observe({"state": "ClientLoading"}, 10.0)
+        lease.observe({"state": "ClientJoining"}, 20.0)
+        lease.observe({"state": "ClientLoading"}, 30.0)
+        lease.observe({"state": "ClientJoining"}, 40.0)
+
+        self.assertEqual(10.0, lease.last_progress_at)
+        self.assertEqual(
+            ("no_progress", oni_control.SESSION_JOIN_STALL_TIMEOUT),
+            lease.expired(10.0 + oni_control.SESSION_JOIN_STALL_TIMEOUT),
+        )
+
+    def test_counters_and_latches_renew_the_lease_once_each(self):
+        lease = oni_control._SessionJoinLease(0.0)
+        lease.observe({"connectionGeneration": 1}, 10.0)
+        self.assertEqual(10.0, lease.last_progress_at)
+
+        lease.observe({"connectionGeneration": 1}, 20.0)
+        self.assertEqual(10.0, lease.last_progress_at)
+
+        lease.observe({"canonicalGeneration": 3}, 30.0)
+        self.assertEqual(30.0, lease.last_progress_at)
+
+        lease.observe({"canonicalGeneration": 3, "inSession": True}, 40.0)
+        self.assertEqual(40.0, lease.last_progress_at)
+
+        lease.observe({"canonicalGeneration": 3, "inSession": True}, 50.0)
+        self.assertEqual(40.0, lease.last_progress_at)
+        self.assertEqual({"inSession"}, lease.latched)
+
+    def test_lobby_code_is_the_progress_steam_resolution_offers(self):
+        """During Steam lobby resolution nothing else moves.
+
+        Both other bound fields are already set when the join is issued, so
+        the lobby id arriving is the one observable event between the request
+        and admission.
+        """
+        lease = oni_control._SessionJoinLease(0.0)
+        lease.observe(dict(self.STEAM_CONNECTING), 5.0)
+
+        joined = dict(self.STEAM_CONNECTING)
+        joined["lobbyCode"] = "109775241021234567"
+        lease.observe(joined, 100.0)
+
+        self.assertEqual(100.0, lease.last_progress_at)
+        self.assertEqual("109775241021234567", lease.bound["lobbyCode"])
+
+    def test_a_restarted_join_point_clears_the_high_water_marks(self):
         lease = oni_control._SessionJoinLease(0.0)
         lease.observe(
             {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 200,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 20,
+                "state": "ClientLoading",
+                "connectionGeneration": 4,
+                "canonicalGeneration": 9,
             },
             10.0,
         )
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 200,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 19,
-            },
-            40.0,
-        )
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 200,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 20,
-            },
-            54.9,
-        )
-        self.assertEqual(
-            ("sync_stall", oni_control.SESSION_JOIN_SYNC_STALL_TIMEOUT),
-            lease.expired(55.0),
-        )
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 200,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 21,
-            },
-            54.9,
-        )
-        self.assertIsNone(lease.expired(99.8))
 
-    def test_session_join_phase_regression_does_not_renew_lease(self):
+        lease.observe(
+            {
+                "state": "ClientJoining",
+                "connectionGeneration": 1,
+                "canonicalGeneration": 1,
+            },
+            100.0,
+        )
+
+        self.assertEqual(100.0, lease.last_progress_at)
+        self.assertEqual(1, lease.restarts)
+        self.assertEqual({}, lease.counters)
+        self.assertEqual({}, lease.ranks)
+
+        lease.observe({"state": "ClientJoining", "connectionGeneration": 1}, 110.0)
+        self.assertEqual(110.0, lease.last_progress_at)
+
+    def test_total_cap_bounds_a_join_that_keeps_restarting(self):
+        lease = oni_control._SessionJoinLease(0.0)
+        lease.observe({"state": "ClientLive"}, oni_control.SESSION_JOIN_TOTAL_TIMEOUT - 1)
+
+        self.assertEqual(
+            ("total", oni_control.SESSION_JOIN_TOTAL_TIMEOUT),
+            lease.expired(oni_control.SESSION_JOIN_TOTAL_TIMEOUT),
+        )
+
+    def test_stalled_join_reports_where_it_stopped(self):
         lease = oni_control._SessionJoinLease(0.0)
         lease.observe(
             {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 200,
-                "syncPhase": "gridConvergence",
-                "progressRevision": 20,
+                "state": "ClientLoading",
+                "worldLoadPhase": "Loading",
+                "connectionGeneration": 1,
+                "inSession": True,
+                "role": "client",
             },
             10.0,
         )
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 200,
-                "syncPhase": "worldData",
-                "progressRevision": 20,
-            },
-            54.9,
-        )
-        self.assertEqual("gridConvergence", lease.sync_phase)
+
+        self.assertEqual("ClientLoading", lease.phase({}))
         self.assertEqual(
-            ("sync_stall", oni_control.SESSION_JOIN_SYNC_STALL_TIMEOUT),
-            lease.expired(55.0),
+            {
+                "ranks": {"state": 2, "worldLoadPhase": 1},
+                "counters": {"connectionGeneration": 1},
+                "latched": ["inSession"],
+                "bound": {"role": "client"},
+                "restarts": 0,
+            },
+            lease.milestones(),
         )
+        self.assertEqual(90000, lease.last_progress_age_ms(100.0))
 
-    def test_session_join_progress_high_water_is_scoped_to_each_phase(self):
-        lease = oni_control._SessionJoinLease(0.0)
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 200,
-                "syncPhase": "deterministicBaseline",
-                "progressRevision": 20,
-            },
-            10.0,
-        )
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 0,
-                "syncPhase": "deterministicBaselineDeferred",
-                "progressRevision": 0,
-            },
-            40.0,
-        )
-        self.assertEqual(0, lease.applied_through)
-        self.assertEqual(0, lease.progress_revision)
-        self.assertIsNone(lease.expired(84.9))
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 4,
-                "appliedThrough": 0,
-                "syncPhase": "worldData",
-                "progressRevision": 0,
-            },
-            84.9,
-        )
-        self.assertEqual(0, lease.applied_through)
-        self.assertIsNone(lease.expired(129.8))
-
-    def test_session_join_query_failures_still_expire_the_active_lease(self):
-        parsed = oni_control.build_parser().parse_args((
+    @staticmethod
+    def _join_args():
+        return oni_control.build_parser().parse_args((
             "--target", "client", "session", "join", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ))
 
-        class UnresponsiveQueryClient:
+    JOIN_ACCEPTED = {
+        "v": 1, "id": "join", "ok": True,
+        "result": {"state": "connect-requested"},
+    }
+
+    def test_a_peer_whose_process_died_is_named_not_called_a_stall(self):
+        """The join gate used to burn its whole budget on a dead peer.
+
+        MailboxClient.call checks the process before every send, so a peer
+        that exits reports game_not_running on the next poll. Swallowing that
+        into lastQueryError and retrying for 120s produced "no progress for
+        120s", which reads as a stalled join and is not what happened.
+        """
+        polls = []
+
+        class DeadPeerClient:
+            def call(self, op, args, timeout):
+                polls.append(op)
+                raise protocol.ControlProtocolError(
+                    "game_not_running",
+                    "Oxygen Not Included is not running", True)
+
+        with self.assertRaises(protocol.ControlProtocolError) as raised:
+            oni_control._wait_for_session(
+                self._join_args(), self.JOIN_ACCEPTED, DeadPeerClient())
+
+        self.assertEqual("peer_process_gone", raised.exception.code)
+        self.assertIn("client", str(raised.exception))
+        # Terminal: relaunching is a human's call, not a retry.
+        self.assertFalse(raised.exception.retryable)
+        # And it is noticed on the first poll, not after the stall budget.
+        self.assertEqual(1, len(polls))
+        self.assertEqual(
+            "game_not_running",
+            raised.exception.details["lastQueryError"]["code"])
+
+    def test_a_live_peer_that_answers_nothing_is_unresponsive_not_stalled(self):
+        """Process alive, mailbox silent -- a wedged game, not a slow join."""
+        class SilentPeerClient:
             def call(self, op, args, timeout):
                 raise protocol.ControlProtocolError(
                     "response_timeout", "query timed out", True)
 
-        response = {
-            "v": 1,
-            "id": "join",
-            "ok": True,
-            "result": {"state": "connect-requested"},
-        }
         with mock.patch.object(
-                oni_control.time,
-                "monotonic",
-                side_effect=(0.0, 0.0, 0.0, 30.0)):
+                oni_control.time, "monotonic",
+                side_effect=itertools.chain(
+                    (0.0, 0.0, 0.0),
+                    itertools.repeat(
+                        oni_control.SESSION_PEER_UNRESPONSIVE_TIMEOUT))):
             with self.assertRaises(protocol.ControlProtocolError) as raised:
                 oni_control._wait_for_session(
-                    parsed, response, UnresponsiveQueryClient())
+                    self._join_args(), self.JOIN_ACCEPTED, SilentPeerClient())
 
-        self.assertEqual("session_timeout", raised.exception.code)
-        self.assertEqual("connect", raised.exception.details["lease"])
+        self.assertEqual("peer_unresponsive", raised.exception.code)
+        self.assertTrue(raised.exception.retryable)
         self.assertEqual(
             "response_timeout",
-            raised.exception.details["lastQueryError"]["code"],
-        )
-
-    def test_session_join_game_progress_age_aligns_but_does_not_renew(self):
-        lease = oni_control._SessionJoinLease(0.0)
-        state = {
-            "transportConnected": True,
-            "snapshotGeneration": 5,
-            "appliedThrough": 10,
-            "syncPhase": "worldData",
-            "progressRevision": 2,
-            "lastProgressAgeMs": 40000,
-        }
-        lease.observe(state, 5.0)
-        self.assertEqual(40000, lease.last_progress_age_ms(5.0))
-        self.assertEqual(40000, lease.game_last_progress_age_ms(5.0))
-        lease.observe(state, 9.0)
-        self.assertEqual(44000, lease.last_progress_age_ms(9.0))
-        self.assertEqual(44000, lease.game_last_progress_age_ms(9.0))
+            raised.exception.details["lastQueryError"]["code"])
         self.assertEqual(
-            ("sync_stall", oni_control.SESSION_JOIN_SYNC_STALL_TIMEOUT),
-            lease.expired(10.0),
-        )
+            oni_control.SESSION_PEER_UNRESPONSIVE_TIMEOUT * 1000,
+            raised.exception.details["silenceMs"])
 
-    def test_session_join_lease_distinguishes_connect_load_stall_and_cap(self):
-        connect = oni_control._SessionJoinLease(0.0)
-        self.assertEqual(
-            ("connect", oni_control.SESSION_JOIN_CONNECT_TIMEOUT),
-            connect.expired(oni_control.SESSION_JOIN_CONNECT_TIMEOUT),
-        )
+    def test_a_peer_that_answers_but_never_advances_is_the_stall(self):
+        """The one case that really is a stalled session keeps that name."""
+        class AnsweringPeerClient:
+            def call(self, op, args, timeout):
+                return {
+                    "v": 1, "id": "query", "ok": True,
+                    "result": dict(TargetRuleTests.STEAM_CONNECTING),
+                }
 
-        loading = oni_control._SessionJoinLease(0.0)
-        loading.observe({"transportConnected": True}, 5.0)
-        self.assertEqual(
-            ("world_load", oni_control.SESSION_JOIN_WORLD_LOAD_TIMEOUT),
-            loading.expired(5.0 + oni_control.SESSION_JOIN_WORLD_LOAD_TIMEOUT),
-        )
+        with mock.patch.object(
+                oni_control.time, "monotonic",
+                side_effect=itertools.chain(
+                    (0.0, 0.0, 0.0, 0.0),
+                    itertools.repeat(
+                        oni_control.SESSION_JOIN_STALL_TIMEOUT))):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control._wait_for_session(
+                    self._join_args(), self.JOIN_ACCEPTED,
+                    AnsweringPeerClient())
 
-        capped = oni_control._SessionJoinLease(0.0)
-        capped.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 1,
-                "appliedThrough": 0,
-            },
-            oni_control.SESSION_JOIN_TOTAL_TIMEOUT - 1,
-        )
-        self.assertEqual(
-            ("total", oni_control.SESSION_JOIN_TOTAL_TIMEOUT),
-            capped.expired(oni_control.SESSION_JOIN_TOTAL_TIMEOUT),
-        )
+        self.assertEqual("session_timeout", raised.exception.code)
+        self.assertEqual("no_progress", raised.exception.details["lease"])
 
-    def test_session_join_disconnect_switches_back_to_connection_lease(self):
-        lease = oni_control._SessionJoinLease(0.0)
-        lease.observe(
-            {
-                "transportConnected": True,
-                "snapshotGeneration": 5,
-                "appliedThrough": 10,
-                "syncPhase": "worldData",
-                "progressRevision": 2,
-            },
-            10.0,
-        )
-        lease.observe({"transportConnected": False}, 50.0)
-        self.assertIsNone(lease.expired(55.0))
-        self.assertEqual(
-            ("connect", oni_control.SESSION_JOIN_CONNECT_TIMEOUT),
-            lease.expired(80.0),
-        )
+    def test_an_answering_peer_clears_earlier_silence(self):
+        """One answer resets the clock; a blip is not an unresponsive peer."""
+        liveness = oni_control._PeerLiveness(self._join_args(), 0.0)
 
-        lease.observe({"transportConnected": True}, 70.0)
-        self.assertIsNone(lease.expired(115.0))
-        self.assertEqual(
-            ("world_load", oni_control.SESSION_JOIN_WORLD_LOAD_TIMEOUT),
-            lease.expired(190.0),
-        )
+        self.assertIsNone(
+            liveness.fault(oni_control.SESSION_PEER_UNRESPONSIVE_TIMEOUT - 1))
+        liveness.record_answer(oni_control.SESSION_PEER_UNRESPONSIVE_TIMEOUT - 1)
+        self.assertIsNone(
+            liveness.fault(
+                2 * oni_control.SESSION_PEER_UNRESPONSIVE_TIMEOUT - 2))
 
-    def test_session_join_connection_generation_rotates_world_load_lease(self):
-        lease = oni_control._SessionJoinLease(0.0)
-        lease.observe({
-            "transportConnected": True,
-            "connectionGeneration": 3,
-            "canonicalGeneration": 8,
-            "canonicalState": "Capturing",
-            "journalFrameCount": 4,
-        }, 10.0)
-        self.assertIsNone(lease.expired(54.9))
+        code, _ = liveness.fault(
+            2 * oni_control.SESSION_PEER_UNRESPONSIVE_TIMEOUT - 1)
+        self.assertEqual("peer_unresponsive", code)
 
-        lease.observe({
-            "transportConnected": True,
-            "connectionGeneration": 4,
-        }, 54.9)
-        self.assertEqual(4, lease.connection_generation)
-        self.assertIsNone(lease.last_progress_at)
-        self.assertIsNone(lease.expired(174.8))
-        self.assertEqual(
-            ("world_load", oni_control.SESSION_JOIN_WORLD_LOAD_TIMEOUT),
-            lease.expired(174.9),
-        )
+    def test_liveness_applies_to_host_and_terminate_waits_too(self):
+        """A dead host is a dead host whatever the session action was."""
+        parsed = oni_control.build_parser().parse_args((
+            "--target", "host", "session", "terminate",
+        ))
+
+        class DeadHostClient:
+            def call(self, op, args, timeout):
+                raise protocol.ControlProtocolError(
+                    "game_not_running",
+                    "Oxygen Not Included is not running", True)
+
+        with self.assertRaises(protocol.ControlProtocolError) as raised:
+            oni_control._wait_for_session(
+                parsed, {"v": 1, "id": "t", "ok": True, "result": {}},
+                DeadHostClient())
+
+        self.assertEqual("peer_process_gone", raised.exception.code)
+        self.assertEqual("host", raised.exception.details["peer"])
 
     def test_session_join_requires_client_live_state(self):
         parsed = oni_control.build_parser().parse_args((
             "--target", "client", "session", "join", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ))
         connected = {
             "state": "ClientLoading",
@@ -1306,11 +960,11 @@ class TargetRuleTests(unittest.TestCase):
     def test_session_wait_scopes_errors_to_the_operation_role(self):
         host = oni_control.build_parser().parse_args((
             "--target", "host", "session", "host", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ))
         client = oni_control.build_parser().parse_args((
             "--target", "client", "session", "join", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ))
         hosting = {
             "state": "HostLive",
@@ -1339,7 +993,7 @@ class TargetRuleTests(unittest.TestCase):
     def test_session_join_surfaces_canonical_and_world_load_failures(self):
         client = oni_control.build_parser().parse_args((
             "--target", "client", "session", "join", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ))
         canonical = {
             "state": "Terminated",
@@ -1372,118 +1026,465 @@ class TargetRuleTests(unittest.TestCase):
 
         client_factory.assert_not_called()
 
-    def test_single_target_action_waits_for_matching_two_endpoint_receipts(self):
-        parsed = oni_control.build_parser().parse_args((
-            "--target", "host", "action", "tool.dig",
-            "--args", '{"cell":42,"animation_delay":0}',
-        ))
+    @staticmethod
+    def _verifiable_catalog():
+        return {
+            "v": 1, "id": "capabilities", "ok": True,
+            "result": {
+                "queries": ["query.proposal_refusals", "query.replay"],
+                "actionCatalog": [{
+                    "name": "tool.cell_range",
+                    "submissionKind": "ProposalIntent",
+                    "available": True,
+                    "unavailableReason": "",
+                }],
+            },
+        }
 
-        class VerifiedClient:
+    @staticmethod
+    def _dig_args():
+        return (
+            "action", "tool.cell_range", "--args",
+            '{"action":"dig","cell_start":200,"cell_end":200,'
+            '"distance_from_origin":0,"animation_delay":0,'
+            '"priority_class":"basic","priority_value":5,'
+            '"enabled_filters":[]}',
+        )
+
+    # The queued receipt the bridge actually returns. `causalKey` is on it
+    # because that is the key the authority's refusal comes home under; a
+    # fixture without it would let --verify's correlation rot unnoticed.
+    @staticmethod
+    def _queued(causal_key="agent-control.tool.cell_range:4e21"):
+        return {
+            "v": 1, "id": "action", "ok": True,
+            "result": {
+                "correlation": "4e21",
+                "proposalId": "tools.cell-range.proposal.v1",
+                "causalKey": causal_key,
+                "state": "queued",
+                "scope": "intent_port",
+            },
+        }
+
+    @staticmethod
+    def _refusals(*records):
+        return {
+            "v": 1, "id": "refusals", "ok": True,
+            "result": {"count": len(records), "refusals": list(records)},
+        }
+
+    @staticmethod
+    def _replay(sequence, generation=1):
+        return {
+            "v": 1, "id": "replay", "ok": True,
+            "result": {
+                "availability": "Available",
+                "canonicalGeneration": generation,
+                "lastAppliedTick": 5000 + sequence,
+                "lastExecutedSequence": sequence,
+                "stateHash": "0" * 64,
+                "detail": f"seq{sequence}",
+            },
+        }
+
+    @staticmethod
+    def _seals(combined, ticks=(41, 42, 43), generation=1,
+               phase="PostExecution"):
+        return {
+            "v": 1, "id": "seals", "ok": True,
+            "result": {
+                "canonicalGeneration": generation,
+                "count": len(ticks),
+                "seals": [
+                    {"canonicalGeneration": generation, "tick": tick,
+                     "lastExecutedSequence": 16, "phase": phase,
+                     "combined": combined, "contributors": {},
+                     "observations": {}}
+                    for tick in ticks
+                ],
+            },
+        }
+
+    @staticmethod
+    def _seal(tick, phase, combined, sequence=1, generation=1):
+        return {
+            "canonicalGeneration": generation, "tick": tick,
+            "lastExecutedSequence": sequence, "phase": phase,
+            "combined": combined, "contributors": {}, "observations": {},
+        }
+
+    def _sealing_client(self, seals_for, submitted):
+        """A pair of endpoints that submit once, then serve fixed seals."""
+        outer = self
+
+        class SealingClient:
             def __init__(self, platform, name):
                 self.name = name
 
-            def call(self, op, args, timeout):
+            def call(inner, op, args, timeout):
                 if op == "capabilities":
+                    return outer._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    submitted.append(inner.name)
+                    return outer._queued()
+                if op == "query.proposal_refusals":
+                    return outer._refusals()
+                if op == "query.replay":
+                    return outer._replay(16 if submitted else 15)
+                if op == "query.state_hash_seals":
                     return {
-                        "v": 1, "id": "capabilities", "ok": True,
-                        "result": {"actionCatalog": [{
-                            "name": "tool.dig",
-                            "available": True,
-                            "unavailableReason": None,
-                        }]},
+                        "v": 1, "id": "seals", "ok": True,
+                        "result": {"seals": seals_for(inner.name)},
                     }
-                if op == "action.tool.dig":
-                    return {
-                        "v": 1, "id": "action", "ok": True,
-                        "result": {
-                            "correlation": "request",
-                            "packetHash": "sha256:packet",
-                        },
-                    }
-                return {
-                    "v": 1, "id": self.name, "ok": True,
-                    "result": {
-                        "packetHash": "sha256:packet",
-                        "sequence": "7",
-                        "scheduledTick": 10,
-                        "executedTick": 10,
-                        "beforeHash": "sha256:before",
-                        "afterHash": "sha256:after",
-                        "state": "executed",
-                    },
-                }
+                raise AssertionError(f"unexpected op {op}")
 
-        result = oni_control.execute(parsed, client_factory=VerifiedClient)
+        return SealingClient
 
-        self.assertTrue(result["ok"])
-        self.assertEqual("verified", result["result"]["state"])
-        self.assertEqual(["host", "client"], result["result"]["verifiedRoles"])
+    def test_verify_reports_execution_both_ends_reached(self):
+        """`queued` and *applied* are two different facts.
 
-    def test_repeated_packet_hash_ignores_stale_remote_receipt(self):
-        parsed = oni_control.build_parser().parse_args((
-            "--target", "client", "action", "tool.dig",
-            "--args", '{"cell":42,"animation_delay":0}',
-        ))
-        host_hash_reads = 0
+        Ingress accepting a proposal is not a simulator having executed it.
+        --verify reads the second: both execution cursors past the
+        submission, landed on the same sequence, with agreeing state seals.
+        """
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "host") + self._dig_args() + ("--verify",))
+        submitted = []
 
-        class RepeatedPacketClient:
+        class ConvergingClient:
             def __init__(self, platform, name):
                 self.name = name
 
             def call(inner_self, op, args, timeout):
-                nonlocal host_hash_reads
                 if op == "capabilities":
-                    return {
-                        "v": 1, "id": "capabilities", "ok": True,
-                        "result": {"actionCatalog": [{
-                            "name": "tool.dig",
-                            "available": True,
-                            "unavailableReason": None,
-                        }]},
-                    }
-                if op == "action.tool.dig":
-                    return {
-                        "v": 1, "id": "action", "ok": True,
-                        "result": {
-                            "correlation": "new-request",
-                            "packetHash": "sha256:packet",
-                        },
-                    }
-                if args["correlation"] == "new-request":
-                    sequence = "8"
-                elif inner_self.name == "local" and host_hash_reads == 0:
-                    host_hash_reads += 1
-                    sequence = "7"
-                else:
-                    sequence = "8"
-                return {
-                    "v": 1, "id": inner_self.name, "ok": True,
-                    "result": {
-                        "packetHash": "sha256:packet",
-                        "sequence": sequence,
-                        "scheduledTick": 10,
-                        "executedTick": 10,
-                        "beforeHash": "sha256:before",
-                        "afterHash": "sha256:after",
-                        "state": "executed",
-                    },
-                }
+                    return self._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    submitted.append(inner_self.name)
+                    return self._queued()
+                if op == "query.proposal_refusals":
+                    return self._refusals()
+                if op == "query.replay":
+                    return self._replay(16 if submitted else 15)
+                if op == "query.state_hash_seals":
+                    return self._seals("a1b2c3d4e5f60718")
+                raise AssertionError(f"unexpected op {op}")
 
         with mock.patch.object(oni_control.time, "sleep"):
-            result = oni_control.execute(
-                parsed, client_factory=RepeatedPacketClient)
+            result = oni_control.execute(parsed, client_factory=ConvergingClient)
 
         self.assertTrue(result["ok"])
-        self.assertEqual("8", result["result"]["sequence"])
-        self.assertEqual(1, host_hash_reads)
+        self.assertEqual("executed", result["result"]["state"])
+        self.assertEqual(16, result["result"]["sequence"])
+        self.assertEqual(["client", "host"], result["result"]["verifiedRoles"])
+        self.assertEqual(
+            15,
+            result["result"]["executionCursors"]["host"]["before"][
+                "lastExecutedSequence"],
+        )
+        self.assertEqual(
+            3, result["result"]["stateHashAgreement"]["comparedSeals"])
 
-    def test_action_execution_failure_is_returned_without_timeout(self):
+    def test_without_verify_the_action_reports_only_that_it_queued(self):
+        """The default stays honest rather than becoming optimistic."""
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "host") + self._dig_args())
+        queried = []
+
+        class QueuingClient:
+            def __init__(self, platform, name):
+                self.name = name
+
+            def call(inner_self, op, args, timeout):
+                queried.append(op)
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                return {
+                    "v": 1, "id": "action", "ok": True,
+                    "result": {"correlation": "4e21", "state": "queued",
+                               "scope": "intent_port"},
+                }
+
+        result = oni_control.execute(parsed, client_factory=QueuingClient)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual("queued", result["result"]["state"])
+        self.assertNotIn("query.replay", queried)
+
+    def test_a_refused_proposal_reports_the_reason_not_a_timeout(self):
+        """The defect this pins, reproduced on two machines.
+
+        `tool.cell_range` with priority_class=top_priority and
+        priority_value=9 is refused by the authority the moment it is
+        planned. Submitted on the host it came back as an immediate
+        `precondition_failed` naming the reason; submitted from a client the
+        CLI waited out its budget and reported `verification_timeout` -- "no
+        answer arrived" about a question that had been answered, whose answer
+        had already been delivered to this very machine.
+
+        Per rwmt an Intent the authority refused has a verdict; only its
+        execution is absent. So the wait ends on the verdict and repeats the
+        authority's own words, and the code says the *action* was refused
+        rather than that verification failed.
+        """
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "client", "--timeout", "5") + self._dig_args()
+            + ("--verify",))
+        ops = []
+        submitted = []
+        refusal = {
+            "ordinal": 7,
+            "proposalId": "tools.cell-range.proposal.v1",
+            "causalKey": "agent-control.tool.cell_range:4e21",
+            "reason": "InvalidCommand: Tool priority is invalid.",
+        }
+
+        class RefusingClient:
+            def __init__(inner, platform, name):
+                inner.name = name
+
+            def call(inner, op, args, timeout):
+                ops.append((inner.name, op))
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    submitted.append(inner.name)
+                    return self._queued()
+                if op == "query.proposal_refusals":
+                    # The host refuses; the origin machine is where the
+                    # refusal is recorded, and it is not recorded before the
+                    # proposal that provoked it was sent.
+                    if inner.name == "local" or not submitted:
+                        return self._refusals()
+                    return self._refusals(refusal)
+                if op == "query.replay":
+                    # Never advances. A refused proposal executes nowhere, so
+                    # the cursor is the one thing that cannot end this wait.
+                    return self._replay(15)
+                raise AssertionError(f"unexpected op {op}")
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(parsed, client_factory=RefusingClient)
+
+        self.assertEqual("proposal_refused", raised.exception.code)
+        self.assertIn("Tool priority is invalid", str(raised.exception))
+        self.assertFalse(raised.exception.retryable)
+        self.assertEqual("client", raised.exception.details["submitter"])
+        self.assertEqual(
+            "agent-control.tool.cell_range:4e21",
+            raised.exception.details["causalKey"])
+        # It ended *on* the verdict rather than spinning to the deadline: the
+        # only replay reads are the two pre-submission baseline reads.
+        self.assertEqual(
+            2, len([op for _, op in ops if op == "query.replay"]))
+
+    def test_another_submissions_refusal_does_not_answer_this_one(self):
+        """Correlation is the whole mechanism, so it is pinned separately.
+
+        A refusal sitting in the ledger for some other proposal is not this
+        proposal's verdict. Matching on anything coarser than the submitter's
+        own causal key -- the proposal id, say, which every submission of the
+        same action shares -- would report a stranger's rejection as this
+        caller's.
+        """
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "client", "--timeout", "0.3") + self._dig_args()
+            + ("--verify",))
+        submitted = []
+        stranger = {
+            "ordinal": 7,
+            "proposalId": "tools.cell-range.proposal.v1",
+            "causalKey": "agent-control.tool.cell_range:0000",
+            "reason": "InvalidCommand: Tool priority is invalid.",
+        }
+
+        class StrangerClient:
+            def __init__(inner, platform, name):
+                inner.name = name
+
+            def call(inner, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    submitted.append(inner.name)
+                    return self._queued()
+                if op == "query.proposal_refusals":
+                    return self._refusals(stranger)
+                if op == "query.replay":
+                    return self._replay(15)
+                raise AssertionError(f"unexpected op {op}")
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(parsed, client_factory=StrangerClient)
+
+        self.assertEqual("verification_timeout", raised.exception.code)
+
+    def test_a_refusal_already_in_the_ledger_is_not_this_ones_answer(self):
+        """The watermark, not just the key.
+
+        The ledger outlives one submission, so a refusal recorded before this
+        proposal was sent cannot be its verdict even if the keys were to
+        collide. Read before submitting, compared after.
+        """
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "client", "--timeout", "0.3") + self._dig_args()
+            + ("--verify",))
+        stale = {
+            "ordinal": 7,
+            "proposalId": "tools.cell-range.proposal.v1",
+            "causalKey": "agent-control.tool.cell_range:4e21",
+            "reason": "InvalidCommand: Tool priority is invalid.",
+        }
+
+        class StaleLedgerClient:
+            def __init__(inner, platform, name):
+                inner.name = name
+
+            def call(inner, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    return self._queued()
+                if op == "query.proposal_refusals":
+                    return self._refusals(stale)
+                if op == "query.replay":
+                    return self._replay(15)
+                raise AssertionError(f"unexpected op {op}")
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(parsed, client_factory=StaleLedgerClient)
+
+        self.assertEqual("verification_timeout", raised.exception.code)
+
+    def test_a_refusal_landing_at_the_deadline_is_still_the_answer(self):
+        """The read after the loop, before it calls the wait silence.
+
+        The refusal can arrive between the last poll and the deadline.
+        Reporting a timeout then would be the original defect again, only
+        with a narrower window.
+        """
+        refusal = {
+            "ordinal": 7,
+            "proposalId": "tools.cell-range.proposal.v1",
+            "causalKey": "agent-control.tool.cell_range:4e21",
+            "reason": "InvalidCommand: Tool priority is invalid.",
+        }
+
+        class LateLedgerClient:
+            def call(inner, op, args, timeout):
+                self.assertEqual("query.proposal_refusals", op)
+                return self._refusals(refusal)
+
+        cursor = {
+            "canonicalGeneration": 1, "lastAppliedTick": 5015,
+            "lastExecutedSequence": 15, "detail": "seq15",
+        }
+
+        with self.assertRaises(protocol.ControlProtocolError) as raised:
+            oni_control._wait_for_execution(
+                {}, {"host": cursor, "client": cursor},
+                oni_control.time.monotonic() - 1.0,
+                {
+                    "submitter": "client",
+                    "client": LateLedgerClient(),
+                    "watermark": 0,
+                    "causalKey": "agent-control.tool.cell_range:4e21",
+                },
+            )
+
+        self.assertEqual("proposal_refused", raised.exception.code)
+
+    def test_verify_refuses_before_submitting_when_refusals_are_unreadable(self):
+        """A build that cannot report a refusal cannot tell one from silence.
+
+        Checked before the action is submitted, like every other --verify
+        precondition: an action that cannot be verified is refused rather
+        than applied and then reported as unverifiable.
+        """
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "client") + self._dig_args() + ("--verify",))
+        submitted = []
+
+        class NoRefusalQueryClient:
+            def __init__(inner, platform, name):
+                inner.name = name
+
+            def call(inner, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "query.replay":
+                    return self._replay(15)
+                if op == "query.proposal_refusals":
+                    return {
+                        "v": 1, "id": "refusals", "ok": False,
+                        "error": {
+                            "code": "unsupported_query",
+                            "message": "Unknown query 'proposal_refusals'.",
+                            "retryable": False,
+                        },
+                    }
+                submitted.append(op)
+                return {"v": 1, "id": "action", "ok": True, "result": {}}
+
+        with self.assertRaises(protocol.ControlProtocolError) as raised:
+            oni_control.execute(parsed, client_factory=NoRefusalQueryClient)
+
+        self.assertEqual("verification_unavailable", raised.exception.code)
+        self.assertIn("told apart from silence", str(raised.exception))
+        self.assertEqual([], submitted)
+
+    def test_a_queued_receipt_without_a_causal_key_is_named_as_such(self):
+        """Silence about the correlation key is the defect coming back.
+
+        Without it the CLI cannot recognise the authority's answer when it
+        arrives, and every refusal degrades to a timeout again. That is worth
+        an error that says so, not a quiet fall back to waiting.
+        """
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "client", "--timeout", "0.3") + self._dig_args()
+            + ("--verify",))
+
+        class KeylessClient:
+            def __init__(inner, platform, name):
+                inner.name = name
+
+            def call(inner, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    return {
+                        "v": 1, "id": "action", "ok": True,
+                        "result": {"correlation": "4e21", "state": "queued"},
+                    }
+                if op == "query.proposal_refusals":
+                    return self._refusals()
+                if op == "query.replay":
+                    return self._replay(15)
+                raise AssertionError(f"unexpected op {op}")
+
+        with self.assertRaises(protocol.ControlProtocolError) as raised:
+            oni_control.execute(parsed, client_factory=KeylessClient)
+
+        self.assertEqual("verification_failed", raised.exception.code)
+        self.assertIn("causalKey", str(raised.exception))
+
+    def test_verify_refuses_a_kind_that_never_reaches_the_simulation(self):
+        """Fails closed, and before the action is submitted.
+
+        The path this replaced only engaged for `DeterministicPacket`, which
+        no registered action is, so it silently did nothing at all. Silence
+        is the failure mode being removed here.
+        """
         parsed = oni_control.build_parser().parse_args((
-            "--target", "host", "action", "tool.dig",
-            "--args", '{"cell":42,"animation_delay":0}',
+            "--target", "host", "action", "diagnostics.desync_report",
+            "--verify",
         ))
+        submitted = []
 
-        class FailedClient:
+        class ActivationClient:
             def __init__(self, platform, name):
                 self.name = name
 
@@ -1492,34 +1493,309 @@ class TargetRuleTests(unittest.TestCase):
                     return {
                         "v": 1, "id": "capabilities", "ok": True,
                         "result": {"actionCatalog": [{
-                            "name": "tool.dig",
+                            "name": "diagnostics.desync_report",
+                            "submissionKind": "SessionActivation",
                             "available": True,
-                            "unavailableReason": None,
+                            "unavailableReason": "",
                         }]},
                     }
-                if op == "action.tool.dig":
-                    return {
-                        "v": 1, "id": "action", "ok": True,
-                        "result": {
-                            "correlation": "failed-request",
-                            "packetHash": "sha256:packet",
-                        },
-                    }
-                return {
-                    "v": 1, "id": self.name, "ok": True,
-                    "result": {
-                        "packetHash": "sha256:packet",
-                        "sequence": "9",
-                        "state": "execution_failed",
-                        "error": "dispatch rejected",
-                    },
-                }
+                submitted.append(op)
+                return {"v": 1, "id": "action", "ok": True, "result": {}}
 
         with self.assertRaises(protocol.ControlProtocolError) as raised:
-            oni_control.execute(parsed, client_factory=FailedClient)
+            oni_control.execute(parsed, client_factory=ActivationClient)
 
-        self.assertEqual("execution_failed", raised.exception.code)
-        self.assertEqual("dispatch rejected", str(raised.exception))
+        self.assertEqual("verification_unsupported", raised.exception.code)
+        self.assertEqual([], submitted)
+
+    def test_verify_refuses_before_submitting_when_replay_is_unavailable(self):
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "host") + self._dig_args() + ("--verify",))
+        submitted = []
+
+        class NoReplayClient:
+            def __init__(self, platform, name):
+                self.name = name
+
+            def call(inner_self, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "query.replay":
+                    return {
+                        "v": 1, "id": "replay", "ok": False,
+                        "error": {
+                            "code": "runtime_unavailable",
+                            "message": "Typed debug query ingress is unavailable.",
+                            "retryable": False,
+                        },
+                    }
+                submitted.append(op)
+                return {"v": 1, "id": "action", "ok": True, "result": {}}
+
+        with self.assertRaises(protocol.ControlProtocolError) as raised:
+            oni_control.execute(parsed, client_factory=NoReplayClient)
+
+        self.assertEqual("verification_unavailable", raised.exception.code)
+        self.assertEqual([], submitted)
+
+    def test_verify_refuses_an_endpoint_outside_a_session(self):
+        """No generation means nothing to anchor the two cursors to."""
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "host") + self._dig_args() + ("--verify",))
+        submitted = []
+
+        class UnboundClient:
+            def __init__(self, platform, name):
+                self.name = name
+
+            def call(inner_self, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "query.replay":
+                    return {
+                        "v": 1, "id": "replay", "ok": True,
+                        "result": {
+                            "availability": "Unbound",
+                            "canonicalGeneration": None,
+                            "lastAppliedTick": 0,
+                            "lastExecutedSequence": 0,
+                            "detail": "role=none",
+                        },
+                    }
+                submitted.append(op)
+                return {"v": 1, "id": "action", "ok": True, "result": {}}
+
+        with self.assertRaises(protocol.ControlProtocolError) as raised:
+            oni_control.execute(parsed, client_factory=UnboundClient)
+
+        self.assertEqual("verification_unavailable", raised.exception.code)
+        self.assertEqual([], submitted)
+
+    def test_verify_fails_when_the_two_ends_seal_different_states(self):
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "host") + self._dig_args() + ("--verify",))
+        submitted = []
+
+        class DivergingClient:
+            def __init__(self, platform, name):
+                self.name = name
+
+            def call(inner_self, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    submitted.append(inner_self.name)
+                    return self._queued()
+                if op == "query.proposal_refusals":
+                    return self._refusals()
+                if op == "query.replay":
+                    return self._replay(16 if submitted else 15)
+                if op == "query.state_hash_seals":
+                    return self._seals(
+                        "aaaaaaaaaaaaaaaa" if inner_self.name == "local"
+                        else "bbbbbbbbbbbbbbbb")
+                raise AssertionError(f"unexpected op {op}")
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(parsed, client_factory=DivergingClient)
+
+        self.assertEqual("state_hash_mismatch", raised.exception.code)
+        self.assertEqual(3, raised.exception.details["comparedSeals"])
+
+    def test_a_pre_post_pair_at_one_tick_compares_as_two_seals(self):
+        """The pair that started all this must survive as two comparisons.
+
+        A generation's first tick is sealed before it runs and after, with
+        the same tick and the same executed sequence by construction. Keyed
+        by tick, one of them was silently dropped.
+        """
+        submitted = []
+        both = [
+            self._seal(1, "PreExecution", "1111111111111111"),
+            self._seal(1, "PostExecution", "2222222222222222"),
+            self._seal(2, "PostExecution", "3333333333333333", sequence=2),
+        ]
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            result = oni_control.execute(
+                oni_control.build_parser().parse_args(
+                    ("--target", "host") + self._dig_args() + ("--verify",)),
+                client_factory=self._sealing_client(
+                    lambda name: list(both), submitted))
+
+        agreement = result["result"]["stateHashAgreement"]
+        self.assertEqual(3, agreement["comparedSeals"])
+        self.assertEqual(2, agreement["comparedTicks"])
+        self.assertEqual([], agreement["mismatches"])
+        self.assertNotIn("ambiguousTicks", agreement)
+
+    def test_a_divergence_in_only_the_pre_seal_is_still_caught(self):
+        """The sharp proof that both halves of the pair are compared.
+
+        Host and client agree at PostExecution and differ at PreExecution of
+        the same tick. A comparator keyed by tick keeps whichever seal came
+        last, so it would see agreement and report a clean sync.
+        """
+        submitted = []
+
+        def seals_for(name):
+            return [
+                self._seal(
+                    1, "PreExecution",
+                    "1111111111111111" if name == "local"
+                    else "9999999999999999"),
+                self._seal(1, "PostExecution", "2222222222222222"),
+            ]
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(
+                    oni_control.build_parser().parse_args(
+                        ("--target", "host") + self._dig_args()
+                        + ("--verify",)),
+                    client_factory=self._sealing_client(seals_for, submitted))
+
+        self.assertEqual("state_hash_mismatch", raised.exception.code)
+        self.assertEqual(2, raised.exception.details["comparedSeals"])
+        mismatch = raised.exception.details["mismatches"][0]
+        self.assertEqual("PreExecution", mismatch["phase"])
+        self.assertEqual(1, mismatch["tick"])
+
+    def test_verify_refuses_seals_it_cannot_tell_apart(self):
+        """Identical under the full key means the collector is broken."""
+        submitted = []
+
+        def seals_for(name):
+            return [
+                self._seal(1, "PostExecution", "1111111111111111"),
+                self._seal(1, "PostExecution", "2222222222222222"),
+            ]
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(
+                    oni_control.build_parser().parse_args(
+                        ("--target", "host") + self._dig_args()
+                        + ("--verify",)),
+                    client_factory=self._sealing_client(seals_for, submitted))
+
+        self.assertEqual("verification_failed", raised.exception.code)
+        self.assertIn("no reader can tell", str(raised.exception))
+        self.assertEqual("PostExecution", raised.exception.details["phase"])
+
+    def test_a_build_without_the_phase_field_is_named_as_such(self):
+        """The likely cause is a stale DLL, so the error should say so."""
+        submitted = []
+
+        def seals_for(name):
+            return [
+                {"tick": 1, "lastExecutedSequence": 1,
+                 "combined": "1111111111111111"},
+                {"tick": 1, "lastExecutedSequence": 1,
+                 "combined": "2222222222222222"},
+            ]
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(
+                    oni_control.build_parser().parse_args(
+                        ("--target", "host") + self._dig_args()
+                        + ("--verify",)),
+                    client_factory=self._sealing_client(seals_for, submitted))
+
+        self.assertEqual("verification_failed", raised.exception.code)
+        self.assertIn("predates the seal phase discriminator",
+                      str(raised.exception))
+
+    def test_verify_fails_when_the_ends_share_no_sealed_tick(self):
+        """No shared tick proves nothing, so it cannot report success."""
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "host") + self._dig_args() + ("--verify",))
+        submitted = []
+
+        class DisjointClient:
+            def __init__(self, platform, name):
+                self.name = name
+
+            def call(inner_self, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    submitted.append(inner_self.name)
+                    return self._queued()
+                if op == "query.proposal_refusals":
+                    return self._refusals()
+                if op == "query.replay":
+                    return self._replay(16 if submitted else 15)
+                if op == "query.state_hash_seals":
+                    return self._seals(
+                        "a1b2c3d4e5f60718",
+                        ticks=(41, 42) if inner_self.name == "local" else (81, 82))
+                raise AssertionError(f"unexpected op {op}")
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(parsed, client_factory=DisjointClient)
+
+        self.assertEqual("verification_failed", raised.exception.code)
+
+    def test_verify_refuses_cursors_straddling_a_canonical_generation(self):
+        parsed = oni_control.build_parser().parse_args(
+            ("--target", "host") + self._dig_args() + ("--verify",))
+        submitted = []
+
+        class RehostedClient:
+            def __init__(self, platform, name):
+                self.name = name
+
+            def call(inner_self, op, args, timeout):
+                if op == "capabilities":
+                    return self._verifiable_catalog()
+                if op == "action.tool.cell_range":
+                    submitted.append(inner_self.name)
+                    return self._queued()
+                if op == "query.proposal_refusals":
+                    return self._refusals()
+                if op == "query.replay":
+                    return self._replay(
+                        16 if submitted else 15, generation=2 if submitted else 1)
+                raise AssertionError(f"unexpected op {op}")
+
+        with mock.patch.object(oni_control.time, "sleep"):
+            with self.assertRaises(protocol.ControlProtocolError) as raised:
+                oni_control.execute(parsed, client_factory=RehostedClient)
+
+        self.assertEqual("verification_failed", raised.exception.code)
+
+    def test_seals_are_scoped_to_the_generation_now_running(self):
+        """A rehost restarts tick numbering, so old entries collide.
+
+        The explicit per-seal generation is preferred where the build sends
+        one; where it does not, the ring is cut at the last backwards step so
+        two agreeing ends are not reported as diverged.
+        """
+        labelled = [
+            {"tick": 9, "combined": "old", "canonicalGeneration": 1},
+            {"tick": 1, "combined": "new", "canonicalGeneration": 2},
+            {"tick": 2, "combined": "new", "canonicalGeneration": 2},
+        ]
+        self.assertEqual(
+            [{"tick": 1, "combined": "new", "canonicalGeneration": 2},
+             {"tick": 2, "combined": "new", "canonicalGeneration": 2}],
+            oni_control._latest_generation_segment(labelled),
+        )
+
+        unlabelled = [
+            {"tick": 8, "combined": "old"},
+            {"tick": 9, "combined": "old"},
+            {"tick": 1, "combined": "new"},
+            {"tick": 2, "combined": "new"},
+        ]
+        self.assertEqual(
+            [{"tick": 1, "combined": "new"}, {"tick": 2, "combined": "new"}],
+            oni_control._latest_generation_segment(unlabelled),
+        )
 
     def test_unavailable_action_stops_at_capabilities_with_catalog_reason(self):
         parsed = oni_control.build_parser().parse_args((

@@ -238,6 +238,80 @@ internal static class SyncCatalogTests
             "foreach-provided dynamic Harmony.Patch resolved the wrong target");
     }
 
+    internal static void CatalogResolvesBoundReflectionArguments()
+    {
+        string source = CatalogFixture.Replace(
+            "public static MethodInfo? Method(Type type, string name) => null;",
+            "public static MethodInfo? Method(Type type, string name) => null; public static MethodInfo? DeclaredMethod(Type type, string name, Type[] args) => null;",
+            StringComparison.Ordinal) + """
+            public class ReflectionBase { public void Inherited() {} }
+            public class ReflectionTarget : ReflectionBase {
+                public void Work() {} public void Work(float dt) {} public void Other(float dt) {}
+            }
+            public static class BoundReflectionFixture {
+                static MethodInfo Require(string name, Type[] arguments) =>
+                    AccessTools.DeclaredMethod(typeof(ReflectionTarget), name, arguments) ?? throw new MissingMethodException();
+                public static void Pair(Harmony h) { h.Patch(Require("Work", Type.EmptyTypes)); h.Patch(Require("Work", new[]{typeof(float)})); }
+                static void Known(Harmony h, Type type, string name, Type[] parameters) {
+                    var target=AccessTools.DeclaredMethod(type,name,parameters) ?? throw new MissingMethodException(); h.Patch(target);
+                }
+                public static void KnownCallers(Harmony h) { Known(h,typeof(ReflectionTarget),"Work",Type.EmptyTypes); Known(h,typeof(ReflectionTarget),"Other",new[]{typeof(float)}); }
+                public static void Loop(Harmony h) { foreach(string name in new[]{nameof(ReflectionTarget.Work),nameof(ReflectionTarget.Other)})
+                    h.Patch(AccessTools.DeclaredMethod(typeof(ReflectionTarget),name,new[]{typeof(float)}) ?? throw new MissingMethodException()); }
+                static void Unknown(Harmony h, Type type, string name, Type[] parameters) {
+                    var target=AccessTools.DeclaredMethod(type,name,parameters) ?? throw new MissingMethodException(); h.Patch(target);
+                }
+                public static void UnknownCallers(Harmony h,string dynamicName) { Unknown(h,typeof(ReflectionTarget),"Work",Type.EmptyTypes); Unknown(h,typeof(ReflectionTarget),dynamicName,Type.EmptyTypes); }
+                public static void Inherited(Harmony h) { h.Patch(AccessTools.DeclaredMethod(typeof(ReflectionTarget),"Inherited",Type.EmptyTypes)); }
+            }
+            """;
+        SyncCatalogScan catalog = Scan(source);
+        SyncEntry[] Entries(string name) => catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith("BoundReflectionFixture." + name + "(", StringComparison.Ordinal)).ToArray();
+        True(Entries("Pair").Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal)
+            .SequenceEqual(new[] { "ReflectionTarget.Work()", "ReflectionTarget.Work(float)" }),
+            "paired reflection factory did not retain per-call overload arguments");
+        True(Entries("Known").Single().ResolvedTargetSignature == "ReflectionTarget.Other(float) | ReflectionTarget.Work()",
+            "typed helper callers were not resolved as an exact target set");
+        True(Entries("Loop").Single().ResolvedTargetSignature == "ReflectionTarget.Other(float) | ReflectionTarget.Work(float)",
+            "literal name loop lost the exact overloads");
+        True(string.IsNullOrEmpty(Entries("Unknown").Single().ResolvedTargetSignature),
+            "an unknown helper caller was hidden by its known target subset");
+        True(string.IsNullOrEmpty(Entries("Inherited").Single().ResolvedTargetSignature),
+            "DeclaredMethod incorrectly accepted an inherited target");
+    }
+
+    public static void CatalogResolvesNestedInfrastructureCallback()
+    {
+        const string registration = """
+            public class FixtureMonitor {
+                private class DelayCallbacks { public float Delay(object owner) => 40f; }
+            }
+            public class NativeHarmonyTargetCatalog {
+                static object Signature(Type owner, string name, Type result, bool isStatic, params Type[] args) => null;
+                static void RegisterInfrastructure(string id, object signature) { }
+                public MethodInfo Get(string id) => null;
+                public void Register() {
+                    RegisterInfrastructure("fixture.delay", Signature(
+                        typeof(FixtureMonitor).GetNestedType("DelayCallbacks", BindingFlags.NonPublic),
+                        "Delay", typeof(float), false, typeof(object)));
+                }
+            }
+            public class NestedBootstrap {
+                public void Install(Harmony harmony, NativeHarmonyTargetCatalog catalog) {
+                    harmony.Patch(catalog.Get("fixture.delay"), new HarmonyMethod(typeof(NestedBootstrap), "Before"));
+                }
+                static void Before() { }
+            }
+            """;
+        SyncEntry Read(string source) => Scan(CatalogFixture + source).Entries.Single(entry =>
+            entry.FullyQualifiedSymbol.Contains("NestedBootstrap.Install", StringComparison.Ordinal));
+        True(Read(registration).ResolvedTargetSignature.Contains("DelayCallbacks.Delay", StringComparison.Ordinal),
+            "nested infrastructure callback was not resolved from its declaring type");
+        True(string.IsNullOrEmpty(Read(registration.Replace("\"DelayCallbacks\"", "\"MissingCallbacks\""))
+            .ResolvedTargetSignature), "missing nested callback must remain unresolved");
+    }
+
     public static void CatalogFindsEventSubscribeAndUnsubscribe()
     {
         SyncCatalogScan catalog = Scan();

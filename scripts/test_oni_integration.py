@@ -283,7 +283,7 @@ class AgentBridgeControlTests(unittest.TestCase):
             return ""
 
         with mock.patch.object(target, "_remote", side_effect=remote), \
-                mock.patch.object(target, "game_running", side_effect=[False, True]), \
+                mock.patch.object(target, "game_running", side_effect=[True, False, True]), \
                 mock.patch.object(oni_target.time, "sleep"):
             target.restart_game(timeout=5)
 
@@ -296,7 +296,7 @@ class AgentBridgeControlTests(unittest.TestCase):
     def test_rejoin_client_parser_requires_explicit_transport(self):
         lan = oni_integration.build_parser().parse_args([
             "rejoin-client", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ])
         steam = oni_integration.build_parser().parse_args([
             "rejoin-client", "--transport", "steam",
@@ -311,7 +311,7 @@ class AgentBridgeControlTests(unittest.TestCase):
     def test_rejoin_client_exits_world_without_restarting_process(self):
         args = oni_integration.build_parser().parse_args([
             "rejoin-client", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ])
         host = mock.Mock()
         client = mock.Mock()
@@ -329,15 +329,17 @@ class AgentBridgeControlTests(unittest.TestCase):
             session_reads = sum(
                 1 for _, name, _, _ in calls if name == "query.session")
             if session_reads == 1:
-                return {"connectionGeneration": 1, "state": "ClientLive"}
-            if session_reads == 2:
                 return {
-                    "connectionGeneration": 0,
+                    "connectionGeneration": None,
                     "inSession": False,
                     "state": "Terminated",
                 }
+            # 1, not 2: connectionGeneration is scoped to a session, so a
+            # fresh join restarts it. Every join and rejoin of a live
+            # two-machine run reported exactly this. Requiring it to exceed
+            # the previous session's left this action unable to finish.
             return {
-                "connectionGeneration": 2,
+                "connectionGeneration": 1,
                 "inSession": True,
                 "transport": "lan",
                 "role": "client",
@@ -352,7 +354,7 @@ class AgentBridgeControlTests(unittest.TestCase):
         self.assertTrue(result["passed"])
         client.restart_game.assert_not_called()
         self.assertEqual(
-            ["capabilities", "query.session", "action.session.terminate",
+            ["capabilities", "action.session.terminate",
              "query.session", "action.session.join", "query.session"],
             [operation for _, operation, _, _ in calls],
         )
@@ -360,7 +362,7 @@ class AgentBridgeControlTests(unittest.TestCase):
     def test_rejoin_client_fails_immediately_on_canonical_join_failure(self):
         args = oni_integration.build_parser().parse_args([
             "rejoin-client", "--transport", "lan",
-            "--address", "100.90.102.77", "--port", "7777",
+            "--address", "192.0.2.20", "--port", "7777",
         ])
         host = mock.Mock()
         client = mock.Mock()
@@ -377,16 +379,13 @@ class AgentBridgeControlTests(unittest.TestCase):
                 return {"state": "join-requested"}
             session_reads = calls.count("query.session")
             if session_reads == 1:
-                return {"connectionGeneration": 2}
-            if session_reads == 2:
                 return {
-                    "connectionGeneration": 2,
+                    "connectionGeneration": None,
                     "state": "Terminated",
                 }
             return {
-                "connectionGeneration": 3,
+                "connectionGeneration": 1,
                 "inSession": True,
-                "clientState": "Connected",
                 "state": "Terminated",
                 "failed": True,
                 "detail": "client activation rejected: journal overflow",
@@ -400,7 +399,7 @@ class AgentBridgeControlTests(unittest.TestCase):
                 oni_integration._execute_control_action(
                     args, host, client)
 
-        self.assertEqual(3, calls.count("query.session"))
+        self.assertEqual(2, calls.count("query.session"))
         client.restart_game.assert_not_called()
 
     def test_remote_log_read_replaces_partial_utf8_prefix(self):
@@ -423,7 +422,7 @@ class AgentBridgeControlTests(unittest.TestCase):
             "result": {
                 "ready": True,
                 "status": (
-                    "role=client;sessionIdentity=lan:100.90.102.77:7777"
+                    "role=client;sessionIdentity=lan:192.0.2.20:7777"
                     "%2Fsession-2;protocol=12"
                 ),
             },
@@ -435,7 +434,7 @@ class AgentBridgeControlTests(unittest.TestCase):
 
         self.assertTrue(status["ready"])
         self.assertEqual(
-            "lan:100.90.102.77:7777/session-2",
+            "lan:192.0.2.20:7777/session-2",
             status["sessionIdentity"],
         )
         factory.assert_called_once_with("macos", "local")

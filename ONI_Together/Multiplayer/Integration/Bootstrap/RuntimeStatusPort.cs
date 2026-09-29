@@ -61,7 +61,44 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         public string ClientTransportEndDebug { get; }
         public string ClientTransportConnectionDescription { get; }
         public NativeMutationContextKind? NativeMutationContext { get; }
+
+        /// <summary>
+        /// What the joiner's live-bucket-graph wait has observed, or null when
+        /// no wait has run in this process.
+        /// </summary>
+        /// <remarks>
+        /// The one stretch of a join where every other field on this status
+        /// holds still. Publishing it is what lets a poller tell a joiner that
+        /// is waiting from a joiner that is gone -- the distinction a
+        /// no-progress lease exists to make and previously could not.
+        /// </remarks>
+        public string WorldLoadSettle { get; }
         public IReadOnlyList<RuntimeSessionPlayerStatus> Players { get; }
+
+        /// <summary>
+        /// Ticks this client has been handed but not applied, or null off the
+        /// client path. RimWorld Multiplayer's <c>tickUntil - Timer</c>.
+        /// </summary>
+        public int? ClientTicksBehindAuthority { get; }
+
+        /// <summary>
+        /// Milliseconds since an authority frame last reached this client, or
+        /// null when none has.
+        /// </summary>
+        /// <remarks>
+        /// The pair matters: backlog alone cannot tell a client that is caught
+        /// up from one that is cut off, because both read zero pending. This is
+        /// the field that would have said something during the nine minutes a
+        /// frozen client spent reporting ClientLive with no fault
+        /// (2026-08-30).
+        /// </remarks>
+        public long? MillisecondsSinceAuthorityFrame { get; }
+
+        /// <summary>
+        /// The worst extrapolated ticks-behind across this host's peers, or
+        /// null off the host path or with no peers.
+        /// </summary>
+        public long? PeerWorstTicksBehind { get; }
 
         internal RuntimeSessionStatus(
             MultiplayerRuntimeRole? role,
@@ -69,8 +106,28 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             ClientRuntimeStatus client,
             TransportPumpOutcome transportFault,
             NativeMutationContextKind? nativeMutationContext,
+            string worldLoadSettle,
             IReadOnlyList<RuntimeSessionPlayerStatus> players)
+            : this(role, worldLoad, client, transportFault,
+                nativeMutationContext, worldLoadSettle, players,
+                null, null, null) { }
+
+        internal RuntimeSessionStatus(
+            MultiplayerRuntimeRole? role,
+            WorldLoadDispatchStatus worldLoad,
+            ClientRuntimeStatus client,
+            TransportPumpOutcome transportFault,
+            NativeMutationContextKind? nativeMutationContext,
+            string worldLoadSettle,
+            IReadOnlyList<RuntimeSessionPlayerStatus> players,
+            int? clientTicksBehindAuthority,
+            long? millisecondsSinceAuthorityFrame,
+            long? peerWorstTicksBehind)
         {
+            ClientTicksBehindAuthority = clientTicksBehindAuthority;
+            MillisecondsSinceAuthorityFrame = millisecondsSinceAuthorityFrame;
+            PeerWorstTicksBehind = peerWorstTicksBehind;
+            WorldLoadSettle = worldLoadSettle;
             if (role.HasValue
                 && !Enum.IsDefined(typeof(MultiplayerRuntimeRole), role.Value))
                 throw new ArgumentOutOfRangeException(nameof(role));

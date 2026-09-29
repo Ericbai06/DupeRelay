@@ -17,8 +17,6 @@ ACTION_PROFILES: Final = {
     "animation": "primary-minion-working-loop",
     "motion": "offset-one-cell-one-tick",
     "entity-lifecycle": "deactivate-reactivate-same-prefab",
-    "dlc-runtime": "next-admissible-state-restore",
-    "rocket": "next-reachable-boarding-restore",
 }
 DEBUG_COMMAND_BUILDERS: Final = frozenset({"build:prefab-cell-material"})
 REGISTERED_DRIVERS: Final = frozenset({"debug-command", "native-action"})
@@ -52,8 +50,6 @@ SELECTOR_KINDS: Final = {
     "chat": "sender",
     "cursor": "player",
     "entity-lifecycle": "netId",
-    "dlc-runtime": "dlc",
-    "rocket": "rocket",
 }
 
 

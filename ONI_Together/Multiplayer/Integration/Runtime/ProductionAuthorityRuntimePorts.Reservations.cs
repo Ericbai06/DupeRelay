@@ -129,11 +129,26 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     out AuthenticatedTransportConnection observed);
             ConnectionGeneration? observedGeneration = ObservedGenerationOf(observed);
             if (result == AuthenticatedHostPeerPublicationResult.BindingStale)
+            {
+                // This exact committed connection no longer owns a receiver.
+                // A replacement joins from the journal through a new binding;
+                // never transfer the old reservation to that connection.
+                _committed.Remove(key);
                 return RecordDeliveryLocked(
                     correlation,
                     observedGeneration,
                     AuthorityDeliveryStatus.BindingStale,
                     "Committed  authority transport binding is no longer current.");
+            }
+            if (result == AuthenticatedHostPeerPublicationResult.CarrierClosed)
+            {
+                _committed.Remove(key);
+                return RecordDeliveryLocked(
+                    correlation,
+                    observedGeneration,
+                    AuthorityDeliveryStatus.CarrierClosed,
+                    "Committed authority transport connection has closed.");
+            }
             if (result == AuthenticatedHostPeerPublicationResult.SendRejected)
                 return RecordDeliveryLocked(
                     correlation,

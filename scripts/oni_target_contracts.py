@@ -82,14 +82,12 @@ def validate_multiplayer_preflight(host, client):
 SELECTOR_FIELDS: Final = {
     "cell": {"kind", "cell"}, "netId": {"kind", "netId"},
     "player": {"kind", "playerId"},
-    "rocket": {"kind", "rocketNetId", "padNetId"},
     "tech": {"kind", "techId"}, "schedule": {"kind", "scheduleId"},
     "inventory": {"kind"},
     "storage": {"kind", "storageNetId", "itemNetId"},
     "pickup": {"kind", "itemNetId", "targetCell"},
     "deconstruct": {"kind", "buildingNetId", "targetCell"},
     "sender": {"kind", "sender"},
-    "dlc": {"kind", "dlcFamily", "prefab", "identity"},
 }
 SCENARIO_SELECTOR_KIND: Final = {
     **{name: "cell" for name in ("remote-dig", "animation", "building-lifecycle")},
@@ -98,8 +96,7 @@ SCENARIO_SELECTOR_KIND: Final = {
         "toggle", "entity-lifecycle")},
     "research": "tech", "schedule": "schedule", "inventory": "inventory",
     "storage": "storage", "pickup": "pickup", "deconstruct": "deconstruct",
-    "chat": "sender", "cursor": "player", "dlc-runtime": "dlc",
-    "rocket": "rocket",
+    "chat": "sender", "cursor": "player",
 }
 
 

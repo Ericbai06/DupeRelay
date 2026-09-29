@@ -72,6 +72,13 @@ prior identity 并推导 resulting commitment；page checkpoint 只索引 exact 
 
 ### 7.3 reconnect 和 load fence
 
+> **本小节的 reconnect 半边已废止（2026-08）。** reconnect 整棵子树（约 8,100 行）已从源码
+> 删除：`ReconnectTransaction` 在树里 grep 为零，`ClientReconnect` 是 contract test 明令禁止
+> 出现的 token。今天每次 join 都是一次全新 admission——host 先释放被顶替的 lease
+> （`HostPeerAuthorityLeaseLedger.ReleasePeer`）再 attach 新的，客户端不携带、也不校验任何
+> reconnect proof。下面这段保留为设计记录：**它描述的是一个被推翻的方向，不是待实现的目标**。
+> 本小节后半的 load fence 拆分仍然有效。
+
 `ReconnectTransaction` 在一个 authority transaction 内替换：logical peer 的 current
 transport binding、connection generation、capability、sync barrier owner、tail cursor、
 `AppliedSimulationReceipt`、lease/plan。旧 callback 在 transport ingress 按 captured

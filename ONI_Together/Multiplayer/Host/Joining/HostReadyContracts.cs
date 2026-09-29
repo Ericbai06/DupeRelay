@@ -47,6 +47,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
     internal sealed class HostReadyCommitAction
     {
         private readonly HostPeerAuthorityLeaseLedger _ledger;
+        private readonly JournalPrefixCommitment _journalHead;
         private HostPeerAuthorityLease _committedLease;
 
         internal ReadyCommittedMessage Message { get; }
@@ -55,11 +56,14 @@ namespace ONI_Together.Multiplayer.Host.Joining
         internal HostReadyCommitAction(
             HostPeerAuthorityLeaseLedger ledger,
             ReadyCommittedMessage message,
-            AuthorityEgressRequest egress)
+            AuthorityEgressRequest egress,
+            JournalPrefixCommitment journalHead)
         {
             _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
             Message = message ?? throw new ArgumentNullException(nameof(message));
             Egress = egress ?? throw new ArgumentNullException(nameof(egress));
+            _journalHead = journalHead
+                ?? throw new ArgumentNullException(nameof(journalHead));
         }
 
         internal HostPeerAuthorityLease CommitLeaseAfterReservationUnderGate(
@@ -79,7 +83,8 @@ namespace ONI_Together.Multiplayer.Host.Joining
             _committedLease = _ledger.CommitReady(
                 Message.Proof,
                 Message.Revision,
-                Message.Token);
+                Message.Token,
+                _journalHead);
             return _committedLease;
         }
 

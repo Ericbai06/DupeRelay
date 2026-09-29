@@ -15,6 +15,7 @@ internal static class SteamSnapshotFragmentationTests
         try
         {
             ProductionApi api = ProductionApi.Load();
+            FragmentsStayWellUnderTheSteamMessageCeiling(api);
             LargePayloadRoundTripsAcrossFragments(api);
             SmallPayloadRoundTripsInOneFragment(api);
             OutOfOrderFragmentIsRejectedAndResetRecovers(api);
@@ -26,6 +27,47 @@ internal static class SteamSnapshotFragmentationTests
             Console.Error.WriteLine(
                 "FAIL Steam snapshot fragmentation: " + error);
             return 1;
+        }
+    }
+
+    /// <summary>
+    /// A fragment is a fraction of Steam's per-message ceiling, not one byte
+    /// under it.
+    /// </summary>
+    /// <remarks>
+    /// This transport used to cut fragments at 512KB minus a header -- one byte
+    /// below k_cbMaxSteamNetworkingSocketsMessageSizeSend. Two machines showed
+    /// what that costs: the same 2.3MB world snapshot that LiteNetLib hands
+    /// over in four seconds took sixty-nine over Steam on the one join that
+    /// finished, and never arrived on the two that did not, while the small
+    /// unfragmented admission on the very same connection was delivered every
+    /// time. Half-megabyte reliable messages are the only thing on that path
+    /// that the LAN leg does not also do.
+    ///
+    /// The pin is the ratio, not a literal: a later change may pick a different
+    /// fragment size, but not one that walks back up to the ceiling.
+    /// </remarks>
+    private static void FragmentsStayWellUnderTheSteamMessageCeiling(
+        ProductionApi api)
+    {
+        int ceiling = api.ReadTransferConstant("MaximumMessageBytes");
+        int fragment = api.ReadTransferConstant("FragmentBytes");
+        Require(ceiling == SteamMessageLimit,
+            $"Steam's per-message ceiling is declared as {ceiling}, "
+            + $"expected {SteamMessageLimit}");
+        Require(fragment <= ceiling / 4,
+            $"fragments are cut at {fragment} bytes, which is not comfortably "
+            + $"below Steam's {ceiling}-byte per-message ceiling");
+
+        IReadOnlyList<byte[]> fragments =
+            api.Fragment(DeterministicPayload(LargePayloadLength), 0xF00DUL);
+        Require(fragments.Count >= LargePayloadLength / fragment,
+            "the large payload was cut into fewer fragments than its size allows");
+        for (int index = 0; index < fragments.Count; index++)
+        {
+            Require(fragments[index].Length < fragment,
+                $"fragment {index} is {fragments[index].Length} bytes; each "
+                + $"fragment must be strictly below the declared {fragment}");
         }
     }
 
@@ -136,17 +178,20 @@ internal static class SteamSnapshotFragmentationTests
 
     private sealed class ProductionApi
     {
+        private readonly Type _transfer;
         private readonly MethodInfo _fragment;
         private readonly ConstructorInfo _reassemblerConstructor;
         private readonly MethodInfo _tryAccept;
         private readonly MethodInfo _reset;
 
         private ProductionApi(
+            Type transfer,
             MethodInfo fragment,
             ConstructorInfo reassemblerConstructor,
             MethodInfo tryAccept,
             MethodInfo reset)
         {
+            _transfer = transfer;
             _fragment = fragment;
             _reassemblerConstructor = reassemblerConstructor;
             _tryAccept = tryAccept;
@@ -169,7 +214,8 @@ internal static class SteamSnapshotFragmentationTests
                 reassembler, "Reset", BindingFlags.Public | BindingFlags.Instance);
             ConstructorInfo constructor = reassembler.GetConstructor(Type.EmptyTypes)
                 ?? throw Missing("public parameterless constructor", reassembler.FullName!);
-            return new ProductionApi(fragment, constructor, tryAccept, reset);
+            return new ProductionApi(
+                transfer, fragment, constructor, tryAccept, reset);
         }
 
         internal IReadOnlyList<byte[]> Fragment(byte[] payload, ulong transferId)
@@ -210,6 +256,19 @@ internal static class SteamSnapshotFragmentationTests
 
         internal void Reset(object reassembler)
             => _reset.Invoke(reassembler, null);
+
+        internal int ReadTransferConstant(string name)
+        {
+            FieldInfo field = _transfer.GetField(
+                name, BindingFlags.NonPublic | BindingFlags.Public
+                    | BindingFlags.Static)
+                ?? throw Missing("transfer constant", name);
+            object? value = field.GetRawConstantValue();
+            if (value is not int declared)
+                throw new InvalidOperationException(
+                    "SteamWireTransfer." + name + " is not an int constant");
+            return declared;
+        }
 
         private static Assembly LoadProductionAssembly()
         {

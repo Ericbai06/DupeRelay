@@ -16,7 +16,25 @@ namespace ONI_Together.Multiplayer.Client.Session
         Prepared = 5,
         Gameplay = 6,
         Frozen = 7,
-        Terminal = 8
+        Terminal = 8,
+
+        /// <summary>
+        /// Parked at a canonical join point while this peer reloads the
+        /// artifact the host cut at the join-point tick.
+        /// </summary>
+        /// <remarks>
+        /// A distinct state rather than a return to <see cref="Loading"/>.
+        /// Loading is the cold-join state, and the ladder out of it --
+        /// SnapshotValidated, ReplayingTail, Prepared, Gameplay -- is the Ready
+        /// handoff. Admitting a Loading-to-Gameplay edge so that a join-point
+        /// reload could come back would also let a cold joiner reach Gameplay
+        /// without validating its snapshot, replaying its tail or proving
+        /// Ready, which is the entire admission contract. This state has
+        /// exactly two edges, both to and from Gameplay, and
+        /// ClientSessionSlot.Begin's existing "not Gameplay, skip" is what
+        /// parks the tick.
+        /// </remarks>
+        ReloadingAtJoinPoint = 9
     }
 
     public sealed class ClientLeaseIdentity
@@ -321,6 +339,10 @@ namespace ONI_Together.Multiplayer.Client.Session
                 (ClientEpochState.SnapshotValidated, ClientEpochState.ReplayingTail) => true,
                 (ClientEpochState.ReplayingTail, ClientEpochState.Prepared) => true,
                 (ClientEpochState.Prepared, ClientEpochState.Gameplay) => true,
+                (ClientEpochState.Gameplay, ClientEpochState.ReloadingAtJoinPoint)
+                    => true,
+                (ClientEpochState.ReloadingAtJoinPoint, ClientEpochState.Gameplay)
+                    => true,
                 (_, ClientEpochState.Frozen) => true,
                 (_, ClientEpochState.Terminal) => true,
                 _ => false

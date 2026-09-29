@@ -188,7 +188,12 @@ namespace ONI_Together.Multiplayer.Host.Simulation
                 request.CanonicalGeneration,
                 request.NativeStepPlan);
             ImmutableDigest stateHash = _ports.StateHash.ComputeStateHash(
-                frames.Execution)
+                frames.Execution,
+                // Post-native cut state: taken after ExecuteCommands and the
+                // armed canonical plan above, and published as J2's completion
+                // hash. It shares tick 1 and sequence 1 with the pre-CUT seal
+                // the genesis origin took, which is why the phase exists.
+                GameBridge.Simulation.StateHashSealPhase.PostExecution)
                 ?? throw new InvalidOperationException(
                     "Fresh genesis state-hash port returned no hash.");
             frames = Complete(frames, stateHash);

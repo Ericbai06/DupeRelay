@@ -104,7 +104,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
             if (screen.IsPaused != shouldPause)
                 Execute("world.speed.toggle-pause", () => screen.TogglePause(false));
             if (!shouldPause)
-                Execute("world.speed.set", () => screen.SetSpeed((int)commit.Speed));
+                screen.SetSpeed((int)commit.Speed);
         }
 
         private IAssignableIdentity ResolveAssignee(

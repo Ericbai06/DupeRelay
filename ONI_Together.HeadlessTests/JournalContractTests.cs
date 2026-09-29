@@ -387,8 +387,16 @@ internal static class JournalContractTests
             "_sequencer.Commit(allocations[index]);",
             "_scheduler.Schedule(commands[index]);",
             "planReservations.CommitAfterJournalAppend();",
+            // The tail cursor is written after the append that publishes the
+            // frame and before that frame's outbox commits responsibility --
+            // rwmt 05: "commit plan reservations, record TailAcceptedCursor and
+            // commit outboxes". Recording it before the append would claim a
+            // delivery for a frame that may never be published.
+            "_leases.RecordTailAccepted(",
+            "reservations[index].Request.FrozenRemoteLiveLeases,",
+            "submissions[index].Frame);",
             "handoffs.Add(",
-            "_egress.CommitResponsibilityUnderGate(reservation)");
+            "_egress.CommitResponsibilityUnderGate(reservations[index])");
     }
     private static void PublicationFailuresAbortOrPoisonAtTheIrreversibleBoundary()
     {

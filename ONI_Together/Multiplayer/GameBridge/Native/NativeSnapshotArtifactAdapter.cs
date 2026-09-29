@@ -290,53 +290,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             }
         }
 
-        public string ResolveDownloadedArtifactPath(string fileName)
-        {
-            if (string.IsNullOrWhiteSpace(fileName))
-                throw new ArgumentException("Save file name is required.", nameof(fileName));
-            string savePath = SaveLoader.GetCloudSavesDefault()
-                ? SaveLoader.GetCloudSavePrefix()
-                : SaveLoader.GetSavePrefixAndCreateFolder();
-            string name = Path.GetFileNameWithoutExtension(fileName);
-            if (string.IsNullOrWhiteSpace(name))
-                throw new ArgumentException(
-                    "Save file name must contain an artifact name.", nameof(fileName));
-            return CombineWithinSaveRoot(savePath, name, $"{name}.sav");
-        }
-
-        private static string CombineWithinSaveRoot(
-            string saveRoot,
-            string artifactDirectoryName,
-            string artifactFileName)
-        {
-            if (string.IsNullOrWhiteSpace(saveRoot))
-                throw new InvalidOperationException("Native has no save artifact root.");
-
-            string absoluteRoot = Path.GetFullPath(saveRoot);
-            string absoluteDirectory = Path.GetFullPath(
-                Path.Combine(absoluteRoot, artifactDirectoryName));
-            string absolutePath = Path.GetFullPath(
-                Path.Combine(absoluteDirectory, artifactFileName));
-            if (!IsWithinRoot(absoluteRoot, absoluteDirectory)
-                || !IsWithinRoot(absoluteRoot, absolutePath))
-            {
-                throw new IOException(
-                    $"Unable to access \"{absolutePath}\"outside of \"{absoluteRoot}\".");
-            }
-
-            return absolutePath;
-        }
-
-        private static bool IsWithinRoot(string absoluteRoot, string absolutePath)
-        {
-            if (string.Equals(absoluteRoot, absolutePath, StringComparison.Ordinal))
-                return true;
-
-            string rootPrefix = absoluteRoot.TrimEnd(
-                Path.DirectorySeparatorChar,
-                Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            return absolutePath.StartsWith(rootPrefix, StringComparison.Ordinal);
-        }
+        /// <summary>
+        /// The name every capture artifact carries, so the sweep below can
+        /// recognise its own leftovers and nothing else.
+        /// </summary>
+        private const string CapturePrefix = "ONI_Together_snapshot_";
 
         public SnapshotArtifact Capture(SnapshotCaptureRequest request)
         {
@@ -346,9 +304,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             if (string.IsNullOrWhiteSpace(activePath))
                 throw new InvalidOperationException(
                     "Native has no active save artifact path.");
+            RetireEarlierCaptureArtifacts();
             string temporaryPath = Path.Combine(
                 Path.GetTempPath(),
-                "ONI_Together_snapshot_" + Guid.NewGuid().ToString("N") + ".sav");
+                CapturePrefix + Guid.NewGuid().ToString("N") + ".sav");
             try
             {
                 ProductionLog.Debug(
@@ -371,6 +330,51 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             {
                 if (File.Exists(temporaryPath))
                     File.Delete(temporaryPath);
+            }
+        }
+
+        /// <summary>
+        /// Drops the capture artifacts earlier host activations left behind.
+        /// </summary>
+        /// <remarks>
+        /// The <c>finally</c> above deletes the save it wrote, but the game's
+        /// own <c>Save</c> also hands the path to the timelapser, which
+        /// renders a colony preview next to it as <c>.png</c> -- on the next
+        /// frame, not inside the call, so by the time the delete runs the
+        /// preview does not exist yet and by the time it does, nothing knows
+        /// its name. One 1.2 MB image per host activation, kept for good:
+        /// 185 of them, 223 MB, had collected on the machine this was found
+        /// on. Nothing reads a capture artifact once its capture returned, so
+        /// the next capture is the moment to drop the last one's. Only names
+        /// this class produces are removed.
+        /// </remarks>
+        private static void RetireEarlierCaptureArtifacts()
+        {
+            try
+            {
+                foreach (string retiredCaptureArtifact in Directory.EnumerateFiles(
+                             Path.GetTempPath(), CapturePrefix + "*"))
+                {
+                    try
+                    {
+                        File.Delete(retiredCaptureArtifact);
+                    }
+                    catch (Exception exception)
+                    {
+                        ProductionLog.Debug(
+                            "[snapshot-capture] an earlier capture artifact could"
+                            + " not be retired: " + retiredCaptureArtifact + ": "
+                            + exception.GetBaseException().Message);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                // A temp folder that cannot be listed is not a reason to
+                // refuse the host activation standing behind it.
+                ProductionLog.LogWarning(
+                    "[snapshot-capture] earlier capture artifacts could not be"
+                    + " swept: " + exception.GetBaseException().Message);
             }
         }
 

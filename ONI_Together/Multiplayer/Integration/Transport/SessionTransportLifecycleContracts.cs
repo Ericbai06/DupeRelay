@@ -85,9 +85,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 or WirePayloadCategory.SnapshotTransfer;
     }
 
+    public enum NativeTransportSendResult
+    {
+        Published = 1,
+        CarrierClosed = 2,
+        Rejected = 3
+    }
+
     public interface INativeTransportSender
     {
-        bool TrySend(
+        NativeTransportSendResult TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload);
     }
@@ -96,7 +103,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
     {
         Published = 1,
         BindingStale = 2,
-        SendRejected = 3
+        SendRejected = 3,
+        CarrierClosed = 4
     }
 
     public interface IAuthenticatedHostPeerPublisher
@@ -507,21 +515,21 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
         }
 
-        bool INativeTransportSender.TrySend(
+        NativeTransportSendResult INativeTransportSender.TrySend(
             NativeTransportCarrier carrier,
             WirePayload payload)
         {
             if (carrier == null || payload == null)
-                return false;
+                return NativeTransportSendResult.Rejected;
             INativeTransportLifecycle native = CaptureNative();
-            if (native == null) return false;
+            if (native == null) return NativeTransportSendResult.Rejected;
             try
             {
                 return native.TrySend(carrier, payload);
             }
             catch (Exception)
             {
-                return false;
+                return NativeTransportSendResult.Rejected;
             }
         }
 

@@ -67,6 +67,31 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 parameterNames);
         }
 
+        /// <summary>
+        /// Declares this signature as a property getter, so an exact resolve
+        /// accepts the compiler's `get_` accessor.
+        /// </summary>
+        /// <remarks>
+        /// The mirror of <see cref="AsPropertySetter"/>, and needed for the
+        /// same reason: <see cref="Matches"/> compares the member kind, and a
+        /// getter is IsSpecialName, so a signature left as a plain method never
+        /// matches one. Registered targets that are getters are otherwise
+        /// unreachable through the catalog.
+        /// </remarks>
+        public NativeMethodSignature AsPropertyGetter()
+        {
+            if (!MethodName.StartsWith("get_", StringComparison.Ordinal)
+                || ReturnType == typeof(void)
+                || _parameterTypes.Length != 0)
+                throw new InvalidOperationException(
+                    "Only a nullary non-void get_ method can be declared as a "
+                    + "property getter.");
+            return new NativeMethodSignature(
+                this,
+                NativeMethodMemberKind.PropertyGetter,
+                _parameterNames);
+        }
+
         public NativeMethodSignature AsPropertySetter()
         {
             if (!MethodName.StartsWith("set_", StringComparison.Ordinal)

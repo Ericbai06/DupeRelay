@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using ONI_Together.Multiplayer.Common.Protocol;
 
 namespace ONI_Together.Multiplayer.GameBridge.Entity
 {
@@ -51,7 +52,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
             foreach (LifecycleSnapshotEntry entry in right.Values)
                 differences.Add(Name(entry) + " appeared after the restore");
             if (differences.Count == 0)
-                return "every lifecycle entry matches; the encoding differs.";
+                return DescribeNoEntryDifference(expected, observed);
             int named = Math.Min(differences.Count, MaximumNamedEntries);
             string text = string.Join(
                 "; ", differences.GetRange(0, named).ToArray());
@@ -59,6 +60,43 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
                 ? text + "; and " + Number(differences.Count - named)
                     + " further entries."
                 : text + ".";
+        }
+
+        /// <summary>
+        /// What to say when nothing above disagreed.
+        /// </summary>
+        /// <remarks>
+        /// This used to assert "the encoding differs", on the assumption that
+        /// nothing would ask for a description unless the two registries had
+        /// already encoded to unequal bytes. That assumption is false: the one
+        /// production caller attaches this to <em>every</em> post-native
+        /// deterministic restore failure, and most of those have nothing to do
+        /// with the lifecycle at all. A host's first join point failed on an
+        /// armed native step plan and read back "every lifecycle entry matches;
+        /// the encoding differs", which sent the next reader looking for an
+        /// order-dependent codec that does not exist.
+        ///
+        /// The comparisons above are strictly stronger than the codec: every
+        /// field <see cref="EntitySnapshotCodec.EncodeLifecycle"/> writes is
+        /// compared here, plus the allocator frontier, which it does not write.
+        /// So "no differences" already implies equal bytes. Rather than assert
+        /// that, this measures it -- and if the two ever do disagree, that is a
+        /// finding about the codec and says so instead of guessing.
+        /// </remarks>
+        private static string DescribeNoEntryDifference(
+            LifecycleRegistrySnapshot expected,
+            LifecycleRegistrySnapshot observed)
+        {
+            ImmutablePayload left = EntitySnapshotCodec.EncodeLifecycle(expected);
+            ImmutablePayload right = EntitySnapshotCodec.EncodeLifecycle(observed);
+            return left.Equals(right)
+                ? "every lifecycle entry matches and both registries encode to"
+                    + " the same " + Number(left.Length) + " bytes, so whatever"
+                    + " this is attached to did not move the entity lifecycle."
+                : "every lifecycle entry matches and yet the two registries"
+                    + " encode differently, " + Number(left.Length)
+                    + " bytes against " + Number(right.Length)
+                    + ": the codec reads something no comparison here does.";
         }
 
         private static string DescribeEntry(

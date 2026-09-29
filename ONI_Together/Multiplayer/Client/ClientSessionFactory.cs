@@ -6,6 +6,7 @@ using ONI_Together.Multiplayer.Client.Syncing;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.Common.Control;
+using ONI_Together.Multiplayer.Host.Joining;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.Common.Session;
@@ -230,14 +231,18 @@ namespace ONI_Together.Multiplayer.Client
         private readonly ClientTailBuffer _tailBuffer;
         private readonly ClientJournalBacklogSlot _journalBacklog;
         private readonly IGenerationNativeStepPlanPort _nativeStepPlans;
+        private readonly CanonicalControlExecutionSlot _controlExecution;
 
         public ClientSessionRuntimeFactory(
             ClientSessionCatalogs catalogs,
             ClientSessionPorts ports,
             ClientTailBuffer tailBuffer,
             ClientJournalBacklogSlot journalBacklog,
-            IGenerationNativeStepPlanPort nativeStepPlans)
+            IGenerationNativeStepPlanPort nativeStepPlans,
+            CanonicalControlExecutionSlot controlExecution)
         {
+            _controlExecution = controlExecution
+                ?? throw new ArgumentNullException(nameof(controlExecution));
             _catalogs = catalogs ?? throw new ArgumentNullException(nameof(catalogs));
             _ports = ports ?? throw new ArgumentNullException(nameof(ports));
             _tailBuffer = tailBuffer
@@ -284,10 +289,47 @@ namespace ONI_Together.Multiplayer.Client
             return runtime;
         }
 
+        /// <summary>
+        /// Takes the process-lived control slot for this client session, and
+        /// hands it straight back if the session cannot be built.
+        /// </summary>
+        /// <remarks>
+        /// Everything after the bind can throw -- the journal restore alone has
+        /// three paths that do. Without the guard the slot stays taken by a
+        /// runtime that was never built, and the next session's bind fails
+        /// closed against a sink nobody owns. That is exactly the failure this
+        /// slot's ReleaseExact was written for, reached by a different road.
+        /// </remarks>
         private ClientSessionRuntime CreateRuntime(
             ClientSessionStart start,
             ClientEpochTransaction epoch,
             ClientEpochBinding binding)
+        {
+            // Taken first and handed straight back on any failure below.
+            // Everything after this point can throw -- the journal restore
+            // alone has three paths that do -- and without the guard the
+            // process-lived slot stays taken by a runtime that was never
+            // built, so the next session's bind fails closed against a sink
+            // nobody owns. That is exactly the failure this slot's
+            // ReleaseExact was written for, reached by a different road.
+            var controlBinding = new ClientCanonicalControlBinding(
+                _controlExecution);
+            try
+            {
+                return CreateBoundRuntime(start, epoch, binding, controlBinding);
+            }
+            catch
+            {
+                controlBinding.Release();
+                throw;
+            }
+        }
+
+        private ClientSessionRuntime CreateBoundRuntime(
+            ClientSessionStart start,
+            ClientEpochTransaction epoch,
+            ClientEpochBinding binding,
+            ClientCanonicalControlBinding controlBinding)
         {
             JournalPrefixCommitment expectedJournalEnd =
                 start.Simulation.InitialCheckpoint.ReceivedCommitment;
@@ -341,6 +383,9 @@ namespace ONI_Together.Multiplayer.Client
                 stateHash,
                 _ports.ZeroCommandRandom,
                 _nativeStepPlans);
+            // The control binding is taken beside the executor that routes a
+            // control command into it, in CreateRuntime above, so that a
+            // failure anywhere in this method hands the slot back.
             var simulator = new ClientSimulatorEngine(
                 commands,
                 new ClientCommandExecutor(
@@ -360,7 +405,7 @@ namespace ONI_Together.Multiplayer.Client
             var handoff = new ClientReadyHandoffService(epoch, binding);
             var ready = new ClientReadyCommittedReceiver(
                 handoff, binding, _catalogs.ReadyCommitted);
-            return new ClientSessionRuntime(
+            var runtime = new ClientSessionRuntime(
                 epoch,
                 plane,
                 new ClientSimulationLoop(simulator),
@@ -379,7 +424,10 @@ namespace ONI_Together.Multiplayer.Client
                 checkpointCoordinator,
                 _ports.ReadyTransport,
                 _ports.ReadyAckCodec,
-                _ports.LocalWorldResume);
+                _ports.LocalWorldResume,
+                controlBinding);
+            controlBinding.BindDriver(runtime);
+            return runtime;
         }
 
         internal void CreateCursors(ClientSessionStart start)

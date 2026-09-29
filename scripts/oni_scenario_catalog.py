@@ -29,5 +29,5 @@ SCENARIOS: Final[tuple[str, ...]] = (
     "remote-dig", "building-lifecycle", "research", "priority", "schedule",
     "building-config", "door", "uproot", "toggle", "inventory", "storage",
     "pickup", "deconstruct", "effect", "chat", "cursor", "animation",
-    "motion", "entity-lifecycle", "dlc-runtime", "rocket",
+    "motion", "entity-lifecycle",
 )

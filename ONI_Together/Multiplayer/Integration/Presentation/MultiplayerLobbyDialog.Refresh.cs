@@ -1,6 +1,8 @@
 using System;
 using System.Text;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
+using ONI_Together.Multiplayer.Integration.Runtime;
+using ONI_Together.Multiplayer.Integration.Transport.Steamworks;
 using UnityEngine;
 
 namespace ONI_Together.Multiplayer.Integration.Presentation
@@ -19,6 +21,11 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (_dialogRoot == null) return;
             MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
                 out RuntimeSessionStatus status);
+            // Before the signature comparison below, which only sees a bound
+            // role: a join the host refused never binds one, so a refusal
+            // changes nothing the signature is built from and would be
+            // skipped entirely.
+            SettlePendingInvite(status);
             string signature = BuildViewSignature(status);
             if (string.Equals(signature, _viewSignature, StringComparison.Ordinal))
                 return;
@@ -29,6 +36,43 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             _dialogRoot = null;
             screen.Deactivate();
             if (_open == null) Open();
+        }
+
+        /// <summary>
+        /// Closes out an invited join: forgets the invite once a role is
+        /// bound, and turns the host's refusal back into the password prompt.
+        /// </summary>
+        /// <remarks>
+        /// The refusal is asynchronous. <c>TryBeginClient</c> only starts the
+        /// join -- the password is compared by the host when the hello lands
+        /// -- so the outcome the button saw says nothing about whether the
+        /// password was right. What says so is the activation port handing the
+        /// state back to Idle with a stated failure, which is unambiguous
+        /// because beginning the join cleared that field first.
+        /// </remarks>
+        private void SettlePendingInvite(RuntimeSessionStatus status)
+        {
+            if (_pendingInvite == null) return;
+            if (status != null && status.IsRoleBound)
+            {
+                _pendingInvite = null;
+                _awaitingInvitedJoin = false;
+                return;
+            }
+            if (!_awaitingInvitedJoin) return;
+            if (!MultiplayerRuntimeBootstrap.TryReadSessionActivation(
+                    out ISessionActivationPort activation))
+                return;
+            SessionActivationStatus activationStatus = activation.Read();
+            if (activationStatus == null
+                || activationStatus.State != SessionState.Idle
+                || string.IsNullOrWhiteSpace(activationStatus.LastFailure))
+                return;
+            _awaitingInvitedJoin = false;
+            ONI_Together.Diagnostics.ProductionLog.Log(
+                "[lobby] invited join refused: " + activationStatus.LastFailure);
+            if (SteamLobby.InLobby) SteamLobby.LeaveLobby();
+            PromptForInvitePassword(activationStatus.LastFailure);
         }
 
         private static string BuildViewSignature(RuntimeSessionStatus status)

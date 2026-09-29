@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 
 namespace ONI_Together.HeadlessTests;
@@ -17,6 +18,8 @@ internal static class StateHashObservationContractTests
         {
             ObserverDifferencesDoNotChangeTheDeterminismVerdict();
             NativeCursorFrameIsComposedAsAnObservation();
+            RetainedSealsCannotSpanTwoCanonicalGenerations();
+            TheSealQuerySurfaceStatesItsGeneration();
             Console.WriteLine("PASS state hash observation contract");
             return 0;
         }
@@ -33,8 +36,12 @@ internal static class StateHashObservationContractTests
         StateHashCollector left = Collector(Observer(0x21));
         StateHashCollector right = Collector(Observer(0x84));
 
-        StateHashSeal leftSeal = left.Collect(tick: 17, lastExecutedSequence: 29);
-        StateHashSeal rightSeal = right.Collect(tick: 17, lastExecutedSequence: 29);
+        StateHashSeal leftSeal = left.Collect(
+            Generation(1), tick: 17, lastExecutedSequence: 29,
+            StateHashSealPhase.PostExecution);
+        StateHashSeal rightSeal = right.Collect(
+            Generation(1), tick: 17, lastExecutedSequence: 29,
+            StateHashSealPhase.PostExecution);
 
         Require(leftSeal.CombinedDigest.Equals(rightSeal.CombinedDigest),
             "observer state changed CombinedDigest");
@@ -103,6 +110,114 @@ internal static class StateHashObservationContractTests
             ?? throw Failure("StateHashSeal.Observations returned no entries");
         RequireEqual(1, observations.Count, "observation count");
         return observations[0];
+    }
+
+    /// <summary>
+    /// A seal from one canonical generation can never be compared against a
+    /// seal from another, because the two are never retained together.
+    /// </summary>
+    /// <remarks>
+    /// Tick numbering restarts at 1 in every generation. During acceptance an
+    /// in-process rehost left generation 1's seals in the ring while
+    /// generation 2 refilled the same tick keys with legitimately different
+    /// digests; the boundary was detectable only as a tick number that went
+    /// down at array index 535, and the comparison that did not look for it
+    /// reported a desync that had not happened. Two properties close it: every
+    /// seal states its generation, and the retained set only ever holds one.
+    /// </remarks>
+    private static void RetainedSealsCannotSpanTwoCanonicalGenerations()
+    {
+        // Generations no other check in this process uses, so the first seal
+        // below is itself a generation change and the ring starts from it.
+        CanonicalEpochGeneration before = Generation(7);
+        CanonicalEpochGeneration after = Generation(8);
+
+        StateHashCollector first = Collector(Observer(0x11));
+        first.Collect(before, tick: 5, lastExecutedSequence: 1,
+            StateHashSealPhase.PostExecution);
+        first.Collect(before, tick: 6, lastExecutedSequence: 2,
+            StateHashSealPhase.PostExecution);
+        Require(StateHashCollector.RecentSealGeneration == before,
+            "the retained generation did not follow the first seal");
+        RequireEqual(2, StateHashCollector.CaptureRecentSeals().Count,
+            "a generation change did not restart the retained set");
+
+        // The rehost. Same tick numbers, different session.
+        StateHashCollector second = Collector(Observer(0x22));
+        second.Collect(after, tick: 5, lastExecutedSequence: 1,
+            StateHashSealPhase.PostExecution);
+
+        IReadOnlyList<StateHashSeal> retained =
+            StateHashCollector.CaptureRecentSeals();
+        RequireEqual(1, retained.Count,
+            "a new generation did not evict the previous generation's seals");
+        Require(StateHashCollector.RecentSealGeneration == after,
+            "the retained generation did not follow the rehost");
+        foreach (StateHashSeal seal in retained)
+            Require(seal.CanonicalGeneration == after,
+                "a seal from a retired generation survived the rehost");
+        // Re-pinned to the key a seal actually has. Tick alone was never it:
+        // a generation's first tick is sealed twice, before it runs and after,
+        // and live captures from generations 2 and 5 carried both under tick 1
+        // / sequence 1 with different combined digests. The key is the tick and
+        // the phase together, and that is what has to be unique.
+        Require(retained
+                .Select(seal => seal.Tick + "/" + seal.Phase)
+                .Distinct(StringComparer.Ordinal).Count() == retained.Count,
+            "the retained seals repeat a (tick, phase) key, so two of them are"
+            + " comparable as one moment");
+
+        StateHashCollector paired = Collector(Observer(0x33));
+        paired.Collect(after, tick: 1, lastExecutedSequence: 1,
+            StateHashSealPhase.PreExecution);
+        paired.Collect(after, tick: 1, lastExecutedSequence: 1,
+            StateHashSealPhase.PostExecution);
+        IReadOnlyList<StateHashSeal> pair = StateHashCollector
+            .CaptureRecentSeals()
+            .Where(seal => seal.Tick == 1)
+            .ToArray();
+        RequireEqual(2, pair.Count,
+            "the two seals a generation's first tick produces did not both"
+            + " survive, so one of them is being dropped by its key");
+        Require(pair.Select(seal => seal.Phase).Distinct().Count() == 2,
+            "the pre- and post-execution seals of one tick are not"
+            + " distinguishable");
+        Require(pair.All(seal =>
+                seal.Describe().Contains("phase=", StringComparison.Ordinal)),
+            "a described seal does not state the phase it was taken at");
+        Require(retained[0].Describe().Contains("generation=8",
+                StringComparison.Ordinal),
+            "a described seal does not state its canonical generation");
+    }
+
+    /// <summary>
+    /// The typed query the acceptance harness reads states the generation, both
+    /// once for the capture and again on every seal.
+    /// </summary>
+    private static void TheSealQuerySurfaceStatesItsGeneration()
+    {
+        string source = Source("DebugTools/DebugMenu.AgentQueries.cs");
+        RequireOrdered(source,
+            "private static AgentControlResponse StateHashSeals(",
+            "[\"canonicalGeneration\"] = seal.CanonicalGeneration.Value,",
+            "StateHashCollector.RecentSealGeneration",
+            "[\"canonicalGeneration\"] = generation.HasValue");
+    }
+
+    private static CanonicalEpochGeneration Generation(long value)
+        => new CanonicalEpochGeneration(value);
+
+    private static void RequireOrdered(string source, params string[] tokens)
+    {
+        int previous = -1;
+        foreach (string token in tokens)
+        {
+            int current = source.IndexOf(
+                token, previous + 1, StringComparison.Ordinal);
+            if (current < 0)
+                throw Failure("missing or out of order: " + token);
+            previous = current;
+        }
     }
 
     private static void NativeCursorFrameIsComposedAsAnObservation()

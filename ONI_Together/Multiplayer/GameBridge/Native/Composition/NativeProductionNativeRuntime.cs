@@ -54,7 +54,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         public IActiveSimulationWorldSource ActiveWorlds { get; }
         public IReadOnlyWorldSnapshotStatePort SnapshotState { get; }
         public IIncubationPendingLifecyclePort PendingIncubations { get; }
-        public IProductionPresentationPort Presentation { get; }
         public ICanonicalNativeStepPlanPort NativeStepPlans { get; }
         public ICanonicalNativeSimulationStatePort NativeSimulationState { get; }
         public IPreGenerationNativeTickFactsSource PreGenerationNativeTickFacts
@@ -156,7 +155,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             NativeSaveObservations = snapshots;
             ActiveWorlds = new NativeActiveSimulationWorldSource();
             SnapshotState = new NativeGridWorldSnapshotStatePort();
-            Presentation = new NativeProductionPresentationPort(_mutationGate);
             NativeCanonicalSimulationStatePort nativeSimulationState =
                 _nativeLayout.Simulation;
             NativeStepPlans = nativeSimulationState;

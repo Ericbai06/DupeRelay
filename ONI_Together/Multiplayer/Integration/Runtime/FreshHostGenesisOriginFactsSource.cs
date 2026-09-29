@@ -447,7 +447,12 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     allocation.CanonicalGeneration,
                     cutTick,
                     GenesisSequence,
-                    Array.Empty<ONIScheduledCommand>()));
+                    Array.Empty<ONIScheduledCommand>()),
+                // The pre-CUT hash: this tick has not run. The seal it produces
+                // carries the same tick and executed sequence as the completion
+                // seal FreshGenesisTickTransaction takes afterwards, and the
+                // phase is the only thing that separates them.
+                GameBridge.Simulation.StateHashSealPhase.PreExecution);
             if (stateHash == null)
                 throw new InvalidOperationException(
                     "The host state hash port returned no pre-CUT hash.");

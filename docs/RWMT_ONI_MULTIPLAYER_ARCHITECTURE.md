@@ -640,7 +640,7 @@ Session actions are non-replay-safe. CLI code polls semantic state until
 completion or a structured timeout. It never parses logs as the primary
 protocol.
 
-`query.session` exposes at least:
+The target shape for `query.session` is:
 
 - transport and lobby/address identity;
 - host/client role;
@@ -654,6 +654,19 @@ protocol.
 - remote player count;
 - protocol/game/mod fingerprints;
 - terminal diagnostic.
+
+**This list is the design target, not the shipped surface.** The build
+exposes a strict subset of it, and `session.leave` and `test.run` above are
+not registered at all. Most of the sync-progress fields -- `syncPhase`,
+`snapshotGeneration`, `appliedThrough`, `progressRevision`, `transportConnected`
+-- went away with the reconnect subtree and are not emitted today. Read
+`docs/agent_control_cli.md` for what the running build actually returns; it
+is written against live `capabilities` output and is the authority for tools.
+
+That distinction has already cost once: the CLI's join gate was written
+against this list, consumed fields the game had stopped sending, and so never
+observed a single unit of progress -- degenerating into a wall clock that
+failed every healthy Steam join at 30 seconds.
 
 Game shutdown used for the final deployment is also a Debug-only, typed CLI
 operation. Source-level iterations do not repeatedly restart either machine.

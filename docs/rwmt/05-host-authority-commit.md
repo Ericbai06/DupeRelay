@@ -19,16 +19,37 @@ HostAuthorityCoordinator
   BeginTick(HostTickTrigger)
   CompleteTick(HostTickHandle)
   AbortTick(HostTickHandle, HostTickAbort)
-  BeginOrAttachCut(CanonicalCutRequest)
-  RebindPeer(ReconnectClaim)
+  ScheduleRestoreAfterCompletedReload(SnapshotGeneration, HostWorldReloadFence)
+  ReadSnapshotRefreshPoint() / PublishRefreshedSnapshot(CanonicalSnapshot)
   CommitReady(ReadyCommitRequest)
 ```
+
+这里也没有 `RebindPeer(ReconnectClaim)`。**reconnect 整棵子树（约 8,100 行）已删除**，
+`ReconnectClaim` 这个类型不存在，coordinator 也没有 rebind 入口点：一个离开过的 peer 回来时
+走的是一次全新 admission，`HostPeerAuthorityLeaseLedger.ReleasePeer` 先释放被顶替的 lease，
+`AttachAuthenticatedPeer` 再建立新的。coordinator 今天的 public seam 是
+`CommitProposal`、`TerminateSession`、`PrepareReady` / `AcknowledgeReady` / `CommitReady`
+与 `ReadPeerPacing`。
+
+这里没有 `BeginOrAttachCut(CanonicalCutRequest)`。Global Cut 每个 canonical generation 只做一次，
+在 genesis、coordinator 存在之前完成：`FreshGenesisTickTransaction` 发布 J1（CutAnchor，即携带唯一
+registered `ControlCut` 的 TickStart）与 J2（其 completion），capture 并 publish artifact，然后把 cut
+stage 已经是 `Published` 的 `HostAuthoritySeed` 交给 coordinator。这正是
+[07 节 7.5](07-client-snapshot-cut-reconnect.md) 固定下来的顺序，包括 "J1 is CutAnchor and there is
+no separate ControlCut frame"。
+
+joiner 需要的不是第二次 cut，而是把已发布的 snapshot 重新指向 host 当前所在的时刻：
+`ReadSnapshotRefreshPoint` + `PublishRefreshedSnapshot`，不 journal marker、不移动 stage。
+曾经写在这里的 `TryBeginOrAttachCut` 没有 caller，也不可能获得 caller——它的 `ScheduleCutMarker`
+会 append 一个独立的 `ControlCut` command frame，正是 7.5 禁止的形状——已随其
+`ScheduleRestoreAfterReload`（`ScheduleRestoreAfterCompletedReload` 的 Continuing 孪生体，同样零
+caller）一并删除。
 
 session session admission 使用 `Host/Joining/ISessionAdmissionPort`，不把 transport callback
 直接接到 coordinator data plane。它只接受 decoded `ClientHello` 与 exact
 `TrustedTransportIdentity`，在 `AuthorityTransactionGate` 内验证 protocol、game build、mod/DLC
-manifest 和两份 frozen registry fingerprint，并通过 `HostPeerAuthorityLeaseLedger` 创建或 rebind
-lease。它签发 immutable `ClientAdmission`；P12 `ProtocolVerified`、wire sender、legacy client id、
+manifest 和两份 frozen registry fingerprint，并通过 `HostPeerAuthorityLeaseLedger` 释放被顶替的
+lease 后创建新 lease（不是 rebind）。它签发 immutable `ClientAdmission`；P12 `ProtocolVerified`、wire sender、legacy client id、
 packet registry metadata 和 `GameStateRequestPacket` 均不能参与这个 transition。
 
 它的实现可以拆成小的内部 module，外部只学一个 authority seam：
@@ -42,8 +63,8 @@ packet registry metadata 和 `GameStateRequestPacket` 均不能参与这个 tran
 | `HostTickScheduler` | 保存 immutable tick buckets、冻结 T bucket、驱动 host semantic execution、产生 tick-start/completion。 |
 | `CanonicalFrameEncoder` | 将 typed command 或 tick DTO、exact frame identity 和 `JournalPrefixDerivationCarrier` 编为 canonical envelope bytes；不会解析 legacy packet。 |
 | `AuthoritativeCommandJournal` | append exact `AuthorityFrame`，更新 `JournalPrefixCommitment`。 |
-| `ISessionAdmissionPort` | 在 authority gate 内将 one exact session hello/reconnect proof 转为 ledger transaction 和 immutable session admission。它不创建 transport identity，不调用 P12 handshake，也不发送非 immutable control bytes。 |
-| `HostPeerAuthorityLeaseLedger` | 对每个 peer 保持 binding、credential verifier lineage、tail cursor、semantic receipt、Ready proof 与 live ownership；提供 snapshot/restore、reconnect 和 Ready 的唯一 atomic transition。 |
+| `ISessionAdmissionPort` | 在 authority gate 内将 one exact session hello 转为 ledger transaction 和 immutable session admission（`Admit(ClientHello, TrustedTransportIdentity)`；reconnect proof 这一路随 reconnect 子树删除，见 5.4 的废止说明）。它不创建 transport identity，不调用 P12 handshake，也不发送非 immutable control bytes。 |
+| `HostPeerAuthorityLeaseLedger` | 对每个 peer 保持 binding、tail cursor、semantic receipt、Ready proof 与 live ownership；提供 attach / release / snapshot-restore 和 Ready 的唯一 atomic transition。回归的 peer 走 `ReleasePeer` + `AttachAuthenticatedPeer`，不是 rebind。 |
 | `HostAuthorityLifecycleBindingSlot` | long-lived Host/Authority slot。它在 `OnLoad` 已是 concrete dependency，却只在 fresh-host genesis seed/artifact/journal 和 exact world-ready capability 已齐备时 bind coordinator/session；unbound slot 不能执行 admission、tick、cut 或 egress。 |
 | `HostBootstrapWorldLoadFence` | Host/Joining 的 fresh-host load owner。它只用 `WorldLoadOperationGeneration`、`WorldLoadCapability` 与 typed transition result arm/complete operation；UI intent、legacy role 和 raw number 没有 authority effect。 |
 | `AuthorityOutboxCommitter` | 只对 frozen 的**远端 live peer**预留、提交无回调 internal outbox responsibility；host 已由同一 scheduler 直接执行 bucket，不产生 authority frame loopback。 |
@@ -92,7 +113,17 @@ logical peer、tick、sequence、frame ordinal、execution target identity 一�
 bytes 返回同一 immutable plan/outcome；不同 bytes terminal。host 生成的 planned identity、target、
 sequence、tick、frame ordinal 和 canonical payload 永远不由 proposal 覆盖。
 
-### 5.4 peer authority lease：重连、Ready 与 egress 的单一 aggregate
+### 5.4 peer authority lease：Ready 与 egress 的单一 aggregate
+
+> **本节的 reconnect 半边已废止（2026-08）。** 下面关于 credential proof、credential lineage
+> 与 binding rotate 的设计，是为一个已经删除的 reconnect 子树写的：`ReserveReconnect`、
+> `ReconnectReserved`、`ReconnectCredentialVerifier`、`ReconnectCredentialProof`、
+> `ClientReconnect` 的 codec 与 `CaptureOrRestoreSeed` 在源码里都不存在，grep 为零。
+> 今天的 ledger 只有 `AttachAuthenticatedPeer` / `AttachPersistedLease` / `ReleasePeer` /
+> `ReserveReady` / `AcknowledgeReady` / `CommitReady` / `FreezeLiveEgress` / `CaptureSeeds`，
+> 每次 join 都是一次全新 admission，回来的 peer 靠释放旧 lease 而不是校验旧 credential。
+> 本节余下部分保留为设计记录：**它描述的是一个被推翻的方向，不是待实现的目标**。
+> aggregate 本身（单一可写 peer 状态所有者、Integration 不留写副本）仍然有效。
 
 `PeerReplayState` 只描述 tail 与 semantic receipt，不能单独承担 reconnect credential 或 live
 ownership。目标 `HostPeerAuthorityLeaseLedger` 是 `Host/Joining` 的深模块，所有 peer session
