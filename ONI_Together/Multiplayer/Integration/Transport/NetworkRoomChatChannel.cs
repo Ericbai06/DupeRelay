@@ -34,27 +34,87 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private readonly Dictionary<string, Pending> _pending = new Dictionary<string, Pending>(StringComparer.Ordinal);
         private readonly Dictionary<string, RoomChatMessage> _requests = new Dictionary<string, RoomChatMessage>(StringComparer.Ordinal);
         private readonly Dictionary<ulong, Rate> _rates = new Dictionary<ulong, Rate>();
+        private readonly HashSet<NativeTransportCarrier> _retiredCarriers = new HashSet<NativeTransportCarrier>();
         private NetworkSessionTransportDirectory _session;
+        private NativeTransportCarrier _clientCarrier;
         private string _room, _localActor;
         private long _head, _handshakeSequence, _clientHandshake, _lastAcknowledgedHead;
         private double _lastAckAt;
         private bool _ackPending;
+        private bool _retainingRecovery, _recoveryWasHost, _recoveryRebound;
         internal NetworkRoomChatChannel(Func<NetworkSessionTransportDirectory> directory, INativeTransportSender sender,
             Func<bool> available, Func<bool> isHost, Func<double> elapsedSeconds = null)
         { _directory = directory; _sender = sender; _available = available; _isHost = isHost; _time = elapsedSeconds; }
         private double Now => _time == null ? _clock.Elapsed.TotalSeconds : _time();
         internal void Reset()
         {
-            lock (_gate) { _messages.Clear(); _deliveries.Clear(); _pending.Clear(); _receipts.Clear(); _receiptOrder.Clear(); _requests.Clear(); _rates.Clear(); _session = null; _room = _localActor = null; _head = _handshakeSequence = _clientHandshake = _lastAcknowledgedHead = 0; _lastAckAt = 0; _ackPending = false; }
+            lock (_gate) { _messages.Clear(); _deliveries.Clear(); _pending.Clear(); _receipts.Clear(); _receiptOrder.Clear(); _requests.Clear(); _rates.Clear(); _retiredCarriers.Clear(); _clientCarrier = null; _retainingRecovery = _recoveryWasHost = _recoveryRebound = false; _session = null; _room = _localActor = null; _head = _handshakeSequence = _clientHandshake = _lastAcknowledgedHead = 0; _lastAckAt = 0; _ackPending = false; }
+        }
+        internal void BeginRecovery()
+        {
+            lock (_gate)
+            {
+                if (!_retainingRecovery) _recoveryWasHost = _isHost();
+                _retainingRecovery = true;
+                _recoveryRebound = false;
+                if (_session != null)
+                {
+                    foreach (var peer in _session.ReadPresencePeers())
+                        if (AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(_session, peer, out var peerCarrier))
+                            _retiredCarriers.Add(peerCarrier);
+                    if (_session.TryResolveClientHost(out var host)
+                        && AuthenticatedCarrierResolver.TryResolveClientHostCarrier(_session, host, out var hostCarrier))
+                        _retiredCarriers.Add(hostCarrier);
+                }
+                ResetDelivery();
+            }
+        }
+        private void ResetDelivery()
+        {
+            _deliveries.Clear();
+            _clientCarrier = null;
+            _clientHandshake = _lastAcknowledgedHead = 0;
+            _lastAckAt = 0;
+            _ackPending = false;
+            // The previous host may already have accepted these requests.
+            // Preserve their outcome as unknown; never resend them on a new carrier.
+            foreach (var pair in new List<KeyValuePair<string, Pending>>(_pending))
+                RetirePending(pair.Key, pair.Value.Text, "recovery_interrupted", null);
         }
         private bool Refresh(bool requireLive = true)
         {
             var directory = _directory();
-            if (!ReferenceEquals(directory, _session)) { Reset(); _session = directory; }
-            if ((requireLive && !_available()) || directory == null) return false;
-            if (_isHost()) { if (_room == null) _room = Guid.NewGuid().ToString("N"); return true; }
-            if (!directory.TryResolveClientHost(out var host) || !AuthenticatedCarrierResolver.TryResolveClientHostCarrier(directory, host, out _))
-            { _room = _localActor = null; _head = 0; _messages.Clear(); _pending.Clear(); _receipts.Clear(); _receiptOrder.Clear(); _requests.Clear(); _clientHandshake = _lastAcknowledgedHead = 0; _ackPending = false; return false; }
+            if (!ReferenceEquals(directory, _session))
+            {
+                if (_retainingRecovery) ResetDelivery(); else Reset();
+                _session = directory;
+                if (_retainingRecovery && directory != null) _recoveryRebound = true;
+            }
+            if (directory == null) return false;
+            if (_isHost())
+            {
+                if (_room == null) _room = Guid.NewGuid().ToString("N");
+                bool live = _available();
+                if (_recoveryRebound && live && !SessionRecovery.IsHoldingWorld) _retainingRecovery = false;
+                return !requireLive || live;
+            }
+            if (!directory.TryResolveClientHost(out var host)
+                || !AuthenticatedCarrierResolver.TryResolveClientHostCarrier(directory, host, out var carrier)
+                || _retiredCarriers.Contains(carrier))
+            {
+                if (_retainingRecovery) ResetDelivery();
+                else
+                { _room = _localActor = null; _head = 0; _messages.Clear(); _pending.Clear(); _receipts.Clear(); _receiptOrder.Clear(); _requests.Clear(); _clientCarrier = null; _clientHandshake = _lastAcknowledgedHead = 0; _ackPending = false; }
+                return false;
+            }
+            if (!ReferenceEquals(carrier, _clientCarrier))
+            {
+                ResetDelivery();
+                _clientCarrier = carrier;
+            }
+            if (requireLive && (!_available() || _clientHandshake <= 0)) return false;
+            if (_clientHandshake > 0 && _available() && !SessionRecovery.IsHoldingWorld)
+                _retainingRecovery = false;
             return true;
         }
         internal RoomChatReadResult Read(long after, int limit, string room)
@@ -62,11 +122,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             lock (_gate)
             {
                 bool available = Refresh() && _room != null;
+                bool readable = available || (_retainingRecovery && _room != null);
                 long oldest = _messages.Count == 0 ? _head + 1 : _messages[0].Sequence;
-                var result = new RoomChatReadResult { Available = available, RoomId = available ? _room : null, SelfSenderId = available ? (_isHost() ? "host" : _localActor) : null,
+                var result = new RoomChatReadResult { Available = available, RoomId = readable ? _room : null, SelfSenderId = readable ? ((_isHost() || (_retainingRecovery && _recoveryWasHost)) ? "host" : _localActor) : null,
                     OldestSequence = oldest, NextSequence = after,
-                    ResetRequired = available && ((room != null && room != _room) || after > _head || (after != 0 && after < oldest - 1)) };
-                if (!available) return result;
+                    ResetRequired = readable && ((room != null && room != _room) || after > _head || (after != 0 && after < oldest - 1)) };
+                if (!readable) return result;
                 if (result.ResetRequired) after = 0;
                 var messages = new List<RoomChatMessage>();
                 foreach (var message in _messages) if (message.Sequence > after)
@@ -97,6 +158,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         private static string RejectionMessage(string error)
             => error == "rate_limited" ? "The host rejected this message because chat is limited to 8 messages per 10 seconds."
                 : error == "request_conflict" ? "The host rejected this requestId because it already names another message."
+                : error == "recovery_interrupted" ? "Delivery was not confirmed before recovery. This message will not be sent again automatically."
                 : "The host rejected this chat request.";
         internal RoomChatSendResult Send(string text, string request)
         {
@@ -118,7 +180,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 {
                     if (receipt.Text != text) return RoomChatSendResult.Error("request_conflict", "This requestId already names another message.");
                     return receipt.Error == null ? Result(request, "accepted", receipt.Sequence)
-                        : RoomChatSendResult.Error(receipt.Error, "The host rejected this chat request.");
+                        : RoomChatSendResult.Error(receipt.Error, RejectionMessage(receipt.Error));
                 }
                 if (_pending.TryGetValue(request, out Pending previous))
                 {
@@ -177,7 +239,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 {
                     if (source.SenderIsHost || packet.RoomId != _room
                         || !_session.TryResolveHostPeer(source, out var peer)
-                        || !AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(_session, peer, out var carrier)) return false;
+                        || !AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(_session, peer, out var carrier)
+                        || _retiredCarriers.Contains(carrier)) return false;
                     if (packet.Kind == RoomChatKind.Acknowledge)
                     {
                         var delivery = _deliveries.Find(d => ReferenceEquals(d.Carrier, carrier));
@@ -216,11 +279,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     _room = packet.RoomId; _localActor = packet.Recipient;
                     if (packet.Handshake < _clientHandshake) return true;
                     _clientHandshake = packet.Handshake;
+                    _recoveryRebound = true;
                     if (packet.Oldest > _head + 1) { _messages.Clear(); _head = packet.Oldest - 1; }
                     Acknowledge(force: true);
                     return true;
                 }
-                if (_room != packet.RoomId) return false;
+                if (_room != packet.RoomId || _clientHandshake <= 0) return false;
                 if (packet.Kind == RoomChatKind.Reject)
                 {
                     if (_pending.TryGetValue(packet.Message.RequestId, out var pending))
@@ -236,6 +300,12 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     RetirePending(packet.Message.RequestId, confirmed.Text,
                         confirmed.Text == packet.Message.Text ? null : "request_conflict",
                         confirmed.Text == packet.Message.Text ? (long?)packet.Message.Sequence : null);
+                else if (packet.Message.SenderId == _localActor
+                    && _receipts.TryGetValue(packet.Message.RequestId, out var interrupted)
+                    && interrupted.Error == "recovery_interrupted")
+                    RetirePending(packet.Message.RequestId, interrupted.Text,
+                        interrupted.Text == packet.Message.Text ? null : "request_conflict",
+                        interrupted.Text == packet.Message.Text ? (long?)packet.Message.Sequence : null);
                 Acknowledge(force: false);
                 return true;
             }
@@ -276,7 +346,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 var connected = new HashSet<NativeTransportCarrier>();
                 foreach (var peer in _session.ReadPresencePeers())
                 {
-                    if (!AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(_session, peer, out var carrier)) continue;
+                    if (!AuthenticatedCarrierResolver.TryResolveHostPeerCarrier(_session, peer, out var carrier)
+                        || _retiredCarriers.Contains(carrier)) continue;
                     connected.Add(carrier);
                     var delivery = _deliveries.Find(d => ReferenceEquals(d.Carrier, carrier));
                     if (delivery == null) { delivery = new Delivery { Carrier = carrier }; _deliveries.Add(delivery); }

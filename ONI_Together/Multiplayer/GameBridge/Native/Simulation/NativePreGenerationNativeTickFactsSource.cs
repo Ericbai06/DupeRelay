@@ -139,6 +139,19 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             }
         }
 
+        internal void AbandonUnclaimedRecoveryWorld(NativeWorldLoadCompletion completion)
+        {
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_completion, completion)
+                    || _activeClaim != null || _capture != null
+                    || _state != NativePreGenerationNativeTickFactsState.AwaitingFirstStep)
+                    throw new InvalidOperationException(
+                        "Only the exact recovery world that has not begun its first step may release timing facts.");
+                RearmAfterExactRelease();
+            }
+        }
+
         internal NativePreGenerationNativeTickCapture BeginOrdinaryInvocation(
             float deltaTime)
         {

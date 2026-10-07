@@ -1219,6 +1219,12 @@ internal static partial class Program
                     "release assembly audit fixture")),
         ];
 
+        tests = tests.Append(("Recovery admission requires a shared reload", (Action)AdmissionCommonReloadTests.Verify)).ToArray();
+        tests = tests.Append(("Recovery failure classification preserves commit boundaries", (Action)SessionFailurePolicyTests.Verify)).ToArray();
+        tests = tests.Append(("Recovery native proposals report refusals without throwing", (Action)NativeProposalRefusalTests.Verify)).ToArray();
+        tests = tests.Append(("Recovery checkpoints preserve verified history and bound storage", (Action)RecoveryCheckpointRetentionTests.Verify)).ToArray();
+        tests = tests.Append(("Recovery state limits retries and holds failed worlds", (Action)SessionRecoveryRegressionTests.Verify)).ToArray();
+        tests = tests.Append(("Recovery host checkpoint restores exact canonical state", (Action)(() => RunSubcommand(HostCheckpointRecoveryTests.RunCli, "host checkpoint recovery")))).ToArray();
         tests = tests.Append(("Skill mastery preserves native eligibility and resolves concurrent point purchases", (Action)NativeSkillMasteryIngressRegressionTests.Verify)).ToArray();
         IEnumerable<(string Name, Action Test)> selected = tests;
         if (args.Length > 0)

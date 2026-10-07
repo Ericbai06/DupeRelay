@@ -399,7 +399,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                         + Describe(source));
                     SendRefusal(
                         peer,
-                        "the host could not re-cut its world for this join.");
+                        ClientAdmissionRefusal.SnapshotRecutBusyReason);
                     return SessionControlIngressStatus.Rejected;
                 }
                 SessionControlIngressStatus published =
@@ -407,18 +407,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 ProductionLog.Log(
                     "[session-control] hello admitted: " + published
                     + " for " + Describe(source));
-                // After the admission, and only for one that was applied. The
-                // joiner's lease has to exist first -- the host is already
-                // holding every tick for it, which is the window the host's own
-                // reload spends -- and the artifact the join point names has to
-                // be the one this joiner was actually served.
-                //
-                // The re-cut contains a new native save, so elapsed time since
-                // an earlier join point cannot make a common reload optional.
-                // Scheduling refusals remain visible for paths that cannot yet
-                // distribute this artifact to every affected live peer.
-                if (published == SessionControlIngressStatus.Applied)
-                    _hostAdmissions.TryTakeJoinPointForAdmission();
                 return published;
             }
             catch (ArgumentException error)
@@ -467,6 +455,20 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 return SessionControlIngressStatus.Terminal;
             try
             {
+                // AdmitHello has reserved the loading lease, which holds host
+                // ticks. Arm the common reload before sending any admission
+                // or snapshot bytes: otherwise the joiner could load alone
+                // when a live peer prevents the host from reloading with it.
+                if (!_hostAdmissions.TryTakeJoinPointForAdmission())
+                {
+                    _hostAdmissions.RetirePeer(result.Admission.Peer);
+                    const string reason = ClientAdmissionRefusal.CommonReloadBusyReason;
+                    ProductionLog.LogWarning(
+                        "[session-control] admission deferred before snapshot transfer for "
+                        + Describe(peer.Source) + ": " + reason);
+                    SendRefusal(peer, reason);
+                    return SessionControlIngressStatus.Rejected;
+                }
                 ImmutablePayload encoded = _admissionCodec.Encode(result.Admission);
                 if (!_hostTransport.TrySendAdmission(peer, encoded)
                     || !_promotions.TryPromoteAcceptedHostPeer(

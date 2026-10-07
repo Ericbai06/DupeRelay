@@ -17,7 +17,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private TMP_InputField _input;
         private RoomChatInputGuard _guard;
         private float _nextRefresh;
-        private bool _available, _warned, _chinese;
+        private bool _available, _readable, _warned, _chinese;
         private string _feedback;
         private readonly RoomChatPendingConfirmation _pending = new RoomChatPendingConfirmation();
         private Game _world;
@@ -49,7 +49,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 RoomChatReadResult result = RoomChatService.Read(_history.AfterSequence, 100, _history.RoomId);
                 if (_pending.Synchronize(result)) _feedback = null;
                 _available = result.Ok && result.Available && Game.Instance != null;
-                if (!_available)
+                _readable = result.Ok && result.RoomId != null && Game.Instance != null;
+                if (!_readable)
                 {
                     Close();
                     if (_launcher != null) _launcher.SetActive(false);
@@ -63,7 +64,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 for (int page = 0; result.HasMore && page < 2; page++)
                 {
                     result = RoomChatService.Read(_history.AfterSequence, 100, _history.RoomId);
-                    if (!result.Ok || !result.Available) break;
+                    if (!result.Ok || result.RoomId == null) break;
                     changed |= _history.Apply(result);
                 }
                 if (_pending.TryReject(result.Requests, out string rejectedText, out string errorCode))
@@ -88,6 +89,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             catch (Exception error)
             {
                 _available = false;
+                _readable = false;
                 _pending.Clear();
                 _feedback = null;
                 Close();
@@ -120,13 +122,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private void Open()
         {
             if (_dialog != null) return;
-            if (!_available) return;
+            if (!_readable) return;
             _feedback = null;
             BuildDialog();
         }
 
         private void Send()
         {
+            if (!_available) { RefreshFeedback(); return; }
             string text = _input?.text ?? string.Empty;
             RoomChatSendResult sent = RoomChatService.Send(text);
             if (sent.Ok)
@@ -147,9 +150,11 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private void RefreshFeedback()
         {
             if (_dialog == null) return;
-            SetLiteral(_statusLabel, MultiplayerText.Get(_feedback ?? "Chat is ready."));
-            // Keep Send clickable to explain rejected empty/disconnected submissions.
-            if (_sendButton != null) PButton.SetButtonEnabled(_sendButton, true);
+            SetLiteral(_statusLabel, _available ? MultiplayerText.Get(_feedback ?? "Chat is ready.")
+                : MultiplayerText.Format("Connection is recovering. Previous messages remain available.",
+                    "正在恢复连接，可查看之前的聊天记录。"));
+            if (_sendButton != null) PButton.SetButtonEnabled(_sendButton, _available);
+            if (_input != null) _input.interactable = _available;
         }
 
         private void Close()

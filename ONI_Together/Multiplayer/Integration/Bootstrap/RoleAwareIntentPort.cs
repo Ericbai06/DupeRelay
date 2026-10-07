@@ -54,15 +54,15 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             // window is open for the whole session, and gating on something
             // that is true during a world load is the shape that has stalled
             // this project's host before.
-            if (GameBridge.Native.NativeWorldReloadWindow.IsOpen)
+            if (Runtime.SessionRecovery.IsHoldingWorld
+                || GameBridge.Native.NativeWorldReloadWindow.IsOpen)
             {
                 return new IntentSubmissionOutcome(
                     intent.ProposalId,
                     intent.CausalKey,
                     IntentSubmissionDisposition.Unavailable,
                     IntentSubmissionFailureCode.TransportUnavailable,
-                    "This peer's world is being reloaded; local actions cannot"
-                    + " name a world that is about to be replaced.");
+                    "World synchronization is recovering; try this action after recovery completes.");
             }
             if (!_roles.TryGet(out MultiplayerRuntimeRole role))
                 throw new InvalidOperationException("No authenticated multiplayer session role is bound.");

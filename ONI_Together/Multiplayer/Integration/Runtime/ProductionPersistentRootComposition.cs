@@ -87,6 +87,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             // only have to be undone.
             if (durableStorage == null)
                 throw new ArgumentNullException(nameof(durableStorage));
+            preRoot.Generation.Artifacts.BindRecoveryStore(
+                new CanonicalRecoveryCheckpointStore(
+                    System.IO.Path.Combine(durableStorage.InstallScopedPath, "RecoveryCheckpoints"),
+                    SnapshotTransferCodec.CreateSnapshotCodec()));
             var pendingCommands = preRoot.Protocol.NativeRuntime.PendingIncubations;
             ProductionGenerationStateSlot state = CreateState(preRoot);
             MultiplayerCommandPlanes planes = CreatePersistentPlanes(preRoot);

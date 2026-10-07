@@ -43,6 +43,8 @@ internal static partial class NativeTerminalSimulationBarrierRegressionTests
         VerifyStockPause(ModAssemblyFixture.ResolveGameLibs());
         string partial = "using System; using ONI_Together.Multiplayer.GameBridge.Simulation; "
             + "using ONI_Together.Multiplayer.GameBridge.Native.Simulation; "
+            + "using ONI_Together.Multiplayer.Integration.Bootstrap; "
+            + "using ONI_Together.Multiplayer.Integration.Runtime; "
             + "namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony { public sealed partial class NativeHarmonyBootstrap {"
             + Method(ticks, "SimEveryTickPrefix") + Method(bootstrap, "GameUpdatePrefix")
             + Method(failure, "ContainModTerminalFailure") + "}}";
@@ -50,6 +52,7 @@ internal static partial class NativeTerminalSimulationBarrierRegressionTests
             Source("GameBridge/Native/Simulation/NativeLoadedWorldTerminalBarrier.cs"),
             Source("GameBridge/Native/Harmony/NativeHarmonyBootstrap.TerminalSimulation.cs"),
             Source("Integration/Bootstrap/GenerationSimulationLoopBindingSlot.cs"),
+            Source("Integration/Runtime/SessionRecovery.cs"),
             partial, Fixture
         };
         var compilation = CSharpCompilation.Create("TerminalWorldProbe_" + Guid.NewGuid(),

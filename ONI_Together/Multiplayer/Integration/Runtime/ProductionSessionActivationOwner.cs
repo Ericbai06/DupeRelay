@@ -75,6 +75,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         /// </summary>
         private string _lastAttemptFailure;
         private bool _terminating;
+        private Exception _lastTeardownFailure;
         private long _admissionDeadlineStamp;
         private TimeSpan _joinDeadlineBudget = AdmissionDeadline;
         private string _joinDeadlineLeg = AdmissionLeg;
@@ -177,6 +178,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             IHostLifecycleRegistryOriginPort lifecycleOrigin,
             LifecycleRegistry lifecycles)
         {
+            _recoveryLifecycles = lifecycles
+                ?? throw new ArgumentNullException(nameof(lifecycles));
             _lifecycleOrigin = lifecycleOrigin
                 ?? throw new ArgumentNullException(nameof(lifecycleOrigin));
             _root = root ?? throw new ArgumentNullException(nameof(root));
@@ -203,6 +206,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _hostReloadFence,
                 _localWorldResume,
                 _nativeRuntime.NativeSimulationState);
+            SessionRecovery.BindActions(RetryRecovery, ExitRecoveryRoom);
             _handlers = CreateStateHandlerTable(this);
             _state = SessionState.Idle;
             worldLoads.BindHostObserver(this);
@@ -251,7 +255,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (request == null) throw new ArgumentNullException(nameof(request));
             SessionActivationOutcome outcome;
             lock (_gate)
+            {
+                if (_state == SessionState.Idle)
+                {
+                    SessionRecovery.Clear();
+                    _recoveryClientRequest = request;
+                }
                 outcome = DispatchClient(request);
+            }
             DrainOwedRootSessionReset();
             return outcome;
         }
@@ -288,6 +299,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         public SessionActivationOutcome TryTerminate()
         {
+            if (SessionRecovery.IsHoldingWorld)
+                GameBridge.Native.Harmony.NativeHarmonyBootstrap.StopLoadedWorldAfterTerminalFailure(
+                    new InvalidOperationException("Recovery was stopped before world validation completed."));
+            SessionRecovery.Clear();
+            _recoveryClientRequest = null;
+            _recoveryCheckpoint = null;
+            _recoveryCheckpoints = Array.Empty<ONI_Together.Multiplayer.Common.Persistence.CanonicalSnapshot>();
+            _hostRecoveryDeterministic = null;
             SessionActivationOutcome outcome;
             lock (_gate)
                 outcome = DispatchTerminate();
@@ -428,6 +447,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private SessionActivationOutcome HandleHost(
             HostActivationRequest request)
         {
+            _lastHostRecoveryRequest = request;
+            _hostRecoveryRestore = null;
+            _hostRecoverySnapshot = null;
             _root.ClearTransportFault();
             // A new attempt supersedes the last one's verdict.
             _lastAttemptFailure = null;
@@ -621,6 +643,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             if (outcome == null)
                 throw new ArgumentNullException(nameof(outcome));
+            if (RequestTransportRecovery(outcome)) return;
             lock (_gate)
             {
                 // The transport pump is shared by both roles, so a fault has to
@@ -660,9 +683,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             // Stopping deliberately is not a failure, whatever preceded it.
             _lastAttemptFailure = null;
+            _lastTeardownFailure = null;
             _terminating = true;
             try
             {
+                AbandonHostRecoveryLoad();
                 if (_runtime != null || _sessions.ActiveRuntime != null)
                     _sessions.TerminateSession();
                 else if (_bootstrap != null)
@@ -678,6 +703,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
             catch (Exception error)
             {
+                _lastTeardownFailure = error;
                 SetState(SessionState.Terminated,
                     "session termination failed closed: " + error.Message);
             }
@@ -735,6 +761,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 CanonicalEpochGeneration generation = _hostCanonicalGeneration
                     ?? throw new InvalidOperationException(
                         "Host spawn has no reserved canonical generation.");
+                RestoreHostCheckpointAfterSpawn(completion);
                 // Seal the canonical layout here, from the settled just-loaded
                 // graph, rather than letting the genesis pump seal it later.
                 // A joiner compares its own just-loaded graph against this one,
@@ -970,6 +997,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         private SessionActivationOutcome FailSession(string detail)
         {
+            if (SessionRecovery.IsHoldingWorld)
+            {
+                _root.WorldLoadDispatchGate.FailClosed();
+                SessionRecovery.Pause(detail);
+                _lastAttemptFailure = detail;
+                return Terminal(detail);
+            }
             SessionState failedFrom = _state;
             TerminateFailedAttempt(ref detail);
             SetState(SessionState.Terminated, detail);
@@ -1108,6 +1142,14 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     + budgetSeconds.ToString("F0")
                     + "s; the host's log names the refusal reason.";
             ProductionLog.LogWarning("[client-activation] " + detail);
+            if (SessionRecovery.Read().IsActive)
+            {
+                _root.WorldLoadDispatchGate.FailClosed();
+                _recoveryQueuedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                SessionRecovery.FailAttempt(detail,
+                    string.Equals(expiredLeg, AdmissionLeg, StringComparison.Ordinal));
+                return;
+            }
             FailSession(detail);
             DrainOwedRootSessionReset();
         }

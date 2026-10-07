@@ -37,6 +37,13 @@ internal static partial class NativeTerminalSimulationBarrierRegressionTests
             }
         }
         namespace ONI_Together.Multiplayer.Integration.Runtime {
+            public sealed class ProductionSessionActivationOwner {
+                public bool Recover; public bool Automatic=true; public int Calls; public Exception Failure;
+                public bool RequestRecovery(Exception failure) {
+                    Calls++;Failure=failure;if(!Recover)return false;
+                    SessionRecovery.Request("probe-recovery",Automatic);return true;
+                }
+            }
             public sealed class GenerationSimulationDriver:ISimulationLoopSink,INativeExecutionCompletionPort {
                 public SimulationTickStart Begin(NativeSimulationInvocation i)=>new SimulationTickStart.Skip();
                 public void Complete(SimulationTickLease l){}public void Abort(SimulationTickLease l,Exception e){}
@@ -46,6 +53,12 @@ internal static partial class NativeTerminalSimulationBarrierRegressionTests
                 public CanonicalEpochGeneration CanonicalGeneration;public GenerationSimulationDriver Driver;public CanonicalNativeStepPlan GenesisPlan;
             }
             public sealed class GenesisSimulationAggregate:GenerationSimulationAggregate {}
+        }
+        namespace ONI_Together.Multiplayer.Integration.Bootstrap {
+            public static class MultiplayerRuntimeBootstrap {
+                public static object Activation;
+                public static bool TryReadSessionActivation(out object activation){activation=Activation;return activation!=null;}
+            }
         }
         namespace ONI_Together.Multiplayer.Diagnostics {
             public static class ProductionLog {public static void Log(string s){}public static void Debug(string s){}public static void LogWarning(string s){} }
@@ -88,7 +101,8 @@ internal static partial class NativeTerminalSimulationBarrierRegressionTests
             public static int TerminateCalls;static readonly CanonicalEpochGeneration Gen=new(1);
             static void Check(bool b,string s){if(!b)throw new Exception(s);}
             public static void Detach(){var s=NativeHarmonyBootstrap._runtime.Simulation.Slot;s.BeginTerminating(Gen);s.ClearExact(Gen);}
-            static void Setup(bool bound=true){NativeHarmonyBootstrap.ResetTerminalWorldForNativeWorldLifecycle();Game.Instance=new Game();SpeedControlScreen.Instance=new();
+            static void Setup(bool bound=true){SessionRecovery.Clear();MultiplayerRuntimeBootstrap.Activation=null;
+                NativeHarmonyBootstrap.ResetTerminalWorldForNativeWorldLifecycle();Game.Instance=new Game();SpeedControlScreen.Instance=new();
                 NativeHarmonyBootstrap._runtime=new();if(bound){var s=NativeHarmonyBootstrap._runtime.Simulation.Slot;s.BeginBinding(Gen);
                     s.BindGenesis(new GenesisSimulationAggregate{CanonicalGeneration=Gen,Driver=new(),GenesisPlan=new()});}}
             static bool Tick(){float dt=.1f;return NativeHarmonyBootstrap.SimEveryTickPrefix(ref dt,out var state);}
@@ -117,6 +131,44 @@ internal static partial class NativeTerminalSimulationBarrierRegressionTests
                 Check(!Tick()&&ReferenceEquals(sim.AbortedBecause,cause),"later cause replaced first failure");
                 Setup(false);Game.Instance=null;NativeHarmonyBootstrap.StopLoadedWorldAfterTerminalFailure(cause);Game.Instance=new();Check(Tick(),"no-world fault poisoned new local world");
                 Setup(false);var old=Game.Instance;NativeHarmonyBootstrap.StopLoadedWorldAfterTerminalFailure(cause);Game.Instance=new();Check(Tick(),"old world token blocked a distinct new world");Game.Instance=old;Check(!Tick(),"loaded-world latch was cleared by generic world observation");
+                VerifyRecoveryPhases();VerifyFailureRecoveryDispatch();
+            }
+            static void VerifyRecoveryPhases(){
+                Setup(false);Check(SessionRecovery.Request("scheduled",true),"could not schedule recovery");
+                Check(!Tick(),"scheduled recovery allowed unlatched native simulation");
+                NativeHarmonyBootstrap.ResetTerminalWorldForNativeWorldLifecycle();Game.Instance=new();
+                Check(!Tick(),"new world reset bypassed scheduled recovery barrier");
+                NativeHarmonyBootstrap.GameUpdatePrefix(out _);Check(SpeedControlScreen.Instance.IsPaused,"scheduled recovery did not project pause");
+                SessionRecovery.Pause("waiting for user");SpeedControlScreen.Instance.Holds=0;
+                Check(!Tick(),"paused recovery allowed native simulation");
+                NativeHarmonyBootstrap.GameUpdatePrefix(out _);Check(SpeedControlScreen.Instance.IsPaused,"paused recovery did not project pause");
+
+                Setup(false);var old=Game.Instance;var failure=new ModTerminalException();
+                NativeHarmonyBootstrap.StopLoadedWorldAfterTerminalFailure(failure);
+                Check(SessionRecovery.Request("restore",true)&&SessionRecovery.TryStartAttempt(),"recovery did not enter restoring");
+                Check(SessionRecovery.Read().Phase==SessionRecoveryPhase.Restoring&&!Tick(),"restoring reopened the failed old world");
+                Game.Instance=new();SpeedControlScreen.Instance=new();
+                Check(Tick(),"restoring prevented new native world initialization");
+                Game.Instance=old;Check(!Tick(),"new world observation cleared the old world's failure latch");
+                SessionRecovery.Complete();Check(!Tick(),"recovery completion revived the failed old world");
+            }
+            static void VerifyFailureRecoveryDispatch(){
+                Setup();TerminateCalls=0;var failure=new ModTerminalException();
+                var owner=new ProductionSessionActivationOwner{Recover=true};MultiplayerRuntimeBootstrap.Activation=owner;
+                Check(NativeHarmonyBootstrap.InvokeFailure(failure)==null&&owner.Calls==1
+                    &&ReferenceEquals(owner.Failure,failure)&&TerminateCalls==0,
+                    "handled recovery terminated session or lost original failure");
+                Check(SessionRecovery.Read().Phase==SessionRecoveryPhase.Scheduled&&!Tick(),"handled recovery did not hold simulation");
+                Setup();TerminateCalls=0;owner=new ProductionSessionActivationOwner{Recover=true,Automatic=false};
+                MultiplayerRuntimeBootstrap.Activation=owner;
+                Check(NativeHarmonyBootstrap.InvokeFailure(failure)==null&&TerminateCalls==0
+                    &&SessionRecovery.Read().Phase==SessionRecoveryPhase.Paused&&!Tick(),"manual recovery pause fell through to teardown");
+                Setup();TerminateCalls=0;owner=new ProductionSessionActivationOwner{Recover=false};MultiplayerRuntimeBootstrap.Activation=owner;
+                Check(NativeHarmonyBootstrap.InvokeFailure(failure)==null&&owner.Calls==1&&TerminateCalls==1&&!Tick(),
+                    "unhandled recovery did not use terminal fallback");
+                Setup();TerminateCalls=0;MultiplayerRuntimeBootstrap.Activation=new object();
+                Check(NativeHarmonyBootstrap.InvokeFailure(failure)==null&&TerminateCalls==1&&!Tick(),
+                    "non-recovery activation did not use terminal fallback");
             }
         }
         """;

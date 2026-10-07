@@ -101,6 +101,21 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             }
         }
 
+        /// <summary>
+        /// Releases this loader's exact interrupted snapshot authority before
+        /// its retired generation is replaced by a recovery world.
+        /// </summary>
+        internal void AbandonPendingForRecovery()
+        {
+            lock (_gate)
+            {
+                if (_pendingSnapshot == null) return;
+                CanonicalDeterministicSnapshotState state = _pendingSnapshot.DeterministicState;
+                try { _restore.ReleaseAfterNativeLoad(state); }
+                finally { ClearPending(); }
+            }
+        }
+
         private void RequireExactCompletion(
             CanonicalSnapshot snapshot,
             NativeWorldLoadCompletion completion)

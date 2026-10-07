@@ -359,6 +359,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 
         public static void GameUpdatePostfix(long __state)
         {
+            Multiplayer.Integration.Runtime.ProductionSessionActivationOwner.PumpRecoveryFromUpdate();
             long ours = System.Diagnostics.Stopwatch.GetTimestamp();
             Diagnostics.RuntimeTelemetry.RecordFrame();
             RequireRuntime().PreGenerationTicks.PumpActivationAfterGameUpdate();
@@ -379,6 +380,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 
         public static void SteamManagerUpdatePostfix()
         {
+            Multiplayer.Integration.Runtime.ProductionSessionActivationOwner.PumpRecoveryFromUpdate();
             // Also here, not only after Game.Update: a session binds its role
             // while the player is still in the menu, and the world load that
             // follows registers GameClock without ever running a Game.Update.

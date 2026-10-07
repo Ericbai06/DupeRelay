@@ -232,10 +232,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         /// the host is already holding its ticks for it, and the artifact the
         /// join point names has to be the one the joiner was actually served.
         ///
-        /// False is the ordinary answer and costs nothing -- no published
-        /// artifact, a cut that is not live, the rate limit, a peer already
-        /// live. The admission continues on today's synchronous path either
-        /// way, which is what makes this safe to call unconditionally.
+        /// False prevents publication of admission and snapshot bytes. The
+        /// caller retires the reserved loading lease and reports the reason,
+        /// so no client loads independently of the common host reload.
         /// </remarks>
         bool TryTakeJoinPointForAdmission();
 

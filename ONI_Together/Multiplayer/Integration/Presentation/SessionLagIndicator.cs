@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
+using ONI_Together.Multiplayer.Common.Session;
 
 namespace ONI_Together.Multiplayer.Integration.Presentation
 {
@@ -58,13 +59,17 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private float _nextPoll;
         private string _message;
         private bool _alert;
+        private bool _recoveryPaused;
         private GUIStyle _style;
+        private GUIStyle _buttonStyle;
         private NativeOverlayLabels _nativeLabels;
         private readonly GUIContent _content = new GUIContent();
         private string _measuredMessage;
         private float _measuredWidth;
         private int _measuredFontSize;
         private float _measuredHeight;
+        private readonly ProposalRefusalPresentation _refusalNotice = new ProposalRefusalPresentation(
+            () => Time.unscaledTime, ProposalRefusalLedger.ReadLatest()?.Ordinal ?? 0);
 
         /// <summary>
         /// Installed from the frame pump, in every configuration. This is not a
@@ -99,6 +104,17 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         {
             _message = null;
             _alert = false;
+            var refusal = ProposalRefusalLedger.ReadLatest();
+            _refusalNotice.Observe(refusal?.Ordinal ?? 0, refusal?.Reason);
+            var recovery = Runtime.SessionRecovery.Read();
+            _recoveryPaused = recovery.IsPaused;
+            if (recovery.IsHoldingWorld)
+            {
+                _alert = recovery.IsPaused;
+                _message = "ONI ONLINE — " + SessionRecoveryPresentation.Describe(
+                    recovery, Runtime.SessionLoadingProgress.Read());
+                return;
+            }
             if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
                     out RuntimeSessionStatus status)
                 || status == null)
@@ -157,14 +173,15 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                         ? MultiplayerText.Format(".\nThe colony is held still until they catch up.",
                             "。\n殖民地已暂停，等待该玩家追上进度。")
                         : MultiplayerText.Format(".", "。"));
+                return;
             }
+            _message = _refusalNotice.Read();
         }
 
         private void OnGUI()
         {
-            // This indicator has no input controls; Layout and mouse/key events
-            // do not need to measure or update its native text a second time.
-            if (Event.current.type != EventType.Repaint) return;
+            bool repaint = Event.current.type == EventType.Repaint;
+            if (!repaint && !_recoveryPaused) return;
             if (string.IsNullOrEmpty(_message)) { _nativeLabels?.Hide(); return; }
             // Raw pixels, on a display that may be Retina: a fixed point size
             // is unreadable at 3844px wide, which is what the first live
@@ -172,6 +189,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             int fontSize = Mathf.RoundToInt(
                 Mathf.Clamp(Screen.height / 45f, 14f, 40f));
             if (_style == null || _style.fontSize != fontSize)
+            {
                 _style = new GUIStyle(GUI.skin.box)
                 {
                     alignment = TextAnchor.MiddleCenter,
@@ -181,6 +199,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     padding = new RectOffset(
                         fontSize, fontSize, fontSize / 2, fontSize / 2),
                 };
+                _buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = fontSize };
+            }
             // Tinting GUI.color tints the box *and* its text together, which
             // washed the message out to near-invisible against the game. The
             // backing stays the skin's opaque dark; only the text takes the
@@ -204,10 +224,63 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             // looks when the colony stops responding.
             var area = new Rect(
                 (Screen.width - width) / 2f, Screen.height * 0.06f, width, height);
-            GUI.Box(area, GUIContent.none, _style);
+            float buttonHeight = Mathf.Max(44f, fontSize * 2.2f);
+            bool previousCheckpoint = Runtime.SessionRecovery.CanUsePreviousCheckpoint;
+            if (repaint) GUI.Box(new Rect(area.x, area.y, area.width,
+                area.height + (_recoveryPaused ? buttonHeight + 16f
+                    + (previousCheckpoint ? buttonHeight + 8f : 0f) : 0f)), GUIContent.none, _style);
+            var retryArea = new Rect(area.x + 12, area.yMax + 4,
+                (area.width - 32) / 2, buttonHeight);
+            var exitArea = new Rect(retryArea.xMax + 8, retryArea.y, retryArea.width, buttonHeight);
+            var previousArea = new Rect(retryArea.x, retryArea.yMax + 8, area.width - 24, buttonHeight);
+            if (_recoveryPaused)
+            {
+                bool enabled = GUI.enabled;
+                GUI.enabled = enabled && Runtime.SessionRecovery.CanRetry;
+                if (GUI.Button(retryArea, GUIContent.none, _buttonStyle))
+                {
+                    Runtime.SessionRecovery.RetryFromPresentation();
+                    _nextPoll = 0;
+                }
+                GUI.enabled = enabled && Runtime.SessionRecovery.CanExit;
+                if (GUI.Button(exitArea, GUIContent.none, _buttonStyle))
+                {
+                    Runtime.SessionRecovery.ExitFromPresentation();
+                    _nextPoll = 0;
+                }
+                if (previousCheckpoint)
+                {
+                    GUI.enabled = enabled;
+                    if (GUI.Button(previousArea, GUIContent.none, _buttonStyle))
+                    {
+                        Runtime.SessionRecovery.PreviousCheckpointFromPresentation();
+                        _nextPoll = 0;
+                    }
+                }
+                GUI.enabled = enabled;
+            }
+            DrawNativeLabels(area, retryArea, exitArea, previousArea, fontSize);
+        }
+
+        private void DrawNativeLabels(Rect area, Rect retryArea, Rect exitArea, Rect previousArea, int fontSize)
+        {
+            if (Event.current.type != EventType.Repaint) return;
             if (_nativeLabels == null) _nativeLabels = new NativeOverlayLabels(transform);
             _nativeLabels.BeginFrame();
             _nativeLabels.Draw("session-status", area, _message, _style.normal.textColor, fontSize, centered: true);
+            if (_recoveryPaused)
+            {
+                _nativeLabels.Draw("recovery-retry", retryArea,
+                    MultiplayerText.Format("Retry synchronization", "重试同步"),
+                    Runtime.SessionRecovery.CanRetry ? Color.white : Color.gray, fontSize, centered: true);
+                _nativeLabels.Draw("recovery-exit", exitArea,
+                    MultiplayerText.Format("Exit room", "退出房间"),
+                    Runtime.SessionRecovery.CanExit ? Color.white : Color.gray, fontSize, centered: true);
+                if (Runtime.SessionRecovery.CanUsePreviousCheckpoint)
+                    _nativeLabels.Draw("recovery-previous", previousArea,
+                        MultiplayerText.Format("Return to previous checkpoint", "返回上一检查点"),
+                        Color.white, fontSize, centered: true);
+            }
             _nativeLabels.EndFrame();
         }
     }

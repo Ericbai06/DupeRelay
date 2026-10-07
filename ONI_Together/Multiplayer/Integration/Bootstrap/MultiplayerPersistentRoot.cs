@@ -94,6 +94,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     _planes.ClientStatus.ReadPendingTickCount(),
                     Diagnostics.RuntimeTelemetry.ReadAverageFrameMicroseconds());
             }
+            CapturePeriodicHostCheckpoint();
         }
 
         private void PollJoinAdmissionDeadline()
@@ -583,6 +584,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                             outcome.FaultCause, outcome.Inner, "native"));
                 WorldLoadDispatchGate.FailClosed();
                 _sessionActivationObserver?.OnClientTransportFault(outcome);
+                if (SessionRecovery.IsHoldingWorld) return;
                 // This runs inside Game.SimEveryTick. The gate is already failed
                 // closed above, so a teardown failure must be recorded rather than
                 // thrown: an escaping exception here repeats on every later tick
@@ -758,7 +760,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         private void ResetSessionCore()
         {
             _playerPresence?.Reset();
-            _roomChat?.Reset();
+            if (SessionRecovery.IsHoldingWorld) _roomChat?.BeginRecovery();
+            else _roomChat?.Reset();
             _sessionArtifacts.TryReadPublished(
                 out SealedCanonicalArtifact artifact);
             if (SessionActivation is IWorldUnloadSessionResetObserver resetObserver)

@@ -10,7 +10,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         internal void BindRoomChat(ProductionProcessTransportBindingSlot transport)
         {
             _roomChat = new NetworkRoomChatChannel(() => transport.PresenceDirectory, transport,
-                () => WorldLoadDispatchGate.Phase == WorldLoadDispatchPhase.Live,
+                () => (WorldLoadDispatchGate.Phase == WorldLoadDispatchPhase.Live
+                        || SessionRecovery.IsHoldingWorld) && _roles.TryGet(out _),
                 () => _roles.TryGet(out MultiplayerRuntimeRole role) && role == MultiplayerRuntimeRole.Host);
             RoomChatService.Bind(_roomChat);
         }

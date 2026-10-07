@@ -300,7 +300,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         /// password answered by a half-minute silence is indistinguishable from
         /// a host that is not there.
         /// </remarks>
-        HostRefusedAdmission = 8
+        HostRefusedAdmission = 8,
+
+        /// <summary>
+        /// An authenticated host declined admission with one of the exact
+        /// transient snapshot reasons. Recovery may retry within its budget.
+        /// This local fault classification does not change the wire protocol.
+        /// </summary>
+        HostTemporarilyUnavailable = 9
     }
 
     public sealed class NativeTransportFaultDetails

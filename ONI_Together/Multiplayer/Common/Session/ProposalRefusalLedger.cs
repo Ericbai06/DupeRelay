@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ONI_Together.Multiplayer.Common.Control;
 
 namespace ONI_Together.Multiplayer.Common.Session
 {
@@ -14,7 +15,7 @@ namespace ONI_Together.Multiplayer.Common.Session
         /// </summary>
         public long Ordinal { get; }
 
-        /// <summary>The frozen proposal registration the authority refused.</summary>
+        /// <summary>The frozen proposal registration that could not proceed.</summary>
         public string ProposalId { get; }
 
         /// <summary>
@@ -24,7 +25,7 @@ namespace ONI_Together.Multiplayer.Common.Session
         /// </summary>
         public string CausalKey { get; }
 
-        /// <summary>The authority's reason, as the authority stated it.</summary>
+        /// <summary>The authority or local submission route's reason.</summary>
         public string Reason { get; }
 
         internal ProposalRefusalRecord(
@@ -38,8 +39,8 @@ namespace ONI_Together.Multiplayer.Common.Session
     }
 
     /// <summary>
-    /// The refusals this machine's own proposals came back with, kept where a
-    /// reader outside the log can find them.
+    /// The refusals of this machine's own proposals, including actions blocked
+    /// locally before submission, kept where a reader outside the log can find them.
     /// </summary>
     /// <remarks>
     /// The authority's refusal already travelled home as
@@ -87,17 +88,46 @@ namespace ONI_Together.Multiplayer.Common.Session
         public static void Record(AuthorityProposalRefusal refusal)
         {
             if (refusal == null) return;
+            RecordCore(refusal.ProposalId, refusal.CausalKey, refusal.Reason);
+        }
+
+        /// <summary>
+        /// Records a local route's refusal before commitment, including a
+        /// temporarily unavailable transport or a world being reloaded.
+        /// This is a local submission result, not an authority wire message.
+        /// </summary>
+        public static void RecordLocalSubmission(IntentSubmissionOutcome outcome)
+        {
+            if (outcome == null
+                || outcome.Disposition == IntentSubmissionDisposition.Queued)
+                return;
+            RecordCore(outcome.ProposalId.Value, outcome.CausalKey,
+                string.IsNullOrWhiteSpace(outcome.Detail)
+                    ? "This action could not be submitted: " + outcome.Disposition + "."
+                    : outcome.Detail);
+        }
+
+        private static void RecordCore(string proposalId, string causalKey, string reason)
+        {
             lock (Gate)
             {
                 _ordinal++;
                 Records[_next] = new ProposalRefusalRecord(
                     _ordinal,
-                    refusal.ProposalId,
-                    refusal.CausalKey,
-                    refusal.Reason);
+                    proposalId,
+                    causalKey,
+                    reason);
                 _next = (_next + 1) % Capacity;
                 if (_count < Capacity) _count++;
             }
+        }
+
+        /// <summary>
+        /// Latest immutable refusal, without allocating a copy of the ring.
+        /// </summary>
+        public static ProposalRefusalRecord ReadLatest()
+        {
+            lock (Gate) return _count == 0 ? null : Records[(_next + Capacity - 1) % Capacity];
         }
 
         /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
@@ -61,7 +62,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
     public sealed class SealedArtifactLifecycle
     {
+        public const int MaximumTrustedCheckpoints = 3;
+
         private readonly object _gate = new object();
+        private readonly List<SealedCanonicalArtifact> _trustedCheckpoints =
+            new List<SealedCanonicalArtifact>(MaximumTrustedCheckpoints);
+        private CanonicalRecoveryCheckpointStore _checkpointStore;
+        private string _checkpointPersistenceFailure = string.Empty;
         private CanonicalSnapshot _published;
         private SnapshotGeneration _publishedSnapshotGeneration;
         private SnapshotGeneration _lastSnapshotGeneration;
@@ -70,6 +77,24 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private SealedArtifactLifecycleState _state;
         private object _publicationAuthority;
         private object _transferAuthority;
+
+        public string CheckpointPersistenceFailure
+        {
+            get { lock (_gate) return _checkpointPersistenceFailure; }
+        }
+
+        public void BindRecoveryStore(CanonicalRecoveryCheckpointStore store)
+        {
+            if (store == null) throw new ArgumentNullException(nameof(store));
+            lock (_gate)
+            {
+                if (_checkpointStore != null)
+                    throw new InvalidOperationException("Recovery checkpoint store is already bound.");
+                _checkpointStore = store;
+                foreach (SealedCanonicalArtifact artifact in _trustedCheckpoints)
+                    _checkpointStore.TryPersist(artifact, out _checkpointPersistenceFailure);
+            }
+        }
 
         public SealedArtifactLifecycleState State
         {
@@ -126,7 +151,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         }
 
         /// <summary>
-        /// Drops the published artifact so a fresher capture can take its place.
+        /// Clears currentness so a fresher capture can take its place.
+        /// Previously sealed checkpoints remain available if capture fails.
         /// </summary>
         /// <remarks>
         /// Publication is otherwise once-per-generation, which suits a snapshot
@@ -169,17 +195,17 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 if (_state != SealedArtifactLifecycleState.Empty
+                    || _trustedCheckpoints.Count == 0
                     || snapshotGeneration.Value <= _lastSnapshotGeneration.Value)
                     throw new InvalidOperationException(
-                        "A refreshed canonical artifact needs a cleared"
+                        "A refreshed canonical artifact needs an established, cleared"
                         + " lifecycle and a later snapshot generation.");
                 _published = snapshot;
                 _publishedSnapshotGeneration = snapshotGeneration;
                 _lastSnapshotGeneration = snapshotGeneration;
                 AdvanceRevision();
                 _state = SealedArtifactLifecycleState.Published;
-                return new SealedCanonicalArtifact(
-                    this, snapshot, snapshotGeneration, _revision);
+                return RetainPublishedCheckpoint(snapshot, snapshotGeneration);
             }
         }
 
@@ -204,8 +230,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _lastSnapshotGeneration = snapshotGeneration;
                 AdvanceRevision();
                 _state = SealedArtifactLifecycleState.Published;
-                return new SealedCanonicalArtifact(
-                    this, snapshot, snapshotGeneration, _revision);
+                return RetainPublishedCheckpoint(snapshot, snapshotGeneration);
             }
         }
 
@@ -227,9 +252,75 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _lastSnapshotGeneration = snapshotGeneration;
                 AdvanceRevision();
                 _state = SealedArtifactLifecycleState.Published;
-                return new SealedCanonicalArtifact(
-                    this, snapshot, snapshotGeneration, _revision);
+                return RetainPublishedCheckpoint(snapshot, snapshotGeneration);
             }
+        }
+
+        /// <summary>
+        /// Reads the last successfully sealed publication, even while no artifact
+        /// is current. It is suitable for choosing a recovery source, not for
+        /// admitting a joiner without a new publication and state validation.
+        /// </summary>
+        public bool TryReadLatestTrustedCheckpoint(out SealedCanonicalArtifact artifact)
+        {
+            lock (_gate)
+            {
+                artifact = _trustedCheckpoints.Count == 0
+                    ? null : _trustedCheckpoints[_trustedCheckpoints.Count - 1];
+                return artifact != null;
+            }
+        }
+
+        /// <summary>
+        /// Returns a detached, newest-first view of this session's last three
+        /// sealed full snapshots. Payloads remain immutable and shared.
+        /// </summary>
+        public IReadOnlyList<SealedCanonicalArtifact> ReadTrustedCheckpoints()
+        {
+            lock (_gate)
+            {
+                var checkpoints = _trustedCheckpoints.ToArray();
+                Array.Reverse(checkpoints);
+                return Array.AsReadOnly(checkpoints);
+            }
+        }
+
+        /// <summary>
+        /// Retains a verified recovery capture without changing the artifact
+        /// or currentness revision an in-flight admission may still hold.
+        /// </summary>
+        public SealedCanonicalArtifact RetainRecoveryCheckpoint(
+            CanonicalSnapshot snapshot, SnapshotGeneration snapshotGeneration)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            lock (_gate)
+            {
+                if (_state != SealedArtifactLifecycleState.Published
+                    || _published == null
+                    || snapshot.Manifest.PrefixAnchor.CanonicalGeneration
+                        != _published.Manifest.PrefixAnchor.CanonicalGeneration
+                    || snapshotGeneration.Value <= _lastSnapshotGeneration.Value)
+                    throw new InvalidOperationException(
+                        "Recovery capture requires the active generation and a fresh snapshot identity.");
+                _lastSnapshotGeneration = snapshotGeneration;
+                return RetainPublishedCheckpoint(snapshot, snapshotGeneration);
+            }
+        }
+
+        private SealedCanonicalArtifact RetainPublishedCheckpoint(
+            CanonicalSnapshot snapshot,
+            SnapshotGeneration snapshotGeneration)
+        {
+            // CanonicalSnapshot is sealed and immutable; its constructor verifies
+            // every section against its manifest digest. Retain only after the
+            // capture/transfer publication authority and generation checks pass.
+            var artifact = new SealedCanonicalArtifact(
+                this, snapshot, snapshotGeneration, _revision);
+            if (_trustedCheckpoints.Count == MaximumTrustedCheckpoints)
+                _trustedCheckpoints.RemoveAt(0);
+            _trustedCheckpoints.Add(artifact);
+            _checkpointStore?.TryPersist(artifact, out _checkpointPersistenceFailure);
+            return artifact;
         }
 
         public bool TryReadPublished(out SealedCanonicalArtifact artifact)
@@ -302,6 +393,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 if (_state == SealedArtifactLifecycleState.Published) return;
                 _lastSnapshotGeneration = default;
+                _trustedCheckpoints.Clear();
+                _checkpointStore?.ResetSession();
+                _checkpointPersistenceFailure = string.Empty;
             }
         }
 

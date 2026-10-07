@@ -106,6 +106,81 @@ internal static class RoomChatContractTests
         LongLivedRequests();
         LoadingReceivesAuthenticatedHistory();
         PreMaterialDirectoryAndAcknowledgementRecovery();
+        RecoveryPreservesRoomWithoutReplayingUnconfirmedRequests();
+    }
+
+    private static void RecoveryPreservesRoomWithoutReplayingUnconfirmedRequests()
+    {
+        double now = 0;
+        bool live = true;
+        NetworkSessionTransportDirectory? hd = new(), cd = new();
+        var peer = new TrustedTransportIdentity(42, false, 1, 0);
+        var authority = new TrustedTransportIdentity(7, true, 1, 0);
+        Authenticate(hd, peer); Authenticate(cd, authority);
+        var hs = new Sender(); var cs = new Sender();
+        object Create(bool host, Sender sender) => Activator.CreateInstance(Mod.GetType(
+            "ONI_Together.Multiplayer.Integration.Transport.NetworkRoomChatChannel", true)!,
+            Members, null, new object[] { (Func<NetworkSessionTransportDirectory>)(() => (host ? hd : cd)!), sender,
+                (Func<bool>)(() => live), (Func<bool>)(() => host), (Func<double>)(() => now) }, null)!;
+        object host = Create(true, hs), client = Create(false, cs);
+        Require(Send(host, "before recovery", "before-recovery").Ok, "recovery fixture message");
+        Deliver(hs, client, authority); Deliver(cs, host, peer); Call(host, "Pump");
+        WirePayload oldPublication = hs.Sent.Single();
+        Deliver(hs, client, authority);
+        string room = Read(host).RoomId;
+        Require(Send(client, "unknown delivery", "unknown-delivery").Status == "queued", "unconfirmed recovery fixture");
+        WirePayload oldRequest = cs.Sent.Last(); cs.Sent.Clear();
+        Require(Send(client, "accepted before disconnect", "accepted-before-disconnect").Status == "queued",
+            "accepted recovery fixture was not queued");
+        Deliver(cs, host, peer);
+        hs.Sent.Clear(); // Host accepted it, but its confirmation never reached the client.
+        live = false;
+        Call(host, "BeginRecovery"); Call(client, "BeginRecovery");
+        Require(!Receive(host, oldRequest, peer) && !Receive(client, oldPublication, authority),
+            "retired carrier remained trusted before directory teardown");
+        hd = cd = null;
+        var retained = Read(client);
+        Require(!retained.Available && retained.RoomId == room
+            && retained.Messages.Single().RequestId == "before-recovery"
+            && retained.Requests.Single(r => r.RequestId == "unknown-delivery").ErrorCode == "recovery_interrupted",
+            "disconnected recovery lost its read-only history or unknown delivery status");
+        Require(!Read(host).Available && Read(host).RoomId == room && Read(host).NextSequence == 2,
+            "host room identity or head was cleared during recovery");
+        Require(!Send(client, "too early", "not-connected").Ok, "retained client history enabled sends");
+
+        // Recovery may complete before presentation observes the new directory.
+        hd = new(); cd = new();
+        var replacementPeer = new TrustedTransportIdentity(42, false, 2, 1);
+        var replacementHost = new TrustedTransportIdentity(7, true, 2, 1);
+        Authenticate(hd, replacementPeer); Authenticate(cd, replacementHost);
+        live = true; now = 3;
+        Require(!Read(client).Available && Read(client).RoomId == room,
+            "rebound carrier bypassed the new chat handshake");
+        Require(!Receive(client, oldPublication, authority)
+            && !Receive(client, oldPublication, replacementHost),
+            "old generation or publication before Start survived recovery");
+        Call(client, "Pump"); Require(cs.Sent.Count == 0, "unknown pending request was replayed on replacement carrier");
+        Call(host, "Pump"); Deliver(hs, client, replacementHost); Deliver(cs, host, replacementPeer);
+        Call(host, "Pump"); Deliver(hs, client, replacementHost);
+        Require(Read(host).RoomId == room && Read(client).RoomId == room && Read(client).Available
+            && Read(client).Messages.Count == 2, "recovery changed room identity or duplicated retained history");
+        Require(Read(client).Requests.Single(r => r.RequestId == "accepted-before-disconnect").Status == "accepted",
+            "recovered host history did not resolve the previously unknown delivery");
+        Require(Send(client, "unknown delivery", "unknown-delivery").ErrorCode == "recovery_interrupted",
+            "unknown request was silently resent after recovery");
+        now = 5; Call(client, "Pump");
+        Require(cs.Sent.All(packet => packet.CanonicalBytes.ToArray()[5] == 5),
+            "automatic pump replayed an unconfirmed pre-recovery chat request");
+        cs.Sent.Clear();
+        Require(Send(host, "after recovery", "after-recovery").Sequence == 3,
+            "host chat sequence restarted after recovery");
+        Deliver(hs, client, replacementHost);
+        Require(Read(client).Messages.Count == 3, "recovered room failed to deliver new chat");
+
+        // Explicit exit keeps its original isolation contract.
+        Call(host, "Reset"); Call(client, "Reset");
+        Require(Read(host).RoomId != room && !Read(client).Available && Read(client).Messages.Count == 0,
+            "explicit room exit retained recovery history");
     }
     private static void ForeignRequestCollision()
     {

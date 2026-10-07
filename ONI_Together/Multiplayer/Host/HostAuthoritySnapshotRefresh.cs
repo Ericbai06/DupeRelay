@@ -61,6 +61,11 @@ namespace ONI_Together.Multiplayer.Host
                 AppliedSimulationReceipt receipt = _hostAppliedReceipt;
                 CanonicalSnapshot published = _cut.Published;
                 if (receipt == null || published == null) return null;
+                if (_activeTick != null || _activeTickHandle != null
+                    || _scheduler.CapturePendingCommands().Count != 0
+                    || _journal.Head.LastCommandSequence != receipt.LastExecutedSequence)
+                    throw new InvalidOperationException(
+                        "Snapshot refresh requires a completed host boundary with no unexecuted command tail.");
                 CommandPrefixAnchor current = published.Manifest.PrefixAnchor;
                 JournalPrefixCommitment required = receipt.RequiredJournalCommitment;
                 if (current.CutTick == receipt.CompletedTick

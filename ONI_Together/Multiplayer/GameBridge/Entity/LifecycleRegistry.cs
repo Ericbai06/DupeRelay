@@ -383,6 +383,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
             _eventSink.Record(new LifecycleEvent(LifecycleEventKind.Reset, null));
         }
 
+        /// <summary>
+        /// Discards a retired generation's possibly poisoned registry without
+        /// observing it. The recovery loader must release any interrupted
+        /// snapshot authority before the trusted checkpoint replaces it.
+        /// </summary>
+        internal void ResetForCanonicalRecovery(EntityIdAllocatorSnapshot allocatorSnapshot)
+        {
+            if (_snapshotAuthority)
+                throw new InvalidOperationException(
+                    "Canonical recovery must release the exact interrupted snapshot authority before resetting lifecycles.");
+            Reset(allocatorSnapshot);
+            _snapshotAuthority = false;
+        }
+
         internal void PoisonAfterNativeSideEffect(
             EntityLifecycleIdentity identity)
         {

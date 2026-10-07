@@ -82,9 +82,10 @@ namespace ONI_Together.Multiplayer.Common.Session
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly ImmutablePayload[] NoBacklog =
             Array.Empty<ImmutablePayload>();
-        private readonly CanonicalSnapshotCodec _snapshots =
-            new CanonicalSnapshotCodec(
+        internal static CanonicalSnapshotCodec CreateSnapshotCodec()
+            => new CanonicalSnapshotCodec(
                 SnapshotSchemaVersion, MaximumSnapshotBytes, MaximumSectionBytes);
+        private readonly CanonicalSnapshotCodec _snapshots = CreateSnapshotCodec();
 
         public ImmutablePayload Encode(
             SnapshotTransferIdentity transfer,

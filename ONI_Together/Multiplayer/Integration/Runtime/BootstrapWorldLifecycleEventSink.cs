@@ -146,6 +146,22 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        internal void ReplaceUnclaimedRandomForRecovery(
+            NativeWorldLoadCompletion completion,
+            ImmutablePayload restoredRandom)
+        {
+            if (completion == null) throw new ArgumentNullException(nameof(completion));
+            if (restoredRandom == null) throw new ArgumentNullException(nameof(restoredRandom));
+            lock (_gate)
+            {
+                if (_activeClaim != null || _freshHostFact == null
+                    || !ReferenceEquals(_freshHostFact.Completion, completion))
+                    throw new InvalidOperationException(
+                        "Recovery random state requires the exact unclaimed host world completion.");
+                _freshHostFact = new FreshHostWorldRandomFact(completion, restoredRandom);
+            }
+        }
+
         private void Commit(FreshHostWorldRandomClaim claim)
         {
             lock (_gate)

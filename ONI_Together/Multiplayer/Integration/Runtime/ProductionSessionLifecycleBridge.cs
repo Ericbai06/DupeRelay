@@ -563,13 +563,26 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         internal void PromoteClientLoaded()
             => _coordinator.PromoteClientLoaded();
 
+        internal void ReplaceFreshHostRandomForRecovery(
+            NativeWorldLoadCompletion completion,
+            Common.Protocol.ImmutablePayload restoredRandom)
+        {
+            if (_freshHostFacts is not BootstrapWorldLifecycleEventSink facts)
+                throw new InvalidOperationException(
+                    "Host recovery requires the production exact world random fact source.");
+            facts.ReplaceUnclaimedRandomForRecovery(completion, restoredRandom);
+        }
+
         public void TerminateSession()
         {
             lock (_gate)
             {
-                _coordinator.TerminateSession();
-                _activeRuntime = null;
-                _pendingClientBootstrap = null;
+                try { _coordinator.TerminateSession(); }
+                finally
+                {
+                    _activeRuntime = null;
+                    _pendingClientBootstrap = null;
+                }
             }
         }
 
@@ -790,7 +803,9 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             ProductionLog.LogError(
                 "[client-join] the host refused this join: " + refusal);
             LatchClientHandshakeFault(TransportPumpOutcome.Faulted(
-                TransportFaultCause.HostRefusedAdmission,
+                ClientAdmissionRefusal.IsTransientReason(refusal)
+                    ? TransportFaultCause.HostTemporarilyUnavailable
+                    : TransportFaultCause.HostRefusedAdmission,
                 new InvalidOperationException(refusal)));
             return true;
         }

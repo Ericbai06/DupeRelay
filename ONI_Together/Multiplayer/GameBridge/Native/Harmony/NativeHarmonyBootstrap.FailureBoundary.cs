@@ -19,6 +19,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 return failure;
             StopLoadedWorldAfterTerminalFailure(failure);
             TryLogPatchFailure(patchName, failure);
+            if (MultiplayerRuntimeBootstrap.TryReadSessionActivation(out var activation)
+                && activation is ProductionSessionActivationOwner owner
+                && owner.RequestRecovery(failure))
+                return null;
             TryTerminateFailedSession(patchName);
             return null;
         }

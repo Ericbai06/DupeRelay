@@ -372,6 +372,20 @@ namespace ONI_Together.Multiplayer.Common.Session
 
     public sealed class ClientAdmissionRefusal : ISessionControlMessage
     {
+        // These exact wire reasons are the only refusal outcomes eligible for
+        // bounded retry. Free-form diagnostics, passwords and version errors
+        // must never become retryable through a substring match.
+        public const string CommonReloadBusyReason =
+            "The host's common snapshot reload is busy or unavailable. "
+            + "Wait for the previous connection to close and retry; "
+            + "other active players may need to leave before a shared reload can begin.";
+        public const string SnapshotRecutBusyReason =
+            "The host could not prepare a common world snapshot for this join. Please wait and retry.";
+
+        public static bool IsTransientReason(string reason)
+            => string.Equals(reason, CommonReloadBusyReason, StringComparison.Ordinal)
+                || string.Equals(reason, SnapshotRecutBusyReason, StringComparison.Ordinal);
+
         public string Reason { get; }
         public SessionControlDiscriminant Discriminant
             => SessionControlDiscriminant.Refusal;

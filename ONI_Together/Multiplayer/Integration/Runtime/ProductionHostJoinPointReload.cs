@@ -287,6 +287,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             lock (_gate)
             {
                 if (_restore == null) return;
+                _restore.AbandonPendingForRecovery();
                 Clear();
                 _fence.Fail(detail);
             }

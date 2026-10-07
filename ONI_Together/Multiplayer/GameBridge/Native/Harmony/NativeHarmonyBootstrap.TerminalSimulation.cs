@@ -21,7 +21,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         }
 
         internal static bool TerminalWorldBlocksSimulation()
-            => TerminalWorld.Blocks(Game.Instance);
+            => TerminalWorld.Blocks(Game.Instance)
+                || Multiplayer.Integration.Runtime.SessionRecovery.Read().Phase
+                    is Multiplayer.Integration.Runtime.SessionRecoveryPhase.Scheduled
+                        or Multiplayer.Integration.Runtime.SessionRecoveryPhase.Paused;
 
         private static void EnsureTerminalWorldPaused()
         {
