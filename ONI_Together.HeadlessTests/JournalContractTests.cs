@@ -122,11 +122,7 @@ internal static class JournalContractTests
             "head.Commitment",
             "lastPublishedCommandSequence",
             "_envelopeCodec.Encode(envelope)",
-            "JournalCommitmentCodec.Append(",
-            "head.Commitment",
-            "envelope.Identity",
-            "envelope.Body",
-            "lastPublishedCommandSequence",
+            "JournalCommitmentCodec.Append(envelope)",
             "new AuthorityFrame(");
     }
     private static void JournalAppendMutatesOnlyAfterValidation()
@@ -312,11 +308,8 @@ internal static class JournalContractTests
             "prefixCommitment.FrameOrdinal != markerOrdinal",
             "prefixCommitment.LastPublishedCommandSequence != cutSequence",
             "PrefixCommitment = prefixCommitment;");
-        RequireOrdered(capture,
-            "ContainsCommitment(anchor.PrefixCommitment)",
-            "foreach (AuthorityFrame frame in _frames)",
-            "frame.FrameOrdinal > anchor.MarkerOrdinal",
-            "tail.Add(new ImmutablePayload(frame.CanonicalBytes.ToArray()))");
+        Require(capture, "!ContainsCommitment(anchor.PrefixCommitment)");
+        JournalQueryPerformanceTests.VerifyTailBoundaryIsolation();
         RequireOrdered(restore,
             "new CommandPrefixAnchor(",
             "frames.TickStartEnvelope.Commitment",

@@ -48,16 +48,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         internal static void Reset() => _unkeyedReports = 0;
 
         /// <summary>
-        /// The entity's own id, or -- when it has none -- the very number the
-        /// game would have used, reported rather than replaced by something
-        /// this process invented.
+        /// The entity's saved id, or zero liquid-speed jitter when it has none.
         /// </summary>
         /// <remarks>
-        /// Standing down to the game's own key rather than to a constant, for
-        /// the reason <see cref="CanonicalBrainOrder"/> stands down to the
-        /// game's own order: a substitute key would make every unkeyed entity
-        /// fall at the same speed, which is a quieter version of the defect
-        /// this removes and would be invisible in the log.
+        /// Pooled unstable ground, including falling snow, has no KPrefabID.
+        /// Its position determines where and when its matter returns to the
+        /// grid, so a process-local Transform id cannot be used as its key.
+        /// Zero removes only the optional liquid-speed jitter; the native
+        /// gravity, collision and landing calculations continue unchanged.
         /// </remarks>
         internal static int Read(Transform transform)
         {
@@ -70,7 +68,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 && prefab.InstanceID != 0)
                 return prefab.InstanceID;
             Report(transform);
-            return transform.GetInstanceID();
+            return 0;
         }
 
         /// <summary>
@@ -92,8 +90,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             catch { described = "(unreadable)"; }
             ProductionLog.LogWarning(
                 "[canonical-fall] '" + described + "' has no usable"
-                + " KPrefabID.InstanceID, so its liquid fall speed kept this"
-                + " process's own Unity instance id.");
+                + " KPrefabID.InstanceID; using zero liquid fall-speed jitter.");
         }
     }
 }

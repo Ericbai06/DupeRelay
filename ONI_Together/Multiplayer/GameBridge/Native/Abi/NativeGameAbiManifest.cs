@@ -8,10 +8,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Abi
 {
     public sealed class NativeGameAbiManifest
     {
-        // 94 since the 24 unbound dlc.* Harmony targets were retired. They
-        // resolved and entered this manifest, but the only ingress that ever
-        // bound them went with the retired DLC command subsystem.
-        public const int ExpectedProtocolTargetCount = 94;
+        // Research effects, priority selection and spawn defaults added five
+        // targets to the 94 remaining after unbound DLC ingress retired.
+        // Ordered skill mastery adds the hundredth player proposal target.
+        // Outer planting orders and the two recipe queue intent methods add three.
+        // Plant menu cancellation adds one exact player ingress.
+        public const int ExpectedProtocolTargetCount = 112;
         // 18 since StateMachine.BaseTransition.Register and
         // FallingWater.SpawnLiquidTopDecor joined it -- the state-entry stamp
         // the canonical timeinstate is measured from, and the fifth camera read
@@ -39,7 +41,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Abi
         // different *number* of draws or the same number of different kinds.
         // Falling terrain's Unity Update adds one more direct cell writer.
         // Sim.Start supplies the pre-thread boundary for its missing RNG state.
-        public const int ExpectedInfrastructureTargetCount = 64;
+        // Native preview factory and its exact instantiation boundary add two targets.
+        // OxygenBreather owns one exact air-delay timer callsite boundary.
+        // Five exact receptacle lifecycle callbacks and two local UI write
+        // boundaries plus one deferred presentation refresh preserve native effects without speculative player mutations.
+        // Exact saved-uproot and automatic construction mark callsites add two.
+        public const int ExpectedInfrastructureTargetCount = 90;
         public const string AssemblyCSharpFullName =
             "Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";
         public const string AssemblyCSharpSha256 =
@@ -202,6 +209,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Abi
                 || !sleepableWakeClock.IsPatchable)
                 throw new InvalidOperationException(
                     "Native Sleepable.OnWorkTick target is unavailable or unpatchable.");
+            foreach (string fetchTarget in new[]
+                     { "fetch.pickup-compare-including-priority", "fetch.pickup-compare-no-priority", "fetch.update-pickups" })
+                if (!targets.TryGetValue(fetchTarget, out NativeAbiTargetFact fetchCompare)
+                    || fetchCompare.Inventory != NativeAbiTargetInventory.RuntimeInfrastructure
+                    || !fetchCompare.IsPatchable)
+                    throw new InvalidOperationException("Native fetch comparer is unavailable or unpatchable: " + fetchTarget);
             if (!targets.TryGetValue("critter-emote.cooldown-delay", out NativeAbiTargetFact emoteDelay)
                 || emoteDelay.Inventory != NativeAbiTargetInventory.RuntimeInfrastructure
                 || !emoteDelay.IsPatchable)
@@ -219,7 +232,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Abi
                     throw new InvalidOperationException("Native thermal sampling target is unavailable: " + thermal + ".");
             foreach (string input in new[] { "game.late-update", "circuit.render-input", "logic.render-input",
                          "solid-conduit.render-input", "logic.refresh", "components.spawn-update", "components.spawn-fixed-update",
-                "components.cleanup-update", "components.cleanup-fixed-update", "speech.random-mouth", "speech.play-voice", "fx.deferred-spawn", "blink.random-delay",
+                "carried-tracker.add-item", "carried-tracker.remove-item", "carried-tracker.start", "carried-tracker.set-controllers", "carried-tracker.destroy", "carried-tracker.late-update",
+                "components.cleanup-update", "components.cleanup-fixed-update", "preview.factory", "preview.instantiate", "oxygen.sim-200ms", "speech.random-mouth", "speech.play-voice", "fx.deferred-spawn", "blink.random-delay",
                 "trait.flatulence-spawn", "trait.stinky-spawn", "trait.narcolepsy-spawn", "game.load-settings", "storage-tile.current-filter" })
                 if (!targets.TryGetValue(input, out NativeAbiTargetFact pump)
                     || pump.Inventory != NativeAbiTargetInventory.RuntimeInfrastructure || !pump.IsPatchable)

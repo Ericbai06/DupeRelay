@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using KSerialization;
 using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Entity;
@@ -7,6 +9,33 @@ using UnityEngine;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native
 {
+    internal sealed class NativeCraftedPickupKey : IComparable<NativeCraftedPickupKey>, IEquatable<NativeCraftedPickupKey>
+    {
+        internal readonly int World, ProductOrdinal, PrefabHash;
+        internal readonly long Producer, Revision, Order;
+        internal NativeCraftedPickupKey(int world, long producer, long revision, long order, int productOrdinal, int prefabHash)
+        {
+            if (world < 0 || producer <= 0 || revision <= 0 || order <= 0 || productOrdinal < 0 || prefabHash == 0)
+                throw new InvalidOperationException("Crafted pickup has an invalid canonical birth identity.");
+            World = world; Producer = producer; Revision = revision; Order = order; ProductOrdinal = productOrdinal; PrefabHash = prefabHash;
+        }
+        public int CompareTo(NativeCraftedPickupKey other)
+        {
+            if (other == null) return 1;
+            int order = World.CompareTo(other.World);
+            if (order == 0) order = Producer.CompareTo(other.Producer);
+            if (order == 0) order = Revision.CompareTo(other.Revision);
+            if (order == 0) order = Order.CompareTo(other.Order);
+            if (order == 0) order = ProductOrdinal.CompareTo(other.ProductOrdinal);
+            if (order == 0) order = PrefabHash.CompareTo(other.PrefabHash);
+            return order;
+        }
+        public bool Equals(NativeCraftedPickupKey other) => other != null && CompareTo(other) == 0;
+        public override bool Equals(object other) => other is NativeCraftedPickupKey key && Equals(key);
+        public override int GetHashCode()
+        { unchecked { int hash = World; hash = hash * 397 ^ Producer.GetHashCode(); hash = hash * 397 ^ Revision.GetHashCode(); hash = hash * 397 ^ Order.GetHashCode(); hash = hash * 397 ^ ProductOrdinal; return hash * 397 ^ PrefabHash; } }
+    }
+
     [SerializationConfig(MemberSerialization.OptIn)]
     internal sealed class NativeIdentity : KMonoBehaviour
     {
@@ -34,9 +63,109 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         [Serialize]
         private int _family;
 
+        // Native save fields, not allocator ids. Zero is the backward-compatible absence.
+        [Serialize] private long _completedCraftOrders;
+        [Serialize] private int _craftWorld;
+        [Serialize] private long _craftProducer, _craftRevision, _craftOrder;
+        [Serialize] private int _craftProductOrdinal, _craftPrefabHash;
+
+        internal long PreviewNextCraftOrder()
+        {
+            if (_completedCraftOrders < 0 || _completedCraftOrders == long.MaxValue)
+                throw new InvalidOperationException("Canonical craft order counter is invalid or exhausted.");
+            return _completedCraftOrders + 1;
+        }
+        internal void CompleteCraftOrder(long expected)
+        {
+            if (PreviewNextCraftOrder() != expected)
+                throw new InvalidOperationException("Canonical craft completion changed its producer order.");
+            _completedCraftOrders = expected;
+        }
+        internal NativeCraftedPickupKey ReadCraftedPickupKey(int prefabHash)
+        {
+            if (_craftOrder == 0)
+            {
+                if (_craftProducer != 0 || _craftRevision != 0 || _craftPrefabHash != 0 || _craftProductOrdinal != 0 || _craftWorld != 0)
+                    throw new InvalidOperationException("Crafted pickup carries a partial birth identity.");
+                return null;
+            }
+            if (_craftPrefabHash != prefabHash)
+                throw new InvalidOperationException("Crafted pickup birth prefab changed.");
+            return new NativeCraftedPickupKey(_craftWorld, _craftProducer, _craftRevision, _craftOrder, _craftProductOrdinal, _craftPrefabHash);
+        }
+        internal void AssignCraftedPickupKey(NativeCraftedPickupKey key)
+        {
+            if (key == null || ReadCraftedPickupKey(key.PrefabHash) != null)
+                throw new InvalidOperationException("Crafted pickup already carries a birth identity.");
+            _craftWorld = key.World; _craftProducer = key.Producer; _craftRevision = key.Revision;
+            _craftOrder = key.Order; _craftProductOrdinal = key.ProductOrdinal; _craftPrefabHash = key.PrefabHash;
+        }
+
+        private sealed class IdentityReferenceComparer : IEqualityComparer<NativeIdentity>
+        {
+            public bool Equals(NativeIdentity a, NativeIdentity b) => ReferenceEquals(a, b);
+            public int GetHashCode(NativeIdentity value) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
+        }
+        private static readonly HashSet<NativeIdentity> CraftViews = new(new IdentityReferenceComparer());
+        internal static void ResetCraftViews() => CraftViews.Clear();
+        internal static void WriteCanonicalCraftState(BinaryWriter writer)
+        {
+            var producers = new List<(int World, long Net, long Revision, long Counter)>();
+            var products = new List<NativeCraftedPickupKey>();
+            foreach (NativeIdentity view in CraftViews)
+            {
+                if (view._completedCraftOrders == 0 && view._craftOrder == 0 && view._craftProducer == 0 && view._craftRevision == 0
+                    && view._craftPrefabHash == 0 && view._craftProductOrdinal == 0 && view._craftWorld == 0) continue;
+                if (view == null) continue;
+                if (view._completedCraftOrders != 0)
+                {
+                    if (view._netId <= 0 || view._lifecycleRevision <= 0 || view._completedCraftOrders < 0)
+                        throw new InvalidOperationException("Canonical craft producer lost its persistent identity.");
+                    producers.Add((view.gameObject.GetMyWorldId(), view._netId, view._lifecycleRevision, view._completedCraftOrders));
+                }
+                if (view._craftOrder != 0 || view._craftProducer != 0 || view._craftRevision != 0 || view._craftPrefabHash != 0 || view._craftProductOrdinal != 0 || view._craftWorld != 0)
+                {
+                    Pickupable pickup = view.GetComponent<Pickupable>();
+                    NativeCraftedPickupKey key = pickup == null ? null : Harmony.NativeCraftedPickupIdentityPatch.CaptureKey(pickup);
+                    if (key == null) throw new InvalidOperationException("Canonical crafted equipment lost its pickup view.");
+                    products.Add(key);
+                }
+            }
+            producers.Sort((a, b) => { int order = a.World.CompareTo(b.World); if (order == 0) order = a.Net.CompareTo(b.Net); if (order == 0) order = a.Revision.CompareTo(b.Revision); return order; });
+            products.Sort();
+            for (int i = 1; i < producers.Count; i++)
+                if (producers[i].World == producers[i - 1].World && producers[i].Net == producers[i - 1].Net)
+                    throw new InvalidOperationException("Canonical craft producer identity is duplicated.");
+            for (int i = 1; i < products.Count; i++)
+                if (products[i].Equals(products[i - 1])) throw new InvalidOperationException("Canonical crafted birth identity is duplicated.");
+            writer.Write(1); writer.Write(producers.Count);
+            foreach (var producer in producers) { writer.Write(producer.World); writer.Write(producer.Net); writer.Write(producer.Revision); writer.Write(producer.Counter); }
+            writer.Write(products.Count);
+            foreach (var key in products) { writer.Write(key.World); writer.Write(key.Producer); writer.Write(key.Revision); writer.Write(key.Order); writer.Write(key.ProductOrdinal); writer.Write(key.PrefabHash); }
+        }
+
         internal long NetId => _netId;
         internal long LifecycleRevision => _lifecycleRevision;
         internal int Family => _family;
+
+        public override void OnPrefabInit()
+        {
+            base.OnPrefabInit();
+            Subscribe((int)GameHashes.NewConstruction, OnConstructionCompleted);
+            CraftViews.Add(this);
+        }
+
+        public override void OnCleanUp()
+        {
+            CraftViews.Remove(this);
+            base.OnCleanUp();
+        }
+
+        private void OnConstructionCompleted(object data)
+        {
+            if (data is Constructable blueprint)
+                NativeLifecyclePatchAdapter.OnConstructionCompleted(gameObject, blueprint);
+        }
 
         internal void ObserveBinding(EntityLifecycleIdentity identity)
         {
@@ -235,6 +364,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     "Native object world does not match the expected binding: "
                     + "object world " + gameObject.GetMyWorldId()
                     + ", expected world " + observed.WorldId + ".");
+            PrepareConstructionIdentityPrefab(identity, gameObject);
             if (_handles.TryGetValue(identity.NetId, out NativeTargetHandle existing))
             {
                 if (!existing.Binding.Equals(observed)
@@ -247,6 +377,25 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             _handles.Add(identity.NetId, new NativeTargetHandle(observed, gameObject));
             gameObject.AddOrGet<NativeIdentity>().ObserveBinding(identity);
             return observed;
+        }
+
+        private static void PrepareConstructionIdentityPrefab(
+            EntityLifecycleIdentity identity, GameObject gameObject)
+        {
+            if (identity.Descriptor.Family != EntityFamily.Building
+                || gameObject.GetComponent<Constructable>() == null)
+                return;
+            BuildingDef definition = gameObject.GetComponent<Building>()?.Def;
+            if (definition?.BuildingComplete == null
+                || definition.BuildingUnderConstruction == null
+                || definition.BuildingUnderConstruction.PrefabID().GetHashCode() != identity.Descriptor.PrefabHash
+                || definition.BuildingComplete.GetComponent<BuildingComplete>() == null)
+                throw new InvalidOperationException("A bound construction requires its exact blueprint and completed prefab.");
+            // A joiner carries only prefabs listed in the current snapshot.
+            // The future completed prefab need not be among them. Install its
+            // completion-event component while binding the blueprint, including
+            // native restore binds, before the game instantiates the new object.
+            definition.BuildingComplete.AddOrGet<NativeIdentity>();
         }
 
         internal GameObject Require(IResolvedSyncTarget target)
@@ -300,6 +449,47 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             target = null;
             return false;
         }
+
+#if DEBUG
+        internal string DescribeCaptureForDiagnostics(GameObject gameObject)
+        {
+            if (gameObject == null || gameObject.IsNullOrDestroyed())
+                return "objectLive=false;binding=unavailable;handleCount=" + _handles.Count;
+            NativeIdentity view = gameObject.GetComponent<NativeIdentity>();
+            KPrefabID prefab = gameObject.GetComponent<KPrefabID>();
+            bool saved = Simulation.LoadedPrefabIdentity.TryGetSavedId(prefab, out int savedId);
+            string tag = prefab == null ? "unavailable" : prefab.PrefabTag.ToString();
+            if (tag.Length > 128) tag = tag.Substring(0, 128) + "(truncated)";
+            string text = "objectLive=true;prefab=" + tag.Replace('\n', ' ').Replace('\r', ' ')
+                + ";world=" + gameObject.GetMyWorldId() + ";cell=" + Grid.PosToCell(gameObject)
+                + ";niPresent=" + (view != null) + ";niNet=" + (view == null ? "unavailable" : view.NetId.ToString())
+                + ";niRevision=" + (view == null ? "unavailable" : view.LifecycleRevision.ToString())
+                + ";niFamily=" + (view == null ? "unavailable" : view.Family.ToString())
+                + ";savedIdObserved=" + saved + ";savedId=" + (saved ? savedId.ToString() : "unavailable")
+                + ";handleCount=" + _handles.Count;
+            NativeTargetHandle exact = null;
+            long exactKey = 0;
+            foreach (var pair in _handles)
+                if (ReferenceEquals(pair.Value.GameObject, gameObject)) { exact = pair.Value; exactKey = pair.Key; break; }
+            text += ";exactReferenceBound=" + (exact != null) + ";exactHandleNet=" + exactKey;
+            if (exact != null) text += DescribeBinding(exact.Binding, "exact");
+            bool keyed = view != null && _handles.TryGetValue(view.NetId, out NativeTargetHandle _);
+            text += ";niKeyHandlePresent=" + keyed;
+            if (keyed)
+            {
+                NativeTargetHandle byKey = _handles[view.NetId];
+                text += ";niKeySameObject=" + ReferenceEquals(byKey.GameObject, gameObject)
+                    + ";niKeyObjectLive=" + (byKey.GameObject != null && !byKey.GameObject.IsNullOrDestroyed())
+                    + DescribeBinding(byKey.Binding, "niKey");
+            }
+            try { return text + ";" + NativeLifecyclePatchAdapter.DescribeBindingForDiagnostics(view == null ? 0 : view.NetId); }
+            catch (Exception error) { return text + ";lifecycle=unavailable_" + error.GetType().Name; }
+        }
+
+        private static string DescribeBinding(ExpectedBindingDescriptor binding, string prefix)
+            => ";" + prefix + "World=" + binding.WorldId + ";" + prefix + "Revision=" + binding.Revision
+                + ";" + prefix + "PrefabHash=" + binding.PrefabHash;
+#endif
 
         internal bool TryCapture(
             long netId,

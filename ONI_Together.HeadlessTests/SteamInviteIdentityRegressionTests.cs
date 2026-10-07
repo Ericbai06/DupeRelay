@@ -73,7 +73,9 @@ internal static class SteamInviteIdentityRegressionTests
             .Single(type => type.Identifier.ValueText == "PendingSteamInvite")
             .WithModifiers(SyntaxFactory.TokenList(
                 SyntaxFactory.Token(SyntaxKind.PublicKeyword)));
-        string source = "using System;\n" + declaration.NormalizeWhitespace();
+        string source = "using System;\n"
+            + "public static class MultiplayerText { public static string Format(string english, string chinese, params object[] args) => string.Format(english,args); }\n"
+            + declaration.NormalizeWhitespace();
         string[] trusted = ((string)AppContext.GetData(
             "TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
         var compilation = CSharpCompilation.Create(

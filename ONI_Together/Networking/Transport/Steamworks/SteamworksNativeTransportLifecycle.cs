@@ -354,7 +354,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             }
             if (payload.Category != WirePayloadCategory.SnapshotTransfer
                 || nativeWire.Length < SteamWireTransfer.FragmentBytes)
-                return SendCanonical(connection, nativeWire);
+                return SendCanonical(connection, nativeWire,
+                    payload.Category == WirePayloadCategory.Presence);
             ulong transferId = NextWireTransferId();
             System.Collections.Generic.IReadOnlyList<byte[]> frames =
                 SteamWireTransfer.Fragment(nativeWire, transferId);

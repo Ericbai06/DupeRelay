@@ -34,6 +34,7 @@ internal static class CanonicalUtilityInputsRegressionTests
             using System.Runtime.CompilerServices;
             using System.Reflection.Emit;
             using HarmonyLib;
+            using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
             public class FlowUtilityNetwork { }
             public class Vent { }
             public class SolidConduit { }
@@ -151,7 +152,8 @@ internal static class CanonicalUtilityInputsRegressionTests
         var references = trusted.Append(typeof(Harmony).Assembly.Location).Distinct().Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("UtilityInputs_" + Guid.NewGuid(),
             [CSharpSyntaxTree.ParseText(Read("Harmony/NativeUtilityUpdateCallsites.cs")),
-                CSharpSyntaxTree.ParseText(Read("Harmony/NativeLogicPauseReadPatch.cs")), CSharpSyntaxTree.ParseText(fixture)],
+                CSharpSyntaxTree.ParseText(Read("Harmony/NativeLogicPauseReadPatch.cs")),
+                CSharpSyntaxTree.ParseText(Read("Simulation/CanonicalGameplayPause.cs")), CSharpSyntaxTree.ParseText(fixture)],
             references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var bytes = new MemoryStream(); var result = compilation.Emit(bytes);
         Require(result.Success, string.Join("; ", result.Diagnostics));

@@ -58,10 +58,15 @@ internal static class ReleaseAssemblyAuditFixtureTests
         (string Name, Action Test)[] tests =
         [
             ("canonical typed  manifest succeeds", CanonicalFixtureSucceeds),
+            ("wrong release assembly version is rejected", WrongAssemblyVersionIsRejected),
             ("missing managed-dir argument is rejected", MissingManagedDirArgumentIsRejected),
             ("missing managed directory is rejected", MissingManagedDirectoryIsRejected),
             ("incomplete managed directory is rejected", IncompleteManagedDirectoryIsRejected),
             ("missing typed  manifest entry is rejected", MissingManifestTypeIsRejected),
+            ("missing canonical breathing timer is rejected", MissingCanonicalBreathingTimerIsRejected),
+            ("missing skill mastery ingress or planner is rejected", MissingSkillMasteryTypeIsRejected),
+            ("missing planting order ingress is rejected", MissingPlantingOrderIngressIsRejected),
+            ("missing fabricator ingress or queue policy is rejected", MissingFabricatorQueueTypeIsRejected),
             ("legacy packet type is rejected", LegacyPacketTypeIsRejected),
             ("forbidden string is rejected", ForbiddenStringIsRejected),
             ("forbidden resource bytes are rejected", ForbiddenResourceIsRejected),
@@ -107,6 +112,8 @@ internal static class ReleaseAssemblyAuditFixtureTests
         Equal(4, root.GetProperty("schemaVersion").GetInt32(), "schemaVersion");
         Equal(ResultKind, root.GetProperty("kind").GetString() ?? string.Empty,
             "result kind");
+        Equal("1.10.13.0", root.GetProperty("assemblyVersion").GetString() ?? string.Empty,
+            "release assembly version");
         EqualSequence(ExpectedResultKeys, root.EnumerateObject()
             .Select(property => property.Name)
             .Order(StringComparer.Ordinal)
@@ -130,6 +137,21 @@ internal static class ReleaseAssemblyAuditFixtureTests
                  })
         {
             Equal(0, root.GetProperty(property).GetArrayLength(), property);
+        }
+    }
+
+    private static void WrongAssemblyVersionIsRejected()
+    {
+        foreach (int build in Enumerable.Range(0, 13))
+        {
+            Version version = new(1, 10, build, 0);
+            AuditExecution execution = Audit(assembly => assembly.Name.Version = version);
+            Equal(1, execution.ExitCode, "wrong release assembly version exit code");
+            using JsonDocument document = JsonDocument.Parse(execution.Output);
+            True(!document.RootElement.GetProperty("success").GetBoolean(),
+                "old release assembly passed the current audit");
+            Equal(version.ToString(), document.RootElement.GetProperty("assemblyVersion").GetString() ?? string.Empty,
+                "rejected assembly version evidence");
         }
     }
 
@@ -166,6 +188,77 @@ internal static class ReleaseAssemblyAuditFixtureTests
         using JsonDocument document = JsonDocument.Parse(execution.Output);
         Contains(StringArray(document.RootElement, "missingManifestTypes"), missing,
             "missing  manifest evidence");
+    }
+
+    private static void MissingCanonicalBreathingTimerIsRejected()
+    {
+        const string missing =
+            "ONI_Together.Multiplayer.GameBridge.Native.Simulation.CanonicalOxygenAirTimer";
+        AuditExecution execution = Audit(assembly => assembly.MainModule.Types.Remove(
+            FindType(assembly.MainModule, missing)));
+        Equal(1, execution.ExitCode, "missing breathing timer exit code");
+        using JsonDocument document = JsonDocument.Parse(execution.Output);
+        True(!document.RootElement.GetProperty("success").GetBoolean(),
+            "release without canonical breathing timer passed the audit");
+        Contains(StringArray(document.RootElement, "missingManifestTypes"), missing,
+            "missing breathing timer evidence");
+    }
+
+    private static void MissingSkillMasteryTypeIsRejected()
+    {
+        foreach (string missing in new[]
+                 {
+                     "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSkillMasteryProposalIngress",
+                     "ONI_Together.Multiplayer.GameBridge.Native.Social.NativeSkillMasteryPlanningPort",
+                 })
+        {
+            AuditExecution execution = Audit(assembly => assembly.MainModule.Types.Remove(
+                FindType(assembly.MainModule, missing)));
+            Equal(1, execution.ExitCode, "missing skill mastery type exit code");
+            using JsonDocument document = JsonDocument.Parse(execution.Output);
+            True(!document.RootElement.GetProperty("success").GetBoolean(),
+                "release without skill mastery ingress or planner passed the audit");
+            Contains(StringArray(document.RootElement, "missingManifestTypes"), missing,
+                "missing skill mastery type evidence");
+        }
+    }
+
+    private static void MissingPlantingOrderIngressIsRejected()
+    {
+        foreach (string missing in new[]
+                 {
+                     "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeReceptacleProposalIngress",
+                     "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeUprootProposalIngress",
+                 })
+        {
+            AuditExecution execution = Audit(assembly => assembly.MainModule.Types.Remove(
+                FindType(assembly.MainModule, missing)));
+            Equal(1, execution.ExitCode, "missing planting order ingress exit code");
+            using JsonDocument document = JsonDocument.Parse(execution.Output);
+            True(!document.RootElement.GetProperty("success").GetBoolean(),
+                "release without planting order ingress passed the audit");
+            Contains(StringArray(document.RootElement, "missingManifestTypes"), missing,
+                "missing planting order ingress evidence");
+        }
+    }
+
+    private static void MissingFabricatorQueueTypeIsRejected()
+    {
+        foreach (string missing in new[]
+                 {
+                     "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeFabricatorProposalIngress",
+                     "ONI_Together.Multiplayer.GameBridge.Native.World.NativeFabricatorQueuePolicy",
+                 })
+        {
+            AuditExecution execution = Audit(assembly => assembly.MainModule.Types.Remove(
+                FindType(assembly.MainModule, missing)));
+            Equal(1, execution.ExitCode, "missing fabricator queue type exit code");
+            using JsonDocument document = JsonDocument.Parse(execution.Output);
+            True(!document.RootElement.GetProperty("success").GetBoolean(),
+                "release without fabricator ingress or queue policy passed the audit");
+            Contains(StringArray(document.RootElement, "missingManifestTypes"), missing,
+                "missing fabricator queue type evidence");
+        }
     }
 
     private static void LegacyPacketTypeIsRejected()
@@ -467,7 +560,7 @@ internal static class ReleaseAssemblyAuditFixtureTests
     private static AssemblyDefinition CreateCanonicalAssembly()
     {
         AssemblyDefinition assembly = AssemblyDefinition.CreateAssembly(
-            new AssemblyNameDefinition("ONI_Together", new Version(1, 10, 0, 0)),
+            new AssemblyNameDefinition("ONI_Together", new Version(1, 10, 13, 0)),
             "ONI_Together", ModuleKind.Dll);
         ModuleDefinition module = assembly.MainModule;
         TypeDefinition compatibility = AddType(module,

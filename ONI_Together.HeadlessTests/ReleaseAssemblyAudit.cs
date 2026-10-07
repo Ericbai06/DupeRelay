@@ -12,6 +12,7 @@ internal static class ReleaseAssemblyAudit
     private const string ResultKind =
         "oni-together-release-assembly-audit-result";
     private const int RequiredProtocolVersion = 13;
+    private static readonly Version RequiredAssemblyVersion = new(1, 10, 13, 0);
     private const int MaxEmbeddedResourceScanBytes = 16 * 1024 * 1024;
     private const string ProtocolCompatibilityType =
         "ONI_Together.Multiplayer.Common.Protocol.ProtocolCompatibility";
@@ -29,6 +30,22 @@ internal static class ReleaseAssemblyAudit
         "ONI_Together.Multiplayer.Common.Session.FrozenManifest",
         "ONI_Together.Multiplayer.Common.Syncing.ProposalRegistry",
         "ONI_Together.Multiplayer.Common.Syncing.SyncRegistry",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeAssignmentProposalIngress",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeBreathRecoveryClockPatch",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeBuildingEnabledPolicyApi",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeCarriedTrackerClockPatch",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeCraftedPickupIdentityPatch",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeDuplicantPolicyApi",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeFabricatorProposalIngress",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeFilterDockProposalIngress",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeReceptacleProposalIngress",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSerializationTemperatureCachePatch",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSkillMasteryProposalIngress",
+        "ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeUprootProposalIngress",
+        "ONI_Together.Multiplayer.GameBridge.Native.Simulation.CanonicalCarriedTrackerClock",
+        "ONI_Together.Multiplayer.GameBridge.Native.Simulation.CanonicalOxygenAirTimer",
+        "ONI_Together.Multiplayer.GameBridge.Native.Social.NativeSkillMasteryPlanningPort",
+        "ONI_Together.Multiplayer.GameBridge.Native.World.NativeFabricatorQueuePolicy",
         "ONI_Together.Multiplayer.Integration.Bootstrap.FrozenProductionCommandCatalog",
         "ONI_Together.Multiplayer.Integration.Transport.WirePayload",
     ];
@@ -167,6 +184,7 @@ internal static class ReleaseAssemblyAudit
 
         bool success = dependencySet.Digest == args[8] &&
                        protocolVersion == RequiredProtocolVersion &&
+                       assembly.Name.Version == RequiredAssemblyVersion &&
                        missingManifestTypes.Length == 0 &&
                        legacyPacketTypes.Length == 0 &&
                        nonEmbeddedResources.Length == 0 &&

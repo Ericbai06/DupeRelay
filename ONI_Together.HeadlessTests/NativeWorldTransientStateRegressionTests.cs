@@ -55,14 +55,24 @@ internal static partial class NativeWorldTransientStateRegressionTests
         TypeDefinition adapter = assembly.MainModule.Types.Single(type =>
             type.FullName == NativeNamespace + ".NativeLifecyclePatchAdapter");
         MethodDefinition reset = adapter.Methods.Single(method => method.Name == "ResetWorldTransientState");
-        string[] expectedOwners =
+        string[] expectedResetCalls =
         [
-            "CanonicalSpawnClothesRefresh", "CanonicalElementChunkRegistration",
-            "CanonicalDissolvingInputs", "CanonicalComponentLifecycle", "LoadedPrefabIdentity"
+            "System.Void " + NativeNamespace + ".Harmony.NativeHarmonyBootstrap::ResetTerminalWorldForNativeWorldLifecycle()",
+            "System.Void " + NativeNamespace + ".Simulation.CanonicalSpawnClothesRefresh::ResetWorld()",
+            "System.Void " + NativeNamespace + ".Simulation.CanonicalElementChunkRegistration::ResetWorld()",
+            "System.Void " + NativeNamespace + ".Simulation.CanonicalDissolvingInputs::ResetWorld()",
+            "System.Void " + NativeNamespace + ".Simulation.CanonicalComponentLifecycle::ResetWorld()",
+            "System.Void " + NativeNamespace + ".Simulation.LoadedPrefabIdentity::ResetWorld()",
+            "System.Void " + NativeNamespace + ".NativeIdentity::ResetCraftViews()"
         ];
-        Require(Calls(reset).Select(method => method.DeclaringType.Name).SequenceEqual(expectedOwners)
-                && Calls(reset).All(method => method.Name == "ResetWorld"),
-            "world retirement must cover the five native-world owners without ending the protocol session");
+        Require(Calls(reset).Select(method => method.FullName).SequenceEqual(expectedResetCalls),
+            "world retirement must reset the exact terminal barrier and six native-world owners without protocol/generation reset");
+        MethodDefinition terminalReset = bootstrap.Methods.Single(method =>
+            method.Name == "ResetTerminalWorldForNativeWorldLifecycle");
+        Require(Calls(terminalReset).Select(method => method.FullName).SequenceEqual(new[]
+        {
+            "System.Void " + NativeNamespace + ".Simulation.NativeLoadedWorldTerminalBarrier::ResetWorld()"
+        }), "terminal world retirement must clear only its world latch, never protocol or generation ownership");
         MethodDefinition cleanup = adapter.Methods.Single(method => method.Name == "OnCleanUpPrefix");
         Require(Calls(cleanup).Count(method => method.Name == "ResetWorldTransientState") == 1
                 && Calls(cleanup).Count(method => method.Name == "ResetSessionAfterWorldUnload") == 1,
@@ -185,22 +195,29 @@ internal static partial class NativeWorldTransientStateRegressionTests
             .GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(node => node.Identifier.ValueText == method).ToFullString();
         string boundary = """
+            using System;
             using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
             namespace ONI_Together.Multiplayer.GameBridge.Native {
+                public static class NativeIdentity {public static void ResetCraftViews(){}}
                 public static class NativeLifecyclePatchAdapter {
             """ + Extract("NativeLifecyclePatchAdapter.cs", "ResetWorldTransientState") + """
                 }
             }
             namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony {
                 public static class NativeHarmonyBootstrap {
-            """ + Extract("Harmony/NativeHarmonyBootstrap.SimEveryTick.cs", "CanonicalNativeSeedPrefix") + """
+                    internal static readonly NativeLoadedWorldTerminalBarrier TerminalWorld = new();
+                    private static Exception _terminalFailure;
+                    private static bool _terminalPauseWarning;
+            """ + Extract("Harmony/NativeHarmonyBootstrap.TerminalSimulation.cs", "ResetTerminalWorldForNativeWorldLifecycle")
+                + Extract("Harmony/NativeHarmonyBootstrap.SimEveryTick.cs", "CanonicalNativeSeedPrefix") + """
                 }
             }
             """;
         string[] productionFiles =
         [
             "CanonicalElementChunkRegistration", "LoadedPrefabIdentity", "CanonicalSpawnClothesRefresh",
-            "CanonicalDissolvingInputs", "CanonicalComponentLifecycle", "CanonicalSubStepWindow"
+            "CanonicalDissolvingInputs", "CanonicalComponentLifecycle", "CanonicalSubStepWindow",
+            "NativeLoadedWorldTerminalBarrier"
         ];
         var syntax = productionFiles.Select(file => CSharpSyntaxTree.ParseText(
             File.ReadAllText(Path.Combine(root, "Simulation", file + ".cs")))).ToList();

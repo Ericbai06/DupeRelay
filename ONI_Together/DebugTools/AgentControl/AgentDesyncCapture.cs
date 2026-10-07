@@ -60,6 +60,7 @@ namespace ONI_Together.DebugTools.AgentControl
             long bytes = args.Value<long?>("maxBytes") ?? 268435456;
             if (frames < 2 || frames > 1024 || bytes < 1048576 || bytes > 1073741824)
                 throw new ArgumentException("maxFrames must be 2-1024; maxBytes must be 1 MiB-1 GiB.");
+            long[] thermalWriterNetIds = AgentThermalWriterTrace.ValidateTargets(args["thermalWriterNetIds"]);
             if (_armed && _runId == runId) return Status();
             if (_armed) throw new InvalidOperationException("A different run is armed; freeze it before arming another run.");
             string root = Path.Combine(Application.persistentDataPath, "ONI_Together", "desync-captures");
@@ -76,6 +77,7 @@ namespace ONI_Together.DebugTools.AgentControl
             CaptureIdentity("firstpass", typeof(StateMachineUpdater).Assembly.Location);
             if (!_installed) Install(new Harmony("ONI_Together.DebugDesyncCapture"));
             AgentDesyncMessages.Reset(true);
+            AgentThermalWriterTrace.SetTargets(thermalWriterNetIds);
             _armed = true;
             return Status();
         }
@@ -140,7 +142,8 @@ namespace ONI_Together.DebugTools.AgentControl
                     ["messages"] = messages,
                     ["rng"] = phase == "PostExecution" ? TryDiagnostic("rng", CaptureRandomWindows) : null,
                     ["buckets"] = phase == "PostExecution" ? TryDiagnostic("buckets", () => AgentBucketLayoutQuery.CaptureCanonicalSummary()) : null,
-                    ["state"] = phase == "PostExecution" ? TryDiagnostic("state", () => AgentDesyncState.Capture()) : null,
+                    ["state"] = TryDiagnostic("state", () => phase == "PostExecution"
+                        ? AgentDesyncState.Capture() : AgentDesyncState.CaptureMinions()),
                     ["updaterEntryDispatch"] = phase == "PostExecution"
                         ? new JObject { ["rows"] = new JArray(updaterEntryDispatchRows), ["truncated"] = updaterEntryDispatchTruncated }
                         : null,

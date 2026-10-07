@@ -169,7 +169,7 @@ internal static class ProductionContractTests
         Require(simulation, "groups.Count != 5");
         Require(simulation, "<name>k__BackingField");
         Require(simulation, "ValidateLiveBucketLayout(");
-        Require(simulation, "private const int SnapshotSchemaVersion = 4;");
+        Require(simulation, "private const int SnapshotSchemaVersion = 5;");
         RequireAbsent(manifest, "ProducerSlot");
         RequireAbsent(manifest, "UpdateTableIndex");
         RequireAbsent(manifest, "ActionOrdinal");

@@ -116,11 +116,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Social
         }
     }
 
+    public interface ISkillMasteryPlanningPort
+    {
+        void ValidateMastery(SyncTargetId target, string skillId);
+    }
+
     public sealed class PolicyPlannerCatalog
     {
         private readonly IPolicyRevisionPlanningPort _revisions;
-        public PolicyPlannerCatalog(IPolicyRevisionPlanningPort revisions)
-            => _revisions = revisions ?? throw new ArgumentNullException(nameof(revisions));
+        private readonly ISkillMasteryPlanningPort _skills;
+        public PolicyPlannerCatalog(IPolicyRevisionPlanningPort revisions, ISkillMasteryPlanningPort skills)
+        {
+            _revisions = revisions ?? throw new ArgumentNullException(nameof(revisions));
+            _skills = skills ?? throw new ArgumentNullException(nameof(skills));
+        }
         public void Register(HostCommandPlannerRegistryBuilder builder)
         {
             builder.Add(SocialContractIds.MinionOutfitProposal, new MinionOutfitPlanner(_revisions));
@@ -130,7 +139,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Social
             builder.Add(SocialContractIds.ConsumableMinionProposal, new ConsumableMinionPlanner(_revisions));
             builder.Add(SocialContractIds.DuplicantPriorityProposal, new PriorityPlanner(_revisions));
             builder.Add(SocialContractIds.SkillHatProposal, new HatPlanner());
-            builder.Add(SocialContractIds.SkillMasteryProposal, new MasteryPlanner());
+            builder.Add(SocialContractIds.SkillMasteryProposal, new MasteryPlanner(_skills));
         }
         private static HostCommandPlan Plan(RegistryId id, SyncTargetId target, ICommandPayload payload)
             => new(new[] { new PreparedCommand(id, target, payload) });
@@ -184,8 +193,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Social
         }
         private sealed class MasteryPlanner : IHostCommandPlanner<SkillMasteryProposal>
         {
+            private readonly ISkillMasteryPlanningPort _skills;
+            internal MasteryPlanner(ISkillMasteryPlanningPort skills) => _skills = skills;
             public HostCommandPlan Plan(TrustedProposalIngress i, SkillMasteryProposal p, HostPlanningSnapshot s, IAuthorityPlanReservationCollector c)
-                => PolicyPlannerCatalog.Plan(SocialContractIds.SkillMasteryCommit, p.MinionTarget, new SkillMasteryCommit(p.MinionTarget, p.SkillId));
+            {
+                _skills.ValidateMastery(p.MinionTarget, p.SkillId);
+                return PolicyPlannerCatalog.Plan(SocialContractIds.SkillMasteryCommit, p.MinionTarget,
+                    new SkillMasteryCommit(p.MinionTarget, p.SkillId));
+            }
         }
     }
 }

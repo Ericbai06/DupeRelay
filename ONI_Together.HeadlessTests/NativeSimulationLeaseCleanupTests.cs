@@ -13,6 +13,7 @@ internal static class NativeSimulationLeaseCleanupTests
         try
         {
             CompleteFailureReleasesNativeLeaseWithoutMaskingCause();
+            AbortFailureStillReleasesExactNativeLease();
             Console.WriteLine("PASS native simulation lease cleanup");
             return 0;
         }
@@ -58,6 +59,32 @@ internal static class NativeSimulationLeaseCleanupTests
         throw Failure("completion unexpectedly succeeded");
     }
 
+    private static void AbortFailureStillReleasesExactNativeLease()
+    {
+        foreach (bool nativeAlsoThrows in new[] { false, true })
+        {
+            var native = new LeaseTrackingNativeState();
+            var expected = new TestCompletionException("detached sink rejects abort");
+            var secondary = new TestCompletionException("secondary native abort failure");
+            native.AbortFailure = nativeAlsoThrows ? secondary : null;
+            var sink = new ThrowingCompletionSink(expected) { AbortFailure = expected };
+            var adapter = new NativeSimulationLoopAdapter(sink, native);
+            float dt = 0.016f;
+            var start = adapter.BeginSimEveryTick(ref dt) as SimulationTickStart.Execute
+                ?? throw Failure("abort fixture did not acquire native lease");
+            var terminalCause = new TestCompletionException("original terminal cause");
+            Exception actual = Capture(() => adapter.AbortSimEveryTick(start.Lease, terminalCause));
+            Require(ReferenceEquals(expected, actual), "secondary native abort masked sink failure");
+            Require(ReferenceEquals(start.Lease, sink.AbortedLease)
+                && ReferenceEquals(terminalCause, sink.AbortedBecause), "abort did not preserve exact lease/terminal cause");
+            Require(!native.IsActive, "sink abort failure stranded native lease");
+            RequireEqual(1, native.AbortCount, "native abort must be attempted exactly once");
+            native.AbortFailure = null;
+            Require(adapter.BeginSimEveryTick(ref dt) is SimulationTickStart.Execute,
+                "adapter cleanup did not permit next restored native lease");
+        }
+    }
+
     private static InvalidOperationException Failure(string detail)
         => new("native simulation lease cleanup contract violation: " + detail);
 
@@ -76,6 +103,9 @@ internal static class NativeSimulationLeaseCleanupTests
     {
         private readonly Exception _completionFailure;
         private long _tick;
+        internal Exception? AbortFailure { get; set; }
+        internal SimulationTickLease? AbortedLease { get; private set; }
+        internal Exception? AbortedBecause { get; private set; }
 
         internal ThrowingCompletionSink(Exception completionFailure)
         {
@@ -97,6 +127,9 @@ internal static class NativeSimulationLeaseCleanupTests
 
         public void Abort(SimulationTickLease lease, Exception error)
         {
+            AbortedLease = lease;
+            AbortedBecause = error;
+            if (AbortFailure != null) throw AbortFailure;
         }
     }
 
@@ -106,6 +139,7 @@ internal static class NativeSimulationLeaseCleanupTests
         private SimulationTickLease? _active;
         public bool IsActive => _active != null;
         public int AbortCount { get; private set; }
+        internal Exception? AbortFailure { get; set; }
         public bool HasCompletedNativeStepPlan => false;
         public string ContributorId => "test.native";
         public IReadOnlyStateHashContributor SimStepContributor => this;
@@ -133,6 +167,7 @@ internal static class NativeSimulationLeaseCleanupTests
         {
             Release(lease);
             AbortCount++;
+            if (AbortFailure != null) throw AbortFailure;
         }
 
         private void Release(SimulationTickLease lease)

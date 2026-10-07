@@ -20,6 +20,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
         public string FacadeId { get; }
         public int PriorityClass { get; }
         public int PriorityValue { get; }
+        public bool IsUtilityPath { get; }
 
         public BuildProposal(
             int worldId,
@@ -29,7 +30,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
             IEnumerable<string> selectedElementIds,
             string facadeId,
             int priorityClass,
-            int priorityValue)
+            int priorityValue,
+            bool isUtilityPath = false)
         {
             if (worldId < 0)
                 throw new ArgumentOutOfRangeException(nameof(worldId));
@@ -54,6 +56,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
             FacadeId = facadeId;
             PriorityClass = priorityClass;
             PriorityValue = priorityValue;
+            IsUtilityPath = isUtilityPath;
         }
     }
 
@@ -67,6 +70,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
         public int ObjectLayer { get; }
         public bool ReplacementAllowed { get; }
         public float TimeBuilt { get; }
+        public int UtilityConnections { get; }
+        public EntityLifecycleIdentity ExistingIdentity { get; }
 
         public BuildPlacement(
             int cell,
@@ -76,7 +81,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
             float temperature,
             int objectLayer,
             bool replacementAllowed,
-            float timeBuilt)
+            float timeBuilt,
+            int utilityConnections = -1,
+            EntityLifecycleIdentity existingIdentity = null)
         {
             if (cell < 0)
                 throw new ArgumentOutOfRangeException(nameof(cell));
@@ -93,6 +100,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
             ObjectLayer = objectLayer;
             ReplacementAllowed = replacementAllowed;
             TimeBuilt = timeBuilt;
+            if (utilityConnections < -1 || utilityConnections > 15
+                || (existingIdentity != null && utilityConnections < 0))
+                throw new ArgumentException("Utility placement connections are invalid.");
+            UtilityConnections = utilityConnections;
+            ExistingIdentity = existingIdentity;
         }
     }
 
@@ -149,12 +161,17 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
                 throw new ArgumentNullException(nameof(planning));
             if (reservations == null)
                 throw new ArgumentNullException(nameof(reservations));
-            var descriptors = new EntityAllocationDescriptor[planning.Placements.Count];
+            BuildPlacement[] creations = planning.Placements
+                .Where(placement => placement.ExistingIdentity == null).ToArray();
+            // Reconnecting a wholly existing path allocates no new identities.
+            if (creations.Length == 0)
+                return null;
+            var descriptors = new EntityAllocationDescriptor[creations.Length];
             for (int index = 0; index < descriptors.Length; index++)
             {
                 descriptors[index] = new EntityAllocationDescriptor(
                     EntityFamily.Building,
-                    planning.Placements[index].PrefabHash,
+                    creations[index].PrefabHash,
                     proposal.WorldId);
             }
             return _reservations.Reserve(descriptors, reservations);
@@ -172,17 +189,19 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
                 throw new ArgumentNullException(nameof(proposal));
             if (planning == null)
                 throw new ArgumentNullException(nameof(planning));
-            if (reservation == null)
-                throw new ArgumentNullException(nameof(reservation));
-            if (planning.Placements.Count != reservation.Identities.Count)
+            int creationCount = planning.Placements.Count(
+                placement => placement.ExistingIdentity == null);
+            if (creationCount != (reservation?.Identities.Count ?? 0))
                 throw new InvalidOperationException(
                     "Build placements and reserved identities must have equal counts.");
             var commits = new BuildCommit[planning.Placements.Count];
+            int creationIndex = 0;
             for (int index = 0; index < commits.Length; index++)
             {
                 BuildPlacement placement = planning.Placements[index];
                 commits[index] = CreateCommit(
-                    proposal, placement, reservation.Identities[index]);
+                    proposal, placement, placement.ExistingIdentity
+                        ?? reservation.Identities[creationIndex++]);
             }
             return Array.AsReadOnly(commits);
         }
@@ -206,6 +225,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
                 placement.ObjectLayer,
                 placement.ReplacementAllowed,
                 placement.TimeBuilt,
-                identity);
+                identity,
+                placement.UtilityConnections,
+                placement.ExistingIdentity != null);
     }
 }

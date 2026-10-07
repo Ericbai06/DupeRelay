@@ -62,7 +62,7 @@ internal static class CanonicalSleepWakeClockRegressionTests
             && catalog.Contains("Signature<Sleepable>(\"OnWorkTick\", typeof(bool), false,",
                 StringComparison.Ordinal),
             "Sleepable.OnWorkTick is absent from the exact native ABI catalog");
-        Require(manifest.Contains("ExpectedInfrastructureTargetCount = 64",
+        Require(manifest.Contains("ExpectedInfrastructureTargetCount = 90",
                 StringComparison.Ordinal)
             && manifest.Contains("sleepable.on-work-tick", StringComparison.Ordinal),
             "the fail-closed native ABI inventory does not include Sleepable.OnWorkTick");

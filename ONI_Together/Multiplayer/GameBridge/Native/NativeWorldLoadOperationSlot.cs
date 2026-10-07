@@ -1,7 +1,10 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Threading;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native
 {
@@ -13,6 +16,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         private readonly NativeTargetHandlePort _nativeTargets;
         private NativeWorldLoadRequest _armed;
         private NativeWorldLoadOperationAttachment _active;
+        private static SessionWorldDirectoryRetirement _retirement;
 
         public NativeWorldLoadOperationSlot(NativeTargetHandlePort nativeTargets)
         {
@@ -103,6 +107,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             {
                 RequireActiveAttachment(attachment);
                 attachment.RecordResult(succeeded);
+                Diagnostics.ProductionLog.Log("[session-loading] native-deserialize elapsedMs="
+                    + attachment.ElapsedMilliseconds + " succeeded=" + succeeded);
                 if (!succeeded)
                     _active = null;
             }
@@ -121,6 +127,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 }
                 var completion = new NativeWorldLoadCompletion(attachment.Request);
                 _active = null;
+                _retirement?.MarkLoaded();
                 return completion;
             }
         }
@@ -170,6 +177,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             NativeWorldLoadRequest request,
             ISnapshotArtifactReadPort artifacts)
         {
+            SessionLoadingProgress.SetStage(SessionLoadingStage.PreparingWorld);
             byte[] bytes = artifacts.ReadAllBytes(request.Artifact);
             string path = ResolveSessionSavePath();
             // This whole method returns true the moment the overlay is handed
@@ -183,6 +191,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 + " to LoadingOverlay.");
             File.WriteAllBytes(path, bytes);
             SaveLoader.SetActiveSaveFilePath(path);
+            SessionLoadingProgress.SetStage(SessionLoadingStage.LoadingWorld);
             LoadingOverlay.Load(LoadSnapshotWorld);
             Diagnostics.ProductionLog.Log(
                 "[native-world-load] LoadingOverlay.Load returned; awaiting the"
@@ -257,6 +266,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             string folder = Path.Combine(
                 root, SessionWorldFolderPrefix + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
+            _retirement?.ProtectPending(folder);
             return Path.Combine(folder, SessionColonyName + ".sav");
         }
 
@@ -303,7 +313,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
 
         /// <summary>
         /// Drops the session worlds earlier loads left behind, so the mod's
-        /// folder holds one of them rather than one per join.
+        /// folder retains the loaded world and any pending replacement, rather
+        /// than accumulating one full save family per join.
         /// </summary>
         /// <remarks>
         /// A session world is ~2 MB and the game's autosave loop adds ten more
@@ -315,27 +326,29 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         /// </remarks>
         private static void RetireEarlierSessionWorlds(string root)
         {
-            if (!Directory.Exists(root)) return;
-            foreach (string retired in Directory.GetDirectories(root))
+            if (_retirement == null)
             {
-                if (!IsSessionWorldFolder(retired)) continue;
-                try
-                {
-                    Directory.Delete(retired, recursive: true);
-                    Diagnostics.ProductionLog.Debug(
-                        "[native-world-load] retired an earlier session world: "
-                        + retired);
-                }
-                catch (Exception error)
-                {
-                    // A folder that will not delete is not a reason to refuse
-                    // the join it is standing in the way of.
-                    Diagnostics.ProductionLog.LogWarning(
-                        "[native-world-load] an earlier session world could not"
-                        + " be retired: " + retired + ": "
-                        + error.GetBaseException().Message);
-                }
+                SynchronizationContext gameThread = SynchronizationContext.Current;
+                _retirement = new SessionWorldDirectoryRetirement(
+                    work =>
+                    {
+                        // Unity provides a game-thread context. In a runtime
+                        // without it retain synchronous cleanup, so logging
+                        // never calls a Unity API from the worker.
+                        if (gameThread == null) work();
+                        else ThreadPool.QueueUserWorkItem(_ => work());
+                    },
+                    warning =>
+                    {
+                        if (gameThread == null) Diagnostics.ProductionLog.LogWarning(warning);
+                        else gameThread.Post(_ => Diagnostics.ProductionLog.LogWarning(warning), null);
+                    });
             }
+            if (!Directory.Exists(root)) return;
+            var retired = new List<string>();
+            foreach (string folder in Directory.GetDirectories(root))
+                if (IsSessionWorldFolder(folder)) retired.Add(folder);
+            _retirement.Queue(retired);
         }
 
         private static bool IsSessionWorldFolder(string folder)
@@ -403,6 +416,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         internal bool LoadSucceeded { get; private set; }
         internal Exception TerminalFailure { get; private set; }
         private bool _resultRecorded;
+        private readonly System.Diagnostics.Stopwatch _elapsed =
+            System.Diagnostics.Stopwatch.StartNew();
+        internal long ElapsedMilliseconds => _elapsed.ElapsedMilliseconds;
 
         internal NativeWorldLoadOperationAttachment(NativeWorldLoadRequest request)
         {

@@ -24,6 +24,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
             CommandScope scope,
             out SyncTargetId target)
             => _targets.TryCapture(netId, scope, out target);
+
+#if DEBUG
+        internal string DescribeCaptureForDiagnostics(GameObject gameObject)
+            => _targets.DescribeCaptureForDiagnostics(gameObject);
+#endif
     }
 
     public static class NativeWorldProposalTargetCapture
@@ -46,6 +51,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
                     "Native World proposal target capture does not match the installed runtime.");
             _installed = null;
         }
+
+        internal static bool IsInstalled => _installed != null;
+
+#if DEBUG
+        internal static string DescribeCaptureForDiagnostics(GameObject gameObject)
+            => _installed == null ? "captureInstalled=false;binding=unavailable"
+                : "captureInstalled=true;" + _installed.DescribeCaptureForDiagnostics(gameObject);
+#endif
 
         public static bool TryCapture(
             GameObject gameObject,

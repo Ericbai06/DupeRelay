@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using System.Threading;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
@@ -12,7 +10,7 @@ using UnityEngine;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 {
-    internal static class NativeSocialProposalIngress
+    internal static partial class NativeSocialProposalIngress
     {
         private static readonly SocialProposalCodec<ScheduleAddProposal>
             ScheduleAddCodec = new();
@@ -36,7 +34,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             OutfitTemplateWriteCodec = new();
         private static readonly SocialProposalCodec<OutfitTemplateMutationProposal>
             OutfitTemplateMutationCodec = new();
-        private static long _nextCausalSequence;
 
         internal static bool AddSchedulePrefix(ScheduleScreen __instance)
         {
@@ -521,12 +518,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 
         private static string NextCausalKey(ProposalRegistryId proposalId)
         {
-            long sequence = Interlocked.Increment(ref _nextCausalSequence);
-            if (sequence <= 0)
-                throw new InvalidOperationException(
-                    "Native social proposal sequence overflowed.");
-            return proposalId.Value + ":"
-                + sequence.ToString(CultureInfo.InvariantCulture);
+            return NativeProposalCausalKeys.Next(proposalId);
         }
     }
 }

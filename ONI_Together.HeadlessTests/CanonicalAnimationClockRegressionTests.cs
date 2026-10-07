@@ -233,7 +233,7 @@ internal static class CanonicalAnimationClockRegressionTests
         string manifest = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(),
             "ONI_Together/Multiplayer/GameBridge/Native/Abi/NativeGameAbiManifest.cs"));
         Require(manifest.Contains(
-                "ExpectedInfrastructureTargetCount = 64", StringComparison.Ordinal),
+                "ExpectedInfrastructureTargetCount = 90", StringComparison.Ordinal),
             "the ABI infrastructure inventory does not count the animation seams");
         foreach (string targetId in
                  new[] { EventTargetId, ControllerTargetId, VisibilityTargetId })

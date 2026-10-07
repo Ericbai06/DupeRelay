@@ -337,9 +337,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Composition
     {
         private readonly PolicyPlannerCatalog _catalog;
 
-        internal NativePolicyPlannerRegistrationSource(IPolicyRevisionPlanningPort revisions)
+        internal NativePolicyPlannerRegistrationSource(
+            IPolicyRevisionPlanningPort revisions, ISkillMasteryPlanningPort skills)
             => _catalog = new PolicyPlannerCatalog(
-                revisions ?? throw new ArgumentNullException(nameof(revisions)));
+                revisions ?? throw new ArgumentNullException(nameof(revisions)),
+                skills ?? throw new ArgumentNullException(nameof(skills)));
 
         public string SourceId => "native.policy.planner.v1";
 

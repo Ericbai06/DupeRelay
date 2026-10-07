@@ -46,13 +46,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
             if (identity != null && !assignable.CanAssignTo(identity))
                 throw new InvalidOperationException("Native assignment target rejects the assignee.");
             if (assignable.IsAssigned())
-                Execute("world.assignment.unassign", assignable.Unassign);
-            if (identity != null)
+                ExecuteAssignment(assignable, "world.assignment.unassign", assignable.Unassign);
+            if (identity != null && !ReferenceEquals(assignable.assignee, identity))
             {
                 if (slot == null)
-                    Execute("world.assignment.assign-default", () => assignable.Assign(identity));
+                    ExecuteAssignment(assignable, "world.assignment.assign-default", () => assignable.Assign(identity));
                 else
-                    Execute("world.assignment.assign-slot", () => assignable.Assign(identity, slot));
+                    ExecuteAssignment(assignable, "world.assignment.assign-slot", () => assignable.Assign(identity, slot));
             }
         }
 
@@ -79,12 +79,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
         public void Apply(ResearchCommit commit)
         {
             if (commit == null) throw new ArgumentNullException(nameof(commit));
-            Tech tech = Db.Get()?.Techs?.TryGet(commit.TechnologyId)
-                ?? throw new InvalidOperationException("Unknown Native technology id.");
-            TechInstance instance = Research.Instance?.Get(tech)
+            Research research = Research.Instance
                 ?? throw new InvalidOperationException("Native research state is unavailable.");
-            if (!instance.IsComplete())
-                Research.Instance.SetActiveResearch(tech, true);
+            Tech tech = commit.TechnologyId == null ? null
+                : Db.Get()?.Techs?.TryGet(commit.TechnologyId)
+                    ?? throw new InvalidOperationException("Unknown Native technology id.");
+            Execute("world.research.set-active",
+                () => research.SetActiveResearch(tech, commit.ClearQueue));
         }
 
         public void Apply(RedAlertCommit commit)
@@ -100,11 +101,23 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
             if (commit == null) throw new ArgumentNullException(nameof(commit));
             SpeedControlScreen screen = SpeedControlScreen.Instance
                 ?? throw new InvalidOperationException("Native speed control is unavailable.");
+            if (commit.PreservePause)
+            {
+                Execute("world.speed.set", () => screen.SetSpeed((int)commit.Speed));
+                return;
+            }
             bool shouldPause = commit.Speed == GameplaySpeed.Paused;
-            if (screen.IsPaused != shouldPause)
-                Execute("world.speed.toggle-pause", () => screen.TogglePause(false));
+            bool wasPaused = Simulation.CanonicalGameplayPause.IsPaused;
+            Simulation.CanonicalGameplayPause.Set(shouldPause);
+            // The underlying native holds are counters: acquire/release our one hold on a shared
+            // transition, leaving a local dialog's hold intact.
+            if (wasPaused != shouldPause)
+            {
+                if (shouldPause) screen.Pause(false);
+                else screen.Unpause(false);
+            }
             if (!shouldPause)
-                screen.SetSpeed((int)commit.Speed);
+                Execute("world.speed.set", () => screen.SetSpeed((int)commit.Speed));
         }
 
         private IAssignableIdentity ResolveAssignee(
@@ -172,5 +185,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
             using IDisposable permit = _permitIssuer.PermitExecution(_ingress.Require(targetId));
             action();
         }
+
+        private void ExecuteAssignment(Assignable target, string targetId, System.Action action)
+            => Native.Harmony.NativeAssignmentProposalIngress.ExecuteEffect(target, targetId, () => Execute(targetId, action));
     }
 }

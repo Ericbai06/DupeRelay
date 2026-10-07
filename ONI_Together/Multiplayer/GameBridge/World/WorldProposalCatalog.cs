@@ -46,8 +46,9 @@ namespace ONI_Together.Multiplayer.GameBridge.World
                 scope,
                 AuthorityPolicy.AnyReadyPeer,
                 new ProposalCodecBinding<TProposal>(
-                    "world.canonical-json.v1/" + typeof(TProposal).Name,
-                    WorldCanonicalValueWire.SchemaVersion,
+                    "world.canonical-json.v" + WorldCanonicalValueWire.SchemaVersionFor<TProposal>()
+                        + "/" + typeof(TProposal).Name,
+                    WorldCanonicalValueWire.SchemaVersionFor<TProposal>(),
                     WorldCanonicalValueWire.MaximumBytes,
                     new WorldProposalCodec<TProposal>()),
                 new[] { output });

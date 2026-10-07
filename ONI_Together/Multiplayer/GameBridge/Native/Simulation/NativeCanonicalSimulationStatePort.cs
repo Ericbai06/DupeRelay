@@ -18,7 +18,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         : ICanonicalNativeSimulationStatePort,
           ICanonicalNativeLayoutPort
     {
-        private const int SnapshotSchemaVersion = 4;
+        private const int SnapshotSchemaVersion = 5;
         // Separate from the snapshot version: the hash encoding carries the
         // layout as a digest, the snapshot encoding carries it whole. Bumping
         // this is what the contributor id's v5 announces.
@@ -118,6 +118,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                         "Canonical native execution cannot be cleared while active.");
                 _armedPlan = null;
                 _currentPlan = null;
+                CanonicalGameplayPause.Reset();
                 InvalidateCursorHashCache();
             }
         }
@@ -261,7 +262,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     (int)_simSubTick.GetValue(game),
                     (bool)_hasFirstSimTickRun.GetValue(game),
                     plan,
-                    layoutState);
+                    layoutState,
+                    CanonicalGameplayPause.IsPaused);
             }
         }
 
@@ -308,6 +310,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 _simSubTick.SetValue(game, state.SimSubTick);
                 _hasFirstSimTickRun.SetValue(game, state.HasFirstSimTickRun);
                 _currentPlan = state.CurrentPlan;
+                CanonicalGameplayPause.Set(state.GameplayPaused);
             }
         }
 
@@ -338,6 +341,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             writer.Write(state.SimDeltaTime);
             writer.Write(state.SimSubTick);
             writer.Write(state.HasFirstSimTickRun);
+            writer.Write(state.GameplayPaused);
             writer.Write(state.CurrentPlan.SchemaVersion);
             writer.Write(state.CurrentPlan.DeltaTime);
             byte[] layoutState = state.StateMachineBucketCursors.ToArray();
@@ -577,8 +581,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 writer.Write((float)_simDeltaTime.GetValue(game));
                 writer.Write((int)_simSubTick.GetValue(game));
                 writer.Write((bool)_hasFirstSimTickRun.GetValue(game));
+                writer.Write(CanonicalGameplayPause.IsPaused);
                 writer.Write(plan.SchemaVersion);
                 writer.Write(plan.DeltaTime);
+                NativeIdentity.WriteCanonicalCraftState(writer);
                 writer.Flush();
                 return new ImmutablePayload(stream.ToArray());
             }
@@ -593,7 +599,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 NativeCanonicalSimulationStatePort owner)
                 => _owner = owner ?? throw new ArgumentNullException(nameof(owner));
 
-            public string ContributorId => "native.sim-step.v6";
+            public string ContributorId => "native.sim-step.v8";
             public ImmutablePayload CaptureCanonicalState()
                 => _owner.CaptureSimStepState();
         }
@@ -876,6 +882,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             if (firstTickValue > 1)
                 throw new InvalidDataException("Canonical native first-tick flag is malformed.");
             bool hasFirstSimTickRun = firstTickValue == 1;
+            byte pauseValue = reader.ReadByte();
+            if (pauseValue > 1)
+                throw new InvalidDataException("Canonical gameplay pause flag is malformed.");
             var plan = new CanonicalNativeStepPlan(reader.ReadInt32(), reader.ReadSingle());
             int layoutLength = reader.ReadInt32();
             long remaining = stream.Length - stream.Position;
@@ -892,7 +901,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 simSubTick,
                 hasFirstSimTickRun,
                 plan,
-                new ImmutablePayload(layout));
+                new ImmutablePayload(layout),
+                pauseValue == 1);
         }
     }
 }

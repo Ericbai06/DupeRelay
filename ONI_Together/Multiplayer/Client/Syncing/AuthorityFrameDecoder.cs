@@ -79,11 +79,7 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             if (!EnvelopesEqual(envelope, verified))
                 return Invalid("Decoded canonical envelope conflicts with its exact bytes.");
 
-            JournalPrefixCommitment commitment = JournalCommitmentCodec.Append(
-                verified.PriorJournalCommitment,
-                verified.Identity,
-                verified.Body,
-                verified.LastPublishedCommandSequence);
+            JournalPrefixCommitment commitment = JournalCommitmentCodec.Append(verified);
             var frame = new AuthorityFrame(
                 verified,
                 exactEnvelopeBytes,

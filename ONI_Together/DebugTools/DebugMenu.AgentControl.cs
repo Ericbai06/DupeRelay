@@ -463,6 +463,8 @@ namespace ONI_Together.DebugTools
 							["runId"] = new JObject { ["type"] = "string" },
 							["maxFrames"] = new JObject { ["type"] = "integer" },
 							["maxBytes"] = new JObject { ["type"] = "integer" },
+                            ["thermalWriterNetIds"] = new JObject { ["type"] = "array", ["maxItems"] = 16, ["uniqueItems"] = true,
+                                ["items"] = new JObject { ["type"] = "integer", ["minimum"] = 1, ["maximum"] = long.MaxValue } },
 						},
 					}));
 				descriptors.Add(SessionDescriptor(

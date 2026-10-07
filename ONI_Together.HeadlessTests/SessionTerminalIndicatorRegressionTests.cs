@@ -27,6 +27,16 @@ internal static class SessionTerminalIndicatorRegressionTests
             "ordinary idle state retains stale alert severity");
         Require(string.IsNullOrEmpty(Read(probe, true, false)),
             "healthy live session shows a warning");
+        probe.GetMethod("SetLoading")!.Invoke(null, [true]);
+        Require(Read(probe, false, false) == "ONI ONLINE — loading-stage",
+            "loading must stay visible before the session is live");
+        Require(Read(probe, true, false) == "ONI ONLINE — loading-stage",
+            "host rejoin loading must remain visible in an otherwise live session");
+        Require(Read(probe, false, true) == terminal,
+            "terminal disconnect must take precedence over stale loading progress");
+        probe.GetMethod("SetLoading")!.Invoke(null, [false]);
+        Require(string.IsNullOrEmpty(Read(probe, true, false)),
+            "completed loading must clear its banner");
     }
 
     private static string? Read(Type probe, bool live, bool terminal)
@@ -44,6 +54,7 @@ internal static class SessionTerminalIndicatorRegressionTests
         string source = "using System; " + StatusStub + "public class Probe {"
             + "private string _message; private bool _alert; private static readonly Probe Shared = new();"
             + string.Join("\n", constants) + poll
+            + "public static void SetLoading(bool active) => Runtime.SessionLoadingProgress.Current.IsActive = active;"
             + "public static string Read(bool live, bool terminal) {"
             + "MultiplayerRuntimeBootstrap.Current = new RuntimeSessionStatus { IsLive=live, IsClientTerminal=terminal };"
             + "Shared.Poll(); return Shared._message;} public static bool Alert()=>Shared._alert;}";
@@ -65,6 +76,20 @@ internal static class SessionTerminalIndicatorRegressionTests
     }
 
     private const string StatusStub = """
+        public static class MultiplayerText {
+            public static string Format(string english, string chinese, params object[] args)
+                => string.Format(english, args);
+        }
+        namespace Runtime {
+            public sealed class LoadingSnapshot { public bool IsActive; }
+            public static class SessionLoadingProgress {
+                public static LoadingSnapshot Current = new();
+                public static LoadingSnapshot Read() => Current;
+            }
+        }
+        public static class SessionLoadingPresentation {
+            public static string Describe(Runtime.LoadingSnapshot progress) => "loading-stage";
+        }
         public sealed class RuntimeSessionStatus {
             public bool IsLive, IsClientTerminal;
             public long? MillisecondsSinceAuthorityFrame;

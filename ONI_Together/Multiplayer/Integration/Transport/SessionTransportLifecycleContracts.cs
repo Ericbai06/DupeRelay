@@ -33,7 +33,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         Authority = 2,
         ClientIntent = 3,
         Ready = 4,
-        SnapshotTransfer = 5
+        SnapshotTransfer = 5,
+        Presence = 6,
+        Chat = 7
     }
 
     public sealed class WirePayload
@@ -57,7 +59,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     nameof(canonicalBytes));
             }
             Category = category;
-            CanonicalBytes = new ImmutablePayload(canonicalBytes.ToArray());
+            CanonicalBytes = canonicalBytes;
         }
 
         public static bool TryCreate(
@@ -82,7 +84,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 or WirePayloadCategory.Authority
                 or WirePayloadCategory.ClientIntent
                 or WirePayloadCategory.Ready
-                or WirePayloadCategory.SnapshotTransfer;
+                or WirePayloadCategory.SnapshotTransfer
+                or WirePayloadCategory.Presence
+                or WirePayloadCategory.Chat;
     }
 
     public enum NativeTransportSendResult

@@ -509,9 +509,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             if (source == null)
             {
                 ProductionLog.WarnEverySeconds(
-                    "litenet.no-carrier", 5.0,
-                    () => "[/LiteNet] a message was dropped because no carrier"
-                        + " is registered for peer " + peer.Id + ".");
+                    "litenet.no-carrier", 5.0, peer.Id,
+                    static peerId => "[/LiteNet] a message was dropped because no carrier"
+                        + " is registered for peer " + peerId + ".");
                 return;
             }
             RuntimeTelemetry.RecordReceived(raw.Length);
@@ -519,7 +519,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             if (ingress == CanonicalWireIngressResult.Rejected)
                 ProductionLog.WarnEverySeconds(
                     "litenet.rejected", 5.0,
-                    () => "[/LiteNet] a message was rejected by the canonical"
+                    static () => "[/LiteNet] a message was rejected by the canonical"
                         + " wire ingress.");
             if (ingress == CanonicalWireIngressResult.Terminal)
                 // Not a pump throw: the ingress DECIDED terminal. The layer
@@ -542,7 +542,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             {
                 ProductionLog.WarnEverySeconds(
                     "litenet.inexact-carrier", 5.0,
-                    () => "[/LiteNet] send dropped: the carrier is not exact"
+                    static () => "[/LiteNet] send dropped: the carrier is not exact"
                         + " for its peer.");
                 return NativeTransportSendResult.Rejected;
             }
@@ -555,7 +555,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
             {
                 // One send, whole. LiteNetLib fragments past the MTU and its
                 // reliable window decides how fast that actually goes out.
-                peer.Send(nativeWire, DeliveryMethod.ReliableOrdered);
+                peer.Send(nativeWire, payload.Category == WirePayloadCategory.Presence
+                    ? DeliveryMethod.Unreliable : DeliveryMethod.ReliableOrdered);
                 RuntimeTelemetry.RecordSent(nativeWire.Length);
                 return NativeTransportSendResult.Published;
             }
@@ -564,10 +565,14 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 if (peer.ConnectionState == ConnectionState.Disconnected
                     || peer.ConnectionState == ConnectionState.ShutdownRequested)
                     return NativeTransportSendResult.CarrierClosed;
-                ReportTerminal(TransportFaultCause.NativePumpThrew, null, exception);
-                ProductionLog.LogWarning(
-                    "[/LiteNet] Native send failed: "
-                    + exception.GetBaseException().Message);
+                if (payload.Category != WirePayloadCategory.Presence && payload.Category != WirePayloadCategory.Chat)
+                    ReportTerminal(TransportFaultCause.NativePumpThrew, null, exception);
+                ProductionLog.WarnEverySeconds(
+                    payload.Category == WirePayloadCategory.Presence
+                        ? "litenet.send.presence-exception" : "litenet.send.reliable-exception",
+                    5.0, (Error: exception, Category: payload.Category),
+                    static failure => "[/LiteNet] Native send failed (" + failure.Category + "): "
+                        + failure.Error.GetBaseException().Message);
                 return NativeTransportSendResult.Rejected;
             }
         }
@@ -624,7 +629,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 or WirePayloadCategory.Authority
                 or WirePayloadCategory.ClientIntent
                 or WirePayloadCategory.Ready
-                or WirePayloadCategory.SnapshotTransfer;
+                or WirePayloadCategory.SnapshotTransfer
+                or WirePayloadCategory.Presence
+                or WirePayloadCategory.Chat;
 
         private void Detach(EventBasedNetListener listener)
         {

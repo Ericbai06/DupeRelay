@@ -7,6 +7,14 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
     {
         partial void RegisterSocialTargets()
         {
+            Register("social.policy.skill-mastery", Signature<MinionResume>(
+                nameof(MinionResume.MasterSkill), typeof(void), false, typeof(string)));
+            Register("social.policy.duplicant-priority", Signature<ChoreConsumer>(
+                nameof(ChoreConsumer.SetPersonalPriority), typeof(void), false,
+                typeof(ChoreGroup), typeof(int)));
+            Register("social.policy.spawn-default-priorities", Signature<Immigration>(
+                nameof(Immigration.ApplyDefaultPersonalPriorities), typeof(void), false,
+                typeof(GameObject)));
             Register("social.schedule.add", Signature<ScheduleScreen>(
                 "OnAddScheduleClick", typeof(void), false));
             Register("social.schedule.assignment", Signature<ScheduleMinionWidget>(

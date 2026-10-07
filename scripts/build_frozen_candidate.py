@@ -41,6 +41,7 @@ RELEASE_AUDIT_RESULT_PATH = "audit/release-assembly-audit.json"
 RELEASE_AUDIT_RESULT_SCHEMA_VERSION = 4
 RELEASE_AUDIT_RESULT_KIND = "oni-together-release-assembly-audit-result"
 RELEASE_AUDIT_REQUIRED_PROTOCOL_VERSION = 13
+RELEASE_AUDIT_REQUIRED_ASSEMBLY_VERSION = "1.10.13.0"
 RELEASE_AUDIT_RESULT_KEYS = frozenset({
     "schemaVersion",
     "kind",
@@ -132,7 +133,7 @@ def valid_release_audit_result() -> dict[str, object]:
         "success": True,
         "protocolVersion": RELEASE_AUDIT_REQUIRED_PROTOCOL_VERSION,
         "requiredProtocolVersion": RELEASE_AUDIT_REQUIRED_PROTOCOL_VERSION,
-        "assemblyVersion": "1.10.0.0",
+        "assemblyVersion": RELEASE_AUDIT_REQUIRED_ASSEMBLY_VERSION,
         "forbiddenMarkerSetSha256": "sha256:" + "0" * 64,
         "requiredManifestTypes": manifest_types,
         "matchedManifestTypes": manifest_types,
@@ -1259,11 +1260,10 @@ def _validate_release_audit_result(payload: bytes) -> dict[str, object]:
     ):
         raise CandidateBuildError(
             "Release assembly audit is not bound to Protocol 13")
-    if not isinstance(value["assemblyVersion"], str) or not value[
-        "assemblyVersion"
-    ]:
+    if value["assemblyVersion"] != RELEASE_AUDIT_REQUIRED_ASSEMBLY_VERSION:
         raise CandidateBuildError(
-            "Release assembly audit assembly version is invalid")
+            "Release assembly audit assembly version must be "
+            + RELEASE_AUDIT_REQUIRED_ASSEMBLY_VERSION)
     _require_sha256(
         value["forbiddenMarkerSetSha256"],
         "releaseAudit.result.forbiddenMarkerSetSha256",

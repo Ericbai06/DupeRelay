@@ -207,6 +207,44 @@ namespace ONI_Together.Multiplayer.GameBridge.Entity
             _eventSink.Record(new LifecycleEvent(LifecycleEventKind.Bound, identity));
         }
 
+        /// <summary>The native construction replaces a blueprint with its completed prefab.</summary>
+        public void CompleteBuildingConstruction(
+            EntityLifecycleIdentity blueprint,
+            EntityLifecycleIdentity completed,
+            System.Action bindCompleted)
+        {
+            RequireOperational();
+            Entry prior = Require(blueprint);
+            if (completed == null || bindCompleted == null || prior.State != LifecycleState.Bound
+                || prior.RequiresNativeRestoreBinding
+                || blueprint.Descriptor.Family != EntityFamily.Building
+                || completed.Descriptor.Family != EntityFamily.Building
+                || completed.NetId != blueprint.NetId
+                || blueprint.Revision == long.MaxValue
+                || completed.Revision != blueprint.Revision + 1
+                || completed.Descriptor.WorldId != blueprint.Descriptor.WorldId
+                || completed.Descriptor.PrefabHash == blueprint.Descriptor.PrefabHash)
+                throw new InvalidOperationException("Construction requires an exact bound blueprint and its next completed building revision.");
+            // Keep the same reserved number. Allocating during natural simulation
+            // would race the host's unpublished future command reservations.
+            try
+            {
+                BeginNativeCleanup(blueprint);
+                CompleteNativeCleanup(blueprint);
+                _entries[blueprint.NetId] = NewEntry(completed);
+                _eventSink.Record(new LifecycleEvent(LifecycleEventKind.Admitted, completed));
+                Bind(completed, new ExpectedBindingDescriptor(completed));
+                bindCompleted();
+            }
+            catch
+            {
+                // A native completion already exists. No later command may
+                // proceed with a partially transitioned registry or handle.
+                _poisoned = true;
+                throw;
+            }
+        }
+
         public void RollbackUnboundAdmission(EntityLifecycleIdentity identity)
         {
             RequireOperational();

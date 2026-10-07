@@ -123,6 +123,8 @@ python -m scripts.oni_control --target client --timeout 30 action tool.cell_rang
 `action.world.speed` 使用游戏暂停按钮所属的 `GameplaySpeedProposal` 生产入口。
 `paused` 暂停，`resume` 恢复暂停前的档位；切换三个速度档的界面入口尚未接入生产
 Harmony 前缀，因此 CLI 暂不提供档位切换。
+`query.world_speed` 还提供 `canonicalPaused`，表示已排序指令决定的共享暂停。它与本地对话框使用的暂停计数分开；实际物理冻结仍需格子与同刻状态摘要验证。当前实测见 [暂停与重入修复记录](validation-pause-presence-2026-09-29.md)。
+
 `query.world_speed` 读取游戏实际的 `SpeedControlScreen.IsPaused`、`GetSpeed()`
 与 `Time.timeScale`。
 操作返回 `queued` 时仍应查询两端的实际状态。

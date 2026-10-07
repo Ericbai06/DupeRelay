@@ -1,1 +1,58 @@
-Protocol 13 migration preview. Current source is PARTIAL / NO-GO: no Release or Workshop candidate is accepted until one frozen source tree passes Release compilation, assembly audit, package verification, and fresh LAN/Steam multiplayer validation.
+ONI ONLINE 1.10.13 — Release candidate, Protocol 13.
+
+种植订单创建与取消的原生入口接入现有建筑配置确认命令，公开的配方队列设置、增加与减少操作也进入确认命令序列，保留原生种子运送、种植与生产流程。本次修复仍待新的双机实机验收，候选包尚未发布。
+Native planting-order creation and cancellation enter the existing confirmed building-configuration command sequence, with public recipe-queue set, increment and decrement operations joining the same sequence. Native seed delivery, planting and production behavior are preserved. Fresh two-peer runtime acceptance is pending; this candidate has not been published.
+
+保留复制人技能学习同步：主机检查原生资格，执行时忽略重复已学或失效的请求，保留原生压力警告许可。
+Retain synchronized skill learning with native eligibility checks, harmless repeated or stale requests, and native stress-warning permission.
+
+保留跟随游戏模拟时间的呼吸状态两秒延迟，以及原生气体消耗、二氧化碳输出与状态事件。
+Retain the simulation-time breathing state delay and native gas consumption, carbon dioxide output and state events.
+
+保留本地种植预览隔离：预览对象不注册模拟元素，也不提交移动或热量消息。
+Retain local planting preview isolation from element registration and movement or heat messages.
+
+保留 macOS 原生 worker 扩展 ElementChunkInfo 的新增值初始化修复；该项已通过一次有界双机热状态检查。
+Retain the macOS ElementChunkInfo initialization repair, which passed a bounded two-peer thermal check.
+
+复制人行走经验计时跟随游戏模拟；开发构建记录冷状态、运动修正和热历史，以定位双机差异。
+取料候选并列时使用可跨机器重现的排序，保留原生优先级、距离与食物排序。
+为所有客端绑定的施工蓝图补齐完成建筑事件订阅，覆盖快照恢复与新建造。
+施工完成后转接联机身份；为载入的既有线路登记可恢复身份。
+无身份下落物使用固定液体速度参数，消除本机 Unity 编号对落地的影响。
+修复连续电线的相邻连接，支持补接已有电线，并在完成施工后保留连接方向。
+修复客户端载入前聊天握手丢失：确认接收后继续交付，未确认时重试。
+新增已认证的可靠房间聊天，支持中文、最近消息记录和 MCP 读取与发送。
+聊天独立于游戏模拟，在暂停期间仍可使用。
+新建主机会话时为初始复制人登记随快照恢复的联机身份。
+研究设置、清空、界面选择，速度选择及复制人工作优先级操作进入确认命令序列。
+保留研究队列和本地暂停计数语义；自动研究推进与新复制人默认分工保留原生效果。
+建造时应用命令携带的优先级；增加准确入口安装与实际游戏接口验证。
+
+Walking experience follows simulation time; Debug builds record cold state, modifiers and thermal history for paired diagnosis.
+Keep native pickup ranking and use portable ordering for otherwise equal material-fetch candidates.
+Ensure completion event subscribers on each peer for both restored and new construction blueprints.
+Transfer exact building identities on construction completion and admit loaded utilities at host genesis.
+Unkeyed falling terrain uses zero liquid-speed jitter instead of process-local Unity ids.
+Preserve native utility path connections across existing segments, blueprints and construction completion.
+Acknowledged chat handshake retries recover delivery across client loading.
+Authenticated reliable room chat with native UI, Unicode history and optional MCP read/send.
+Chat is separate from deterministic simulation and remains available while paused.
+Starting duplicants receive snapshot-restored identities when hosting a loaded colony.
+Ordered research selection/clearing, speed selection and duplicant work priorities.
+Native research effects and local pause holds retain their semantics. Construction applies the command priority.
+Regression and frozen assembly audits are required; fresh two-peer acceptance is pending.
+
+Previous release:
+
+ONI ONLINE 1.10.1 — Release build, Protocol 13.
+
+修复共享暂停、暂停后的重连与加载反馈；增加队友操作显示和中文界面。
+优化同步校验、消息复制和编码、长日志尾部查询及主机模拟节拍。
+正式版关闭开发性能汇总和高频调试输出，保留关键事件与故障日志，重复网络异常限频并统计次数。
+
+Shared pause and paused reconnect fixes, loading progress, teammate activity previews and Chinese UI.
+Faster full-grid validation, fewer message allocations, direct journal-tail queries and corrected host pacing remainder.
+Release logging keeps lifecycle/fault events and throttles repeated network warnings.
+
+Validated on two macOS LAN peers; frozen Release assembly and package audits. Other runtime environments require separate acceptance.

@@ -282,7 +282,18 @@ internal static class ProductionCatalogCommandTests
         // manager.Clear and scheduler.Reset without changing their cleanup.
         // The entombed-item prefix also sorts a simulation HashSet before its
         // destruction callbacks submit native chunk writes.
-        Equal(43, catalog.Entries.Count(entry =>
+        // Fetch ordering uses two comparers and one main-thread batch boundary.
+        // Research effects use two explicit targets; speed refresh and inactive
+        // spawn defaults each add one paired effect site.
+        // Preview isolation adds the factory and exact instantiation call sites.
+        // Exact skill mastery installation adds one more production call site.
+        // Receptacle proposal/effect installation and the two precise UI
+        // write isolations plus deferred presentation refresh add five source
+        // call sites (verified by the scanner). Assignment capture plus its
+        // three execution-only effects add four exact catalog-bound sites.
+        // Filter selection and suit-dock intent/effect installation add seven
+        // exact sites, including all three native configuration callbacks.
+        Equal(84, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch
             && entry.Variants.Any(variant => variant.Configuration == "Release")));
         VerifySharedMechanismHooks(catalog);
@@ -339,6 +350,60 @@ internal static class ProductionCatalogCommandTests
             && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeWorkCompletionClockPatch.Install(", StringComparison.Ordinal)).ToArray();
         SyncEntry[] dispatch = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
             && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeBucketDispatchPatch.Install(", StringComparison.Ordinal)).ToArray();
+        SyncEntry[] breath = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeBreathRecoveryClockPatch.Install(", StringComparison.Ordinal)).ToArray();
+        SyncEntry[] carry = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeCarriedTrackerClockPatch.Install(", StringComparison.Ordinal)).ToArray();
+        SyncEntry[] serialization = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeSerializationTemperatureCachePatch.Install(", StringComparison.Ordinal)).ToArray();
+        Equal(1, serialization.Length);
+        EqualSequence(new[] { "KSerialization.SerializationTemplate.SerializeData(object, System.IO.BinaryWriter)" },
+            serialization.Select(entry => entry.ResolvedTargetSignature));
+        SyncEntry[] enabled = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeBuildingEnabledPolicyApi.Install(", StringComparison.Ordinal)).ToArray();
+        Equal(2, enabled.Length);
+        EqualSequence(new[] { "BuildingEnabledButton.OnMenuToggle()", "BuildingEnabledButton.OnSpawn()" }.Order(StringComparer.Ordinal),
+            enabled.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
+        SyncEntry[] assignment = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeAssignmentProposalIngress.Install(", StringComparison.Ordinal)).ToArray();
+        Equal(4, assignment.Length);
+        EqualSequence(new[] {
+            "AssignableSideScreen.ChangeAssignment(IAssignableIdentity)",
+            "Assignable.Assign(IAssignableIdentity)",
+            "Assignable.Assign(IAssignableIdentity, AssignableSlotInstance)",
+            "Assignable.Unassign()"
+        }.Order(StringComparer.Ordinal), assignment.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
+        foreach (SyncEntry entry in assignment)
+        {
+            Equal(SyncEntryStatus.Active, entry.Status);
+            EqualSequence(AllVariants.Select(variant => variant.Key).Order(StringComparer.Ordinal),
+                entry.Variants.Select(variant => variant.Key).Order(StringComparer.Ordinal));
+        }
+        SyncEntry[] filterDock = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeFilterDockProposalIngress.Install(", StringComparison.Ordinal)).ToArray();
+        Equal(7, filterDock.Length);
+        EqualSequence(new[] {
+            "FilterSideScreen.ItemRowClicked(SingleItemSelectionRow) | SingleItemSelectionSideScreenBase.ItemRowClicked(SingleItemSelectionRow)",
+            "Filterable.SelectedTag.set",
+            "SuitLockerSideScreen.<SetTarget>b__11_0()",
+            "SuitLockerSideScreen.<SetTarget>b__11_1()",
+            "SuitLockerSideScreen.<SetTarget>b__11_2()",
+            "SuitLocker.ConfigRequestSuit()",
+            "SuitLocker.ConfigNoSuit()"
+        }.Order(StringComparer.Ordinal), filterDock.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
+        foreach (SyncEntry entry in filterDock)
+        {
+            Equal(SyncEntryStatus.Active, entry.Status);
+            EqualSequence(AllVariants.Select(variant => variant.Key).Order(StringComparer.Ordinal),
+                entry.Variants.Select(variant => variant.Key).Order(StringComparer.Ordinal));
+        }
+        Equal(6, carry.Length);
+        EqualSequence(new[] { "KBatchedAnimTracker.Start()", "KBatchedAnimTracker.SetAnimControllers(KBatchedAnimController, KBatchedAnimController)",
+            "KBatchedAnimTracker.OnDestroy()", "KBatchedAnimTracker.LateUpdate()", "MinionBrain.AddAnimTracker(UnityEngine.GameObject)", "MinionBrain.RemoveTracker(UnityEngine.GameObject)" }.Order(StringComparer.Ordinal),
+            carry.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
+        Equal(1, breath.Length);
+        EqualSequence(new[] { "BreathMonitor.InitializeStates(out StateMachine.BaseState)" },
+            breath.Select(entry => entry.ResolvedTargetSignature));
         Equal(2, work.Length);
         Equal(3, dispatch.Length);
         EqualSequence(new[] { "StandardWorker.StartPlayingPostAnim()", "StandardWorker.Work(float)" },
@@ -346,7 +411,7 @@ internal static class ProductionCatalogCommandTests
         EqualSequence(new[] { "SimAndRenderScheduler.Reset()", "StateMachineManager.Clear()",
             "StateMachineUpdater.BucketGroup.AdvanceOneSubTick(float)" }.Order(StringComparer.Ordinal),
             dispatch.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
-        foreach (SyncEntry entry in work.Concat(dispatch))
+        foreach (SyncEntry entry in work.Concat(dispatch).Concat(breath).Concat(carry))
         {
             Equal(SyncEntryStatus.Active, entry.Status);
             EqualSequence(AllVariants.Select(variant => variant.Key).Order(StringComparer.Ordinal),
@@ -405,8 +470,55 @@ internal static class ProductionCatalogCommandTests
                 || hook.FullyQualifiedSymbol.Contains("AgentDesyncMessages", StringComparison.Ordinal)
                 || hook.FullyQualifiedSymbol.Contains("AgentNativeConsumerTrace", StringComparison.Ordinal)
                 || hook.FullyQualifiedSymbol.Contains("AgentWorkTransitionTrace", StringComparison.Ordinal)
-                || hook.FullyQualifiedSymbol.Contains("AgentThermalRegulatorTrace", StringComparison.Ordinal)),
+                || hook.FullyQualifiedSymbol.Contains("AgentThermalRegulatorTrace", StringComparison.Ordinal)
+                || IsExactChunkIdentityObserver(hook) || IsExactNavigationObserver(hook) || IsExactThermalSubmissionObserver(hook) || IsExactThermalWriterObserver(hook)),
             "unexpected Debug-only Harmony hook: " + string.Join(", ", debugHooks.Select(hook => hook.FullyQualifiedSymbol)));
+        SyncEntry[] writers = debugHooks.Where(IsExactThermalWriterObserver).ToArray();
+        Equal(4, writers.Length);
+        foreach (SyncEntry writer in writers)
+        {
+            True(!IsExactThermalWriterObserver(writer with { FullyQualifiedSymbol = writer.FullyQualifiedSymbol.Replace("AgentThermalWriterTrace", "UnknownWriterTrace", StringComparison.Ordinal) })
+                && !IsExactThermalWriterObserver(writer with { ResolvedTargetSignature = "" })
+                && !IsExactThermalWriterObserver(writer with { Variants = Array.Empty<SyncBuildVariant>() })
+                && !IsExactThermalWriterObserver(writer with { Variants = new[] { Variant("Release", "OS_MAC", "OS_MAC") } }),
+                "writer observer allowed unknown owner/target, empty or Release variants");
+            EqualSequence(AllVariants.Where(variant => variant.Configuration == "Debug").Select(variant => variant.Key).Order(StringComparer.Ordinal),
+                writer.Variants.Select(variant => variant.Key).Order(StringComparer.Ordinal));
+        }
+        SyncEntry thermal = debugHooks.Single(IsExactThermalSubmissionObserver);
+        True(!IsExactThermalSubmissionObserver(thermal with { FullyQualifiedSymbol = thermal.FullyQualifiedSymbol.Replace("AgentThermalSubmissionTrace", "UnknownThermalSubmissionTrace", StringComparison.Ordinal) })
+            && !IsExactThermalSubmissionObserver(thermal with { ResolvedTargetSignature = "StructureTemperatureComponents.UpdateSimState(StructureTemperaturePayload)" })
+            && !IsExactThermalSubmissionObserver(thermal with { ResolvedTargetSignature = "" })
+            && !IsExactThermalSubmissionObserver(thermal with { Variants = Array.Empty<SyncBuildVariant>() })
+            && !IsExactThermalSubmissionObserver(thermal with { Variants = new[] { Variant("Release", "OS_MAC", "OS_MAC") } }),
+            "thermal observer allowed unknown owner/target, empty or Release variant");
+        EqualSequence(AllVariants.Where(variant => variant.Configuration == "Debug").Select(variant => variant.Key).Order(StringComparer.Ordinal),
+            thermal.Variants.Select(variant => variant.Key).Order(StringComparer.Ordinal));
+        SyncEntry chunkObserver = debugHooks.Single(IsExactChunkIdentityObserver);
+        SyncEntry[] navigation = debugHooks.Where(IsExactNavigationObserver).ToArray();
+        Equal(5, navigation.Length);
+        foreach (SyncEntry hook in navigation)
+        {
+            EqualSequence(AllVariants.Where(variant => variant.Configuration == "Debug").Select(variant => variant.Key).Order(StringComparer.Ordinal),
+                hook.Variants.Select(variant => variant.Key).Order(StringComparer.Ordinal));
+            True(!IsExactNavigationObserver(hook with { FullyQualifiedSymbol = hook.FullyQualifiedSymbol.Replace("AgentNavigationDecisionTrace", "UnknownNavigationTrace", StringComparison.Ordinal) })
+                && !IsExactNavigationObserver(hook with { ResolvedTargetSignature = "" })
+                && !IsExactNavigationObserver(hook with { ResolvedTargetSignature = "Navigator.ValidatePath(PathFinder.Path, bool)" })
+                && !IsExactNavigationObserver(hook with { Variants = Array.Empty<SyncBuildVariant>() })
+                && !IsExactNavigationObserver(hook with { Variants = new[] { Variant("Release", "OS_MAC", "OS_MAC") } }),
+                "navigation observer accepted unknown owner/target/Release/empty shape");
+        }
+        EqualSequence(NavigationTargets.Order(StringComparer.Ordinal), navigation.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
+        EqualSequence(AllVariants.Where(variant => variant.Configuration == "Debug").Select(variant => variant.Key).Order(StringComparer.Ordinal),
+            chunkObserver.Variants.Select(variant => variant.Key).Order(StringComparer.Ordinal));
+        True(!IsExactChunkIdentityObserver(chunkObserver with { FullyQualifiedSymbol = chunkObserver.FullyQualifiedSymbol.Replace("AgentElementChunkIdentity", "AgentElementChunkIdentityUnknown", StringComparison.Ordinal) }),
+            "unknown Debug observer accepted through a partial name");
+        True(!IsExactChunkIdentityObserver(chunkObserver with { ResolvedTargetSignature = "CellChangeMonitor.RenderEveryTick()" })
+            && !IsExactChunkIdentityObserver(chunkObserver with { ResolvedTargetSignature = "" }),
+            "chunk observer allowed an unexpected or unresolved target");
+        True(!IsExactChunkIdentityObserver(chunkObserver with { Variants = new[] { Variant("Release", "OS_MAC", "OS_MAC") } })
+            && !IsExactChunkIdentityObserver(chunkObserver with { Variants = Array.Empty<SyncBuildVariant>() }),
+            "chunk observer allowed Release or empty variants");
         foreach (string method in new[] { "BeginSimEveryTick", "CompleteSimEveryTick", "AbortSimEveryTick", "Write" })
             True(debugHooks.Any(hook => hook.FullyQualifiedSymbol.Contains("AgentDesyncCaptureHooks", StringComparison.Ordinal)
                 && hook.ResolvedTargetSignature?.Contains(method, StringComparison.Ordinal) == true),
@@ -418,16 +530,49 @@ internal static class ProductionCatalogCommandTests
             && !hook.FullyQualifiedSymbol.Contains(
             "AgentDesyncMessages", StringComparison.Ordinal) && !hook.FullyQualifiedSymbol.Contains(
             "AgentDesyncCaptureHooks", StringComparison.Ordinal)).ToArray();
-        Equal(9, debugHooks.Length);
+        Equal(20, debugHooks.Length);
         foreach (var target in new[] { ("StateHashCollector", "Collect", 1),
                      ("SimMessages", "NewGameFrame", 1), ("Sim", "HandleMessage", 2),
                      ("GameClock", "Sim33ms", 1), ("SimMessages", "ModifyCell", 1),
                      ("SimMessages", "Dig", 1), ("SimTemperatureTransfer", "OnSimRegistered", 1),
-                     ("SimTemperatureTransfer", "ClearInstanceMap", 1) })
+                     ("SimTemperatureTransfer", "ClearInstanceMap", 1), ("CellChangeMonitor", "MarkDirty", 1) })
             Equal(target.Item3, debugHooks.Count(hook =>
                 hook.ResolvedTargetSignature.Contains(target.Item1, StringComparison.Ordinal)
                 && hook.ResolvedTargetSignature.Contains(target.Item2, StringComparison.Ordinal)));
     }
+
+    private static bool IsExactThermalWriterObserver(SyncEntry entry)
+        => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol == "ONI_Together.DebugTools.AgentControl.AgentThermalWriterTrace.Install(HarmonyLib.Harmony)"
+            && new[] {
+                "StructureTemperatureComponents.OnActiveChanged(HandleVector<int>.Handle)",
+                "StructureTemperatureComponents.OnSetTemperature(PrimaryElement, float)",
+                "PrimaryElement.OnSerializing()",
+                "KSplitCompactedVector<StructureTemperatureHeader, StructureTemperaturePayload>.GetData(HandleVector<int>.Handle, out StructureTemperatureHeader, out StructureTemperaturePayload)"
+            }.Contains(entry.ResolvedTargetSignature, StringComparer.Ordinal)
+            && entry.Variants.Count > 0 && entry.Variants.All(variant => variant.Configuration == "Debug");
+
+    private static bool IsExactThermalSubmissionObserver(SyncEntry entry)
+        => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol == "ONI_Together.DebugTools.AgentControl.AgentThermalSubmissionTrace.Install(HarmonyLib.Harmony)"
+            && entry.ResolvedTargetSignature == "StructureTemperatureComponents.UpdateSimState(ref StructureTemperaturePayload)"
+            && entry.Variants.Count > 0 && entry.Variants.All(variant => variant.Configuration == "Debug");
+
+    private static bool IsExactChunkIdentityObserver(SyncEntry entry)
+        => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol == "ONI_Together.DebugTools.AgentControl.AgentElementChunkIdentity.Install(HarmonyLib.Harmony)"
+            && entry.ResolvedTargetSignature == "CellChangeMonitor.MarkDirty(UnityEngine.Transform)"
+            && entry.Variants.Count > 0
+            && entry.Variants.All(variant => variant.Configuration == "Debug");
+
+    private static readonly string[] NavigationTargets = {
+        "NavTactic.GetCellPreferences(int, CellOffset[], Navigator)", "Navigator.SetReservedCell(int)",
+        "Navigator.GetNavigationCost(int)", "Navigator.CanReach(int)", "Navigator.ValidatePath(ref PathFinder.Path, out bool)" };
+    private static bool IsExactNavigationObserver(SyncEntry entry)
+        => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol == "ONI_Together.DebugTools.AgentControl.AgentNavigationDecisionTrace.Install(HarmonyLib.Harmony)"
+            && NavigationTargets.Contains(entry.ResolvedTargetSignature, StringComparer.Ordinal)
+            && entry.Variants.Count > 0 && entry.Variants.All(variant => variant.Configuration == "Debug");
 
     private static SyncCatalogCommandOptions Options(
         string projectPath, string inventoryPath, string? coveragePath = null)

@@ -1,4 +1,7 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
+using Mono.Cecil;
+using ONI_Together.Multiplayer.Common.Syncing;
 
 namespace ONI_Together.HeadlessTests;
 
@@ -15,6 +18,8 @@ internal static class NativeIngressInstallationContractTests
             VerifyInstalledProposalTargetsAreBound, failures);
         Verify("installed proposal targets exactly match catalog bindings",
             VerifyInstalledSetMatchesCatalog, failures);
+        Verify("compiled proposal classification includes exact ordered world and duplicant entries",
+            VerifyCompiledProposalClassification, failures);
         if (failures.Count > 0)
             throw Failure(string.Join("; ", failures));
     }
@@ -58,6 +63,49 @@ internal static class NativeIngressInstallationContractTests
             + "target ids [" + string.Join(", ", missing)
             + "]; unexpected target ids [" + string.Join(", ", unexpected)
             + "]");
+    }
+
+    private static void VerifyCompiledProposalClassification()
+    {
+        using var resolver = GameAssemblyResolver.Install();
+        Assembly production = typeof(SyncPatchRegistry).Assembly;
+        const string nativeNamespace = "ONI_Together.Multiplayer.GameBridge.Native.Harmony.";
+        Type validator = production.GetType(nativeNamespace + "NativeHarmonyIngressValidator", true)!;
+        const BindingFlags methods = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        MethodInfo classify = validator.GetMethod("IsProposalPrefix", methods)!;
+        MethodInfo matches = validator.GetMethod("IsExpectedIngressType", methods)!;
+        (string Target, string Owner, string Prefix, string Installer)[] routes =
+        [
+            ("world.speed.toggle-pause", "NativeWorldSpeedProposalIngress", "TogglePausePrefix", "PatchWorldSpeedProposalIngress"),
+            ("world.speed.set", "NativeWorldSpeedProposalIngress", "SetSpeedPrefix", "PatchWorldSpeedProposalIngress"),
+            ("world.research.click", "NativeWorldResearchProposalIngress", "ResearchClickPrefix", "InstallPrepared"),
+            ("world.research.set-active", "NativeWorldResearchProposalIngress", "SetActiveResearchPrefix", "InstallPrepared"),
+            ("social.policy.duplicant-priority", "NativeDuplicantPriorityProposalIngress", "SetPersonalPriorityPrefix", "PatchSocialProposalIngress")
+        ];
+        using var metadata = AssemblyDefinition.ReadAssembly(production.Location);
+        TypeDefinition bootstrap = metadata.MainModule.GetType(nativeNamespace + "NativeHarmonyBootstrap");
+        foreach (var route in routes)
+        {
+            MethodInfo prefix = production.GetType(nativeNamespace + route.Owner, true)!.GetMethod(route.Prefix, methods)!;
+            Require((bool)classify.Invoke(null, [prefix])!, "compiled validator excludes proposal " + route.Prefix);
+            foreach (var other in routes)
+                Require((bool)matches.Invoke(null, [other.Target, prefix])! == (route.Target == other.Target),
+                    "compiled validator accepted the wrong target/Prefix pair: " + other.Target + "/" + route.Prefix);
+            string[] literals = bootstrap.Methods.Single(method => method.Name == route.Installer)
+                .Body.Instructions.Select(instruction => instruction.Operand).OfType<string>().ToArray();
+            Require(literals.Contains(route.Target) && literals.Contains(route.Prefix),
+                "compiled installer lacks exact route " + route.Target + "/" + route.Prefix);
+        }
+        foreach (var effect in new[]
+                 {
+                     ("NativeWorldSpeedProposalIngress", "NativeHoldTransitionPrefix"),
+                     ("NativeWorldResearchProposalIngress", "NativeResearchEffectPrefix"),
+                     ("NativeDuplicantPriorityProposalIngress", "SpawnDefaultsPrefix")
+                 })
+        {
+            MethodInfo prefix = production.GetType(nativeNamespace + effect.Item1, true)!.GetMethod(effect.Item2, methods)!;
+            Require(!(bool)classify.Invoke(null, [prefix])!, "native effect bracket was classified as a player proposal: " + effect.Item2);
+        }
     }
 
     private static HashSet<string> DeclaredProposalTargets()
@@ -109,6 +157,8 @@ internal static class NativeIngressInstallationContractTests
                 source,
                 "private static void PatchSocialProposalIngress("),
             pattern);
+        AddMatches(targets, MethodBody(source, "private static void PatchSocialProposalIngress("),
+            @"NativeSkillMasteryProposalIngress\.Install\(\s*harmony\s*,\s*catalog\.Get\(\s*""([^""]+)""\s*\)");
         return targets;
     }
 

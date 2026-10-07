@@ -90,7 +90,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (menu.buttonParent.GetComponent<MainMenuJoinPumpDriver>() == null)
                 menu.buttonParent.AddComponent<MainMenuJoinPumpDriver>();
 
-            string labelText = MultiplayerButtonLabel;
+            string labelText = MultiplayerText.Get(MultiplayerButtonLabel);
             KButton[] existingButtons = menu.buttonParent
                 .GetComponentsInChildren<KButton>(true)
                 .Where(button => string.Equals(
@@ -105,7 +105,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (existingButtons.Length > 0)
             {
                 foreach (KButton existingButton in existingButtons)
+                {
+                    SetButtonLabels(existingButton.gameObject, labelText);
                     BindMultiplayerButton(existingButton, menu.Button_NewGame);
+                }
                 return true;
             }
 

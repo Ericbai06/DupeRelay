@@ -247,6 +247,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
         }
 
+        internal IReadOnlyList<AuthenticatedTransportConnection> ReadPresencePeers()
+        {
+            lock (_gate) return new List<AuthenticatedTransportConnection>(_peers.Values);
+        }
+
         public bool TryResolveClientHost(
             out AuthenticatedTransportConnection host)
         {

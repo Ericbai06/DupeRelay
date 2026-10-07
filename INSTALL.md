@@ -2,7 +2,7 @@
 
 ## Install from Steam Workshop
 
-The current [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3768243603) is Private and still displays ONI ONLINE 1.10.0. Its owner can subscribe and wait for Steam to finish downloading it. Other developers should build from source below. The repository display name is DupeRelay; the current game-facing Mod name remains ONI ONLINE.
+The existing [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3768243603) was updated to ONI ONLINE 1.10.1 Release on September 30, 2026 UTC. It retains **Private** visibility, so other developers need the source installation below. The repository display name is DupeRelay; the game-facing Mod name remains ONI ONLINE. The accepted update and package identity are recorded in the [1.10.1 publication record](docs/release-1.10.1-2026-09-30.md).
 
 1. Open **Mods**.
 2. Enable `ONI ONLINE` for the active DLC.
@@ -59,7 +59,7 @@ MSBuild performs the complete development deployment:
 - `Publicise` regenerates the publicized game assemblies when the installed game assemblies change.
 - `GenerateModYaml` and `GenerateModInfoYaml` create `mod.yaml` and `mod_info.yaml`.
 - `ILRepack` merges the mod and its private dependencies into `ONI_Together.dll`.
-- `CopyModsToDevFolder` copies the DLL, PDB, YAML metadata, translations, and all platform asset bundles to `$(ModFolder)\ONI_Together_dev`.
+- `CopyModsToDevFolder` deploys the built mod to `$(ModFolder)\ONI_Together_dev`. The DLL embeds the cursor and network-indicator asset bundles for Windows, macOS, and Linux.
 
 With the sample configuration, the deployed directory is:
 
@@ -84,7 +84,7 @@ Direct LAN is a separate LiteNetLib transport. Use the host's configured address
 
 ## Build the Workshop directory
 
-Workshop packaging accepts only a verified schema-v2 frozen candidate; it
+Workshop packaging accepts only a verified schema-v4 frozen candidate; it
 does not read `bin/Release` or build from the live worktree. Follow
 [docs/frozen_candidate_release_chain.md](docs/frozen_candidate_release_chain.md)
 to freeze and build the candidate.
@@ -118,7 +118,7 @@ dist/ONI_Together-workshop/
 dist/ONI_Together-workshop-preview.png
 ```
 
-The content directory contains the DLL, generated YAML metadata, licenses, translations, and all three platform asset bundles. It contains no platform-specific ZIP archives or PDB files.
+The 1.10.1 content directory contains exactly seven files: `ONI_Together.dll`, `mod.yaml`, `mod_info.yaml`, `LICENSE.md`, `THIRD_PARTY_NOTICES.md`, `translations/de.po`, and `translations/de.mo`. The six cursor and network-indicator bundles for Windows, macOS, and Linux are embedded in the DLL. The package contains no platform-specific ZIP archives or PDB files.
 
 Internally, each candidate is retained in a content-addressed directory and
 both public paths resolve through one atomically switched current pointer.

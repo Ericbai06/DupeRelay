@@ -222,11 +222,7 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             try
             {
                 item.Frame.Envelope.PriorJournalCommitment.RequireExactIdentity(_commitment);
-                expected = JournalCommitmentCodec.Append(
-                    _commitment,
-                    item.Frame.Envelope.Identity,
-                    item.Frame.Envelope.Body,
-                    item.Frame.Envelope.LastPublishedCommandSequence);
+                expected = JournalCommitmentCodec.Append(item.Frame.Envelope);
                 expected.RequireExactIdentity(item.Frame.Commitment);
                 return ClientStepResult.Of(ClientStepStatus.Ready);
             }

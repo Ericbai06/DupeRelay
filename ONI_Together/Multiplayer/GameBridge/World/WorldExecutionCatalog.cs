@@ -70,7 +70,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
                 new EntityNameExecutor(_names)));
             builder.Add(ValueRegistration(
                 WorldContractIds.ResearchCommit, 2104, CommandScope.Global,
-                new WorldCommandCodec<ResearchCommit>(), "world.research.execute.v1",
+                new WorldCommandCodec<ResearchCommit>(), "world.research.execute.v2",
                 new GlobalResolver<ResearchCommit>(), new ResearchExecutor(_research)));
             builder.Add(ValueRegistration(
                 WorldContractIds.RedAlertCommit, 2105, CommandScope.World,
@@ -78,7 +78,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
                 new RedAlertResolver(), new RedAlertExecutor(_redAlert)));
             builder.Add(ValueRegistration(
                 WorldContractIds.GameplaySpeedCommit, 2106, CommandScope.Global,
-                new WorldCommandCodec<GameplaySpeedCommit>(), "world.gameplay-speed.execute.v1",
+                new WorldCommandCodec<GameplaySpeedCommit>(), "world.gameplay-speed.execute.v2",
                 new GlobalResolver<GameplaySpeedCommit>(), new SpeedExecutor(_speed)));
             builder.Add(Create(
                 WorldContractIds.IncubationTransitionCommit, 2108, CommandScope.Building,

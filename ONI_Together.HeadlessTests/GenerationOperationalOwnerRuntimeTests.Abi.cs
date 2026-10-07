@@ -13,8 +13,9 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         ModAssemblyFixture.ResolveGameLibs();
     private const string ExpectedManifestFingerprint =
         // Verified against the installed game after the canonical unstable-dig
-        // sleep wake-clock substitution joined the inventory: 94 protocol
-        // targets plus 64
+        // sleep wake-clock substitution and ordered research/personal-priority
+        // setters and isolated preview creation joined the inventory:
+        // 112 protocol targets plus 90
         // infrastructure targets; assembly identities
         // unchanged. The patchability sweep in this same run is what proves
         // every one of them can carry a patch, which matters most for the two
@@ -32,7 +33,7 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         // StateMachine.BaseTransition.Register and
         // FallingWater.SpawnLiquidTopDecor joined, and 846e9d48... at 110, when
         // StateMachineUpdater.GetFrameCount and BucketGroup.AddBucket did.
-        "native-game-abi-v1:4df5f64f82be777dacc0dbec6e6b0ddff06610b3a1d6deaaab95b0f2dc3f6bf1";
+        "native-game-abi-v1:1ef9272bdb491061bb6051911f88dbbefb3395f0ba0e4b3c82694123e29f7a22";
 
     private static readonly AssemblyExpectation[] ExpectedAssemblies =
     [
@@ -81,16 +82,56 @@ internal static partial class GenerationOperationalOwnerRuntimeTests
         object assemblies = ReadIsolated(manifest, "Assemblies")!;
         string fingerprint = (string)ReadIsolated(manifest, "Fingerprint")!;
 
-        Require((int)ReadIsolated(targets, "Count")! == 158,
-            "installed Steam ABI did not resolve 158/158 targets");
+        Console.WriteLine("INFO resolved Steam ABI targets=" + ReadIsolated(targets, "Count") + " fingerprint=" + fingerprint);
+        Require((int)ReadIsolated(targets, "Count")! == 202,
+            "installed Steam ABI did not resolve 202/202 targets");
         Require((int)ReadIsolated(assemblies, "Count")! == 3,
             "installed Steam ABI did not retain three assembly identities");
         VerifyRequiredPhysicsInventory(isolatedProduction, targets);
+        VerifyOrderedInputInventory(catalog);
         VerifyUtilityCallerBodies(isolatedProduction, catalog);
         Require(fingerprint == ExpectedManifestFingerprint,
             "installed Steam ABI manifest fingerprint changed: " + fingerprint);
-        Console.WriteLine("INFO steam-abi targets=158/158 assemblies=3 fingerprint="
+        Console.WriteLine("INFO steam-abi targets=202/202 assemblies=3 fingerprint="
             + fingerprint);
+    }
+
+    private static void VerifyOrderedInputInventory(object catalog)
+    {
+        MethodInfo get = catalog.GetType().GetMethod("Get")!;
+        (string Target, string Owner, string Method, string[] Parameters)[] expected =
+        [
+            ("world.assignment.change", "AssignableSideScreen", "ChangeAssignment", ["IAssignableIdentity"]),
+            ("world.assignment.assign-default", "Assignable", "Assign", ["IAssignableIdentity"]),
+            ("world.assignment.assign-slot", "Assignable", "Assign", ["IAssignableIdentity", "AssignableSlotInstance"]),
+            ("world.assignment.unassign", "Assignable", "Unassign", []),
+            ("world.config.filter-click", "FilterSideScreen", "ItemRowClicked", ["SingleItemSelectionRow"]),
+            ("world.config.filter-set", "Filterable", "set_SelectedTag", ["Tag"]),
+            ("world.config.mask-initial-request", "SuitLockerSideScreen", "<SetTarget>b__11_0", []),
+            ("world.config.mask-initial-none", "SuitLockerSideScreen", "<SetTarget>b__11_1", []),
+            ("world.config.mask-regular-request", "SuitLockerSideScreen", "<SetTarget>b__11_2", []),
+            ("world.config.mask-request", "SuitLocker", "ConfigRequestSuit", []),
+            ("world.config.mask-cancel", "SuitLocker", "ConfigNoSuit", []),
+            ("world.config.plantable-order", "PlantablePlot", "CreateOrder", ["Tag", "Tag"]),
+            ("world.config.recipe-increment", "ComplexFabricator", "IncrementRecipeQueueCount", ["ComplexRecipe"]),
+            ("world.config.recipe-decrement", "ComplexFabricator", "DecrementRecipeQueueCount", ["ComplexRecipe", "System.Boolean"]),
+            ("world.research.set-active", "Research", "SetActiveResearch", ["Tech", "System.Boolean"]),
+            ("world.research.next-tech", "Research", "GetNextTech", []),
+            ("world.research.deserialize", "Research", "OnDeserialized", []),
+            ("social.policy.skill-mastery", "MinionResume", "MasterSkill", ["System.String"]),
+            ("social.policy.duplicant-priority", "ChoreConsumer", "SetPersonalPriority", ["ChoreGroup", "System.Int32"]),
+            ("social.policy.spawn-default-priorities", "Immigration", "ApplyDefaultPersonalPriorities", ["UnityEngine.GameObject"])
+        ];
+        foreach (var target in expected)
+        {
+            var method = (MethodInfo)InvokeIsolated(get, catalog, target.Target)!;
+            Require(method.DeclaringType?.FullName == target.Owner
+                && method.Name == target.Method && !method.IsStatic
+                && method.ReturnType.FullName == "System.Void"
+                && method.GetParameters().Select(parameter => parameter.ParameterType.FullName)
+                    .SequenceEqual(target.Parameters),
+                "installed ordered-input target signature changed: " + target.Target);
+        }
     }
 
     private static void VerifyUtilityCallerBodies(Assembly production, object catalog)

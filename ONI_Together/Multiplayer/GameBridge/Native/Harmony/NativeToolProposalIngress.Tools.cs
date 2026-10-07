@@ -351,7 +351,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 ElementIds(selectedElements),
                 NormalizeFacade(facadeId),
                 priority.PriorityClass,
-                priority.PriorityValue);
+                priority.PriorityValue,
+                isUtilityPath: true);
             if (cells.Any(cell => !Grid.IsValidCell(cell)
                 || Grid.WorldIdx[cell] != proposal.WorldId))
                 throw new InvalidOperationException(

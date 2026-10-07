@@ -7,7 +7,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
     public sealed class ProductionLifecycleEventLedger : ILifecycleEventSink
     {
         private readonly object _gate = new object();
-        private readonly Dictionary<long, LifecycleEventKind> _states = new();
+        private readonly Dictionary<long, LifecycleEvent> _states = new();
 
         public void Record(LifecycleEvent lifecycleEvent)
         {
@@ -23,11 +23,21 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 EntityLifecycleIdentity identity = lifecycleEvent.Identity;
                 bool exists = _states.TryGetValue(
                     identity.NetId,
-                    out LifecycleEventKind current);
-                if (!IsNext(exists, current, lifecycleEvent.Kind))
+                    out LifecycleEvent prior);
+                bool nextRevision = exists && prior.Kind == LifecycleEventKind.Tombstoned
+                    && prior.Identity.Descriptor.Family == EntityFamily.Building
+                    && identity.Descriptor.Family == EntityFamily.Building
+                    && prior.Identity.Revision < long.MaxValue
+                    && identity.Revision == prior.Identity.Revision + 1
+                    && identity.Descriptor.WorldId == prior.Identity.Descriptor.WorldId
+                    && identity.Descriptor.PrefabHash != prior.Identity.Descriptor.PrefabHash
+                    && lifecycleEvent.Kind == LifecycleEventKind.Admitted;
+                if (!nextRevision && (exists && !prior.Identity.Equals(identity)
+                    || !IsNext(exists, prior?.Kind ?? default, lifecycleEvent.Kind)))
                     throw new InvalidOperationException(
                         "Lifecycle event order conflicts with the production ledger.");
-                _states[identity.NetId] = lifecycleEvent.Kind;
+                // Only the latest revision is retained; history does not grow per rebuild.
+                _states[identity.NetId] = lifecycleEvent;
             }
         }
 

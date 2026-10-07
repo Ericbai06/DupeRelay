@@ -549,6 +549,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             int firstTick = reader.ReadByte();
             if (firstTick > 1)
                 throw new InvalidDataException("native state first-tick flag is malformed.");
+            int gameplayPaused = reader.ReadByte();
+            if (gameplayPaused > 1)
+                throw new InvalidDataException("native state gameplay pause flag is malformed.");
             reader.ReadInt32();
             reader.ReadSingle();
             int layoutLength = reader.ReadInt32();

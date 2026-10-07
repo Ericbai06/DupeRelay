@@ -93,6 +93,12 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 Finish(lease, error);
         }
 
+        internal void SuspendHostPacing()
+        {
+            lock (_gate)
+                _hostLifecycle.SuspendPacing();
+        }
+
         internal void ResetSession()
         {
             lock (_gate)

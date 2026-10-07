@@ -2,6 +2,7 @@ using System;
 using ONI_Together.Multiplayer.Common.Persistence;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.Multiplayer.GameBridge.Loading
 {
@@ -86,6 +87,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
             lock (_gate)
             {
                 RequireExactCompletion(snapshot, completion);
+                SessionLoadingProgress.SetStage(SessionLoadingStage.RestoringState);
                 try
                 {
                     _restore.RestoreAfterNativeLoad(snapshot.DeterministicState);
@@ -95,6 +97,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Loading
                     _restore.ReleaseAfterNativeLoad(snapshot.DeterministicState);
                     ClearPending();
                 }
+                SessionLoadingProgress.SetStage(SessionLoadingStage.Synchronizing);
             }
         }
 

@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Generic;
+using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Entity;
+using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.Integration.Bootstrap;
 using UnityEngine;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native
 {
-    public sealed class NativeLifecyclePatchAdapter
+    public sealed partial class NativeLifecyclePatchAdapter
     {
         public sealed class NativeCleanupLease
         {
@@ -50,6 +54,90 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 throw new InvalidOperationException(
                     "Native lifecycle patch adapter does not own the installed callback state.");
             _installed = null;
+        }
+
+        internal static int PrepareHostGenesisMinionIdentities(
+            NativeWorldLoadCompletion completion)
+        {
+            if (completion == null
+                || completion.Purpose != NativeWorldLoadPurpose.Genesis
+                || !HostGenesisOriginRoles.IsHostGenesisOrigin(completion.Capability.Role)
+                || completion.Capability.Role != WorldLoadLifecycleRole.HostCanonicalReload)
+                return 0;
+            NativeLifecyclePatchAdapter adapter = Installed();
+            if (adapter._lifecycles.IsSnapshotAuthoritative) return 0;
+            int minions = adapter.AdmitHostGenesisMinions(validateOnly: true);
+            int utilities = adapter.AdmitHostGenesisCompletedUtilities(validateOnly: true);
+            int plants = adapter.AdmitHostGenesisLoadedPlants(validateOnly: true);
+            if (adapter._lifecycles.CaptureSnapshot().Allocator.NextNetId > long.MaxValue - minions - utilities - plants)
+                throw new OverflowException("Host genesis identity allocator cannot admit the full initial batch.");
+            return adapter.AdmitHostGenesisMinions() + adapter.AdmitHostGenesisCompletedUtilities() + adapter.AdmitHostGenesisLoadedPlants();
+        }
+
+        private int AdmitHostGenesisMinions(bool validateOnly = false)
+        {
+            // A client restores the host's ids; it never numbers loaded actors.
+            if (_lifecycles.IsSnapshotAuthoritative)
+                return 0;
+            var ordered = new SortedDictionary<int, GameObject>();
+            foreach (MinionIdentity minion in Components.LiveMinionIdentities.Items)
+            {
+                if (minion == null || minion.gameObject == null
+                    || minion.gameObject.IsNullOrDestroyed())
+                    continue;
+                KPrefabID prefab = minion.GetComponent<KPrefabID>();
+                if (!Simulation.LoadedPrefabIdentity.TryGetSavedId(prefab, out int savedId)
+                    || savedId < 0)
+                    throw new InvalidOperationException(
+                        "Host genesis minion has no exact deserialized prefab identity.");
+                Simulation.LoadedPrefabIdentity.Validate(prefab, savedId);
+                if (ordered.ContainsKey(savedId))
+                    throw new InvalidOperationException(
+                        "Host genesis minions share a deserialized prefab identity.");
+                ordered.Add(savedId, minion.gameObject);
+            }
+            var missing = new List<GameObject>();
+            foreach (GameObject gameObject in ordered.Values)
+            {
+                if (_nativeTargets.TryCapture(gameObject, CommandScope.Entity, out SyncTargetId target))
+                {
+                    if (!_lifecycles.TryGetBindingExpectation(target.NetId,
+                            out EntityLifecycleIdentity admitted, out ExpectedBindingDescriptor expected,
+                            out bool needsRestore)
+                        || needsRestore || admitted.Descriptor.Family != EntityFamily.Minion
+                        || !expected.Matches(admitted)
+                        || !admitted.ToTarget().Equals(target))
+                        throw new InvalidOperationException(
+                            "Host genesis minion handle has no exact admitted minion identity.");
+                    continue;
+                }
+                NativeIdentity view = gameObject.GetComponent<NativeIdentity>();
+                if (view != null && (view.NetId != 0 || view.LifecycleRevision != 0))
+                    throw new InvalidOperationException(
+                        "Host genesis minion carries an identity that did not rebind.");
+                // Validate every allocation descriptor before changing the registry.
+                _ = new EntityAllocationDescriptor(EntityFamily.Minion,
+                    gameObject.PrefabID().GetHashCode(), gameObject.GetMyWorldId());
+                missing.Add(gameObject);
+            }
+            long nextNetId = _lifecycles.CaptureSnapshot().Allocator.NextNetId;
+            if (nextNetId > long.MaxValue - missing.Count)
+                throw new OverflowException("Host genesis minion identity allocator is exhausted.");
+            if (validateOnly) return missing.Count;
+            foreach (GameObject gameObject in missing)
+            {
+                var identity = new EntityLifecycleIdentity(nextNetId++, 1,
+                    new EntityAllocationDescriptor(EntityFamily.Minion,
+                        gameObject.PrefabID().GetHashCode(), gameObject.GetMyWorldId()));
+                var binding = new ExpectedBindingDescriptor(identity);
+                _lifecycles.Admit(identity);
+                _lifecycles.Bind(identity, binding);
+                _nativeTargets.Bind(identity, gameObject);
+            }
+            if (missing.Count > 0)
+                Diagnostics.ProductionLog.Log("[host-genesis] admitted " + missing.Count
+                    + " loaded minion identities before sealing the initial snapshot.");
+            return missing.Count;
         }
 
         public static void OnSpawnPostfix(KMonoBehaviour __instance)
@@ -118,6 +206,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
 
         internal static void ResetWorldTransientState()
         {
+            Harmony.NativeHarmonyBootstrap.ResetTerminalWorldForNativeWorldLifecycle();
             // Scene loading bypasses KMonoBehaviour.OnCleanUp. Sim.Start is
             // also a boundary for these references and pending callbacks: the
             // previous native world is gone, and saved objects have not yet
@@ -128,6 +217,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             Simulation.CanonicalDissolvingInputs.ResetWorld();
             Simulation.CanonicalComponentLifecycle.ResetWorld();
             Simulation.LoadedPrefabIdentity.ResetWorld();
+            NativeIdentity.ResetCraftViews();
         }
 
         public static void OnCleanUpPostfix(
@@ -393,5 +483,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         private static NativeLifecyclePatchAdapter Installed()
             => _installed ?? throw new InvalidOperationException(
                 "Native lifecycle patch adapter is not installed.");
+
+#if DEBUG
+        internal static string DescribeBindingForDiagnostics(long netId)
+        {
+            if (_installed == null) return "lifecycleInstalled=false;expectation=unavailable";
+            if (netId <= 0) return "lifecycleInstalled=true;expectation=unavailable_nonpositive_id";
+            if (!_installed._lifecycles.TryGetBindingExpectation(netId, out EntityLifecycleIdentity identity,
+                    out ExpectedBindingDescriptor expected, out bool restoring))
+                return "lifecycleInstalled=true;expectationPresent=false";
+            return "lifecycleInstalled=true;expectationPresent=true;requiresRestore=" + restoring
+                + ";expectedWorld=" + expected.WorldId + ";expectedRevision=" + expected.Revision
+                + ";expectedPrefabHash=" + expected.PrefabHash + ";expectedFamily=" + identity.Descriptor.Family
+                + ";lookup=" + _installed._lifecycles.Lookup(identity.ToTarget(CommandScope.Building)).Status;
+        }
+#endif
     }
 }

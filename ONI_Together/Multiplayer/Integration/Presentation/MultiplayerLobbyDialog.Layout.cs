@@ -70,14 +70,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PLabel("StatusText")
             {
-                Text = _status,
+                Text = MultiplayerText.Get(_status),
                 TextStyle = PUITuning.Fonts.UILightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
                 FlexSize = Vector2.right,
             }.AddOnRealize(realized => _statusLabel = realized))
             .AddChild(new PLabel("StatusHint")
             {
-                Text = _hint,
+                Text = MultiplayerText.Get(_hint),
                 TextStyle = PUITuning.Fonts.TextLightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
                 FlexSize = Vector2.right,
@@ -99,7 +99,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PButton("HostTab")
             {
-                Text = "HOST A COLONY",
+                Text = MultiplayerText.Get("HOST A COLONY"),
                 Sprite = LobbyTheme.Icon("icon_category_rocketry", "icon_rocket", "rocket"),
                 SpriteSize = new Vector2(20.0f, 20.0f),
                 Color = LobbyTheme.Quiet,
@@ -113,7 +113,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }))
             .AddChild(new PButton("JoinTab")
             {
-                Text = "JOIN A COLONY",
+                Text = MultiplayerText.Get("JOIN A COLONY"),
                 Sprite = LobbyTheme.Icon("icon_world", "icon_category_planets", "world"),
                 SpriteSize = new Vector2(20.0f, 20.0f),
                 Color = LobbyTheme.Quiet,
@@ -144,7 +144,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PLabel("Heading")
             {
-                Text = heading,
+                Text = MultiplayerText.Get(heading),
                 TextStyle = PUITuning.Fonts.UILightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
                 FlexSize = Vector2.right,
@@ -153,7 +153,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 card.AddChild(new PLabel("Purpose")
                 {
-                    Text = purpose,
+                    Text = MultiplayerText.Get(purpose),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     FlexSize = Vector2.right,
@@ -226,7 +226,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     text => _hostPassword = text, flex: false))
                 .AddChild(new PLabel("HostPasswordHint")
                 {
-                    Text = "Leave empty to let anyone who finds you join.",
+                    Text = MultiplayerText.Get("Leave empty to let anyone who finds you join."),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     FlexSize = Vector2.right,
@@ -238,7 +238,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 }))
                 .AddChild(new PButton("AdvancedSettingsToggle")
                 {
-                    Text = "ADVANCED SETTINGS",
+                    Text = MultiplayerText.Get("ADVANCED SETTINGS"),
                     Color = LobbyTheme.Quiet,
                     OnClick = _ => ToggleAdvancedSettings(),
                     Margin = new RectOffset(14, 18, 5, 5),
@@ -254,7 +254,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PButton("StartHosting")
             {
-                Text = "OPEN THIS COLONY",
+                Text = MultiplayerText.Get("OPEN THIS COLONY"),
                 OnClick = _ => StartHosting(),
                 Margin = new RectOffset(22, 22, 7, 7),
             }.SetKleiPinkStyle()))
@@ -293,7 +293,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 HostMode captured = mode;
                 buttons.AddChild(new PButton("HostMode" + mode)
                 {
-                    Text = label,
+                    Text = MultiplayerText.Get(label),
                     Color = LobbyTheme.Quiet,
                     OnClick = _ => SetHostMode(captured),
                     Margin = new RectOffset(12, 12, 6, 6),
@@ -314,7 +314,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             .AddChild(buttons)
             .AddChild(new PLabel("HostModeHint")
             {
-                Text = DescribeHostMode(_hostMode),
+                Text = MultiplayerText.Get(DescribeHostMode(_hostMode)),
                 TextStyle = PUITuning.Fonts.TextLightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
                 FlexSize = Vector2.right,
@@ -346,7 +346,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     text => _joinPassword = text, flex: false))
                 .AddChild(new PLabel("JoinPasswordHint")
                 {
-                    Text = "Only needed when the host set one.",
+                    Text = MultiplayerText.Get("Only needed when the host set one."),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     FlexSize = Vector2.right,
@@ -364,7 +364,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     .AddChild(BuildLobbyBrowser())
                     .AddChild(new PLabel("BrowserStatus")
                     {
-                        Text = "Searching for lobbies…",
+                        Text = MultiplayerText.Get("Searching for lobbies…"),
                         TextStyle = PUITuning.Fonts.TextLightStyle,
                         TextAlignment = TextAnchor.MiddleLeft,
                         FlexSize = Vector2.right,
@@ -378,14 +378,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                     }
                     .AddChild(new PButton("RefreshLobbies")
                     {
-                        Text = "REFRESH",
+                        Text = MultiplayerText.Get("REFRESH"),
                         Color = LobbyTheme.Quiet,
                         OnClick = _ => RefreshLobbyBrowser(),
                         Margin = new RectOffset(14, 14, 5, 5),
                     })
                     .AddChild(new PButton("SteamFriends")
                     {
-                        Text = "STEAM FRIENDS",
+                        Text = MultiplayerText.Get("STEAM FRIENDS"),
                         Sprite = LobbyTheme.Icon("icon_steam", "steam"),
                         SpriteSize = new Vector2(18.0f, 18.0f),
                         Color = LobbyTheme.Quiet,
@@ -407,7 +407,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                         text => _joinLobbyCode = text, flex: true))
                     .AddChild(new PButton("JoinByCode")
                     {
-                        Text = "JOIN",
+                        Text = MultiplayerText.Get("JOIN"),
                         OnClick = _ => JoinSteam(),
                         Margin = new RectOffset(22, 22, 6, 6),
                     }.SetKleiPinkStyle())))
@@ -429,7 +429,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                         text => _joinPort = text, flex: false))
                     .AddChild(new PButton("JoinByAddress")
                     {
-                        Text = "CONNECT",
+                        Text = MultiplayerText.Get("CONNECT"),
                         OnClick = _ => JoinLan(),
                         Margin = new RectOffset(22, 22, 6, 6),
                     }.SetKleiPinkStyle())))
@@ -459,7 +459,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PLabel("InviteTitle")
             {
-                Text = "You are invited to " + invite.Describe() + ".",
+                Text = MultiplayerText.Format("You are invited to {0}.", "你受邀加入 {0}。", invite.Describe()),
                 TextStyle = PUITuning.Fonts.UILightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
                 FlexSize = Vector2.right,
@@ -468,7 +468,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 banner.AddChild(new PLabel("InviteHint")
                 {
-                    Text = "This lobby has a password. Type it below, then JOIN.",
+                    Text = MultiplayerText.Get("This lobby has a password. Type it below, then JOIN."),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     FlexSize = Vector2.right,
@@ -483,13 +483,13 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PButton("AcceptInvite")
             {
-                Text = "JOIN",
+                Text = MultiplayerText.Get("JOIN"),
                 OnClick = _ => AcceptPendingInvite(),
                 Margin = new RectOffset(22, 22, 6, 6),
             }.SetKleiPinkStyle())
             .AddChild(new PButton("DismissInvite")
             {
-                Text = "DISMISS",
+                Text = MultiplayerText.Get("DISMISS"),
                 Color = LobbyTheme.Quiet,
                 OnClick = _ => DismissPendingInvite(),
                 Margin = new RectOffset(14, 14, 6, 6),
@@ -558,7 +558,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 list.AddChild(new PLabel("NoSaves")
                 {
-                    Text = "No colonies were found to host.",
+                    Text = MultiplayerText.Get("No colonies were found to host."),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     Margin = new RectOffset(10, 10, 8, 8),
@@ -652,8 +652,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             .AddChild(new PLabel("Cycle")
             {
                 Text = hostable
-                    ? "cycle " + artifact.Cycle
-                    : artifact.HostBlockReason,
+                    ? MultiplayerText.Format("cycle {0}", "第 {0} 周期", artifact.Cycle)
+                    : MultiplayerText.Get(artifact.HostBlockReason),
                 TextStyle = PUITuning.Fonts.TextDarkStyle,
                 TextAlignment = TextAnchor.MiddleRight,
             })
@@ -744,7 +744,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 }
                 .AddChild(new PLabel("PlayerCount")
                 {
-                    Text = playerCount + (playerCount == 1 ? " player" : " players"),
+                    Text = MultiplayerText.Format(playerCount == 1 ? "{0} player" : "{0} players", "{0} 位玩家", playerCount),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     Margin = new RectOffset(4, 4, 0, 2),
@@ -777,7 +777,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PLabel("InviteHeading")
             {
-                Text = "INVITE PLAYERS",
+                Text = MultiplayerText.Get("INVITE PLAYERS"),
                 TextStyle = PUITuning.Fonts.TextLightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
                 FlexSize = Vector2.right,
@@ -795,14 +795,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 }
                 .AddChild(new PLabel("LobbyCodeValue")
                 {
-                    Text = "Lobby code  " + code,
+                    Text = MultiplayerText.Format("Lobby code  {0}", "房间代码  {0}", code),
                     TextStyle = PUITuning.Fonts.UILightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     FlexSize = Vector2.right,
                 })
                 .AddChild(new PButton("CopyLobbyCode")
                 {
-                    Text = "COPY",
+                    Text = MultiplayerText.Get("COPY"),
                     Color = LobbyTheme.Quiet,
                     OnClick = _ => CopyLobbyCode(),
                     Margin = new RectOffset(14, 14, 4, 4),
@@ -812,8 +812,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 panel.AddChild(new PLabel("LanShareHint")
                 {
-                    Text = "Friends connect to your address on port "
-                        + _bindPort + ".",
+                    Text = MultiplayerText.Format("Ask the host for this session's address and port.",
+                        "请向房主获取本次房间的地址和端口。"),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     FlexSize = Vector2.right,
@@ -822,13 +822,11 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             return panel;
         }
 
-        private static IUIComponent BuildPlayerRow(
+        private IUIComponent BuildPlayerRow(
             RuntimeSessionPlayerStatus player)
         {
             string role = player.IsHost ? "HOST" : player.IsLocal ? "YOU" : "PLAYER";
-            string latency = player.LatencyMs.HasValue
-                ? player.LatencyMs.Value + " ms"
-                : "—";
+            string latency = FormatLatency(player.LatencyMs);
             return new PPanel("PlayerRow")
             {
                 Direction = PanelDirection.Horizontal,
@@ -847,7 +845,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             })
             .AddChild(new PLabel("PlayerRole")
             {
-                Text = role + "  " + player.ConnectionState,
+                Text = MultiplayerText.Get(role) + "  " + MultiplayerText.Get(player.ConnectionState),
                 TextStyle = PUITuning.Fonts.TextDarkStyle,
                 TextAlignment = TextAnchor.MiddleRight,
             })
@@ -856,7 +854,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 Text = latency,
                 TextStyle = PUITuning.Fonts.TextDarkStyle,
                 TextAlignment = TextAnchor.MiddleRight,
-            });
+            }.AddOnRealize(realized => _playerLatencyLabels.Add(realized)));
         }
 
         /// <summary>
@@ -913,7 +911,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             return actions.AddChild(new PButton("Leave")
             {
-                Text = host ? "STOP HOSTING" : "LEAVE SESSION",
+                Text = MultiplayerText.Get(host ? "STOP HOSTING" : "LEAVE SESSION"),
                 Color = LobbyTheme.Quiet,
                 OnClick = _ => LeaveSession(),
                 Margin = new RectOffset(18, 18, 6, 6),
@@ -923,7 +921,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private IUIComponent BuildInviteFriendsButton(string name)
             => new PButton(name)
             {
-                Text = "INVITE FRIENDS",
+                Text = MultiplayerText.Get("INVITE FRIENDS"),
                 Sprite = LobbyTheme.Icon("icon_steam", "steam"),
                 SpriteSize = new Vector2(18.0f, 18.0f),
                 Color = LobbyTheme.Quiet,
@@ -948,7 +946,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PLabel("Label" + label)
             {
-                Text = label,
+                Text = MultiplayerText.Get(label),
                 TextStyle = PUITuning.Fonts.TextLightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
             })
@@ -985,7 +983,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PButton("Primary")
             {
-                Text = primaryText,
+                Text = MultiplayerText.Get(primaryText),
                 Sprite = iconOnPrimary ? icon : null,
                 SpriteSize = new Vector2(18.0f, 18.0f),
                 OnClick = _ => primary(),
@@ -993,7 +991,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }.SetKleiPinkStyle())
             .AddChild(new PButton("Secondary")
             {
-                Text = secondaryText,
+                Text = MultiplayerText.Get(secondaryText),
                 Sprite = iconOnPrimary ? null : icon,
                 SpriteSize = new Vector2(18.0f, 18.0f),
                 Color = LobbyTheme.Quiet,

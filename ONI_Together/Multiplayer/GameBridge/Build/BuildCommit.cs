@@ -34,6 +34,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
         public float TimeBuilt { get; }
         public EntityLifecycleIdentity Identity { get; }
         public ExpectedBindingDescriptor ExpectedBinding { get; }
+        public int UtilityConnections { get; }
+        public bool ExistingUtility { get; }
 
         public BuildCommit(
             BuildMaterializationKind kind,
@@ -50,7 +52,9 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
             int objectLayer,
             bool replacementAllowed,
             float timeBuilt,
-            EntityLifecycleIdentity identity)
+            EntityLifecycleIdentity identity,
+            int utilityConnections = -1,
+            bool existingUtility = false)
         {
             if (!Enum.IsDefined(typeof(BuildMaterializationKind), kind))
                 throw new ArgumentOutOfRangeException(nameof(kind));
@@ -83,6 +87,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
                 throw new ArgumentException(
                     "Build identity must belong to the building prefab.", nameof(identity));
             ExpectedBinding = new ExpectedBindingDescriptor(identity);
+            if (utilityConnections < -1 || utilityConnections > 15
+                || (existingUtility && utilityConnections < 0))
+                throw new ArgumentException("Utility commit connections are invalid.");
+            UtilityConnections = utilityConnections;
+            ExistingUtility = existingUtility;
             Kind = kind;
             Cell = cell;
             Position = position;

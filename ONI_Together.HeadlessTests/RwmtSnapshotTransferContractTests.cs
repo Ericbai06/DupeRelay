@@ -55,7 +55,7 @@ internal static class RwmtSnapshotTransferContractTests
             string carrierSource = Source(carriers);
             Require(carrierSource,
                 "private static bool IsWireCategory(WirePayloadCategory category)");
-            Require(carrierSource, "or WirePayloadCategory.SnapshotTransfer;");
+            Require(Method(carrierSource, "IsWireCategory", "private static bool "), "or WirePayloadCategory.SnapshotTransfer");
         }
 
         // The LAN carrier hands a multi-megabyte snapshot to LiteNetLib whole and
@@ -65,7 +65,8 @@ internal static class RwmtSnapshotTransferContractTests
         // never retransmitted. Nothing may reintroduce that layer.
         string lan = Source(
             "Multiplayer/Integration/Transport/Native/Lan/LiteNetNativeTransportLifecycle.cs");
-        Require(lan, "peer.Send(nativeWire, DeliveryMethod.ReliableOrdered);");
+        Require(lan, "peer.Send(nativeWire, payload.Category == WirePayloadCategory.Presence");
+        Require(lan, "? DeliveryMethod.Unreliable : DeliveryMethod.ReliableOrdered);");
         foreach (string banned in new[]
                  { "DrainOutbound", "_outbound", "FrameBytesPerPump", "TryCreateFrames" })
         {

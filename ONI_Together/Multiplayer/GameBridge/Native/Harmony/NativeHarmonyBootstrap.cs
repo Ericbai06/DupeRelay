@@ -95,14 +95,57 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 PatchToolProposalIngress(harmony, catalog);
                 PatchSocialProposalIngress(harmony, catalog);
                 PatchWorldSpeedProposalIngress(harmony, catalog);
+                PatchPrefix(harmony, catalog.Get("world.research.set-active"),
+                    nameof(NativeWorldResearchProposalIngress.SetActiveResearchPrefix),
+                    typeof(NativeWorldResearchProposalIngress));
+                PatchPrefix(harmony, catalog.Get("world.research.click"),
+                    nameof(NativeWorldResearchProposalIngress.ResearchClickPrefix),
+                    typeof(NativeWorldResearchProposalIngress));
+                harmony.Patch(catalog.Get("world.research.next-tech"),
+                    prefix: Method(typeof(NativeWorldResearchProposalIngress),
+                        nameof(NativeWorldResearchProposalIngress.NativeResearchEffectPrefix)),
+                    finalizer: Method(typeof(NativeWorldResearchProposalIngress),
+                        nameof(NativeWorldResearchProposalIngress.NativeResearchEffectFinalizer)));
+                harmony.Patch(catalog.Get("world.research.deserialize"),
+                    prefix: Method(typeof(NativeWorldResearchProposalIngress),
+                        nameof(NativeWorldResearchProposalIngress.NativeResearchEffectPrefix)),
+                    finalizer: Method(typeof(NativeWorldResearchProposalIngress),
+                        nameof(NativeWorldResearchProposalIngress.NativeResearchEffectFinalizer)));
+                NativeReceptacleProposalIngress.Install(harmony, catalog);
+                PatchFabricatorProposalIngress(harmony, catalog);
+                NativeUprootProposalIngress.Install(harmony, catalog);
+                NativeBuildingEnabledPolicyApi.Install(harmony, catalog);
+                NativeAssignmentProposalIngress.Install(harmony, catalog);
+                NativeFilterDockProposalIngress.Install(harmony, catalog);
                 NativeHarmonyIngressValidator.ValidateInstalledProposalPrefixes(
                     harmony,
                     catalog,
                     toolIngress.Bindings.Concat(socialIngress.Bindings)
-                        .Concat(new[] { worldIngress.Require("world.speed.toggle-pause") }));
+                        .Concat(new[]
+                        {
+                            worldIngress.Require("world.speed.toggle-pause"),
+                            worldIngress.Require("world.speed.set"),
+                            worldIngress.Require("world.research.click"),
+                            worldIngress.Require("world.research.set-active"),
+                            worldIngress.Require("world.config.queue-toggle"),
+                            worldIngress.Require("world.assignment.change"),
+                            worldIngress.Require("world.config.filter-click"),
+                            worldIngress.Require("world.config.mask-initial-request"),
+                            worldIngress.Require("world.config.mask-initial-none"),
+                            worldIngress.Require("world.config.mask-regular-request"),
+                            worldIngress.Require("world.config.receptacle-order"),
+                            worldIngress.Require("world.config.plantable-order"),
+                            worldIngress.Require("world.config.receptacle-cancel"),
+                            worldIngress.Require("world.config.uproot"),
+                            worldIngress.Require("world.config.uproot-cancel"),
+                            worldIngress.Require("world.config.recipe-queue"),
+                            worldIngress.Require("world.config.recipe-increment"),
+                            worldIngress.Require("world.config.recipe-decrement")
+                        }));
                 PatchNativeSpawnOreCallsites(harmony, catalog);
                 PatchCanonicalBucketAxis(harmony, catalog);
                 NativeBucketDispatchPatch.Install(harmony);
+                NativeEntityPreviewIsolation.Install(harmony, catalog);
                 harmony.Patch(catalog.Get("entombed-items.sim-33ms"),
                     prefix: Method(typeof(CanonicalEntombedItemDispatch),
                         nameof(CanonicalEntombedItemDispatch.Prefix)));
@@ -113,6 +156,12 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 PatchCanonicalFlopVisibility(harmony, catalog);
                 PatchCanonicalWallClockGates(harmony, catalog);
                 NativeWorkCompletionClockPatch.Install(harmony);
+                NativeBreathRecoveryClockPatch.Install(harmony);
+                NativeCarriedTrackerClockPatch.Install(harmony, catalog);
+                NativeFetchPickupOrderPatch.Install(harmony, catalog);
+                NativeCraftedPickupIdentityPatch.Install(harmony, catalog);
+                NativeSerializationTemperatureCachePatch.Install(harmony, catalog);
+                NativeOxygenAirTimerPatch.Install(harmony, catalog.Get("oxygen.sim-200ms"));
                 NativeSleepableWakeClockPatch.Install(harmony,
                     catalog.Get("sleepable.on-work-tick"));
                 PatchCanonicalAnimationClock(harmony, catalog);
@@ -166,6 +215,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             bridge = _runtime?.ProposalBridge;
             return bindings != null && bridge != null;
         }
+
+        private static void PatchFabricatorProposalIngress(HarmonyLib.Harmony harmony, NativeHarmonyTargetCatalog catalog)
+        {
+            foreach (string id in new[] { "world.config.recipe-queue", "world.config.recipe-increment", "world.config.recipe-decrement" })
+                NativeFabricatorProposalIngress.Validate(catalog.Get(id), PatchProcessor.GetOriginalInstructions(catalog.Get(id)));
+            PatchPrefix(harmony, catalog.Get("world.config.recipe-queue"),
+                nameof(NativeFabricatorProposalIngress.SetRecipeQueueCountPrefix), typeof(NativeFabricatorProposalIngress));
+            PatchPrefix(harmony, catalog.Get("world.config.recipe-increment"),
+                nameof(NativeFabricatorProposalIngress.IncrementRecipeQueueCountPrefix), typeof(NativeFabricatorProposalIngress));
+            PatchPrefix(harmony, catalog.Get("world.config.recipe-decrement"),
+                nameof(NativeFabricatorProposalIngress.DecrementRecipeQueueCountPrefix), typeof(NativeFabricatorProposalIngress));
+        }
+
+        internal static bool IsExecutingCanonicalTick => _runtime?.Simulation.IsExecutingCanonicalTick == true;
 
         internal static bool TryGetWorldIngressBindings(
             out WorldHarmonyIngressBindings bindings,
@@ -286,6 +349,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         /// </remarks>
         public static void GameUpdatePrefix(out long __state)
         {
+            EnsureTerminalWorldPaused();
             __state = System.Diagnostics.Stopwatch.GetTimestamp();
             Diagnostics.RuntimeTelemetry.NoteUpdateStart(__state);
 #if DEBUG
@@ -303,6 +367,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             // that their session has stopped moving.
             Multiplayer.Integration.Presentation.SessionLagIndicator
                 .EnsureInstalled();
+            Multiplayer.Integration.Presentation.PlayerPresenceOverlay.EnsureInstalled();
+            Multiplayer.Integration.Presentation.RoomChatOverlay.EnsureInstalled();
             RefreshCanonicalSessionWindow();
             Diagnostics.RuntimeTelemetry.RecordOurPostfix(ours);
             Diagnostics.RuntimeTelemetry.RecordGameUpdate(__state);
@@ -358,7 +424,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             if (Game.Instance == null)
                 throw new InvalidOperationException(
                     "Native has no active Game instance for canonical simulation.");
-            ReverseSimEveryTick(Game.Instance, deltaTime);
+            // Tail replay uses the reverse patch and bypasses our normal prefix.
+            // It must make the same post-command pause decision as live execution.
+            ReverseSimEveryTick(Game.Instance,
+                CanonicalGameplayPause.IsPaused ? 0f : deltaTime);
         }
 
         private static void ReverseSimEveryTick(Game instance, float dt)
@@ -607,11 +676,21 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         private static void PatchWorldSpeedProposalIngress(
             HarmonyLib.Harmony harmony,
             NativeHarmonyTargetCatalog catalog)
-            => PatchPrefix(
+        {
+            PatchPrefix(
                 harmony,
                 catalog.Get("world.speed.toggle-pause"),
                 nameof(NativeWorldSpeedProposalIngress.TogglePausePrefix),
                 typeof(NativeWorldSpeedProposalIngress));
+            PatchPrefix(harmony, catalog.Get("world.speed.set"),
+                nameof(NativeWorldSpeedProposalIngress.SetSpeedPrefix),
+                typeof(NativeWorldSpeedProposalIngress));
+            harmony.Patch(catalog.Get("world.speed.unpause"),
+                prefix: Method(typeof(NativeWorldSpeedProposalIngress),
+                    nameof(NativeWorldSpeedProposalIngress.NativeHoldTransitionPrefix)),
+                finalizer: Method(typeof(NativeWorldSpeedProposalIngress),
+                    nameof(NativeWorldSpeedProposalIngress.NativeHoldTransitionFinalizer)));
+        }
 
         private static void PatchToolProposalIngress(
             HarmonyLib.Harmony harmony,
@@ -808,6 +887,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 catalog.Get("social.policy.outfit-delete"),
                 nameof(NativeSocialProposalIngress.DeleteOutfitPrefix),
                 typeof(NativeSocialProposalIngress));
+            PatchPrefix(
+                harmony,
+                catalog.Get("social.policy.duplicant-priority"),
+                nameof(NativeDuplicantPriorityProposalIngress.SetPersonalPriorityPrefix),
+                typeof(NativeDuplicantPriorityProposalIngress));
+            NativeSkillMasteryProposalIngress.Install(harmony,
+                catalog.Get("social.policy.skill-mastery"));
+            harmony.Patch(catalog.Get("social.policy.spawn-default-priorities"),
+                prefix: Method(typeof(NativeDuplicantPriorityProposalIngress),
+                    nameof(NativeDuplicantPriorityProposalIngress.SpawnDefaultsPrefix)),
+                finalizer: Method(typeof(NativeDuplicantPriorityProposalIngress),
+                    nameof(NativeDuplicantPriorityProposalIngress.SpawnDefaultsFinalizer)));
         }
 
         /// <summary>

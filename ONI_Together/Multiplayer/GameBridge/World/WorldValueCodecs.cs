@@ -32,7 +32,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
     public sealed class WorldCommandCodec<TPayload> : ICommandPayloadCodec<TPayload>
         where TPayload : ICommandPayload
     {
-        public int SchemaVersion => WorldCanonicalValueWire.SchemaVersion;
+        public int SchemaVersion => WorldCanonicalValueWire.SchemaVersionFor<TPayload>();
         public int MaximumPayloadBytes => WorldCanonicalValueWire.MaximumBytes;
 
         public ImmutablePayload Encode(TPayload payload)
@@ -48,6 +48,10 @@ namespace ONI_Together.Multiplayer.GameBridge.World
     internal static class WorldCanonicalValueWire
     {
         internal const int SchemaVersion = 1;
+        internal static int SchemaVersionFor<T>()
+            => typeof(T) == typeof(ResearchProposal) || typeof(T) == typeof(ResearchCommit)
+                || typeof(T) == typeof(GameplaySpeedProposal) || typeof(T) == typeof(GameplaySpeedCommit)
+                ? 2 : SchemaVersion;
         internal const int MaximumBytes = 65536;
         private static readonly JsonSerializerSettings Settings = CreateSettings();
 
@@ -60,7 +64,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
             if (body.Length > MaximumBytes - sizeof(int))
                 throw new ArgumentException("Canonical value exceeds the domain limit.", nameof(value));
             byte[] framed = new byte[body.Length + sizeof(int)];
-            framed[0] = SchemaVersion;
+            framed[0] = (byte)SchemaVersionFor<T>();
             Buffer.BlockCopy(body, 0, framed, sizeof(int), body.Length);
             return new ImmutablePayload(framed);
         }
@@ -78,7 +82,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
             try
             {
                 byte[] bytes = encoded.ToArray();
-                if (bytes[0] != SchemaVersion || bytes[1] != 0 || bytes[2] != 0 || bytes[3] != 0)
+                if (bytes[0] != SchemaVersionFor<T>() || bytes[1] != 0 || bytes[2] != 0 || bytes[3] != 0)
                     throw new JsonSerializationException("Canonical value schema is unsupported.");
                 string json = Encoding.UTF8.GetString(bytes, sizeof(int), bytes.Length - sizeof(int));
                 value = JsonConvert.DeserializeObject<T>(json, Settings);

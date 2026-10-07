@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis;
 
 namespace ONI_Together.HeadlessTests;
 
@@ -168,7 +169,7 @@ internal static class WiredSeamContractTests
     }
 
     /// <summary>
-    /// Nothing in the mod runs off the game's own thread.
+    /// Session work stays on the game thread. The one worker retires old files.
     /// </summary>
     /// <remarks>
     /// Not a style rule -- an invariant several owners are built on. The
@@ -179,11 +180,15 @@ internal static class WiredSeamContractTests
     /// only safe while there is one thread: transport events arrive on explicit
     /// polls (LiteNetLib runs with UnsyncedEvents off, Steam on RunCallbacks),
     /// UI actions arrive on Update, and the deadline poll is itself an Update.
-    /// Introduce a worker thread and that reasoning silently stops holding, so
-    /// the assumption is checked rather than remembered.
+    /// A worker may not enter these transitions. The sole exception below is
+    /// an explicitly verified file-retirement callback with no Unity/session
+    /// access; it cannot turn into a general scheduler for game work.
     /// </remarks>
     private static void ProductionStaysOnOneThread()
     {
+        const string retirementOwner =
+            "Multiplayer/GameBridge/Native/NativeWorldLoadOperationSlot.cs";
+        VerifyFileRetirementWorkerIsIsolated(retirementOwner);
         string[] forbidden =
         [
             "new Thread(", "Task.Run(", "ThreadPool.", "Task.Factory",
@@ -200,6 +205,17 @@ internal static class WiredSeamContractTests
                     + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                 continue;
             string text = File.ReadAllText(path);
+            if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(Path.Combine(
+                    FindRepositoryRoot(), "ONI_Together", retirementOwner)),
+                    StringComparison.Ordinal))
+            {
+                // Remove only the validated scheduling invocation, not this
+                // file from the scan. A second worker here still fails.
+                InvocationExpressionSyntax invocation = Parse(text).DescendantNodes()
+                    .OfType<InvocationExpressionSyntax>()
+                    .Single(node => node.Expression.ToString() == "ThreadPool.QueueUserWorkItem");
+                text = text.Remove(invocation.SpanStart, invocation.Span.Length);
+            }
             foreach (string token in forbidden)
                 if (text.Contains(token, StringComparison.Ordinal))
                     offenders.Add(Path.GetFileName(path) + ": " + token);
@@ -208,6 +224,81 @@ internal static class WiredSeamContractTests
             "the mod started a thread of its own, which invalidates the ungated"
             + " session-owner transitions: " + string.Join(", ", offenders));
     }
+
+    private static void VerifyFileRetirementWorkerIsIsolated(string ownerPath)
+    {
+        CompilationUnitSyntax owner = Parse(Source(ownerPath));
+        ObjectCreationExpressionSyntax retirement = owner.DescendantNodes()
+            .OfType<ObjectCreationExpressionSyntax>()
+            .Single(node => node.Type.ToString() == "SessionWorldDirectoryRetirement");
+        Require(retirement.Ancestors().OfType<MethodDeclarationSyntax>().Single()
+                .Identifier.ValueText == "RetireEarlierSessionWorlds",
+            "the file-retirement worker moved outside the scoped cleanup entry point");
+        SeparatedSyntaxList<ArgumentSyntax> arguments = retirement.ArgumentList!.Arguments;
+        Require(arguments.Count == 2, "file-retirement callback contract changed");
+        Require(Compact(arguments[0].Expression) ==
+                "work=>{if(gameThread==null)work();elseThreadPool.QueueUserWorkItem(_=>work());}",
+            "the sole worker schedules something other than the file-retirement delegate");
+        Require(Compact(arguments[1].Expression) ==
+                "warning=>{if(gameThread==null)Diagnostics.ProductionLog.LogWarning(warning);"
+                + "elsegameThread.Post(_=>Diagnostics.ProductionLog.LogWarning(warning),null);}",
+            "file-retirement warnings must return through the game-thread context");
+        Require(owner.DescendantNodes().OfType<VariableDeclaratorSyntax>().Any(node =>
+                node.Identifier.ValueText == "gameThread"
+                && node.Initializer != null
+                && Compact(node.Initializer.Value) == "SynchronizationContext.Current"),
+            "file-retirement lost the caller's game-thread context");
+
+        string worker = Source("Multiplayer/GameBridge/Native/SessionWorldDirectoryRetirement.cs");
+        RequireFileRetirementHasOnlyFileOperations(worker);
+        // Keep the exception adversarial: neither a session mutation nor a
+        // Unity property read is allowed to hide inside its otherwise pure IO.
+        foreach (string forbiddenWorker in new[]
+                 {
+                     worker.Replace("Directory.Delete(retired, recursive: true);",
+                         "Directory.Delete(retired, recursive: true); owner.SetState();",
+                         StringComparison.Ordinal),
+                     worker.Replace("Directory.Delete(retired, recursive: true);",
+                         "Directory.Delete(retired, recursive: true); var game = Game.Instance;",
+                         StringComparison.Ordinal)
+                 })
+        {
+            bool refused = false;
+            try { RequireFileRetirementHasOnlyFileOperations(forbiddenWorker); }
+            catch (InvalidOperationException) { refused = true; }
+            Require(refused, "the file-retirement exception admitted game work on its worker");
+        }
+    }
+
+    private static void RequireFileRetirementHasOnlyFileOperations(string source)
+    {
+        CompilationUnitSyntax worker = Parse(source);
+        string[] allowedMembers =
+        [
+            "Path.GetFullPath", "folders.Count", "captured.Length", "string.Equals",
+            "StringComparison.Ordinal", "Directory.Exists", "Path.Combine",
+            "Path.GetDirectoryName", "Guid.NewGuid", "Guid.NewGuid().ToString",
+            "Directory.Move", "Directory.Delete", "error.GetBaseException",
+            "error.GetBaseException().Message"
+        ];
+        foreach (MemberAccessExpressionSyntax access in worker.DescendantNodes()
+                     .OfType<MemberAccessExpressionSyntax>())
+            Require(allowedMembers.Contains(Compact(access), StringComparer.Ordinal),
+                "file-retirement worker accessed a non-IO member: " + access);
+        string[] allowedCalls = allowedMembers.Concat(
+            new[] { "nameof", "_schedule", "Retire", "_warning" }).ToArray();
+        foreach (InvocationExpressionSyntax call in worker.DescendantNodes()
+                     .OfType<InvocationExpressionSyntax>())
+            Require(allowedCalls.Contains(Compact(call.Expression), StringComparer.Ordinal),
+                "file-retirement worker invoked a non-IO operation: " + call.Expression);
+        foreach (ObjectCreationExpressionSyntax creation in worker.DescendantNodes()
+                     .OfType<ObjectCreationExpressionSyntax>())
+            Require(creation.Type.ToString() is "object" or "ArgumentNullException",
+                "file-retirement worker constructed a non-IO type: " + creation.Type);
+    }
+
+    private static string Compact(SyntaxNode node)
+        => string.Concat(node.DescendantTokens().Select(token => token.Text));
 
     private static string[] CodecHalves(
         TypeDeclarationSyntax codec, string direction)

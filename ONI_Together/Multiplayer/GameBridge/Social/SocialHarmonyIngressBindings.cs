@@ -30,6 +30,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Social
         public HarmonyIngressBinding OutfitItems => Require("social.policy.outfit-items");
         public HarmonyIngressBinding OutfitName => Require("social.policy.outfit-name");
         public HarmonyIngressBinding OutfitDelete => Require("social.policy.outfit-delete");
+        public HarmonyIngressBinding SkillMastery => Require("social.policy.skill-mastery");
+        public HarmonyIngressBinding DuplicantPriority => Require("social.policy.duplicant-priority");
 
         public SocialHarmonyIngressBindings(IEnumerable<HarmonyIngressBinding> bindings)
         {

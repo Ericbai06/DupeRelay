@@ -78,17 +78,17 @@ namespace ONI_Together.Multiplayer.Common.Persistence
             ImmutablePayload semanticSeals,
             ImmutablePayload pendingCommands)
         {
-            SchedulerState = CopyRequired(schedulerState, nameof(schedulerState));
-            RandomState = CopyRequired(randomState, nameof(randomState));
-            EntityAllocatorState = CopyRequired(entityAllocatorState, nameof(entityAllocatorState));
-            LifecycleState = CopyRequired(lifecycleState, nameof(lifecycleState));
+            SchedulerState = RequirePayload(schedulerState, nameof(schedulerState));
+            RandomState = RequirePayload(randomState, nameof(randomState));
+            EntityAllocatorState = RequirePayload(entityAllocatorState, nameof(entityAllocatorState));
+            LifecycleState = RequirePayload(lifecycleState, nameof(lifecycleState));
             NativeSimulationState = nativeSimulationState
                 ?? throw new ArgumentNullException(nameof(nativeSimulationState));
-            SemanticSeals = CopyRequired(semanticSeals, nameof(semanticSeals));
-            PendingCommands = CopyRequired(pendingCommands, nameof(pendingCommands));
+            SemanticSeals = RequirePayload(semanticSeals, nameof(semanticSeals));
+            PendingCommands = RequirePayload(pendingCommands, nameof(pendingCommands));
         }
 
-        private static ImmutablePayload CopyRequired(
+        private static ImmutablePayload RequirePayload(
             ImmutablePayload payload,
             string parameterName)
         {
@@ -96,7 +96,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
                 throw new ArgumentException(
                     "Every deterministic snapshot state section is required.",
                     parameterName);
-            return new ImmutablePayload(payload.ToArray());
+            return payload;
         }
     }
 
@@ -114,7 +114,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
                     "Native simulation snapshot payload is required.",
                     nameof(payload));
             SchemaVersion = schemaVersion;
-            Payload = new ImmutablePayload(payload.ToArray());
+            Payload = payload;
         }
     }
 
@@ -161,7 +161,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
         {
             if (nativeSaveArtifact == null || nativeSaveArtifact.Length == 0)
                 throw new ArgumentException("Native save artifact is required.", nameof(nativeSaveArtifact));
-            NativeSaveArtifact = new ImmutablePayload(nativeSaveArtifact.ToArray());
+            NativeSaveArtifact = nativeSaveArtifact;
             DeterministicState = deterministicState
                 ?? throw new ArgumentNullException(nameof(deterministicState));
         }
@@ -264,7 +264,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
                 || !manifest.PendingCommandsDigest.Equals(deterministicState.PendingCommands.Digest))
                 throw new ArgumentException(
                     "Snapshot bytes do not match their  manifest digests.");
-            NativeSaveArtifact = new ImmutablePayload(nativeSaveArtifact.ToArray());
+            NativeSaveArtifact = nativeSaveArtifact;
         }
 
         public static CanonicalSnapshot Create(

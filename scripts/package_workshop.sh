@@ -473,9 +473,9 @@ grep -Eq '^[[:space:]]*public[[:space:]]+const[[:space:]]+int[[:space:]]+Current
 	echo "Source protocol gate is not exactly ProtocolCompatibility.Current = 13" >&2
 	exit 1
 }
-grep -Fqx 'Current Stage: Protocol 13 migration, PARTIAL / NO-GO' \
+grep -Fqx 'Current Release: 1.10.13 (Protocol 13)' \
 	"$PINNED_WORKSHOP_DESCRIPTION" || {
-	echo "Workshop description does not expose Protocol 13 NO-GO status" >&2
+	echo "Workshop description does not declare Release 1.10.13 (Protocol 13)" >&2
 	exit 1
 }
 
@@ -522,7 +522,7 @@ test "$(find "$STAGING_STAGE" -type f | wc -l | tr -d '[:space:]')" = 7 || {
 }
 grep -qx 'staticID: ONI_Together' "$STAGING_STAGE/mod.yaml"
 grep -qx 'minimumSupportedBuild: 744825' "$STAGING_STAGE/mod_info.yaml"
-grep -qx 'version: 1.10.0' "$STAGING_STAGE/mod_info.yaml"
+grep -qx 'version: 1.10.13' "$STAGING_STAGE/mod_info.yaml"
 grep -qx 'APIVersion: 2' "$STAGING_STAGE/mod_info.yaml"
 test "$(od -An -t x1 -N3 "$STAGING_STAGE/mod_info.yaml" |
 	tr -d ' ')" != efbbbf
@@ -617,8 +617,7 @@ test "$(manifest_value '.releaseAudit.tool.entrypoint')" = \
 	and .protocolVersion == 13
 	and .requiredProtocolVersion == 13
 	and (.forbiddenMarkerSetSha256 | test("^sha256:[0-9a-f]{64}$"))
-	and (.assemblyVersion | type) == "string"
-	and (.assemblyVersion | length) > 0
+	and .assemblyVersion == "1.10.13.0"
 	and .requiredManifestTypes == .matchedManifestTypes
 	and .missingManifestTypes == []
 	and .legacyPacketTypes == []

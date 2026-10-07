@@ -66,9 +66,22 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
                 ?? throw new ArgumentNullException(nameof(proposalIngressPolicy));
         }
 
+        internal bool HasExecutionPermitForIngress(string targetId)
+            => _permitIssuer.HasExecutionPermitForIngress(targetId);
+
+        internal bool IsExecutingRegistration(RegistryId registrationId)
+            => _permitIssuer.CurrentContext is ExecutionMutationContext execution
+                && execution.CommandContext.Command.RegistryId.Equals(registrationId);
+
         public HarmonyCallDisposition Enter(
             HarmonyIngressBinding ingress,
             Func<NativeProposal> capture)
+            => EnterCore(ingress, capture, false);
+
+        internal HarmonyCallDisposition EnterStrict(HarmonyIngressBinding ingress, Func<NativeProposal> capture)
+            => EnterCore(ingress, capture, true);
+
+        private HarmonyCallDisposition EnterCore(HarmonyIngressBinding ingress, Func<NativeProposal> capture, bool strict)
         {
             if (ingress == null)
                 throw new ArgumentNullException(nameof(ingress));
@@ -85,7 +98,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
                     HarmonyCallDisposition.RunOriginal,
                 ProductionNativeProposalIngressDisposition
                         .ActiveSubmitAndSkip =>
-                    SubmitProposal(ingress, capture),
+                    SubmitProposal(ingress, capture, strict),
                 ProductionNativeProposalIngressDisposition.SkipOriginal =>
                     HarmonyCallDisposition.SkipOriginal,
                 _ => throw new InvalidOperationException(
@@ -105,7 +118,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
 
         private HarmonyCallDisposition SubmitProposal(
             HarmonyIngressBinding ingress,
-            Func<NativeProposal> capture)
+            Func<NativeProposal> capture, bool strict)
         {
             if (_permitIssuer.CurrentContext != null)
                 return HarmonyCallDisposition.SkipOriginal;
@@ -118,6 +131,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
             }
             catch (Exception failure)
             {
+                if (strict) throw;
                 // Capture reads live tool and world state, so it can fail on
                 // an edge the player can reach. Same containment as the submit
                 // below: report and drop, never unwind into the game's tool.
@@ -153,6 +167,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
             }
             catch (Exception failure)
             {
+                if (strict) throw;
                 // Throttled, and a warning rather than an error: one drag is
                 // one proposal per cell, and a per-cell Debug.LogError puts ONI
                 // on its "a mod caused an error" screen even though nothing

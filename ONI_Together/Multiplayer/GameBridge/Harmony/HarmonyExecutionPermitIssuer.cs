@@ -36,6 +36,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
         }
 
         internal NativeMutationContext CurrentContext => _mutationGate.Current;
+        internal bool HasExecutionPermitForIngress(string targetId)
+            => _activePermit != null && _activePermit.TargetId == targetId;
 
         public IDisposable PermitExecution(HarmonyIngressBinding ingress)
             => PermitExecution(ingress, Array.Empty<HarmonyIngressBinding>());
@@ -118,6 +120,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Harmony
                 _sequence = context.Sequence;
                 _threadId = Environment.CurrentManagedThreadId;
             }
+
+            internal string TargetId => _ingress.TargetId;
 
             internal void Consume(
                 HarmonyIngressBinding ingress,

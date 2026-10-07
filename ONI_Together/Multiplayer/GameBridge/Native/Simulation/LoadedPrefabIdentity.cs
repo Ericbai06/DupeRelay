@@ -29,6 +29,23 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             return prefab != null && Loaded.TryGetValue(prefab, out savedId);
         }
 
+        // Fetch comparers run inside GlobalJobManager. Validate the same loaded
+        // identity facts using managed fields and dictionaries exclusively;
+        // Unity's overloaded null/boolean operators are unavailable here.
+        internal static bool TryGetSavedIdForCanonicalFetch(KPrefabID prefab, out int savedId)
+        {
+            savedId = -1;
+            if (ReferenceEquals(prefab, null) || !Loaded.TryGetValue(prefab, out savedId))
+                return false;
+            KPrefabID tracked = savedId < 0 ? null : KPrefabIDTracker.Get().GetInstance(savedId);
+            if (savedId < 0 || prefab.conflicted || prefab.pendingDestruction
+                || prefab.InstanceID != savedId || !ReferenceEquals(tracked, prefab))
+                throw new InvalidOperationException("Loaded fetch pickup lost its deserialized identity: saved="
+                    + savedId + ", current=" + prefab.InstanceID + ", conflicted=" + prefab.conflicted
+                    + ", pending=" + prefab.pendingDestruction + ", trackerRef=" + ReferenceEquals(tracked, prefab) + ".");
+            return true;
+        }
+
         internal static void Validate(KPrefabID prefab, int savedId)
         {
             bool alive = prefab != null;

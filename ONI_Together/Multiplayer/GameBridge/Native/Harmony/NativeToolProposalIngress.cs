@@ -1,6 +1,4 @@
 using System;
-using System.Globalization;
-using System.Threading;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
 using ONI_Together.Multiplayer.GameBridge.Tools;
@@ -12,7 +10,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 {
     internal static partial class NativeToolProposalIngress
     {
-        private static long _nextCausalSequence;
         private static readonly BuildingLifecycleProposalCodec Codec = new();
 
         internal static bool QueueDeconstructionPrefix(
@@ -75,12 +72,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 
         private static string NextCausalKey()
         {
-            long sequence = Interlocked.Increment(ref _nextCausalSequence);
-            if (sequence <= 0)
-                throw new InvalidOperationException(
-                    "Native building lifecycle proposal sequence overflowed.");
-            return ToolContractIds.BuildingLifecycleProposal + ":"
-                + sequence.ToString(CultureInfo.InvariantCulture);
+            return NativeProposalCausalKeys.Next(NativeToolRegistrationIds.BuildingLifecycleProposal);
         }
     }
 }

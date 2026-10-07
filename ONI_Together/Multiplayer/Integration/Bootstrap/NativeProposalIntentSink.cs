@@ -37,6 +37,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     "Native proposal did not enter the canonical intent route: "
                     + (outcome?.Detail ?? "no submission outcome"));
             }
+            // Presentation records submission only; the authority may still
+            // refuse a remote proposal. This never changes canonical payloads.
+            Presentation.PlayerActionLabels.RecordSubmitted(proposal);
         }
     }
 }

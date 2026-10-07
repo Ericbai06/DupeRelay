@@ -19,7 +19,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             CanHost = canHost;
             CanJoin = canJoin;
             CanTerminate = canTerminate;
-            Banner = banner ?? string.Empty;
+            Banner = MultiplayerText.Get(banner);
         }
     }
 

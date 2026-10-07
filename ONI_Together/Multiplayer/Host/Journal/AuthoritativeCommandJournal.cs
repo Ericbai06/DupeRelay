@@ -127,17 +127,22 @@ namespace ONI_Together.Multiplayer.Host.Journal
         {
             if (afterFrameOrdinal < 0 || afterFrameOrdinal > _head.FrameOrdinal)
                 throw new ArgumentOutOfRangeException(nameof(afterFrameOrdinal));
-            return _frames.FindAll(frame => frame.FrameOrdinal > afterFrameOrdinal).AsReadOnly();
+            int first = TailStartIndex(afterFrameOrdinal);
+            return _frames.GetRange(first, _frames.Count - first).AsReadOnly();
         }
 
         internal bool ContainsCommitment(JournalPrefixCommitment commitment)
         {
+            if (commitment == null) throw new ArgumentNullException(nameof(commitment));
             if (_initialCommitment.Equals(commitment))
                 return true;
-            AuthorityFrame frame = _frames.Find(
-                candidate => candidate.FrameOrdinal == commitment.FrameOrdinal);
-            return frame != null
-                && frame.Commitment.Equals(commitment);
+            if (commitment.CanonicalGeneration != _initialCommitment.CanonicalGeneration
+                || commitment.FrameOrdinal <= _initialCommitment.FrameOrdinal
+                || commitment.FrameOrdinal > _head.FrameOrdinal)
+                return false;
+            long index = commitment.FrameOrdinal - _initialCommitment.FrameOrdinal - 1;
+            return index < _frames.Count
+                && _frames[(int)index].Commitment.Equals(commitment);
         }
 
         internal IReadOnlyList<ImmutablePayload> CaptureExactEnvelopeTail(
@@ -152,14 +157,22 @@ namespace ONI_Together.Multiplayer.Host.Journal
                 throw new InvalidOperationException(
                     "Canonical tail anchor is not retained by this journal.");
             }
-            var tail = new List<ImmutablePayload>();
-            foreach (AuthorityFrame frame in _frames)
-            {
-                if (frame.FrameOrdinal > anchor.MarkerOrdinal)
-                    tail.Add(new ImmutablePayload(frame.CanonicalBytes.ToArray()));
-            }
+            int first = TailStartIndex(anchor.MarkerOrdinal);
+            var tail = new List<ImmutablePayload>(_frames.Count - first);
+            for (int index = first; index < _frames.Count; index++)
+                tail.Add(_frames[index].CanonicalBytes);
             return tail.AsReadOnly();
         }
+
+        // Append validates consecutive ordinals, including during restore. The
+        // initial commitment is the frame immediately before _frames[0]; using
+        // their nonnegative difference also works near long.MaxValue without
+        // overflowing an initialOrdinal + Count calculation. An older ordinal
+        // still requests every retained frame, as ReadTail has always allowed.
+        private int TailStartIndex(long afterFrameOrdinal)
+            => afterFrameOrdinal <= _initialCommitment.FrameOrdinal
+                ? 0
+                : checked((int)(afterFrameOrdinal - _initialCommitment.FrameOrdinal));
 
         private void InitializeFromTailAnchor(CommandPrefixAnchor anchor)
         {
@@ -191,11 +204,7 @@ namespace ONI_Together.Multiplayer.Host.Journal
             {
                 Fail("Persisted authority envelope does not extend the exact journal tail.");
             }
-            JournalPrefixCommitment commitment = JournalCommitmentCodec.Append(
-                envelope.PriorJournalCommitment,
-                envelope.Identity,
-                envelope.Body,
-                envelope.LastPublishedCommandSequence);
+            JournalPrefixCommitment commitment = JournalCommitmentCodec.Append(envelope);
             var frame = new AuthorityFrame(envelope, bytes, commitment);
             return RestoreTypedSubmission(
                 frame,
@@ -359,11 +368,7 @@ namespace ONI_Together.Multiplayer.Host.Journal
                 || !frame.Envelope.PriorJournalCommitment.Equals(_head.Commitment)
                 || frame.Envelope.LastPublishedCommandSequence != expectedSequence)
                 Fail("Authority frame does not extend the journal exactly once.");
-            JournalPrefixCommitment expectedCommitment = JournalCommitmentCodec.Append(
-                _head.Commitment,
-                frame.Envelope.Identity,
-                frame.Envelope.Body,
-                expectedSequence);
+            JournalPrefixCommitment expectedCommitment = JournalCommitmentCodec.Append(frame.Envelope);
             if (!frame.Commitment.Equals(expectedCommitment)
                 || frame.Commitment.CanonicalGeneration != _head.CanonicalGeneration
                 || frame.Commitment.FrameOrdinal != frame.FrameOrdinal

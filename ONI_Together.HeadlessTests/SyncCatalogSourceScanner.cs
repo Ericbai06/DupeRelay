@@ -78,7 +78,8 @@ internal static class SyncCatalogSourceScanner
             trees,
             BuildReferences(input, errors),
             // Match the repository build option in Directory.Build.props.
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+                .WithMetadataImportOptions(MetadataImportOptions.All));
 
         AddCompilationErrors(compilation, input.Variant, errors);
         CatalogPacketRegistrationExtractor.Extract(

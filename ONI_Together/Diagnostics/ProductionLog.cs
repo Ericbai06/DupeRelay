@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using PeterHan.PLib.Core;
@@ -56,6 +55,8 @@ namespace ONI_Together.Diagnostics
         {
             Volatile.Write(ref _role, "?");
             Interlocked.Exchange(ref _tick, -1);
+            WarningLimits.Clear();
+            PeriodicLimits.Clear();
         }
 
         private static string Stamp()
@@ -131,31 +132,32 @@ namespace ONI_Together.Diagnostics
         [Conditional("DEBUG")]
         public static void Debug(string message) => PUtil.LogDebug(Stamp() + message);
 
-        private static readonly object ThrottleGate = new object();
-        private static readonly Dictionary<string, long> Deadlines =
-            new Dictionary<string, long>(StringComparer.Ordinal);
         private static readonly Stopwatch ThrottleClock = Stopwatch.StartNew();
+        private static readonly LogRateLimiter WarningLimits = new LogRateLimiter(() => ThrottleClock.ElapsedMilliseconds);
+        private static readonly LogRateLimiter PeriodicLimits = new LogRateLimiter(() => ThrottleClock.ElapsedMilliseconds);
 
         /// <summary>Warning-level <see cref="EverySeconds"/>.</summary>
         public static void WarnEverySeconds(
             string key, double seconds, Func<string> message)
         {
-            if (message == null || seconds <= 0) return;
-            if (!DueNow(key, seconds)) return;
-            LogWarning(message());
+            if (message == null || !WarningLimits.TryTake(key, seconds, out long occurrences, out long suppressed)) return;
+            LogCountedWarning(message(), occurrences, suppressed);
         }
 
-        private static bool DueNow(string key, double seconds)
+        /// <summary>
+        /// Uses a stable call-site key and formats only admitted warnings. Pass
+        /// state and a static formatter so suppressed attempts allocate neither
+        /// a closure nor an exception description. Counts reset with the session.
+        /// </summary>
+        public static void WarnEverySeconds<T>(
+            string key, double seconds, T state, Func<T, string> message)
         {
-            long now = ThrottleClock.ElapsedMilliseconds;
-            lock (ThrottleGate)
-            {
-                if (Deadlines.TryGetValue(key, out long due) && now < due)
-                    return false;
-                Deadlines[key] = now + (long)(seconds * 1000.0);
-                return true;
-            }
+            if (message == null || !WarningLimits.TryTake(key, seconds, out long occurrences, out long suppressed)) return;
+            LogCountedWarning(message(state), occurrences, suppressed);
         }
+
+        private static void LogCountedWarning(string message, long occurrences, long suppressed)
+            => LogWarning(message + " [occurrences=" + occurrences + " suppressed=" + suppressed + "]");
 
         /// <summary>
         /// Logs at most one line per <paramref name="seconds"/> for this key.
@@ -164,9 +166,12 @@ namespace ONI_Together.Diagnostics
         /// </summary>
         public static void EverySeconds(string key, double seconds, Func<string> message)
         {
-            if (message == null || seconds <= 0) return;
-            if (!DueNow(key, seconds)) return;
+            if (message == null || !PeriodicLimits.TryTake(key, seconds, out _, out _)) return;
             Log(message());
         }
+
+        [Conditional("DEBUG")]
+        public static void DebugEverySeconds(string key, double seconds, Func<string> message)
+            => EverySeconds(key, seconds, message);
     }
 }

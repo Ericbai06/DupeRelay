@@ -11,6 +11,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
             INativeMaterializationObservation observation);
     }
 
+    public interface IUtilityBuildingNativeAdapter : IBuildingNativeAdapter
+    {
+        ExpectedBindingDescriptor ApplyUtilityConnections(BuildCommit commit);
+    }
+
     public sealed class BuildingMaterializer
     {
         private readonly IBuildingNativeAdapter _nativeAdapter;
@@ -43,6 +48,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Build
             if (!commit.ExpectedBinding.Matches(commit.Identity))
                 throw new InvalidOperationException(
                     "Build commit binding descriptor conflicts with its planned identity.");
+
+            if (commit.ExistingUtility)
+                return (_nativeAdapter as IUtilityBuildingNativeAdapter
+                    ?? throw new InvalidOperationException("The native adapter cannot reconnect existing utilities."))
+                    .ApplyUtilityConnections(commit);
 
             return _creation.Execute(
                 commit.Identity,

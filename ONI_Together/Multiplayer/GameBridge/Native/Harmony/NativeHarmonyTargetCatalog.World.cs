@@ -6,6 +6,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
     {
         partial void RegisterWorldTargets()
         {
+            Register("world.assignment.change", Signature<AssignableSideScreen>(
+                "ChangeAssignment", typeof(void), false, typeof(IAssignableIdentity)));
             Register("world.assignment.assign-default", Signature<Assignable>(
                 nameof(Assignable.Assign), typeof(void), false,
                 typeof(IAssignableIdentity)));
@@ -20,6 +22,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 nameof(UserNameable.SetName), typeof(void), false, typeof(string)));
             Register("world.research.click", Signature<ResearchEntry>(
                 "OnResearchClicked", typeof(void), false));
+            Register("world.research.set-active", Signature<Research>(
+                nameof(Research.SetActiveResearch), typeof(void), false,
+                typeof(Tech), typeof(bool)));
+            Register("world.research.next-tech", Signature<Research>(
+                "GetNextTech", typeof(void), false));
+            Register("world.research.deserialize", Signature<Research>(
+                "OnDeserialized", typeof(void), false));
             Register("world.red-alert.click", Signature<MeterScreen>(
                 "OnRedAlertClick", typeof(void), false));
             Register("world.speed.set", Signature<SpeedControlScreen>(
@@ -55,6 +64,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 
         private void RegisterBuildingConfigurationTargets()
         {
+            Register("world.config.filter-click", Signature<FilterSideScreen>(nameof(FilterSideScreen.ItemRowClicked), typeof(void), false, typeof(SingleItemSelectionRow)));
+            Register("world.config.filter-set", Signature<Filterable>("set_SelectedTag", typeof(void), false, typeof(Tag)).AsPropertySetter());
+            Register("world.config.mask-initial-request", Signature<SuitLockerSideScreen>("<SetTarget>b__11_0", typeof(void), false));
+            Register("world.config.mask-initial-none", Signature<SuitLockerSideScreen>("<SetTarget>b__11_1", typeof(void), false));
+            Register("world.config.mask-regular-request", Signature<SuitLockerSideScreen>("<SetTarget>b__11_2", typeof(void), false));
+            Register("world.config.mask-request", Signature<SuitLocker>(nameof(SuitLocker.ConfigRequestSuit), typeof(void), false));
+            Register("world.config.mask-cancel", Signature<SuitLocker>(nameof(SuitLocker.ConfigNoSuit), typeof(void), false));
             Register("world.config.slider-set", Signature<SliderSet>(
                 "SetValue", typeof(void), false, typeof(float)));
             Register("world.config.capacity", Signature<CapacityControlSideScreen>(
@@ -90,17 +106,24 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 nameof(TimeRangeSideScreen.ChangeSetting), typeof(void), false));
             Register("world.config.storage-sweep", Signature<Storage>(
                 nameof(Storage.SetOnlyFetchMarkedItems), typeof(void), false, typeof(bool)));
-            Register("world.config.queue-toggle", Signature<Toggleable>(
-                nameof(Toggleable.Toggle), typeof(void), false, typeof(int)));
+            Register("world.config.queue-toggle", Signature<BuildingEnabledButton>(
+                "OnMenuToggle", typeof(void), false));
             Register("world.config.receptacle-order", Signature<SingleEntityReceptacle>(
                 nameof(SingleEntityReceptacle.CreateOrder), typeof(void), false,
                 typeof(Tag), typeof(Tag)));
+            Register("world.config.plantable-order", Signature<PlantablePlot>(
+                nameof(PlantablePlot.CreateOrder), typeof(void), false, typeof(Tag), typeof(Tag)));
             Register("world.config.receptacle-cancel", Signature<SingleEntityReceptacle>(
                 nameof(SingleEntityReceptacle.CancelActiveRequest), typeof(void), false));
             Register("world.config.door-unseal", Signature<Door>(
                 nameof(Door.OrderUnseal), typeof(void), false));
+            Register("world.config.uproot-cancel", Signature<Uprootable>("OnClickCancelUproot", typeof(void), false));
             Register("world.config.uproot", Signature<Uprootable>(
                 nameof(Uprootable.MarkForUproot), typeof(void), false, typeof(bool)));
+            Register("world.config.recipe-increment", Signature<ComplexFabricator>(
+                nameof(ComplexFabricator.IncrementRecipeQueueCount), typeof(void), false, typeof(ComplexRecipe)));
+            Register("world.config.recipe-decrement", Signature<ComplexFabricator>(
+                nameof(ComplexFabricator.DecrementRecipeQueueCount), typeof(void), false, typeof(ComplexRecipe), typeof(bool)));
             Register("world.config.recipe-queue", Signature<ComplexFabricator>(
                 nameof(ComplexFabricator.SetRecipeQueueCount), typeof(void), false,
                 typeof(ComplexRecipe), typeof(int)));

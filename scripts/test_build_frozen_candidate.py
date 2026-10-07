@@ -894,7 +894,7 @@ class BuildFrozenCandidateTests(unittest.TestCase):
                 (output / "mod.yaml").write_text(
                     "staticID: ONI_Together\n", encoding="utf-8")
                 (output / "mod_info.yaml").write_text(
-                    "version: 1.10.0\n", encoding="utf-8")
+                    "version: 1.10.13\n", encoding="utf-8")
             else:
                 self.assertEqual(build.RELEASE_AUDIT_PROJECT, project)
                 self.assertIn("--property:DoNotBuildAsMod=true", command)
@@ -958,6 +958,11 @@ class BuildFrozenCandidateTests(unittest.TestCase):
         numeric_success = BuildFrozenCandidateTests._json_clone(valid)
         numeric_success["success"] = 1
         cases.append(("numeric-success", numeric_success))
+
+        for version in ("1.10.0.0", "1.10.1.0", "1.10.2.0", "1.10.3.0", "1.10.4.0", "1.10.5.0", "1.10.6.0", "1.10.7.0", "1.10.8.0", "1.10.9.0", "1.10.10.0", "1.10.11.0", "1.10.12.0", "1.10.8", "1.10.9", "1.10.10", "1.10.11", "1.10.12", "1.10.13", "", None, 1111):
+            wrong_version = BuildFrozenCandidateTests._json_clone(valid)
+            wrong_version["assemblyVersion"] = version
+            cases.append((f"wrong-assembly-version-{version!r}", wrong_version))
 
         for field in (
             "missingManifestTypes",

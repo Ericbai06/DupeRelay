@@ -24,7 +24,10 @@ namespace ONI_Together.Multiplayer.Host.Transport
                     nameof(canonicalMessage));
             if (frozenRemoteLiveLeases == null)
                 throw new ArgumentNullException(nameof(frozenRemoteLiveLeases));
-            CanonicalMessage = new ImmutablePayload(canonicalMessage.ToArray());
+            // ImmutablePayload owns its bytes and never returns its backing
+            // buffer. Sharing it keeps the same frozen message without another
+            // copy and SHA-256 at each egress handoff.
+            CanonicalMessage = canonicalMessage;
             _frozenRemoteLiveLeases = CopyClaims(frozenRemoteLiveLeases);
         }
 

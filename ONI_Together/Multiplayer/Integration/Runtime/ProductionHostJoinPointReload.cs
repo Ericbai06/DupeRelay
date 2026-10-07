@@ -265,6 +265,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 // ONI ends every world spawn paused, exactly as it does at
                 // genesis and on a joiner. Nothing else presses play.
                 _resume.ResumeAfterWorldLoad();
+                SessionLoadingProgress.SetStage(SessionLoadingStage.Complete);
                 // So the next join point in this session can begin: TryBegin
                 // refuses anything but Idle, and this is the only path back.
                 string recycled = _fence.CompleteAndResetForNextReload();
@@ -393,6 +394,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         private static string Refuse(string detail)
         {
+            SessionLoadingProgress.SetStage(SessionLoadingStage.Failed);
             // ProductionLog.LogError routes to PLib's warning channel, so it
             // cannot arm the Klei crash dialog. UnityEngine.Debug.LogError
             // would, and would quit the game at the next scene load.

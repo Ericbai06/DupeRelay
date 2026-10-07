@@ -1,6 +1,4 @@
 using System;
-using System.Globalization;
-using System.Threading;
 using ONI_Together.Multiplayer.GameBridge.Harmony;
 using ONI_Together.Multiplayer.GameBridge.World;
 
@@ -9,7 +7,29 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
     internal static class NativeWorldSpeedProposalIngress
     {
         private static readonly WorldProposalCodec<GameplaySpeedProposal> Codec = new();
-        private static long _nextCausalSequence;
+        [ThreadStatic] private static int _nativeHoldTransitionDepth;
+
+        // Pause/Unpause own local UI holds. Unpause also refreshes SetSpeed
+        // synchronously; that refresh belongs to its caller and is not a new
+        // player intent. Bracket those native calls without patching their holds.
+        internal static void NativeHoldTransitionPrefix() => _nativeHoldTransitionDepth++;
+        internal static Exception NativeHoldTransitionFinalizer(Exception __exception)
+        {
+            _nativeHoldTransitionDepth--;
+            return __exception;
+        }
+
+        internal static bool SetSpeedPrefix(int __0)
+        {
+            if (_nativeHoldTransitionDepth != 0)
+                return true;
+            if (!NativeHarmonyBootstrap.TryGetWorldIngressBindings(
+                    out var bindings, out HarmonySyncBridge bridge))
+                return true;
+            return bridge.Enter(bindings.Require("world.speed.set"),
+                () => Capture(new GameplaySpeedProposal((GameplaySpeed)(__0 % 3), true)))
+                    == HarmonyCallDisposition.RunOriginal;
+        }
 
         internal static bool TogglePausePrefix(SpeedControlScreen __instance)
         {
@@ -25,17 +45,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             if (screen == null)
                 throw new InvalidOperationException("Native speed control is unavailable.");
-            GameplaySpeed speed = screen.IsPaused
+            GameplaySpeed speed = Simulation.CanonicalGameplayPause.IsPaused
                 ? (GameplaySpeed)screen.GetSpeed()
                 : GameplaySpeed.Paused;
-            long sequence = Interlocked.Increment(ref _nextCausalSequence);
-            if (sequence <= 0)
-                throw new InvalidOperationException("World speed causal sequence overflowed.");
+            return Capture(new GameplaySpeedProposal(speed));
+        }
+
+        private static NativeProposal Capture(GameplaySpeedProposal proposal)
+        {
             return new NativeProposal(
                 WorldContractIds.GameplaySpeedProposal,
-                WorldContractIds.GameplaySpeedProposal.Value + ":"
-                    + sequence.ToString(CultureInfo.InvariantCulture),
-                Codec.Encode(new GameplaySpeedProposal(speed)));
+                NativeProposalCausalKeys.Next(WorldContractIds.GameplaySpeedProposal),
+                Codec.Encode(proposal));
         }
     }
 }

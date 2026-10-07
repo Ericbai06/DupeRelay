@@ -96,8 +96,10 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Social
             ChoreGroup group = Db.Get().ChoreGroups.resources.Find(
                 item => item.Id == commit.ChoreGroupId)
                 ?? throw new InvalidOperationException("Unknown Native chore group.");
-            if (consumer.IsChoreGroupDisabled(group))
-                throw new InvalidOperationException("Native chore group is disabled for this minion.");
+            // Native reset writes stored priorities even for groups disabled by
+            // traits. The trait still prevents chores; preserve that setter
+            // behavior for every ordered UI or agent intent.
+            using IDisposable permit = _permits.PermitExecution(_ingress.DuplicantPriority);
             consumer.SetPersonalPriority(group, commit.Priority);
         }
 
@@ -119,17 +121,15 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Social
         public void SetSkillMastery(SkillMasteryCommit commit, ResolvedEntityTarget minion)
         {
             MinionResume resume = RequireResume(minion);
-            Skill skill = Db.Get().Skills.TryGet(commit.SkillId)
-                ?? throw new InvalidOperationException("Unknown Native skill id.");
-            if (skill.deprecated || !Game.IsCorrectDlcActiveForCurrentSave(skill)
-                || skill.requiredDuplicantModel != null
-                && skill.requiredDuplicantModel != resume.GetIdentity.model)
-                throw new InvalidOperationException("Native skill is unavailable for this minion.");
+            NativeSkillMasteryEligibility.RequireAvailableSkill(resume, commit.SkillId);
             if (resume.HasMasteredSkill(commit.SkillId)) return;
             MinionResume.SkillMasteryConditions[] conditions =
                 resume.GetSkillMasteryConditions(commit.SkillId);
-            if (!resume.CanMasterSkill(conditions))
-                throw new InvalidOperationException("Native skill mastery conditions are not met.");
+            // Earlier ordered commands may have consumed the same skill point.
+            // A stale purchase has no effects; both peers advance the command
+            // sequence without attempting an invalid or duplicate mutation.
+            if (!resume.CanMasterSkill(conditions)) return;
+            using IDisposable permit = _permits.PermitExecution(_ingress.SkillMastery);
             resume.MasterSkill(commit.SkillId);
         }
 

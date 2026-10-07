@@ -16,16 +16,24 @@ namespace ONI_Together.DebugTools.AgentControl
 
         internal static JObject Capture()
         {
-            var minions = new JArray();
-            var errors = new JArray();
-            bool truncated = false;
-            int total = 0, missingIdentity = 0;
+            JObject census = CaptureMinions();
             JObject buckets;
             try { buckets = AgentBucketLayoutQuery.CaptureForDesync(); }
             catch (Exception error)
             {
                 buckets = new JObject { ["available"] = false, ["errors"] = new JArray(error.GetType().Name), ["truncated"] = false };
             }
+            census["bucketOrder"] = buckets;
+            census["truncated"] = census.Value<bool>("truncated") || buckets.Value<bool?>("truncated") == true;
+            return census;
+        }
+
+        internal static JObject CaptureMinions()
+        {
+            var minions = new JArray();
+            var errors = new JArray();
+            bool truncated = false;
+            int total = 0, missingIdentity = 0;
             foreach (MinionIdentity minion in Components.LiveMinionIdentities.Items)
             {
                 total++;
@@ -58,7 +66,7 @@ namespace ONI_Together.DebugTools.AgentControl
                             {
                                 ["isStarted"] = Scalar(Read(timer, "isStarted", missingFields)),
                                 ["startTime"] = Scalar(Read(timer, "startTime", missingFields)),
-                                ["clockDomain"] = "Unity Time.time; raw timestamps are process-local observations, not standalone desync evidence",
+                                ["clockDomain"] = "GameClock simulation seconds for OxygenBreather.hasAirTimer; negative infinity is an unarmed load-time stamp",
                             };
                         row["breathing"] = breathing;
                     }
@@ -69,6 +77,7 @@ namespace ONI_Together.DebugTools.AgentControl
                         ["reservedCell"] = Scalar(Read(navigator, "reservedCell", missingFields)),
                         ["cachedCell"] = Scalar(Read(navigator, "cachedCell", missingFields)),
                     };
+                    row["thermalCensus"] = AgentMinionThermalCensus.Capture(minion, missingFields);
                 }
                 catch (Exception error) { row["error"] = error.GetType().Name; }
                 row["unavailableFields"] = missingFields;
@@ -76,15 +85,18 @@ namespace ONI_Together.DebugTools.AgentControl
             }
             return new JObject
             {
-                ["bucketOrder"] = buckets, ["minions"] = minions,
-                ["errors"] = errors, ["truncated"] = truncated || buckets.Value<bool?>("truncated") == true,
+                ["minions"] = minions,
+                ["errors"] = errors, ["truncated"] = truncated,
+                ["clocks"] = AgentMinionThermalCensus.CaptureClocks(errors),
                 ["coverage"] = new JObject
                 {
                     ["minionLimit"] = MaximumMinions, ["minionRegistryCount"] = total,
                     ["minionsWithoutStableIdentity"] = missingIdentity,
                     ["minionIdentity"] = "KPrefabID.InstanceID; null explicitly means unavailable",
                     ["allGameComponentState"] = false, ["currentChore"] = false,
-                    ["fieldReadPolicy"] = "cached instance fields only; absent fields reported per minion; no component state-machine getters",
+                    ["fieldReadPolicy"] = "Cached fields and primitive projections only; no attribute/effect/thermal getters, callbacks or transitions; CanonicalStateDwell.Observe is the audited read-only dwell exception",
+                    ["thermalCensus"] = "Athletics/MovementSpeed modifiers and effect sources, ColdAir, cold state/parameters, thermal raw ring and reliability inputs",
+                    ["clockInterpretation"] = "GameClock cycle/timeSinceStartOfCycle are actual game time; canonical ticks/native step delta are distinct axes and must not be converted to game seconds by tick multiplication",
                     ["timerInterpretation"] = "compare isStarted/hasAir with aligned behavior; raw startTime and Unity clock differences alone do not prove a cause",
                 },
             };
@@ -106,7 +118,9 @@ namespace ONI_Together.DebugTools.AgentControl
         }
 
         private static JToken Scalar(object value) => value == null ? JValue.CreateNull()
-            : value.GetType().IsEnum ? new JValue(value.ToString()) : JToken.FromObject(value);
+            : value.GetType().IsEnum ? new JValue(value.ToString())
+            : value is float || value is int || value is bool || value is string ? new JValue(value)
+            : new JObject { ["unavailable"] = "non-scalar cached field", ["type"] = value.GetType().FullName };
     }
 }
 #endif

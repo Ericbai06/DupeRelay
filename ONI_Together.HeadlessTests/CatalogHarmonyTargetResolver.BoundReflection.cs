@@ -70,14 +70,15 @@ internal static partial class CatalogHarmonyTargetResolver
         string[] names = LiteralNames(nameArgument.Model, nameArgument.Expression);
         if (type is null || names.Length == 0) return CatalogHarmonyTarget.Empty;
         IReadOnlyList<ITypeSymbol> parameters = Array.Empty<ITypeSymbol>();
+        IReadOnlyList<bool>? byReference = null;
         bool requireParameters = false;
         if (arguments.Count >= 3)
         {
             BoundArgument signature = Bind(model, arguments[2].Expression, binding);
-            if (!TryParameterTypes(signature, out parameters, out requireParameters)) return CatalogHarmonyTarget.Empty;
+            if (!TryParameterTypes(signature, out parameters, out requireParameters, out byReference)) return CatalogHarmonyTarget.Empty;
         }
         var targets = names.Select(name => ResolveMember(type, name, HarmonyMemberKind.Method, parameters,
-            requireParameters, declaredOnly: resolverName == "DeclaredMethod")).ToArray();
+            requireParameters, declaredOnly: resolverName == "DeclaredMethod", byReference: byReference)).ToArray();
         if (targets.Any(target => !target.HasSignature)) return CatalogHarmonyTarget.Empty;
         return CombineKnownTargets(targets, resolverName);
     }
@@ -115,9 +116,9 @@ internal static partial class CatalogHarmonyTargetResolver
         return names.ToArray();
     }
 
-    private static bool TryParameterTypes(BoundArgument argument, out IReadOnlyList<ITypeSymbol> types, out bool specified)
+    private static bool TryParameterTypes(BoundArgument argument, out IReadOnlyList<ITypeSymbol> types, out bool specified, out IReadOnlyList<bool>? byReference)
     {
-        types = Array.Empty<ITypeSymbol>(); specified = false;
+        types = Array.Empty<ITypeSymbol>(); specified = false; byReference = null;
         if (argument.Expression.IsKind(SyntaxKind.NullLiteralExpression)) return true;
         if (argument.Model.GetSymbolInfo(argument.Expression).Symbol is IFieldSymbol field
             && field.Name == "EmptyTypes" && field.ContainingType.ToDisplayString() == "System.Type")
@@ -129,12 +130,20 @@ internal static partial class CatalogHarmonyTargetResolver
         };
         if (initializer is null) return false;
         var result = new List<ITypeSymbol>();
+        var refs = new List<bool>();
         foreach (ExpressionSyntax item in initializer.Expressions)
         {
-            if (item is not TypeOfExpressionSyntax typeOf || argument.Model.GetTypeInfo(typeOf.Type).Type is not ITypeSymbol type)
+            TypeOfExpressionSyntax? typeOf = item as TypeOfExpressionSyntax;
+            bool isRef = false;
+            if (typeOf is null && item is InvocationExpressionSyntax call && call.ArgumentList.Arguments.Count == 0
+                && call.Expression is MemberAccessExpressionSyntax member && member.Expression is TypeOfExpressionSyntax receiver
+                && CatalogSymbolHelpers.InvocationMethod(argument.Model, call) is IMethodSymbol method
+                && method.Name == "MakeByRefType" && method.ContainingType.ToDisplayString() == "System.Type")
+            { typeOf = receiver; isRef = true; }
+            if (typeOf is null || argument.Model.GetTypeInfo(typeOf.Type).Type is not ITypeSymbol type)
                 return false;
-            result.Add(type);
+            result.Add(type); refs.Add(isRef);
         }
-        types = result; specified = true; return true;
+        types = result; byReference = refs; specified = true; return true;
     }
 }

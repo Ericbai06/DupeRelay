@@ -57,14 +57,16 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         {
             if (prefabHashes == null)
                 throw new ArgumentNullException(nameof(prefabHashes));
-            if (prefabHashes.Count == 0)
-                return;
             var wanted = new HashSet<int>(prefabHashes);
             var carried = new HashSet<int>();
             foreach (KPrefabID prefab in RequirePrefabs())
             {
                 if (prefab == null) continue;
                 int hash = prefab.PrefabTag.GetHashCode();
+                // Birth tuples/counters live on the same serialized component even when
+                // the equipment itself owns no lifecycle net id. Restore them too.
+                if (prefab.GetComponent<Equippable>() != null || prefab.GetComponent<ComplexFabricator>() != null)
+                    Carry(prefab);
                 if (!wanted.Contains(hash)) continue;
                 carried.Add(hash);
                 Carry(prefab);

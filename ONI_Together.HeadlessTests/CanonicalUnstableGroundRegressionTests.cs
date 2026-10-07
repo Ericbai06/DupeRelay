@@ -38,7 +38,7 @@ internal static class CanonicalUnstableGroundRegressionTests
             "a sub-step must not deposit falling terrain twice");
 
         string manifest = Code(Read("Abi/NativeGameAbiManifest.cs"));
-        Require(manifest.Contains("ExpectedInfrastructureTargetCount = 64", StringComparison.Ordinal)
+        Require(manifest.Contains("ExpectedInfrastructureTargetCount = 90", StringComparison.Ordinal)
             && manifest.Contains("\"unstable-ground.update\"", StringComparison.Ordinal)
             && manifest.Contains("Native UnstableGroundManager.Update infrastructure target is unavailable.",
                 StringComparison.Ordinal), "the fail-closed ABI inventory omits falling terrain");

@@ -144,7 +144,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     new Composition.NativeWorldPlannerRegistrationSource(worldSources),
                     new Composition.NativeToolsPlannerRegistrationSource(toolSources),
                     new Composition.NativeSocialPlannerRegistrationSource(inputs.PolicyRevisions),
-                    new Composition.NativePolicyPlannerRegistrationSource(inputs.PolicyRevisions)
+                    new Composition.NativePolicyPlannerRegistrationSource(inputs.PolicyRevisions,
+                        new NativeSkillMasteryPlanningPort(socialTargets, _boundary.NativeTargets))
                 });
 
             PendingIncubations = new IncubationPendingLifecyclePort();

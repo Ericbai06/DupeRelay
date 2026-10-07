@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using HarmonyLib;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Build;
@@ -135,6 +134,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             foreach (object node in path)
             {
                 int cell = Traverse.Create(node).Field("cell").GetValue<int>();
+                if (!Traverse.Create(node).Field("valid").GetValue<bool>())
+                    throw new InvalidOperationException("Native utility build path contains an invalid path cell.");
                 if (cells.Contains(cell))
                     throw new InvalidOperationException(
                         "Native utility build path contains a duplicate cell.");
@@ -190,12 +191,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
 
         private static string NextCausalKey(ProposalRegistryId proposalId)
         {
-            long sequence = Interlocked.Increment(ref _nextCausalSequence);
-            if (sequence <= 0)
-                throw new InvalidOperationException(
-                    "Native tool proposal sequence overflowed.");
-            return proposalId.Value + ":"
-                + sequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return NativeProposalCausalKeys.Next(proposalId);
         }
     }
 }

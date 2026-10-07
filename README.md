@@ -1,29 +1,24 @@
 # DupeRelay
 
-DupeRelay is an independent, unofficial multiplayer fork for **Oxygen Not Included**, previously presented as **ONI ONLINE**. The current code targets ONI build `U59-744825-S`, Mod version `1.10.0`, and network protocol **13**.
+DupeRelay is an independent, unofficial multiplayer fork for **Oxygen Not Included**, previously presented as **ONI ONLINE**. The current code targets ONI build `U59-744825-S`, Mod version `1.10.13`, and network protocol **13**.
 
 The project is based on the MIT-licensed [ONI Together](https://github.com/Lyraedan/Oxygen_Not_Included_Together) project by Lyraedan (ItsLuke), Sgt_Imalas, and its contributors. Original license and attribution notices are retained.
 
 ## Current status
 
-This is a development preview. The existing [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3768243603) is **Private** and currently displays **ONI ONLINE 1.10.0**. The repository's display name is DupeRelay; the installed Mod's name, DLL name `ONI_Together.dll`, and internal identity `ONI_Together` are retained in this upload.
+The 1.10.13 candidate adds native planting-order creation and cancellation to the installed synchronization entry points, using the existing confirmed building-configuration command. Public fabricator recipe-queue setting, increment and decrement operations enter the same command sequence. It preserves native seed delivery, planting and production behavior. It retains skill learning, the breathing timer, planting preview isolation, macOS `ElementChunkInfo` initialization, research, speed, personal-priority, construction identity, utility path and room chat fixes, with the optional ONI MCP 0.2.2 adapter. Fresh two-peer runtime acceptance of the planting-order and recipe-queue fixes is pending. This candidate has not been published.
 
-The September 29, 2026 two-machine macOS LAN run verified:
+Version **1.10.1** was uploaded as the Release package to the existing [ONI ONLINE Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3768243603) on September 30, 2026 UTC. Steam accepted the update, an uncached query confirmed the title and full description, and a successful download callback was followed by exact size and SHA-256 checks for all seven installed files. The item retains its previous **Private** visibility. The repository display name is DupeRelay; the game-facing name, DLL `ONI_Together.dll`, and internal identity `ONI_Together` are retained. See the [1.10.1 publication record](docs/release-1.10.1-2026-09-30.md).
 
-- Joining the same colony and leaving/rejoining in the same client process.
-- Digging, cancelling construction, and completing construction/deconstruction in both host-to-client and client-to-host directions.
-- **703 aligned state samples** with matching combined state, contributor hashes, and executed command sequence.
-- Recovery of the world state after rejoining, without an unexpected disconnect during the observed run.
+This version includes shared pause, paused reconnect, measured loading progress, teammate activity previews, Chinese interface copy, reduced message allocations and direct journal-tail queries. Host pacing retains frame timing remainder and clears it at session reset and join-point loading boundaries. Release keeps lifecycle/fault logs while removing developer telemetry and throttling repeated network warnings.
 
-**Known issue:** the pause flag and `timeScale=0` synchronize, but physical world simulation can continue while both peers report paused. This is a gameplay defect, and the development preview is not a complete gameplay acceptance pass.
+The September 29, 2026 two-macOS Debug LAN runs checked joining, same-process reconnect, pause/resume, digging and construction operations. The final performance round compared **241 aligned state records**, with matching combined state, contributor hashes and command sequence. These gameplay observations are separate from the frozen Release assembly and package checks. Steam remote transport, Windows/Linux, more than two players and long-duration runtime acceptance require their own evidence.
 
-The privately uploaded Release package passed isolated compilation, assembly audit, and package verification. Those checks are separate from the Debug gameplay run. Fresh Release gameplay, Steam transport, Windows/Linux, more than two players, abrupt network loss, and long-duration stability have not been accepted in this test cycle.
-
-See the [validation record](docs/validation-2026-09-29.md) for versions, evidence boundaries, and observed performance. A [comparison with ONI Multiplayer (Co-op)](docs/comparison-oni-multiplayer-coop-2026-09-29.md) distinguishes measured results from another author's feature claims.
+See the [pause and reconnect record](docs/validation-pause-presence-2026-09-29.md), [first performance report](docs/performance-2026-09-29.md), [second performance report](docs/performance-round2-2026-09-29.md), and [earlier validation record](docs/validation-2026-09-29.md) for exact build identities and evidence boundaries.
 
 ## Getting started
 
-The private Workshop item is only accessible to its owner. Other developers can use the [source installation instructions](INSTALL.md) with a licensed copy of ONI and the .NET SDK.
+The Workshop item uses the visibility selected by its owner. If it is Private, only the owner can access it; other developers can use the [source installation instructions](INSTALL.md) with a licensed copy of ONI and the .NET SDK.
 
 1. Build and enable the development Mod for the active DLC, then restart ONI.
 2. Open **MULTIPLAYER** from the main menu.

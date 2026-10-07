@@ -175,7 +175,7 @@ namespace ONI_Together.Multiplayer.Host.Transport
                     "Canonical authority message bytes are required.",
                     nameof(canonicalMessage));
             LeaseRevision = leaseRevision;
-            CanonicalMessage = new ImmutablePayload(canonicalMessage.ToArray());
+            CanonicalMessage = canonicalMessage;
         }
     }
 

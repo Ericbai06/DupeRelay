@@ -33,7 +33,7 @@ if [ "${1:-}" != "--no-build" ]; then
         grep -E "error " "$LOGS/prod.log" | sort -u | head -20
         echo "FAIL production build"; exit 1
     fi
-    if ! dotnet build "$HEADLESS" -c Debug > "$LOGS/test.log" 2>&1; then
+    if ! dotnet build "$HEADLESS" -c Debug -p:DoNotBuildAsMod=true > "$LOGS/test.log" 2>&1; then
         grep -E "error " "$LOGS/test.log" | sort -u | head -20
         echo "FAIL headless build"; exit 1
     fi

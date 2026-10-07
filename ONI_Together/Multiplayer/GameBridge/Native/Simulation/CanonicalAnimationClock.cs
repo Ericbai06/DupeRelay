@@ -197,6 +197,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         /// game's own render-clocked advance rather than being frozen by a dt
         /// of zero they could never make up.
         /// </remarks>
+        internal static bool TrySynchronizeWorldController(KBatchedAnimController controller) => TryPull(controller);
+
         private static bool TryPull(KBatchedAnimController controller)
         {
             if (!CanonicalSessionWindow.IsOpen) return false;

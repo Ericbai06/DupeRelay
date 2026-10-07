@@ -149,6 +149,8 @@ internal static class CanonicalNativeSeedRegressionTests
             new[] {
                 CSharpSyntaxTree.ParseText(Read("Simulation/CanonicalNativeSeed.cs"), options),
                 CSharpSyntaxTree.ParseText(Read("Simulation/CanonicalNativeSeedMac.cs"), options),
+                CSharpSyntaxTree.ParseText(Read("Simulation/CanonicalNativeElementChunkInfoMac.cs"), options),
+                CSharpSyntaxTree.ParseText(Read("Simulation/CanonicalNativeElementChunkInfoPatch.cs"), options),
                 CSharpSyntaxTree.ParseText(Read("Simulation/CanonicalNativeFrameBoundaryMac.cs"), options),
                 CSharpSyntaxTree.ParseText(probe, options)
             }, trusted.Select(path => MetadataReference.CreateFromFile(path)),

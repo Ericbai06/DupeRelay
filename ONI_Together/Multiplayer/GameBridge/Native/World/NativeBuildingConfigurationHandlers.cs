@@ -23,6 +23,44 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
         {
             if (target == null || commit == null)
                 throw new ArgumentNullException(target == null ? nameof(target) : nameof(commit));
+            if (Native.Harmony.NativeFilterDockProposalIngress.IsConfiguration(commit.ConfigurationId))
+            {
+                string executionId = Native.Harmony.NativeFilterDockProposalIngress.ExecutionTarget(target, commit);
+                if (executionId != null)
+                {
+                    using IDisposable permit = permitIssuer.PermitExecution(ingress.Require(executionId));
+                    Native.Harmony.NativeFilterDockProposalIngress.Apply(target, commit, executionId);
+                }
+                return;
+            }
+            if (Native.Harmony.NativeUprootProposalIngress.IsConfiguration(commit.ConfigurationId))
+            {
+                using IDisposable permit = permitIssuer.PermitExecution(
+                    ingress.Require(Native.Harmony.NativeUprootProposalIngress.ExecutionTarget(commit.ConfigurationId)));
+                Native.Harmony.NativeUprootProposalIngress.Apply(target, commit);
+                return;
+            }
+            if (commit.Kind == BuildingConfigurationKind.RecipeQueue)
+            {
+                using IDisposable permit = permitIssuer.PermitExecution(
+                    ingress.Require(NativeFabricatorQueuePolicy.ExecutionTarget(commit)));
+                ApplyExactRecipe(target, commit);
+                return;
+            }
+            if (Matches(commit.ConfigurationId, "QueueToggleable"))
+            {
+                if (Native.Harmony.NativeBuildingEnabledPolicyApi.ShouldInvokeMenu(target, commit))
+                {
+                    using IDisposable permit = permitIssuer.PermitExecution(ingress.Require("world.config.queue-toggle"));
+                    Native.Harmony.NativeBuildingEnabledPolicyApi.Apply(target, commit);
+                }
+                return;
+            }
+            if (MatchesAny(commit.ConfigurationId, "ReceptacleOrder", "ReceptacleCancelRequest"))
+            {
+                ApplyConfirmedReceptacle(target, commit, permitIssuer, ingress);
+                return;
+            }
             if (Handlers.TryGetValue(commit.ConfigurationId, out Action<GameObject, BuildingConfigurationCommit> handler))
             {
                 if (TryGetPatchedExecutionTarget(commit.ConfigurationId, out string targetId))
@@ -32,13 +70,6 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
                 }
                 else
                     handler(target, commit);
-                return;
-            }
-            if (commit.Kind == BuildingConfigurationKind.RecipeQueue)
-            {
-                using IDisposable permit = permitIssuer.PermitExecution(
-                    ingress.Require("world.config.recipe-queue"));
-                ApplyExactRecipe(target, commit);
                 return;
             }
             throw new InvalidOperationException(
@@ -52,15 +83,19 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
             if (target == null || proposal == null)
                 throw new ArgumentNullException(target == null ? nameof(target) : nameof(proposal));
             int id = proposal.ConfigurationId;
+            if (Native.Harmony.NativeFilterDockProposalIngress.IsConfiguration(id))
+            {
+                Native.Harmony.NativeFilterDockProposalIngress.RequireSupported(target, proposal);
+                return;
+            }
+            if (Native.Harmony.NativeUprootProposalIngress.IsConfiguration(id))
+            {
+                Native.Harmony.NativeUprootProposalIngress.RequireSupported(target, proposal);
+                return;
+            }
             if (proposal.Kind == BuildingConfigurationKind.RecipeQueue)
             {
-                ComplexFabricator fabricator = target.GetComponent<ComplexFabricator>();
-                if (fabricator == null || !fabricator.GetRecipes().Any(
-                        recipe => NetworkingHash.ForConfigKey(recipe.id) == id)
-                    || !IsIntegral(proposal.NumberValue)
-                    || proposal.NumberValue < 0f
-                    || proposal.NumberValue > 9999f)
-                    throw Unsupported(id);
+                NativeFabricatorQueuePolicy.RequireSupported(target, proposal);
                 return;
             }
             if (!Handlers.ContainsKey(id)) throw Unsupported(id);
@@ -126,7 +161,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
             if (Matches(id, "QueueToggleable"))
             {
                 if (target.GetComponent<Toggleable>() == null) throw Unsupported(id);
-                RequireProposalBoolean(proposal);
+                Native.Harmony.NativeBuildingEnabledPolicyApi.RequireSupported(target, proposal);
                 return;
             }
             if (Matches(id, "DoorUnseal"))
@@ -145,7 +180,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
                 {
                     RequireProposalKind(proposal, BuildingConfigurationKind.String);
                     Tag entity = new(proposal.TextValue);
-                    if (!entity.IsValid || !receptacle.HasDepositTag(entity)) throw Unsupported(id);
+                    Tag filter = string.IsNullOrEmpty(proposal.SecondaryTextValue) ? Tag.Invalid : new Tag(proposal.SecondaryTextValue);
+                    if (!IsSupportedReceptacleOrder(receptacle, entity, filter)) throw Unsupported(id);
                 }
                 return;
             }
@@ -341,41 +377,62 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
 
         private static void ApplyQueueToggleable(GameObject target, BuildingConfigurationCommit commit)
         {
-            RequireBoolean(commit);
-            Toggleable toggleable = target.GetComponent<Toggleable>()
-                ?? throw new InvalidOperationException("Native target has no Toggleable component.");
-            bool desired = commit.NumberValue > 0.5f;
-            if (toggleable.IsToggleQueued(commit.SliderIndex) != desired)
-                toggleable.Toggle(commit.SliderIndex);
+            Native.Harmony.NativeBuildingEnabledPolicyApi.Apply(target, commit);
+        }
+
+        internal static bool IsSupportedReceptacleOrder(SingleEntityReceptacle receptacle, Tag entity, Tag filter)
+        {
+            if (!entity.IsValid || entity == GameTags.Empty) return false;
+            GameObject prefab = Assets.GetPrefab(entity);
+            if (prefab == null || !receptacle.possibleDepositObjectTags.Any(prefab.HasTag)
+                || !receptacle.IsValidEntity(prefab)) return false;
+            if (receptacle is PlantablePlot)
+            {
+                if (prefab.GetComponent<PlantableSeed>() == null) return false;
+                if (DlcManager.FeaturePlantMutationsEnabled())
+                    return PlantSubSpeciesCatalog.Instance.IsValidPlantableSeed(entity, filter);
+                if (filter.IsValid && filter != GameTags.Empty) return false;
+            }
+            return true;
+        }
+
+        private static void ApplyConfirmedReceptacle(GameObject target, BuildingConfigurationCommit commit,
+            IHarmonyExecutionPermitIssuer permits, WorldHarmonyIngressBindings ingress)
+        {
+            SingleEntityReceptacle receptacle = target.GetComponent<SingleEntityReceptacle>()
+                ?? throw new InvalidOperationException("Native receptacle is unavailable.");
+            if (Matches(commit.ConfigurationId, "ReceptacleCancelRequest"))
+            {
+                RequireTrueAction(commit);
+                if (receptacle.GetActiveRequest == null && !receptacle.requestedEntityTag.IsValid
+                    && !receptacle.requestedEntityAdditionalFilterTag.IsValid) return;
+                using IDisposable permit = permits.PermitExecution(ingress.Require("world.config.receptacle-cancel"));
+                receptacle.CancelActiveRequest();
+                return;
+            }
+            RequireKind(commit, BuildingConfigurationKind.String);
+            Tag entity = new(commit.TextValue);
+            Tag filter = string.IsNullOrEmpty(commit.SecondaryTextValue) ? Tag.Invalid : new Tag(commit.SecondaryTextValue);
+            // Native CreateOrder does not replace an existing fetch chore. Two
+            // queued orders for one empty slot must never rewrite its request
+            // fields while leaving delivery for the first seed alive.
+            if (receptacle.Occupant != null || receptacle.GetActiveRequest != null
+                || !IsSupportedReceptacleOrder(receptacle, entity, filter)) return;
+            string root = receptacle is PlantablePlot ? "world.config.plantable-order" : "world.config.receptacle-order";
+            var nested = new List<HarmonyIngressBinding> { ingress.Require("world.config.receptacle-cancel") };
+            if (receptacle is PlantablePlot) nested.Add(ingress.Require("world.config.receptacle-order"));
+            using (IDisposable permit = permits.PermitExecution(ingress.Require(root), nested))
+                receptacle.CreateOrder(entity, filter);
         }
 
         private static void ApplyReceptacleOrder(GameObject target, BuildingConfigurationCommit commit)
-        {
-            RequireKind(commit, BuildingConfigurationKind.String);
-            SingleEntityReceptacle receptacle = target.GetComponent<SingleEntityReceptacle>()
-                ?? throw new InvalidOperationException("Native receptacle is unavailable.");
-            Tag entity = new(commit.TextValue);
-            Tag filter = string.IsNullOrEmpty(commit.SecondaryTextValue)
-                ? Tag.Invalid : new Tag(commit.SecondaryTextValue);
-            if (!entity.IsValid || !receptacle.HasDepositTag(entity))
-                throw new InvalidOperationException("Native receptacle order is invalid.");
-            receptacle.CreateOrder(entity, filter);
-        }
-
+            => throw new InvalidOperationException("Receptacle order requires its exact canonical permit.");
         private static void ApplyReceptacleCancel(GameObject target, BuildingConfigurationCommit commit)
-        {
-            RequireTrueAction(commit);
-            (target.GetComponent<SingleEntityReceptacle>()
-                ?? throw new InvalidOperationException("Native receptacle is unavailable."))
-                .CancelActiveRequest();
-        }
+            => throw new InvalidOperationException("Receptacle cancellation requires its exact canonical permit.");
 
         private static void ApplyUproot(GameObject target, BuildingConfigurationCommit commit)
         {
-            RequireTrueAction(commit);
-            Uprootable uprootable = target.GetComponent<Uprootable>()
-                ?? throw new InvalidOperationException("Native uproot target is unavailable.");
-            uprootable.MarkForUproot(true);
+            Native.Harmony.NativeUprootProposalIngress.Apply(target, commit);
         }
 
         private static void ApplyDoorUnseal(
@@ -395,17 +452,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
         }
 
         private static void ApplyExactRecipe(GameObject target, BuildingConfigurationCommit commit)
-        {
-            ComplexFabricator fabricator = target.GetComponent<ComplexFabricator>()
-                ?? throw new InvalidOperationException("Native target has no fabricator.");
-            ComplexRecipe recipe = fabricator.GetRecipes().FirstOrDefault(
-                item => NetworkingHash.ForConfigKey(item.id) == commit.ConfigurationId)
-                ?? throw new InvalidOperationException("Native configuration id is not an exact target recipe.");
-            int count = checked((int)commit.NumberValue);
-            if (!IsIntegral(commit.NumberValue) || count < 0 || count > 9999)
-                throw new InvalidOperationException("Native fabricator queue count is invalid.");
-            fabricator.SetRecipeQueueCount(recipe, count);
-        }
+            => NativeFabricatorQueuePolicy.Apply(target, commit);
 
         private static bool TryGetPatchedExecutionTarget(int id, out string targetId)
             => PatchedExecutionTargets.TryGetValue(id, out targetId);

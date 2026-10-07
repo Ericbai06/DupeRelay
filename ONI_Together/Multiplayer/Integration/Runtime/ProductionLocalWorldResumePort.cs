@@ -41,6 +41,13 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 screen.Unpause(false);
                 released++;
             }
+            if (!screen.IsPaused
+                && GameBridge.Native.Simulation.CanonicalGameplayPause.IsPaused)
+            {
+                screen.Pause(false);
+                ProductionLog.Log("[world-resume] restored the shared gameplay pause.");
+                return;
+            }
             if (released == 0)
                 return;
             if (screen.IsPaused)

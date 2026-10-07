@@ -26,6 +26,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Tools
             ToolProposalWire.WriteString(writer, value.FacadeId);
             writer.Write(value.PriorityClass);
             writer.Write(value.PriorityValue);
+            writer.Write(value.IsUtilityPath);
         }
 
         protected override BuildProposal Read(BinaryReader reader)
@@ -38,6 +39,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Tools
             string facadeId = ToolProposalWire.ReadString(reader);
             int priorityClass = reader.ReadInt32();
             int priorityValue = reader.ReadInt32();
+            bool isUtilityPath = reader.BaseStream.Position < reader.BaseStream.Length
+                && reader.ReadBoolean();
             return new BuildProposal(
                 worldId,
                 cells,
@@ -46,7 +49,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Tools
                 elements,
                 facadeId,
                 priorityClass,
-                priorityValue);
+                priorityValue,
+                isUtilityPath);
         }
     }
 
@@ -190,7 +194,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Tools
                 return true;
             }
             catch (Exception exception) when (
-                exception is IOException
+                exception is InvalidDataException
+                || exception is IOException
                 || exception is ArgumentException
                 || exception is EndOfStreamException)
             {

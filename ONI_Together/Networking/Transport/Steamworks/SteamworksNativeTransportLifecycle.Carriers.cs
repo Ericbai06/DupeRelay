@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using ONI_Together.Diagnostics;
+using ONI_Together.Multiplayer.Integration.Runtime;
 using ONI_Together.Multiplayer.Integration.Transport;
 using Steamworks;
 
@@ -163,9 +164,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
             {
                 ReportTerminal(
                     TransportFaultCause.NativeIngressThrew, null, exception);
-                ProductionLog.LogWarning(
-                    "[/Steam] Native host message rejected: "
-                    + exception.GetBaseException().Message);
+                ProductionLog.WarnEverySeconds(
+                    "steam.ingress.host-exception", 5.0, exception,
+                    static error => "[/Steam] Native host message rejected: "
+                        + error.GetBaseException().Message);
             }
             finally
             {
@@ -211,9 +213,10 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                     TransportFaultCause.NativeIngressThrew,
                     ReadConnectionDetails(message.m_conn),
                     exception);
-                ProductionLog.LogWarning(
-                    "[/Steam] Native client message rejected: "
-                    + exception.GetBaseException().Message);
+                ProductionLog.WarnEverySeconds(
+                    "steam.ingress.client-exception", 5.0, exception,
+                    static error => "[/Steam] Native client message rejected: "
+                        + error.GetBaseException().Message);
             }
             finally
             {
@@ -282,23 +285,33 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                     // header it could not read. Both used to return here in
                     // silence, which is how a joiner came to sit through a
                     // four-minute host freeze with nothing in its own log.
-                    ProductionLog.LogWarning(
-                        "[/Steam] a transfer fragment was dropped"
-                        + (wasPending
-                            ? " and the transfer it belonged to was abandoned"
-                            : string.Empty)
-                        + " (" + message.Length + " bytes).");
+                    ProductionLog.WarnEverySeconds(
+                        wasPending ? "steam.transfer.abandoned" : "steam.transfer.fragment-dropped",
+                        5.0, (WasPending: wasPending, Length: message.Length),
+                        static dropped => "[/Steam] a transfer fragment was dropped"
+                            + (dropped.WasPending
+                                ? " and the transfer it belonged to was abandoned"
+                                : string.Empty)
+                            + " (" + dropped.Length + " bytes).");
                     ResetWireReassembler(connection);
+                    if (source.SenderIsHost) SessionLoadingProgress.ForgetTransfer();
                     return false;
                 }
-                // The first fragment and every eighth after it. A stalled
-                // transfer has to say where it stopped, not only that it
-                // started; one line per eight fragments is four or five lines
-                // for a world snapshot and the difference between "nothing
-                // arrived" and "it stopped at twenty of thirty-six".
+                if (source.SenderIsHost)
+                    SessionLoadingProgress.ReceiveBytes(reassembler.PendingTransferId,
+                        reassembler.AcceptedBytes, reassembler.TotalBytes);
+                // Keep transfer start/completion visible in Release. The live
+                // progress API above still advances on every fragment; the
+                // intermediate fragment-by-fragment diagnostics are Debug-only.
                 int accepted = reassembler.AcceptedFragments;
-                if (accepted == 1 || accepted % 8 == 0)
+                if (accepted == 1)
                     ProductionLog.Log(
+                        "[/Steam] receiving transfer "
+                        + reassembler.PendingTransferId + ": fragment "
+                        + accepted + " of " + reassembler.FragmentCount
+                        + " arrived.");
+                else if (accepted % 8 == 0)
+                    ProductionLog.Debug(
                         "[/Steam] receiving transfer "
                         + reassembler.PendingTransferId + ": fragment "
                         + accepted + " of " + reassembler.FragmentCount
@@ -306,6 +319,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 return false;
             }
             ResetWireReassembler(connection);
+            if (source.SenderIsHost) SessionLoadingProgress.ForgetTransfer();
             ProductionLog.Log(
                 "[/Steam] a transfer completed: " + canonicalWire.Length
                 + " bytes reassembled.");
@@ -462,13 +476,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 or WirePayloadCategory.Authority
                 or WirePayloadCategory.ClientIntent
                 or WirePayloadCategory.Ready
-                or WirePayloadCategory.SnapshotTransfer;
+                or WirePayloadCategory.SnapshotTransfer
+                or WirePayloadCategory.Presence
+                or WirePayloadCategory.Chat;
 
         private static NativeTransportSendResult SendCanonical(
             HSteamNetConnection connection,
-            byte[] bytes)
+            byte[] bytes, bool disposable = false)
         {
             const int ReliableNoNagle = 9;
+            const int UnreliableNoDelay = 5;
             if (bytes == null || bytes.Length == 0
                 || bytes.Length >= MaximumSteamSendBytes)
             {
@@ -482,7 +499,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                     connection,
                     buffer,
                     (uint)bytes.Length,
-                    ReliableNoNagle,
+                    disposable ? UnreliableNoDelay : ReliableNoNagle,
                     out _);
                 // Steam may close the socket before SteamManager.Update has
                 // delivered its status callback. Preserve that fact without
@@ -500,8 +517,11 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
                 if (sent == NativeTransportSendResult.Published)
                     RuntimeTelemetry.RecordSent(bytes.Length);
                 else
-                    ProductionLog.WarnEverySeconds("steam.send." + result, 5.0,
-                        () => "[/Steam] send returned " + result + " (" + sent + ").");
+                    ProductionLog.WarnEverySeconds(
+                        disposable ? "steam.send.presence-result" : "steam.send.reliable-result", 5.0,
+                        (Result: result, Status: sent),
+                        static failure => "[/Steam] send returned " + failure.Result
+                            + " (" + failure.Status + ").");
                 return sent;
             }
             finally

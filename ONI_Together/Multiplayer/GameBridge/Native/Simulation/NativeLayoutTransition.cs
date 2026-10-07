@@ -171,6 +171,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             NativeSimulationState snapshotState)
         {
             if (snapshotState == null) throw new ArgumentNullException(nameof(snapshotState));
+            if (snapshotState.SchemaVersion != 5)
+                throw new System.IO.InvalidDataException("Canonical native simulation snapshot schema is unsupported.");
             NativeLayoutManifest snapshotManifest;
             NativeLayoutCursorState ignored;
             NativeLayoutSnapshotCodec.DecodeNativeStateLayout(

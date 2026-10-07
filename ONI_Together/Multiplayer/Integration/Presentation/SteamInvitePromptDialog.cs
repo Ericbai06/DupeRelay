@@ -93,7 +93,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         {
             var dialog = new PDialog(DialogName)
             {
-                Title = "COLONY INVITE",
+                Title = MultiplayerText.Get("COLONY INVITE"),
                 Size = new Vector2(460.0f, 0.0f),
                 MaxSize = new Vector2(460.0f, 400.0f),
                 // Above the lobby page, which may be open behind it.
@@ -102,9 +102,9 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             };
             dialog.AddOnRealize(realized => _root = realized);
             dialog.AddButton(
-                JoinKey, "JOIN", null, PUITuning.Colors.ButtonPinkStyle);
+                JoinKey, MultiplayerText.Get("JOIN"), null, PUITuning.Colors.ButtonPinkStyle);
             dialog.AddButton(
-                CancelKey, "CANCEL", null, PUITuning.Colors.ButtonBlueStyle);
+                CancelKey, MultiplayerText.Get("CANCEL"), null, PUITuning.Colors.ButtonBlueStyle);
             dialog.Body.Direction = PanelDirection.Vertical;
             dialog.Body.Alignment = TextAnchor.UpperLeft;
             dialog.Body.Spacing = 8;
@@ -127,7 +127,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 body.AddChild(new PLabel("Failure")
                 {
-                    Text = _failure,
+                    Text = MultiplayerText.Get(_failure),
                     TextStyle = PUITuning.Fonts.TextLightStyle,
                     TextAlignment = TextAnchor.MiddleLeft,
                     BackColor = LobbyTheme.InviteFill,
@@ -137,7 +137,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             body.AddChild(new PLabel("Prompt")
             {
-                Text = "This colony is password protected.",
+                Text = MultiplayerText.Get("This colony is password protected."),
                 TextStyle = PUITuning.Fonts.TextLightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
                 FlexSize = Vector2.right,
@@ -157,7 +157,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             .AddChild(new PLabel("PasswordLabel")
             {
-                Text = "Password",
+                Text = MultiplayerText.Get("Password"),
                 TextStyle = PUITuning.Fonts.TextLightStyle,
                 TextAlignment = TextAnchor.MiddleLeft,
             })

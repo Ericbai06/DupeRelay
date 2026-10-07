@@ -59,7 +59,7 @@ internal static class CanonicalSchedulerOffsetRegressionTests
         string manifest = Path.Combine("Multiplayer/GameBridge/Native/Abi", "NativeGameAbiManifest.cs");
         string manifestText = File.ReadAllText(
             Path.Combine(Directory.GetCurrentDirectory(), "ONI_Together", manifest));
-        Require(manifestText.Contains("ExpectedInfrastructureTargetCount = 64", StringComparison.Ordinal),
+        Require(manifestText.Contains("ExpectedInfrastructureTargetCount = 90", StringComparison.Ordinal),
             "the ABI infrastructure inventory does not count the scheduler offset target");
         Require(manifestText.Contains("\"scheduler.frame-time\"", StringComparison.Ordinal)
                 && manifestText.Contains(

@@ -632,7 +632,7 @@ internal static class CanonicalPresentationDrawBracketRegressionTests
         string manifest = File.ReadAllText(Path.Combine(
             Directory.GetCurrentDirectory(),
             "ONI_Together/Multiplayer/GameBridge/Native/Abi/NativeGameAbiManifest.cs"));
-        Require(manifest.Contains("ExpectedInfrastructureTargetCount = 64",
+        Require(manifest.Contains("ExpectedInfrastructureTargetCount = 90",
                     StringComparison.Ordinal),
             "the ABI infrastructure inventory does not count both bracketed "
             + "draws");

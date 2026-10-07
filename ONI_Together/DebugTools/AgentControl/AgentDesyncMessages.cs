@@ -18,6 +18,11 @@ namespace ONI_Together.DebugTools.AgentControl
         internal const int EventLimit = 128;
         internal const int ByteLimit = 65536;
         internal const int SourceLimit = 64;
+        internal const int CompactLimit = 128, CompactByteLimit = 65536;
+        private static JArray _compact = new JArray(), _compactMethods = new JArray();
+        private static Dictionary<string, int> _compactMethodIds = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static int _compactBytes;
+        private static long _compactDropped, _compactErrors;
         private static readonly object Gate = new object();
         private static readonly HashSet<string> Targets = new HashSet<string>(new[]
         {
@@ -50,6 +55,10 @@ namespace ONI_Together.DebugTools.AgentControl
 
         internal static void Install(Harmony harmony)
         {
+            AgentElementChunkIdentity.Install(harmony);
+            AgentNavigationDecisionTrace.Install(harmony);
+            AgentThermalSubmissionTrace.Install(harmony);
+            AgentThermalWriterTrace.Install(harmony);
             foreach (MethodInfo method in typeof(SimMessages).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
                 .Where(method => Targets.Contains(method.Name)).OrderBy(Signature, StringComparer.Ordinal))
             {
@@ -83,6 +92,10 @@ namespace ONI_Together.DebugTools.AgentControl
                 _generation = 0;
                 _tick = -1;
                 ClearBatch();
+                AgentElementChunkIdentity.Reset(enabled);
+                AgentNavigationDecisionTrace.Reset(enabled);
+                AgentThermalSubmissionTrace.Reset(enabled);
+                AgentThermalWriterTrace.Reset(enabled);
             }
         }
 
@@ -94,6 +107,7 @@ namespace ONI_Together.DebugTools.AgentControl
                 _generation = generation;
                 _tick = tick;
                 _executing = true;
+                AgentElementChunkIdentity.BeginTick(generation, tick);
             }
         }
 
@@ -118,6 +132,15 @@ namespace ONI_Together.DebugTools.AgentControl
                     ["sourceDropped"] = _sourceDropped, ["errorCount"] = _errorCount,
                     ["events"] = _events, ["sources"] = _sources, ["errors"] = _errors
                 };
+                result["compactInputs"] = new JObject { ["limit"] = CompactLimit, ["byteLimit"] = CompactByteLimit,
+                    ["bytes"] = _compactBytes, ["observed"] = _ordinal, ["dropped"] = _compactDropped, ["errorCount"] = _compactErrors,
+                    ["unencoded"] = _ordinal - _compact.Count - _compactDropped,
+                    ["coverage"] = "original managed entry ordinal and encoded arguments; independent of source/object row budget; local handles remain explicitly noncomparable",
+                    ["methods"] = _compactMethods, ["events"] = _compact };
+                result["thermalSubmitContexts"] = AgentThermalSubmissionTrace.CaptureAndReset();
+                result["thermalWriters"] = AgentThermalWriterTrace.CaptureAndReset();
+                result["elementChunkChanges"] = AgentElementChunkIdentity.CaptureAndReset();
+                result["navigationDecisions"] = AgentNavigationDecisionTrace.CaptureAndReset();
                 ClearBatch();
                 _executing = false;
                 return result;
@@ -127,6 +150,9 @@ namespace ONI_Together.DebugTools.AgentControl
         private static void ClearBatch()
         {
             _events = new JArray(); _sources = new JArray(); _errors = new JArray();
+            _compact = new JArray(); _compactMethods = new JArray();
+            _compactMethodIds = new Dictionary<string, int>(StringComparer.Ordinal);
+            _compactBytes = 0; _compactDropped = _compactErrors = 0;
             _sourceIds = new Dictionary<string, int>(StringComparer.Ordinal);
             _ordinal = _dropped = _sourceDropped = _errorCount = 0;
             _bytes = 0;
@@ -163,6 +189,7 @@ namespace ONI_Together.DebugTools.AgentControl
                         }
                     }
                     HashProjection(methodSignature, args);
+                    RecordCompact(methodSignature, ordinal, args);
                     if (_events.Count >= EventLimit || _bytes >= ByteLimit) { _dropped++; return; }
                     var row = new JObject
                     {
@@ -173,6 +200,10 @@ namespace ONI_Together.DebugTools.AgentControl
                         ["identityStatus"] = "unknown: static submission does not expose caller instance",
                         ["args"] = args
                     };
+                    if ((__originalMethod.Name == "MoveElementChunk" || __originalMethod.Name == "SetElementChunkData"
+                        || __originalMethod.Name == "ModifyElementChunkEnergy" || __originalMethod.Name == "RemoveElementChunk")
+                        && __args.Length > 0 && __args[0] is int chunkHandle)
+                        row["objectBinding"] = AgentElementChunkIdentity.Capture(chunkHandle);
                     string source = CaptureSource();
                     bool known = _sourceIds.TryGetValue(source, out int sourceId);
                     int sourceBytes = known ? 0 : Encoding.UTF8.GetByteCount(JsonConvert.SerializeObject(source));
@@ -195,6 +226,26 @@ namespace ONI_Together.DebugTools.AgentControl
                     if (_errors.Count < 8) _errors.Add(error.GetType().Name + ": " + Clip(error.Message, 160));
                 }
             }
+        }
+
+        private static void RecordCompact(string method, long ordinal, JObject args)
+        {
+            try
+            {
+                if (_compact.Count >= CompactLimit) { _compactDropped++; return; }
+                bool known = _compactMethodIds.TryGetValue(method, out int methodId);
+                if (!known) methodId = _compactMethods.Count;
+                var row = new JObject { ["generation"] = _generation, ["tick"] = _tick,
+                    ["phase"] = _executing ? "execution" : "outsideExecution", ["ordinal"] = ordinal,
+                    ["methodId"] = methodId, ["args"] = args.DeepClone(),
+                    ["thermalContextId"] = AgentThermalSubmissionTrace.ActiveContextId };
+                int bytes = Encoding.UTF8.GetByteCount(row.ToString(Formatting.None))
+                    + (known ? 0 : Encoding.UTF8.GetByteCount(JsonConvert.SerializeObject(method)));
+                if (_compactBytes + bytes > CompactByteLimit) { _compactDropped++; return; }
+                if (!known) { _compactMethodIds.Add(method, methodId); _compactMethods.Add(method); }
+                _compactBytes += bytes; _compact.Add(row);
+            }
+            catch { _compactErrors++; _compactDropped++; }
         }
 
         private static JToken Encode(object value, string name, int depth)

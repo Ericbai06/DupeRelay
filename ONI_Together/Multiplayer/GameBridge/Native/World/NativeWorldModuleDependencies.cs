@@ -112,17 +112,26 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
 
         internal static readonly IReadOnlyList<string> ProposalTargetIds = new[]
         {
+            "world.assignment.change",
             "world.assignment.assign-default",
             "world.assignment.assign-slot",
             "world.assignment.unassign",
             "world.name.minion-set",
             "world.name.user-set",
             "world.research.click",
+            "world.research.set-active",
             "world.red-alert.click",
             "world.speed.set",
             "world.speed.toggle-pause",
             "world.speed.unpause",
             "world.speed.pause",
+            "world.config.filter-click",
+            "world.config.filter-set",
+            "world.config.mask-initial-request",
+            "world.config.mask-initial-none",
+            "world.config.mask-regular-request",
+            "world.config.mask-request",
+            "world.config.mask-cancel",
             "world.config.slider-set",
             "world.config.capacity",
             "world.config.threshold",
@@ -138,9 +147,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
             "world.config.storage-sweep",
             "world.config.queue-toggle",
             "world.config.receptacle-order",
+            "world.config.plantable-order",
             "world.config.receptacle-cancel",
             "world.config.door-unseal",
             "world.config.uproot",
+            "world.config.uproot-cancel",
+            "world.config.recipe-increment",
+            "world.config.recipe-decrement",
             "world.config.recipe-queue"
         };
 
@@ -190,7 +203,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.World
                 return (WorldContractIds.AssignmentProposal, WorldContractIds.AssignmentCommit);
             if (targetId.StartsWith("world.name.", StringComparison.Ordinal))
                 return (WorldContractIds.EntityNameProposal, WorldContractIds.EntityNameCommit);
-            if (targetId == "world.research.click")
+            if (targetId.StartsWith("world.research.", StringComparison.Ordinal))
                 return (WorldContractIds.ResearchProposal, WorldContractIds.ResearchCommit);
             if (targetId == "world.red-alert.click")
                 return (WorldContractIds.RedAlertProposal, WorldContractIds.RedAlertCommit);

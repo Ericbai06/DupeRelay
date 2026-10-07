@@ -5,6 +5,102 @@ internal static partial class Program
     private static readonly string RepositoryRoot = FindRepositoryRoot();
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "native-oxygen-air-timer-regression")
+            return NativeOxygenAirTimerRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-entity-preview-isolation-regression")
+            return NativeEntityPreviewIsolationRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-biped-experience-clock-regression")
+            return NativeBipedExperienceClockRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-building-enabled-policy-regression")
+            return NativeBuildingEnabledPolicyRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-filter-dock-proposal-ingress-regression")
+            return NativeFilterDockProposalIngressRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-assignment-proposal-ingress-regression")
+            return NativeAssignmentProposalIngressRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-serialization-temperature-cache-regression")
+            return NativeSerializationTemperatureCacheRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "thermal-writer-regression")
+            return AgentThermalWriterRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-duplicant-policy-api-regression")
+            return NativeDuplicantPolicyApiRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-fetch-pickup-order-regression")
+            return NativeFetchPickupOrderRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "room-chat")
+            return RoomChatContractTests.RunCli();
+        if (args.Length > 0 && args[0] == "room-chat-presentation")
+            return RoomChatPresentationTests.RunCli();
+        if (args.Length > 0 && args[0] == "host-genesis-plant-admission-regression")
+            return HostGenesisPlantAdmissionRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "agent-element-chunk-identity-regression")
+            return AgentElementChunkIdentityRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "canonical-carried-tracker-clock-regression")
+            return CanonicalCarriedTrackerClockRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-breath-recovery-clock-regression")
+            return NativeBreathRecoveryClockRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "agent-navigation-decision-regression")
+            return AgentNavigationDecisionRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "host-genesis-minion-admission-regression")
+            return HostGenesisMinionAdmissionRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-uproot-proposal-ingress-regression")
+            return NativeUprootProposalIngressRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-proposal-incarnation-regression")
+            return NativeProposalIncarnationRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-terminal-world-barrier-regression")
+            return NativeTerminalSimulationBarrierRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-fabricator-proposal-ingress-regression")
+            return NativeFabricatorProposalIngressRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-receptacle-ingress-regression")
+            return NativeReceptacleIngressRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-skill-mastery-ingress-regression")
+            return NativeSkillMasteryIngressRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-duplicant-priority-ingress-regression")
+            return NativeDuplicantPriorityIngressRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "native-world-proposal-ingress-regression")
+            return NativeWorldProposalIngressRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "canonical-construction-identity-regression")
+            return CanonicalConstructionIdentityRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "unkeyed-fall-speed")
+            return CanonicalUnkeyedFallSpeedRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "minion-thermal-census-regression")
+            return AgentMinionThermalCensusRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "canonical-utility-path-regression")
+            return CanonicalUtilityPathRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "canonical-build-priority")
+            return CanonicalBuildPriorityRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "release-logging-regression")
+            return ReleaseLoggingRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "network-logging-regression")
+            return NetworkLoggingRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "host-tick-pacing-regression")
+            return HostTickPacingRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "journal-query-regression")
+            return JournalQueryPerformanceTests.RunCli();
+        if (args.Length > 0 && args[0] == "journal-query-benchmark")
+            return JournalQueryBenchmarks.RunCli();
+        if (args.Length > 0 && args[0] == "authority-encoding-performance")
+            return AuthorityEncodingPerformanceTests.RunCli();
+        if (args.Length > 0 && args[0] == "authority-encoding-benchmark")
+            return AuthorityEncodingBenchmarks.RunCli();
+        if (args.Length > 0 && args[0] == "native-sha256-regression")
+            return MacNativeSha256RegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "immutable-payload-sharing-regression")
+            return ImmutablePayloadSharingRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "immutable-payload-sharing-benchmark")
+            return ImmutablePayloadSharingBenchmarks.RunCli();
+        if (args.Length > 0 && args[0] == "player-presence-performance")
+            return PlayerPresencePerformanceTests.RunCli();
+        if (args.Length > 0 && args[0] == "player-presence-benchmark")
+            return PlayerPresencePerformanceTests.RunBenchmarkCli();
+        if (args.Length > 0 && args[0] == "native-wire-allocation-regression")
+            return NativeWireAllocationRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "client-snapshot-material-failure-regression")
+            return ClientSnapshotMaterialFailureRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "player-presence-contract")
+            return PlayerPresenceContractTests.RunCli();
+        if (args.Length > 0 && args[0] == "canonical-gameplay-pause-regression")
+            return CanonicalGameplayPauseRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "session-loading-progress-regression")
+            return SessionLoadingProgressRegressionTests.RunCli();
         if (args.Length > 0 && args[0] == "lifecycle-cleanup-regression")
             return CanonicalComponentLifecycleRegressionTests.RunCli();
         if (args.Length > 0 && args[0] == "harmony-nested-tool-execution-regression")
@@ -530,6 +626,35 @@ internal static partial class Program
 
         (string Name, Action Test)[] tests =
         [
+            ("Uproot UI and normal dig intents execute canonically without speculative mutations", NativeUprootProposalIngressRegressionTests.Verify),
+            ("Restarted proposers retain distinct causal identities and strict retry semantics", NativeProposalIncarnationRegressionTests.Verify),
+            ("Terminal multiplayer worlds stop simulation across generation teardown", NativeTerminalSimulationBarrierRegressionTests.Verify),
+            ("Research and speed mutations enter the canonical sequence with native queue and pause semantics", NativeWorldProposalIngressRegressionTests.Verify),
+            ("Native management API submits schedule and consumable policy before mutation", NativeDuplicantPolicyApiRegressionTests.Verify),
+            ("Native fetch ties select portable material and saved stack identities", NativeFetchPickupOrderRegressionTests.Verify),
+            ("Personal priorities submit once and execute identically on both peers", NativeDuplicantPriorityIngressRegressionTests.Verify),
+            ("Loaded plants acquire host identities and clients restore exact uproot targets", HostGenesisPlantAdmissionRegressionTests.Verify),
+            ("Host genesis admits starting minions before snapshot capture and clients restore exact identities", HostGenesisMinionAdmissionRegressionTests.Verify),
+            ("Room chat authenticates authors, confirms ordered messages and isolates bounded history", RoomChatContractTests.Verify),
+            ("Room chat native presentation keeps Unicode literal and blocks only its own input", RoomChatPresentationTests.Verify),
+            ("Build materialization applies the authoritative priority", CanonicalBuildPriorityRegressionTests.Verify),
+            ("Utility paths preserve native connection masks", CanonicalUtilityPathRegressionTests.Verify),
+            ("Construction preserves canonical identities across completion", CanonicalConstructionIdentityRegressionTests.Verify),
+            ("System SHA-256 preserves every physical grid bit and portable fallback", MacNativeSha256RegressionTests.Verify),
+            ("Release keeps essential logs and pacing while removing developer diagnostics", ReleaseLoggingRegressionTests.Verify),
+            ("Network warning throttles preserve delivery and live transfer progress", NetworkLoggingRegressionTests.Verify),
+            ("Host pacing preserves frame remainder and clears reload timing debt", HostTickPacingRegressionTests.Verify),
+            ("Journal ordinal queries retain exact immutable tail boundaries", JournalQueryPerformanceTests.Verify),
+            ("Authority envelope caches preserve exact bytes and commitment validation", AuthorityEncodingPerformanceTests.Verify),
+            ("Immutable egress shares sealed bytes without weakening caller isolation", ImmutablePayloadSharingRegressionTests.Verify),
+            ("Presence sends changes promptly and repairs idle packet loss with heartbeats", PlayerPresencePerformanceTests.Verify),
+            ("Native framing copies each large body once and preserves isolation", NativeWireAllocationRegressionTests.Verify),
+            ("Invalid client snapshots fail visibly and release the join attempt", ClientSnapshotMaterialFailureRegressionTests.Verify),
+            ("Gameplay pause holds native simulation while commands stay live", CanonicalGameplayPauseRegressionTests.Verify),
+            ("Chinese multiplayer interface and peer presence", MultiplayerChinesePresentationTests.Verify),
+            ("Player presence authenticates identities and expires stale previews", PlayerPresenceContractTests.Verify),
+            ("Player awareness UI preserves focus and shows genuine progress", PlayerAwarenessPresentationTests.Verify),
+            ("Session loading reports measured stages and transfer progress", SessionLoadingProgressRegressionTests.Verify),
             // First, because every source-reading suite below stands on it: a
             // negative assertion that "this identifier is absent" is only worth
             // anything if the comments really came out of the text first, and
@@ -581,6 +706,7 @@ internal static partial class Program
             // per-process sub-tick it was placed on.
             ("Sub-tick placement follows the updater's name, not registration order", CanonicalBucketAxisRegressionTests.Verify),
             ("Liquid fall speed is keyed by entity id, not by a Unity instance id", CanonicalFallSpeedKeyRegressionTests.Verify),
+            ("Unkeyed falling terrain uses machine-independent gravity", CanonicalUnkeyedFallSpeedRegressionTests.Verify),
             ("Flopping critters move without asking the local camera", CanonicalFlopVisibilityRegressionTests.Verify),
             // After the bucket axis, because this step is only interpretable
             // once the scheduling variable underneath it is gone: dwell times
@@ -588,15 +714,32 @@ internal static partial class Program
             // entity on different sub-ticks.
             ("Storage tile filter decisions are stable", CanonicalStorageTileSelectionRegressionTests.Verify),
             ("Desync evidence preserves grid bits and bounded retention", AgentDesyncCaptureRegressionTests.Verify),
+            ("Minion thermal census reads cached fields without changing history or state", AgentMinionThermalCensusRegressionTests.Verify),
             ("Desync message evidence records inputs without changing simulation", DesyncMessagesRegressionTests.Verify),
+            ("Thermal submission evidence preserves exact original payload scope", AgentThermalSubmissionRegressionTests.Verify),
+            ("Building enabled controls enter the full canonical boundary", NativeBuildingEnabledPolicyRegressionTests.Verify),
+            ("Assignment UI enters canonical admission and native slot effects", NativeAssignmentProposalIngressRegressionTests.Verify),
+            ("Filter and mask dock UI enter canonical admission before native effects", NativeFilterDockProposalIngressRegressionTests.Verify),
+            ("Native serialization preserves saved bytes without unilateral live cache changes", NativeSerializationTemperatureCacheRegressionTests.Verify),
+            ("Thermal writer evidence preserves original cache writers and watched budgets", AgentThermalWriterRegressionTests.Verify),
+            ("Element chunk identity and dirty observations preserve native behavior and stamps", AgentElementChunkIdentityRegressionTests.Verify),
+            ("Navigation decision evidence observes original inputs and results without recomputing queries", AgentNavigationDecisionRegressionTests.Verify),
             ("Loaded worlds restore the live prefab allocator", CanonicalPrefabAllocatorRegressionTests.Verify),
             ("Loaded trait deadlines are independent of process random state", CanonicalLoadedTraitRandomRegressionTests.Verify),
             ("Unstable dig rechecks use stable canonical deadlines", CanonicalOrderedDueQueueRegressionTests.Verify),
             ("Utility shuffles use canonical random coordinates", CanonicalUtilityRandomRegressionTests.Verify),
             ("Wall-clock gates read the canonical clock, and never Time.time", CanonicalWallClockGateRegressionTests.Verify),
+            ("Biped Athletics experience credits only the native simulation interval", NativeBipedExperienceClockRegressionTests.Verify),
+            ("Native thermal growth initializes only new worker delta rows", CanonicalNativeElementChunkInfoRegressionTests.Verify),
+            ("Native entity previews stay outside gameplay heat and identity allocation", NativeEntityPreviewIsolationRegressionTests.Verify),
+            ("Fabricator queues preserve ordered click and infinite semantics", NativeFabricatorProposalIngressRegressionTests.Verify),
+            ("Planting orders preserve confirmed native lifecycle effects", NativeReceptacleIngressRegressionTests.Verify),
+            ("Oxygen availability delay uses one saved simulation clock", NativeOxygenAirTimerRegressionTests.Verify),
             ("Shared worker completion preserves timer domains and animation completion", CanonicalWorkCompletionClockRegressionTests.Verify),
             ("Sleeping workers preserve one canonical wake deadline", CanonicalSleepWakeClockRegressionTests.Verify),
             ("Canonical bucket dispatch preserves factory identities and registration graph", CanonicalBucketDispatchRegressionTests.Verify),
+            ("Breath recovery periodic queries use canonical SIM time and native local Render time", NativeBreathRecoveryClockRegressionTests.Verify),
+            ("Carried thermal object bone samples run before canonical cell changes", CanonicalCarriedTrackerClockRegressionTests.Verify),
             // Beside the wall-clock gates, because it is the instrument that
             // says whether that substitution finished the job: dwell records
             // now carry how they were stamped, and the census counts the two
@@ -1076,6 +1219,7 @@ internal static partial class Program
                     "release assembly audit fixture")),
         ];
 
+        tests = tests.Append(("Skill mastery preserves native eligibility and resolves concurrent point purchases", (Action)NativeSkillMasteryIngressRegressionTests.Verify)).ToArray();
         IEnumerable<(string Name, Action Test)> selected = tests;
         if (args.Length > 0)
         {

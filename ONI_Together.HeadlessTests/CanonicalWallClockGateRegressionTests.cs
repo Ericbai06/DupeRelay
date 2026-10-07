@@ -62,7 +62,8 @@ internal static class CanonicalWallClockGateRegressionTests
         ("SlipperyMonitor", 2, 2),
         ("ScaldingMonitor", 2, 1),
         ("Overheatable", 2, 2),
-        ("MinimumOperatingTemperature", 2, 1)
+        ("MinimumOperatingTemperature", 2, 1),
+        ("BipedTransitionLayer", 2, 2)
     ];
 
     /// <summary>
@@ -109,7 +110,9 @@ internal static class CanonicalWallClockGateRegressionTests
         "SlipperyMonitor/SlipReactable::Update",
         "ScaldingMonitor/Instance::TemperatureDamage",
         "Overheatable/StatesInstance::TryDoOverheatDamage",
-        "MinimumOperatingTemperature::TestTemperature"
+        "MinimumOperatingTemperature::TestTemperature",
+        "BipedTransitionLayer::BeginTransition",
+        "BipedTransitionLayer::EndTransition"
     ];
 
     internal static void Verify()
@@ -285,9 +288,9 @@ internal static class CanonicalWallClockGateRegressionTests
             perRoot[root] = (tally.Reads + clocks, tally.Methods + 1);
         }
 
-        Require(reads == 35 && found.Count == 30,
+        Require(reads == 37 && found.Count == 32,
             "the critter wall-clock inventory drifted: reads=" + reads
-            + "/35, methods=" + found.Count + "/30");
+            + "/37, methods=" + found.Count + "/32");
         foreach ((string root, int expectedReads, int expectedMethods) in GatedMonitors)
         {
             perRoot.TryGetValue(root, out (int Reads, int Methods) tally);
@@ -310,10 +313,10 @@ internal static class CanonicalWallClockGateRegressionTests
                 "an unnamed wall-clock gate appeared that is not a closure: " + closure);
 
         string patch = Uncommented(Native("Harmony/NativeCritterWallClockPatches.cs"));
-        Require(patch.Contains("ExpectedClockReadCount = 35", StringComparison.Ordinal)
-                && patch.Contains("ExpectedClockReadMethodCount = 30",
+        Require(patch.Contains("ExpectedClockReadCount = 37", StringComparison.Ordinal)
+                && patch.Contains("ExpectedClockReadMethodCount = 32",
                     StringComparison.Ordinal),
-            "the gameplay clock substitution no longer pins 35 reads in 30 methods");
+            "the gameplay clock substitution no longer pins 37 reads in 32 methods");
         foreach ((string root, _, _) in GatedMonitors)
             Require(patch.Contains("typeof(" + root + ")", StringComparison.Ordinal),
                 "the critter substitution no longer names " + root);
@@ -721,7 +724,7 @@ internal static class CanonicalWallClockGateRegressionTests
         string manifest = File.ReadAllText(Path.Combine(
             Directory.GetCurrentDirectory(),
             "ONI_Together/Multiplayer/GameBridge/Native/Abi/NativeGameAbiManifest.cs"));
-        Require(manifest.Contains("ExpectedInfrastructureTargetCount = 64",
+        Require(manifest.Contains("ExpectedInfrastructureTargetCount = 90",
                     StringComparison.Ordinal),
             "the ABI infrastructure inventory does not count both new seams");
         Require(manifest.Contains("\"" + EntryStampTargetId + "\"",

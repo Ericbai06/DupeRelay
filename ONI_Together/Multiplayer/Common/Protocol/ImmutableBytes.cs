@@ -58,15 +58,41 @@ namespace ONI_Together.Multiplayer.Common.Protocol
         public ImmutableDigest Digest { get; }
 
         public ImmutablePayload(byte[] bytes)
+            : this(bytes, 0, bytes?.Length ?? 0)
+        {
+        }
+
+        /// <summary>Copies the selected bytes once, retaining no caller-owned storage.</summary>
+        public ImmutablePayload(byte[] bytes, int offset, int count)
         {
             if (bytes == null)
                 throw new ArgumentNullException(nameof(bytes));
+            if (offset < 0 || offset > bytes.Length)
+                throw new ArgumentOutOfRangeException(nameof(offset));
+            if (count < 0 || count > bytes.Length - offset)
+                throw new ArgumentOutOfRangeException(nameof(count));
 
-            _bytes = (byte[])bytes.Clone();
+            _bytes = new byte[count];
+            Buffer.BlockCopy(bytes, offset, _bytes, 0, count);
             Digest = StableDigest.Sha256(_bytes);
         }
 
         public byte[] ToArray() => (byte[])_bytes.Clone();
+
+        /// <summary>Writes a defensive copy directly into the outgoing envelope.</summary>
+        public void CopyTo(byte[] destination, int destinationOffset)
+            => Buffer.BlockCopy(_bytes, 0, destination, destinationOffset, _bytes.Length);
+
+        public bool TryReadUInt32LittleEndian(int offset, out uint value)
+        {
+            value = 0;
+            if (offset < 0 || offset > _bytes.Length - sizeof(uint)) return false;
+            value = (uint)_bytes[offset]
+                | ((uint)_bytes[offset + 1] << 8)
+                | ((uint)_bytes[offset + 2] << 16)
+                | ((uint)_bytes[offset + 3] << 24);
+            return true;
+        }
 
         /// <summary>
         /// Reads the leading little-endian magic without copying the payload.

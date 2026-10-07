@@ -250,7 +250,8 @@ internal static partial class CatalogHarmonyTargetResolver
         HarmonyMemberKind kind,
         IReadOnlyList<ITypeSymbol> parameterTypes,
         bool requireParameterTypes = false,
-        bool declaredOnly = false)
+        bool declaredOnly = false,
+        IReadOnlyList<bool>? byReference = null)
     {
         if (type is null || (string.IsNullOrWhiteSpace(methodName) &&
                              kind is not HarmonyMemberKind.Constructor and
@@ -259,6 +260,9 @@ internal static partial class CatalogHarmonyTargetResolver
         IEnumerable<IMethodSymbol> candidates = CandidateMembers(type, methodName, kind, declaredOnly);
         if (requireParameterTypes || parameterTypes.Count > 0)
             candidates = candidates.Where(method => ParametersMatch(method, parameterTypes));
+        if (byReference is not null)
+            candidates = candidates.Where(method => method.Parameters.Length == byReference.Count
+                && method.Parameters.Select(parameter => parameter.RefKind != RefKind.None).SequenceEqual(byReference));
         string[] signatures = candidates.Select(CatalogSymbolHelpers.MethodSignature)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)

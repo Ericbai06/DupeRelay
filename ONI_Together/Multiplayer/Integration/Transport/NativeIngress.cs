@@ -41,15 +41,17 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         {
             nativeWire = null;
             if (payload == null) return false;
-            byte[] body = payload.CanonicalBytes.ToArray();
-            if (!IsCategoryBodyMatch(payload.Category, body)) return false;
+            ImmutablePayload body = payload.CanonicalBytes;
+            if (body.Length < sizeof(uint) || body.Length > MaximumCanonicalBodyBytes
+                || !TryDeriveWireCategory(body, out WirePayloadCategory derived)
+                || payload.Category != derived) return false;
 
             nativeWire = new byte[HeaderBytes + body.Length];
             WriteUInt32(nativeWire, 0, EnvelopeMagic);
             nativeWire[VersionOffset] = EnvelopeVersion;
             nativeWire[CategoryOffset] = (byte)payload.Category;
             WriteInt32(nativeWire, BodyLengthOffset, body.Length);
-            Buffer.BlockCopy(body, 0, nativeWire, HeaderBytes, body.Length);
+            body.CopyTo(nativeWire, HeaderBytes);
             return true;
         }
 
@@ -86,11 +88,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 return false;
             }
-            byte[] body = new byte[bodyLength];
-            Buffer.BlockCopy(nativeWire, HeaderBytes, body, 0, bodyLength);
-            return IsCategoryBodyMatch(category, body)
-                && WirePayload.TryCreate(
-                    category, new ImmutablePayload(body), out payload);
+            // Check the bounded wire slice before hashing or copying its body.
+            // The immutable constructor then makes the single owned copy.
+            if (bodyLength < sizeof(uint)
+                || !TryDeriveCategory(ReadUInt32(nativeWire, HeaderBytes), out var derived)
+                || category != derived) return false;
+            return WirePayload.TryCreate(category,
+                new ImmutablePayload(nativeWire, HeaderBytes, bodyLength), out payload);
         }
 
         private static bool HasTrustedIdentity(TrustedTransportIdentity source)
@@ -98,14 +102,6 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 && source.AuthenticatedSenderId != 0
                 && source.ConnectionGeneration > 0
                 && source.SessionEpoch >= 0;
-
-        private static bool IsCategoryBodyMatch(
-            WirePayloadCategory category,
-            byte[] body)
-            => body != null && body.Length >= sizeof(uint)
-                && body.Length <= MaximumCanonicalBodyBytes
-                && TryDeriveCategory(body, out WirePayloadCategory derived)
-                && derived == category;
 
         /// <summary>
         /// The wire category a canonical body belongs to, read off its own
@@ -124,16 +120,16 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         {
             category = default;
             return body != null
-                && TryDeriveCategory(body.ToArray(), out category);
+                && body.TryReadUInt32LittleEndian(0, out uint magic)
+                && TryDeriveCategory(magic, out category);
         }
 
         private static bool TryDeriveCategory(
-            byte[] body,
+            uint magic,
             out WirePayloadCategory category)
         {
             category = default;
-            if (body == null || body.Length < sizeof(uint)) return false;
-            category = ReadUInt32(body, 0) switch
+            category = magic switch
             {
                 SessionControlMagic => WirePayloadCategory.SessionControl,
                 AuthorityMagic => WirePayloadCategory.Authority,
@@ -142,6 +138,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 ReadyPreparedAckMagic => WirePayloadCategory.Ready,
                 ReadyCommittedMagic => WirePayloadCategory.Ready,
                 SnapshotTransferMagic => WirePayloadCategory.SnapshotTransfer,
+                Presentation.PlayerPresenceCodec.Magic => WirePayloadCategory.Presence,
+                Chat.RoomChatCodec.Magic => WirePayloadCategory.Chat,
                 _ => default
             };
             return category != default;
@@ -156,7 +154,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 or WirePayloadCategory.Authority
                 or WirePayloadCategory.ClientIntent
                 or WirePayloadCategory.Ready
-                or WirePayloadCategory.SnapshotTransfer;
+                or WirePayloadCategory.SnapshotTransfer
+                or WirePayloadCategory.Presence
+                or WirePayloadCategory.Chat;
         }
 
         private static int ReadInt32(byte[] bytes, int offset)

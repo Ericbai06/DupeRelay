@@ -173,6 +173,31 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         private void SetState(SessionState state, string detail)
         {
+            switch (state)
+            {
+                case SessionState.HostArming:
+                    SessionLoadingProgress.Begin(SessionLoadingStage.PreparingWorld);
+                    break;
+                case SessionState.ClientJoining:
+                    SessionLoadingProgress.Begin(SessionLoadingStage.Connecting);
+                    break;
+                case SessionState.ClientLoading:
+                    // Native load may have already started inside the same
+                    // admission callback. Do not move its progress backwards.
+                    if (SessionLoadingProgress.Read().Stage == SessionLoadingStage.Connecting)
+                        SessionLoadingProgress.SetStage(SessionLoadingStage.ReceivingSnapshot);
+                    break;
+                case SessionState.ClientLive:
+                case SessionState.HostLive:
+                    SessionLoadingProgress.SetStage(SessionLoadingStage.Complete);
+                    break;
+                case SessionState.Terminated:
+                    SessionLoadingProgress.SetStage(SessionLoadingStage.Failed);
+                    break;
+                case SessionState.Idle:
+                    SessionLoadingProgress.Clear();
+                    break;
+            }
             _state = state;
             _detail = detail ?? string.Empty;
         }

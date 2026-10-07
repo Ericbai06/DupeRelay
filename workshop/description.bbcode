@@ -1,61 +1,62 @@
-[h1]ONI ONLINE development preview[/h1]
+[h1]ONI ONLINE 1.10.13[/h1]
 
-Current Stage: Protocol 13 migration, PARTIAL / NO-GO
+Current Release: 1.10.13 (Protocol 13)
 
-Run one shared Oxygen Not Included colony with friends. ONI ONLINE is an independent, unofficial fork with its own name, Workshop item, release line, and network protocol.
+与朋友一起管理同一个《缺氧》殖民地。ONI ONLINE 是基于 ONI Together 的独立、非官方多人模组。本次 Release 候选包补齐种植订单创建与取消、配方队列设置与增减的同步入口，并保留技能学习、房间聊天、研究、速度、工作优先级与建造修复。
 
-[h2]Multiplayer[/h2]
+Play one shared Oxygen Not Included colony with friends. ONI ONLINE is an independent, unofficial fork of ONI Together, with its own Workshop item and release line.
 
-[list]
-[*]Steam friends lobbies with invite and lobby-code joining
-[*]Steam relay/NAT traversal with no port forwarding or LAN tunnel
-[*]Optional direct LAN connections
-[*]Shared colony controls, player cursors, chat, pings, and drawings
-[*]Protocol 13 host-authoritative command and tick architecture in development
-[*]Generation-bound snapshot, join, and reconnect design in development
-[*]Large-save transfer over TCP with automatic UDP fallback
-[/list]
-
-[h2]Deterministic synchronization[/h2]
-
-Protocol 13 is replacing the previous command timeline. The target path separates player intent, host-authorized commands, TickStart/TickCompletion frames, exact journal commitments, semantic execution receipts, reconnect credentials, and Ready ownership. Legacy packets may remain as bounded transport or presentation carriers, but they do not authorize Protocol 13 simulation state.
-
-This migration is incomplete. A releasable candidate still requires a frozen source tree, clean Release compilation with developer-only controls excluded, a Protocol 13 assembly audit, deterministic contract tests, and fresh two-machine LAN and Steam validation for join, reconnect, command ordering, RNG state, lifecycle ownership, Ready handoff, and desync termination.
-
-Presentation remains local. Remote sound, notifications, camera movement, selection, dialogs, and videos do not mutate gameplay or enter the deterministic state hash.
-
-[h2]Target content coverage[/h2]
-
-The Protocol 13 migration targets the base game, Spaced Out!, Frosty Planet Pack, Bionic Booster Pack, Prehistoric Planet Pack, Neutronium Cosmetics Pack, and Aquatic Planet Pack. This list describes migration scope, not completed runtime acceptance.
-
-A future candidate will bind every player to the same frozen candidate identity and compatible DLC fingerprint. The exact admission behavior remains part of the pending multiplayer gate.
-
-Steam multiplayer requires a separate Steam account for each running game instance. The host shares the lobby code or sends a Steam invite; SteamNetworkingSockets handles the Internet route.
-
-[h2]Controls[/h2]
+[h2]本次更新 / What's new[/h2]
 
 [list]
-[*]Ctrl + right click: ping
-[*]Ctrl + right drag: draw
-[*]Ctrl + left click a drawing: delete it
-[*]Shift + R: reset the chat window
+[*]种植订单创建与取消的原生入口接入现有建筑配置确认命令，配方队列设置、增加与减少操作也进入确认命令序列，保留原生种子运送、种植与生产流程。本次修复仍待新的双机实机验收。
+[*]保留复制人技能学习同步：主机检查原生资格，执行时忽略重复已学或失效的请求，保留原生压力警告许可。
+[*]保留跟随游戏模拟时间的呼吸状态两秒延迟，以及原生气体消耗、二氧化碳输出与状态事件。
+[*]保留本地种植预览隔离：选择种子时，预览对象不注册模拟元素，也不提交移动或热量消息。
+[*]保留 macOS 原生 worker 扩展 ElementChunkInfo 的新增值初始化修复；该项已通过一次有界双机热状态检查。
+[*]所有客端绑定的施工蓝图补齐完成事件订阅，涵盖快照恢复与新建造。
+[*]施工完成后转接联机身份；初始载入线路的身份随快照恢复。
+[*]无身份下落物使用固定液体速度参数，避免各机器本地编号造成差异。
+[*]连续电线按路径保存连接方向，支持补接已有电线，并在施工完成后保留连接。
+[*]聊天握手增加接收确认与重试，恢复客户端加载期间未接收的消息。
+[*]已认证的可靠房间聊天，支持中文、消息记录和 MCP 读取与发送，暂停时仍可交流。
+[*]新建联机会话时为初始复制人建立随主机快照恢复的联机身份。
+[*]研究设置与清空、速度选择及复制人工作优先级进入同一条确认命令序列。
+[*]建造命令的优先级在两端按命令参数应用。
+[*]共享暂停会冻结游戏模拟，暂停期间仍可接收操作；重新加入后保留共享暂停状态。
+[*]加入和重连显示加载阶段及实际下载进度。
+[*]显示队友光标、所用工具、拖动范围和最近操作，提供中文与英文界面。
+[*]优化同步校验、消息处理和内存开销，减少队友静止时的重复广播。
+[*]改善长会话中的重连与回放查询，修正主机模拟推进的等待余量。
+[*]正式包默认保留关键会话事件与故障日志，关闭开发性能输出；重复网络异常限频并统计次数。
 [/list]
 
-[h2]Source[/h2]
+[h2]开始游戏 / Getting started[/h2]
 
-https://github.com/Ericbai06/Oxygen_Not_Included_Together
+[list]
+[*]订阅并启用 ONI ONLINE，按游戏提示重新启动。
+[*]从主菜单打开“多人游戏 / Multiplayer”，主机选择殖民地，客机加入主机。
+[*]可使用 Steam 好友大厅、邀请码或直接 LAN 地址。Steam 联机需要每位玩家使用各自的 Steam 账号。
+[*]所有玩家使用相同模组 DLL，并启用相同 DLC。建议为联机创建存档副本。
+[/list]
 
-ONI ONLINE is based on the active, MIT-licensed ONI Together project:
+Steam lobby and invite entry points use SteamNetworkingSockets. Direct LAN uses LiteNetLib. Joining transfers the colony snapshot and catches up confirmed simulation work.
+
+[h2]版本与验证 / Version and validation[/h2]
+
+Mod version: 1.10.13
+Network protocol: 13
+Target game build: U59-744825-S
+
+1.10.1 的暂停、加入、同进程重连、挖掘与恢复运行曾在两台 macOS 机器的 LAN 环境验证。1.10.13 候选包尚未发布；种植订单与配方队列修复仍等待新的双机实测，完整回归、实际游戏接口检查与冻结程序集审计由候选包验证流程完成。Windows/Linux、Steam 远程连接、更多玩家与长时间运行需要各自的实机验证。
+
+Protocol 13 is not wire-compatible with upstream's 0.7.x release line. This item does not replace or represent the upstream project.
+
+[h2]源码与致谢 / Source and credits[/h2]
+
+Source: https://github.com/Ericbai06/Oxygen_Not_Included_Together
+
+Based on the active, MIT-licensed ONI Together project:
 https://github.com/Lyraedan/Oxygen_Not_Included_Together
 
-Original project by Lyraedan (ItsLuke), Sgt_Imalas, and its contributors. ONI ONLINE does not replace or represent the upstream project.
-
-[h2]Test status[/h2]
-
-No current Protocol 13 Release or Workshop candidate has passed the full gate. Source migration and static review are partial. Build, test, frozen assembly audit, package verification, and fresh multiplayer runtime acceptance must all complete on one content-addressed candidate before this status can change from NO-GO.
-
-[h2]Why a separate fork?[/h2]
-
-Protocol 13 changes the network contract across commands, tick execution, random state, authority, transport, replay, reconnect, entity lifecycle, revision handling, DLC synchronization, and the validation harness. The migration is not wire-compatible with the upstream 0.7.x release line. Isolated fixes can still be proposed upstream as focused pull requests.
-
-Licensed under MIT. Third-party notices are included with the Mod.
+Original project by Lyraedan (ItsLuke), Sgt_Imalas, and its contributors. Original license and attribution notices are retained. Licensed under MIT; third-party notices are included with the Mod.

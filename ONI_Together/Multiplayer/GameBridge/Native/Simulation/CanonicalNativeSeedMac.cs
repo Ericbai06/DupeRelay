@@ -60,6 +60,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 Buffer.BlockCopy(ReadMemory(IntPtr.Add(header, 32), commandBytes),
                     0, liveImage, 32, commandBytes);
             ValidateImageUuid(liveImage);
+            CanonicalNativeElementChunkInfoMac.Install(header);
 
             // RTLD_NOW | RTLD_NOLOAD: resolve the existing image, never load a
             // second simulation library. dladdr binds the data symbol to the

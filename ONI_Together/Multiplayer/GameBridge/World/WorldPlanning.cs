@@ -11,16 +11,16 @@ namespace ONI_Together.Multiplayer.GameBridge.World
         public static readonly ProposalRegistryId AssignmentProposal = new("world.assignment.proposal.v1");
         public static readonly ProposalRegistryId BuildingConfigProposal = new("world.building-config.proposal.v1");
         public static readonly ProposalRegistryId EntityNameProposal = new("world.entity-name.proposal.v1");
-        public static readonly ProposalRegistryId ResearchProposal = new("world.research.proposal.v1");
+        public static readonly ProposalRegistryId ResearchProposal = new("world.research.proposal.v2");
         public static readonly ProposalRegistryId RedAlertProposal = new("world.red-alert.proposal.v1");
-        public static readonly ProposalRegistryId GameplaySpeedProposal = new("world.gameplay-speed.proposal.v1");
+        public static readonly ProposalRegistryId GameplaySpeedProposal = new("world.gameplay-speed.proposal.v2");
 
         public static readonly RegistryId AssignmentCommit = new("world.assignment.commit.v1");
         public static readonly RegistryId BuildingConfigCommit = new("world.building-config.commit.v1");
         public static readonly RegistryId EntityNameCommit = new("world.entity-name.commit.v1");
-        public static readonly RegistryId ResearchCommit = new("world.research.commit.v1");
+        public static readonly RegistryId ResearchCommit = new("world.research.commit.v2");
         public static readonly RegistryId RedAlertCommit = new("world.red-alert.commit.v1");
-        public static readonly RegistryId GameplaySpeedCommit = new("world.gameplay-speed.commit.v1");
+        public static readonly RegistryId GameplaySpeedCommit = new("world.gameplay-speed.commit.v2");
         public static readonly RegistryId IncubationTransitionCommit = new("world.incubation-transition.commit.v1");
 
         /// <summary>
@@ -105,11 +105,13 @@ namespace ONI_Together.Multiplayer.GameBridge.World
     public sealed class ResearchProposal : ICommandProposal
     {
         public string TechnologyId { get; }
+        public bool ClearQueue { get; }
 
-        public ResearchProposal(string technologyId)
+        public ResearchProposal(string technologyId, bool clearQueue = true)
         {
             ResearchCommit.Validate(technologyId);
             TechnologyId = technologyId;
+            ClearQueue = clearQueue;
         }
     }
 
@@ -129,11 +131,15 @@ namespace ONI_Together.Multiplayer.GameBridge.World
     public sealed class GameplaySpeedProposal : ICommandProposal
     {
         public GameplaySpeed Speed { get; }
+        public bool PreservePause { get; }
 
-        public GameplaySpeedProposal(GameplaySpeed speed)
+        public GameplaySpeedProposal(GameplaySpeed speed, bool preservePause = false)
         {
             GameplaySpeedCommit.Validate(speed);
             Speed = speed;
+            if (preservePause && speed == GameplaySpeed.Paused)
+                throw new ArgumentException("A speed selection must name a running speed.", nameof(speed));
+            PreservePause = preservePause;
         }
     }
 
@@ -236,7 +242,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
             public HostCommandPlan Plan(TrustedProposalIngress ingress, ResearchProposal p, HostPlanningSnapshot snapshot, IAuthorityPlanReservationCollector reservations)
             {
                 StateRevisionTransition revision = _revisions.Reserve("research", reservations);
-                return WorldStatePlannerCatalog.Plan(WorldContractIds.ResearchCommit, SyncTargetId.Global(), new ResearchCommit(p.TechnologyId, revision));
+                return WorldStatePlannerCatalog.Plan(WorldContractIds.ResearchCommit, SyncTargetId.Global(), new ResearchCommit(p.TechnologyId, revision, p.ClearQueue));
             }
         }
 
@@ -258,7 +264,7 @@ namespace ONI_Together.Multiplayer.GameBridge.World
             public HostCommandPlan Plan(TrustedProposalIngress ingress, GameplaySpeedProposal p, HostPlanningSnapshot snapshot, IAuthorityPlanReservationCollector reservations)
             {
                 StateRevisionTransition revision = _revisions.Reserve("gameplay-speed", reservations);
-                return WorldStatePlannerCatalog.Plan(WorldContractIds.GameplaySpeedCommit, SyncTargetId.Global(), new GameplaySpeedCommit(p.Speed, revision));
+                return WorldStatePlannerCatalog.Plan(WorldContractIds.GameplaySpeedCommit, SyncTargetId.Global(), new GameplaySpeedCommit(p.Speed, revision, p.PreservePause));
             }
         }
     }

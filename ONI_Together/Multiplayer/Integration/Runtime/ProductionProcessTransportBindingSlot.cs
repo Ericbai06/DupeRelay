@@ -158,6 +158,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 : ((INativeTransportSender)active.TransportLifecycle).TrySend(carrier, payload);
         }
 
+        internal NetworkSessionTransportDirectory PresenceDirectory => Capture()?.Connections;
+
         private ProductionSessionControl Capture()
         {
             lock (_gate) return _active;

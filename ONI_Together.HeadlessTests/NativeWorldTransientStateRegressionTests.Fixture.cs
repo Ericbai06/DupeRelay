@@ -77,6 +77,7 @@ internal static partial class NativeWorldTransientStateRegressionTests
             static object currentProtocolSession = protocolSession;
             static int cleanupCalls, nativeStarts;
             static KPrefabID oldPrefab;
+            static object terminalOldWorld;
             static void Check(bool value, string why) { if (!value) throw new Exception(why); }
             static float Float(int bits) => BitConverter.Int32BitsToSingle(bits);
             static CreatureSimTemperatureTransfer Owner(int id, int callback, bool loaded = true) {
@@ -101,6 +102,8 @@ internal static partial class NativeWorldTransientStateRegressionTests
                 }
             }
             static void SeedOldWorld() {
+                terminalOldWorld = Game.Instance;
+                NativeHarmonyBootstrap.TerminalWorld.Arm(terminalOldWorld);
                 var owner = Owner(119069, 33554717);
                 oldPrefab = owner.GetComponent<KPrefabID>();
                 Send(33554717, 0x3b9374bc);
@@ -115,6 +118,8 @@ internal static partial class NativeWorldTransientStateRegressionTests
                 KComponentCleanUp.SetInCleanUpPhase(true);
             }
             static void RequireRetiredAtSeed() {
+                Check(!NativeHarmonyBootstrap.TerminalWorld.Blocks(terminalOldWorld),
+                    "terminal latch for the retired world survived native Start");
                 CanonicalElementChunkRegistration.Flush();
                 Check(SimMessages.sent.Count == 0, "old registration reached the new native Start");
                 Check(!LoadedPrefabIdentity.TryGetSavedId(oldPrefab, out _), "old deserialized object retained world ownership");
@@ -145,7 +150,7 @@ internal static partial class NativeWorldTransientStateRegressionTests
                 Check(SimMessages.sent.Count == 1 && SimMessages.sent[0].Callback == 33554717
                     && SimMessages.sent[0].Thickness == 0x3b9374bc, "negative control failed to reproduce old-world payload leakage");
 
-                // Production Start prefix retires all five real owner classes.
+                // Production Start retires the terminal latch and all five real owner classes.
                 SimMessages.sent.Clear();
                 CanonicalNativeSeed.observeBeforeStart = RequireRetiredAtSeed;
                 Start();

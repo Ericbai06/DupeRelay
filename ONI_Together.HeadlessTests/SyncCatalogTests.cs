@@ -248,6 +248,9 @@ internal static class SyncCatalogTests
             public class ReflectionTarget : ReflectionBase {
                 public void Work() {} public void Work(float dt) {} public void Other(float dt) {}
             }
+            public class PathFinder { public struct Path {} }
+            public class Navigator { public bool ValidatePath(ref PathFinder.Path path,out bool next){next=false;return false;}
+                public bool ValidatePath(PathFinder.Path path,bool next)=>false; }
             public static class BoundReflectionFixture {
                 static MethodInfo Require(string name, Type[] arguments) =>
                     AccessTools.DeclaredMethod(typeof(ReflectionTarget), name, arguments) ?? throw new MissingMethodException();
@@ -263,6 +266,9 @@ internal static class SyncCatalogTests
                 }
                 public static void UnknownCallers(Harmony h,string dynamicName) { Unknown(h,typeof(ReflectionTarget),"Work",Type.EmptyTypes); Unknown(h,typeof(ReflectionTarget),dynamicName,Type.EmptyTypes); }
                 public static void Inherited(Harmony h) { h.Patch(AccessTools.DeclaredMethod(typeof(ReflectionTarget),"Inherited",Type.EmptyTypes)); }
+                public static void ByRef(Harmony h) { h.Patch(AccessTools.DeclaredMethod(typeof(Navigator),"ValidatePath",new[]{typeof(PathFinder.Path).MakeByRefType(),typeof(bool).MakeByRefType()})); }
+                public static void ByValue(Harmony h) { h.Patch(AccessTools.DeclaredMethod(typeof(Navigator),"ValidatePath",new[]{typeof(PathFinder.Path),typeof(bool)})); }
+                public static void UnknownByRef(Harmony h,Type type) { h.Patch(AccessTools.DeclaredMethod(typeof(Navigator),"ValidatePath",new[]{type.MakeByRefType(),typeof(bool).MakeByRefType()})); }
             }
             """;
         SyncCatalogScan catalog = Scan(source);
@@ -279,6 +285,9 @@ internal static class SyncCatalogTests
             "an unknown helper caller was hidden by its known target subset");
         True(string.IsNullOrEmpty(Entries("Inherited").Single().ResolvedTargetSignature),
             "DeclaredMethod incorrectly accepted an inherited target");
+        True(Entries("ByRef").Single().ResolvedTargetSignature == "Navigator.ValidatePath(ref PathFinder.Path, out bool)"
+            && Entries("ByValue").Single().ResolvedTargetSignature == "Navigator.ValidatePath(PathFinder.Path, bool)", "by-ref literal target incorrectly matched the by-value overload");
+        True(string.IsNullOrEmpty(Entries("UnknownByRef").Single().ResolvedTargetSignature), "unknown by-ref type became a partial known target");
     }
 
     public static void CatalogResolvesNestedInfrastructureCallback()
@@ -310,6 +319,19 @@ internal static class SyncCatalogTests
             "nested infrastructure callback was not resolved from its declaring type");
         True(string.IsNullOrEmpty(Read(registration.Replace("\"DelayCallbacks\"", "\"MissingCallbacks\""))
             .ResolvedTargetSignature), "missing nested callback must remain unresolved");
+
+        string loop = registration.Replace("private class DelayCallbacks", "public void Other() { } private class DelayCallbacks")
+            .Replace("public void Register() {", "public void Register() { RegisterInfrastructure(\"fixture.other\", Signature(typeof(FixtureMonitor), \"Other\", typeof(void), false));")
+            .Replace("harmony.Patch(catalog.Get(\"fixture.delay\"), new HarmonyMethod(typeof(NestedBootstrap), \"Before\"));",
+                "foreach (string id in new[] { \"fixture.delay\", \"fixture.other\" }) { MethodInfo target = catalog.Get(id); harmony.Patch(target, new HarmonyMethod(typeof(NestedBootstrap), \"Before\")); }");
+        string resolved = Read(loop).ResolvedTargetSignature;
+        True(resolved.Contains("DelayCallbacks.Delay", StringComparison.Ordinal)
+            && resolved.Contains("FixtureMonitor.Other()", StringComparison.Ordinal),
+            "literal native catalog loop did not retain both exact targets");
+        True(string.IsNullOrEmpty(Read(loop.Replace("\"fixture.other\" }", "\"fixture.missing\" }")).ResolvedTargetSignature),
+            "partially known native catalog loop must remain unresolved");
+        True(string.IsNullOrEmpty(Read(loop.Replace("\"fixture.other\" }", "System.Environment.MachineName }")).ResolvedTargetSignature),
+            "runtime native catalog loop must remain unresolved");
     }
 
     public static void CatalogFindsEventSubscribeAndUnsubscribe()

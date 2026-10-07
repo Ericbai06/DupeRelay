@@ -545,6 +545,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private void HandleClientAdmissionInstalled(
             TrustedProposalIdentity authority)
         {
+            string failure = null;
             lock (_gate)
             {
                 if (_state != SessionState.ClientJoining)
@@ -556,8 +557,20 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _localAuthority = authority
                     ?? throw new InvalidOperationException(
                         "Client admission callback returned no authority identity.");
-                RuntimeSessionActivationResult result =
-                    _sessions.TryActivateClient(_localAuthority);
+                RuntimeSessionActivationResult result;
+                try
+                {
+                    result = _sessions.TryActivateClient(_localAuthority);
+                }
+                catch (InvalidDataException error)
+                {
+                    // The authenticated snapshot may still have an unsupported
+                    // or malformed native layout. Retrying those same bytes
+                    // every frame cannot repair them; end this attempt through
+                    // the existing refusal/cleanup path and retain the cause.
+                    failure = "client snapshot is invalid: " + error.Message;
+                    result = RuntimeSessionActivationResult.Rejected;
+                }
                 if (result == RuntimeSessionActivationResult.AwaitingClientMaterial)
                 {
                     _detail = "host admission installed; client snapshot material is pending";
@@ -565,14 +578,25 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 }
                 if (result != RuntimeSessionActivationResult.Applied)
                 {
-                    FailSession("client activation rejected: " + result);
-                    return;
+                    failure = failure ?? "client activation rejected: " + result;
                 }
-                _runtime = _sessions.ActiveRuntime;
-                SetState(SessionState.ClientLoading,
-                    "client snapshot load is awaiting ReadyCommitted");
+                else
+                {
+                    _runtime = _sessions.ActiveRuntime;
+                    SetState(SessionState.ClientLoading,
+                        "client snapshot load is awaiting ReadyCommitted");
+                }
+            }
+            // Resetting the root may enter this owner again. Both teardown and
+            // its owed root reset must run after releasing the owner gate.
+            if (failure != null)
+            {
+                ProductionLog.LogWarning("[client-activation] " + failure);
+                FailSession(failure);
             }
             DrainOwedRootSessionReset();
+            if (failure != null)
+                SessionLoadingProgress.SetStage(SessionLoadingStage.Failed);
         }
 
         void IClientSessionActivationObserver.OnClientReadyCommitted()

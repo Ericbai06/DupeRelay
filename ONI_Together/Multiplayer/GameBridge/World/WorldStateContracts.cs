@@ -207,18 +207,21 @@ namespace ONI_Together.Multiplayer.GameBridge.World
     public sealed class ResearchCommit : ICommandPayload
     {
         public string TechnologyId { get; }
+        public bool ClearQueue { get; }
         public StateRevisionTransition Revision { get; }
 
-        public ResearchCommit(string technologyId, StateRevisionTransition revision)
+        public ResearchCommit(string technologyId, StateRevisionTransition revision,
+            bool clearQueue = true)
         {
             Validate(technologyId);
             TechnologyId = technologyId;
+            ClearQueue = clearQueue;
             Revision = revision ?? throw new ArgumentNullException(nameof(revision));
         }
 
         internal static void Validate(string technologyId)
         {
-            if (string.IsNullOrWhiteSpace(technologyId))
+            if (technologyId != null && string.IsNullOrWhiteSpace(technologyId))
                 throw new ArgumentException("Technology id is required.", nameof(technologyId));
         }
     }
@@ -255,12 +258,17 @@ namespace ONI_Together.Multiplayer.GameBridge.World
     public sealed class GameplaySpeedCommit : ICommandPayload
     {
         public GameplaySpeed Speed { get; }
+        public bool PreservePause { get; }
         public StateRevisionTransition Revision { get; }
 
-        public GameplaySpeedCommit(GameplaySpeed speed, StateRevisionTransition revision)
+        public GameplaySpeedCommit(GameplaySpeed speed, StateRevisionTransition revision,
+            bool preservePause = false)
         {
             Validate(speed);
             Speed = speed;
+            if (preservePause && speed == GameplaySpeed.Paused)
+                throw new ArgumentException("A speed selection must name a running speed.", nameof(speed));
+            PreservePause = preservePause;
             Revision = revision ?? throw new ArgumentNullException(nameof(revision));
         }
 

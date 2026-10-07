@@ -16,15 +16,39 @@ internal static class DesyncMessagesRegressionTests
             using System.Runtime.InteropServices;
             using Newtonsoft.Json.Linq;
             namespace HarmonyLib {
-                public class Harmony {public void Patch(MethodBase method,HarmonyMethod prefix) {}}
+                public class Harmony {public void Patch(MethodBase method,HarmonyMethod prefix=null,HarmonyMethod finalizer=null) {}}
                 public class HarmonyMethod {public HarmonyMethod(Type type,string name) {}}
             }
             public static class SimMessages {
                 public static void ModifyCell(int gameCell,float mass,int sim_handle) {}
+                public static void SetElementChunkData(int sim_handle,float temperature,float heat_capacity) {}
                 public static void Generic<T>(T item) {}
                 [DllImport("nonexistent")] public static extern void Native(int value);
             }
             namespace ONI_Together.DebugTools.AgentControl {
+                internal static class AgentThermalWriterTrace {
+                    internal static void Install(HarmonyLib.Harmony harmony) {}
+                    internal static void Reset(bool enabled) {}
+                    internal static JObject CaptureAndReset()=>new JObject();
+                }
+                internal static class AgentThermalSubmissionTrace {
+                    internal static long? ActiveContextId=>null;
+                    internal static void Install(HarmonyLib.Harmony harmony) {}
+                    internal static void Reset(bool enabled) {}
+                    internal static JObject CaptureAndReset()=>new JObject();
+                }
+                internal static class AgentNavigationDecisionTrace {
+                    internal static void Install(HarmonyLib.Harmony harmony) {}
+                    internal static void Reset(bool enabled) {}
+                    internal static JObject CaptureAndReset()=>new JObject();
+                }
+                internal static class AgentElementChunkIdentity {
+                    internal static void Install(HarmonyLib.Harmony harmony) {}
+                    internal static void Reset(bool enabled) {}
+                    internal static void BeginTick(long generation,long tick) {}
+                    internal static JObject CaptureAndReset()=>new JObject();
+                    internal static JObject Capture(int handle)=>new JObject { ["largeDiagnosticView"]=new string('x',12000) };
+                }
                 public static class Probe {
                     static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}
                     static MethodInfo target=typeof(SimMessages).GetMethod("ModifyCell");
@@ -64,6 +88,18 @@ internal static class DesyncMessagesRegressionTests
                         var altered=AgentDesyncMessages.CaptureAndReset();
                         Check((string)capped["inputProjectionSequenceHash"]!=(string)altered["inputProjectionSequenceHash"],"dropped argument invisible to sequence hash");
                         Check(((JArray)first["events"]).Count==3,"captured payload mutated after reset");
+                        Check((string)first["compactInputs"]["events"][1]["args"]["mass"]["float32Bits"]=="80000000","compact bits differ");
+                        Check((long)first["compactInputs"]["events"][0]["tick"]==-1 && (string)first["compactInputs"]["events"][0]["phase"]=="outsideExecution","compact restamped outside input");
+                        Check((long)capped["compactInputs"]["dropped"]==50 && ((JArray)capped["compactInputs"]["events"]).Count==128,"compact count overflow hidden");
+                        Check((int)capped["compactInputs"]["bytes"]<=AgentDesyncMessages.CompactByteLimit,"compact byte cap");
+                        AgentDesyncMessages.BeginTick(3,8);
+                        var chunk=typeof(SimMessages).GetMethod("SetElementChunkData");
+                        for(int i=0;i<47;i++)prefix.Invoke(null,new object[]{chunk,new object[]{42,1f,2f}});
+                        var heat=AgentDesyncMessages.CaptureAndReset();
+                        Check((long)heat["dropped"]>0,"heavy row setup did not saturate old budget");
+                        Check((long)heat["compactInputs"]["dropped"]==0 && ((JArray)heat["compactInputs"]["events"]).Count==47,"47-row critical heat stream lost to old budget");
+                        Check((long)heat["compactInputs"]["events"][46]["ordinal"]==47,"original ordinal lost");
+                        Check(!(bool)heat["compactInputs"]["events"][46]["args"]["sim_handle"]["crossPeerComparable"],"compact local id promoted");
                         Check((long)AgentDesyncMessages.CaptureAndReset()["observedCount"]==0,"batch reset failed");
                     }
                 }

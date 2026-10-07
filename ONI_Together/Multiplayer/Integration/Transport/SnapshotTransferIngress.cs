@@ -54,6 +54,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         {
             if (canonicalBytes == null || source == null || !source.SenderIsHost)
                 return SessionControlIngressStatus.Rejected;
+            SessionLoadingProgress.SetStage(SessionLoadingStage.VerifyingSnapshot);
             if (!_codec.TryDecode(canonicalBytes,
                     out SnapshotTransferEnvelope envelope, out string failure))
             {

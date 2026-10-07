@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native
 {
-    public sealed class NativeBuildingNativeAdapter : IBuildingNativeAdapter
+    public sealed class NativeBuildingNativeAdapter : IUtilityBuildingNativeAdapter
     {
         /// <summary>
         /// Never restrict an authoritative build to the locally viewed
@@ -32,9 +32,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 throw new ArgumentNullException(nameof(commit));
             if (observation == null)
                 throw new ArgumentNullException(nameof(observation));
+            if (commit.ExistingUtility)
+                throw new InvalidOperationException("Existing utilities must use the connection update route.");
             BuildingDef definition = Assets.GetBuildingDef(commit.BuildingDefId)
                 ?? throw new InvalidOperationException(
                     $"Unknown Native building definition '{commit.BuildingDefId}'.");
+            if (commit.UtilityConnections >= 0)
+                NativeUtilityBuildingConnections.RequireUtilityDefinition(definition);
             // Against the prefab this kind instantiates, not the def's own name:
             // a queued build raises BuildingUnderConstruction, and that is what
             // the planner recorded as the entity identity.
@@ -102,7 +106,32 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     + $" facade '{commit.FacadeId}').");
             }
             observation.MarkObservableSideEffect();
+            if (commit.UtilityConnections >= 0)
+            {
+                NativeUtilityBuildingConnections.Apply(result, commit.UtilityConnections);
+            }
+            // BuildingDef creates the object without the build tool's final
+            // priority assignment. Every peer must apply the captured command
+            // value here, before binding, rather than its local UI selection.
+            // Completed prefabs can legitimately have no priority component.
+            result.GetComponent<Prioritizable>()?.SetMasterPriority(
+                new PrioritySetting(
+                    (PriorityScreen.PriorityClass)commit.PriorityClass,
+                    commit.PriorityValue));
             return _nativeTargets.Bind(commit.Identity, result);
+        }
+
+        public ExpectedBindingDescriptor ApplyUtilityConnections(BuildCommit commit)
+        {
+            if (commit == null || !commit.ExistingUtility || commit.UtilityConnections < 0)
+                throw new ArgumentException("An existing utility connection commit is required.", nameof(commit));
+            BuildingDef definition = Assets.GetBuildingDef(commit.BuildingDefId)
+                ?? throw new InvalidOperationException("The utility definition is unavailable.");
+            GameObject target = _nativeTargets.Require(commit.Identity.ToTarget(
+                ONI_Together.Multiplayer.Common.Protocol.CommandScope.Building));
+            NativeUtilityBuildingConnections.RequireExisting(definition, target, commit);
+            NativeUtilityBuildingConnections.Apply(target, commit.UtilityConnections);
+            return new ExpectedBindingDescriptor(commit.Identity);
         }
 
         private static Vector3 ToVector(WorldPosition value)

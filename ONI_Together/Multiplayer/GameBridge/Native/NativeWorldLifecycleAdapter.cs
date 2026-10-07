@@ -2,6 +2,7 @@ using System;
 using ONI_Together.Multiplayer.Common.Session;
 using ONI_Together.Multiplayer.GameBridge.Loading;
 using ONI_Together.Multiplayer.GameBridge.Native.Simulation;
+using ONI_Together.Multiplayer.Integration.Runtime;
 using UnityEngine;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native
@@ -60,8 +61,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
 
         internal static void LoadReaderPrefix(
             out NativeWorldLoadOperationAttachment __state)
-            => __state = Installed()._operations.AttachNativeLoad(
+        {
+            __state = Installed()._operations.AttachNativeLoad(
                 NativeWorldLoadKind.SnapshotArtifact);
+            // The player can open a colony before creating a room. Its saved
+            // component must survive that first load too: preparing only the
+            // later canonical reload is too late after snapshot capture has
+            // already saved the anonymous objects. This carries components,
+            // never creates an identity. Claimed loads retain their authority's
+            // existing, pre-load prefab preparation.
+            if (__state == null)
+                new NativeRestoreIdentityPrefabPort().CarryEveryIdentityThroughNativeLoad();
+        }
 
         internal static void LoadReaderPostfix(
             NativeWorldLoadOperationAttachment __state,
@@ -148,6 +159,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     unclaimed.OnUnclaimedWorldSpawned();
                 return;
             }
+            SessionLoadingProgress.SetStage(SessionLoadingStage.SettlingWorld);
             // Purpose, not role. HostCanonicalReload is the genesis role and a
             // mid-session join point reuses it deliberately -- see
             // NativeWorldLoadPurpose for why diverting on the role instead
@@ -187,6 +199,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 Diagnostics.ProductionLog.LogWarning(
                     "[native-world-load] no Game instance to defer the client"
                     + " continuation on; restoring on the spawn frame.");
+                SessionLoadingProgress.SetStage(SessionLoadingStage.RestoringState);
+                NativeLifecyclePatchAdapter.PrepareHostGenesisMinionIdentities(completion);
                 adapter._completions.OnWorldSpawned(completion);
                 return;
             }
@@ -221,17 +235,27 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         {
             var watch = new NativeLiveBucketGraphSettling.Watch();
             int announced = 0;
-            while (!watch.Sample())
+            while (true)
             {
-                if (watch.Frames - announced >= SettleHeartbeatFrames)
+                while (!watch.Sample())
                 {
-                    announced = watch.Frames;
-                    Diagnostics.ProductionLog.Log(
-                        "[native-world-load] still waiting for the live bucket"
-                        + " graph: " + NativeLiveBucketGraphSettling.Progress
-                        + ".");
+                    if (watch.Frames - announced >= SettleHeartbeatFrames)
+                    {
+                        announced = watch.Frames;
+                        Diagnostics.ProductionLog.Log(
+                            "[native-world-load] still waiting for the live bucket"
+                            + " graph: " + NativeLiveBucketGraphSettling.Progress
+                            + ".");
+                    }
+                    yield return null;
                 }
+                // Let the UI paint before the synchronous restore, then check
+                // the graph again: a registration on that extra frame must
+                // return us to settling instead of restoring a stale layout.
+                SessionLoadingProgress.SetStage(SessionLoadingStage.RestoringState);
                 yield return null;
+                if (watch.Sample()) break;
+                SessionLoadingProgress.SetStage(SessionLoadingStage.SettlingWorld);
             }
             // Always one terminal line, on both exits. The wait may not end
             // without saying which way it ended: a restore that continues
@@ -253,7 +277,17 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             // Before the restore continues, because after it the failure is a
             // seal digest and this is the sentence that explains it.
             NativeLifecyclePatchAdapter.ReportEntitiesTheWorldDidNotHandBack();
-            adapter._completions.OnWorldSpawned(completion);
+            var restoreWatch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                NativeLifecyclePatchAdapter.PrepareHostGenesisMinionIdentities(completion);
+                adapter._completions.OnWorldSpawned(completion);
+            }
+            finally
+            {
+                Diagnostics.ProductionLog.Log("[session-loading] restore-and-validation elapsedMs="
+                    + restoreWatch.ElapsedMilliseconds);
+            }
         }
 
         private void RecordLoadResult(

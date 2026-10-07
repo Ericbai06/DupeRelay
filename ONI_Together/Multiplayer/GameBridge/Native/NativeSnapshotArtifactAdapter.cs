@@ -5,6 +5,7 @@ using Klei;
 using ONI_Together.Diagnostics;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.GameBridge.Loading;
+using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native
 {
@@ -300,10 +301,15 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
         {
             if (request == null)
                 throw new ArgumentNullException(nameof(request));
+            SessionLoadingProgress.SetStage(SessionLoadingStage.CapturingSnapshot);
+            var captureWatch = System.Diagnostics.Stopwatch.StartNew();
             string activePath = SaveLoader.GetActiveSaveFilePath();
             if (string.IsNullOrWhiteSpace(activePath))
+            {
+                SessionLoadingProgress.SetStage(SessionLoadingStage.Failed);
                 throw new InvalidOperationException(
                     "Native has no active save artifact path.");
+            }
             RetireEarlierCaptureArtifacts();
             string temporaryPath = Path.Combine(
                 Path.GetTempPath(),
@@ -313,7 +319,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 ProductionLog.Debug(
                     "[snapshot-capture] save begin activePath="
                     + activePath + " temporaryPath=" + temporaryPath);
-                SaveLoader.Instance.Save(temporaryPath);
+                using (Harmony.NativeSerializationTemperatureCachePatch.EnterSnapshotCapture())
+                    SaveLoader.Instance.Save(temporaryPath);
                 if (!File.Exists(temporaryPath))
                     throw new IOException(
                         "Native snapshot capture did not create its temporary save.");
@@ -326,10 +333,17 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                     StableDigest.Sha256(bytes));
                 return new SnapshotArtifact(identity, bytes);
             }
+            catch
+            {
+                SessionLoadingProgress.SetStage(SessionLoadingStage.Failed);
+                throw;
+            }
             finally
             {
                 if (File.Exists(temporaryPath))
                     File.Delete(temporaryPath);
+                ProductionLog.Log("[session-loading] native-save-capture elapsedMs="
+                    + captureWatch.ElapsedMilliseconds);
             }
         }
 

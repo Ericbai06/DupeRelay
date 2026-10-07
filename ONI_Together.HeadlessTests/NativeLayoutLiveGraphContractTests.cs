@@ -48,9 +48,9 @@ internal static class NativeLayoutLiveGraphContractTests
         Require(simulation, "FromLiveBucketGraph(");
         Require(simulation, "CaptureLiveCursorState(");
         Require(simulation, "ValidateLiveBucketLayout(");
-        Require(simulation, "private const int SnapshotSchemaVersion = 4;");
+        Require(simulation, "private const int SnapshotSchemaVersion = 5;");
         Require(simulation, "native.layout.v7");
-        Require(simulation, "native.sim-step.v6");
+        Require(simulation, "native.sim-step.v8");
         Require(simulation, "native.cursor-index.v7");
         Require(simulation, "native.cursor-frame.v7");
         // Observation-only: a per-process registration count cannot agree across

@@ -11,6 +11,41 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
     {
         private void RegisterInfrastructureTargets()
         {
+            RegisterInfrastructure("building-enabled.spawn", Signature<BuildingEnabledButton>("OnSpawn", typeof(void), false));
+            RegisterInfrastructure("primary-element.serialize-data",
+                Signature<KSerialization.SerializationTemplate>("SerializeData", typeof(void), false, typeof(object), typeof(System.IO.BinaryWriter)));
+            RegisterInfrastructure(NativeCraftedPickupIdentityPatch.CompleteTarget,
+                Signature<ComplexFabricator>(nameof(ComplexFabricator.CompleteWorkingOrder), typeof(void), false));
+            RegisterInfrastructure(NativeCraftedPickupIdentityPatch.SpawnTarget,
+                Signature<ComplexFabricator>("SpawnOrderProduct", typeof(List<UnityEngine.GameObject>), false, typeof(ComplexRecipe)));
+            RegisterInfrastructure("carried-tracker.add-item", Signature<MinionBrain>("AddAnimTracker", typeof(void), false, typeof(UnityEngine.GameObject)));
+            RegisterInfrastructure("carried-tracker.remove-item", Signature<MinionBrain>("RemoveTracker", typeof(void), false, typeof(UnityEngine.GameObject)));
+            RegisterInfrastructure("carried-tracker.start", Signature<KBatchedAnimTracker>("Start", typeof(void), false));
+            RegisterInfrastructure("carried-tracker.set-controllers", Signature<KBatchedAnimTracker>("SetAnimControllers", typeof(void), false, typeof(KBatchedAnimController), typeof(KBatchedAnimController)));
+            RegisterInfrastructure("carried-tracker.destroy", Signature<KBatchedAnimTracker>("OnDestroy", typeof(void), false));
+            RegisterInfrastructure("carried-tracker.late-update", Signature<KBatchedAnimTracker>("LateUpdate", typeof(void), false));
+
+            RegisterInfrastructure("uproot.spawn", Signature<Uprootable>("OnSpawn", typeof(void), false));
+            RegisterInfrastructure("constructable.place-diggables", Signature<Constructable>("PlaceDiggables", typeof(void), false));
+            RegisterInfrastructure("receptacle.ui-render", Signature<ReceptacleSideScreen>("Render1000ms", typeof(void), false, typeof(float)));
+            RegisterInfrastructure("receptacle.ui-validity", Signature<ReceptacleSideScreen>("OnOccupantValidChanged", typeof(void), false, typeof(object)));
+            RegisterInfrastructure("receptacle.cleanup", Signature<SingleEntityReceptacle>("OnCleanUp", typeof(void), false));
+            RegisterInfrastructure("receptacle.spawn", Signature<SingleEntityReceptacle>("OnSpawn", typeof(void), false));
+            RegisterInfrastructure("receptacle.occupant-destroyed", Signature<SingleEntityReceptacle>("OnOccupantDestroyed", typeof(void), false, typeof(object)));
+            RegisterInfrastructure("plantable.copy-settings", Signature<PlantablePlot>("OnCopySettings", typeof(void), false, typeof(object)));
+            RegisterInfrastructure("plantable.valid-changed", Signature<PlantablePlot>("OnValidChanged", typeof(void), false, typeof(object)));
+            RegisterInfrastructure("planter.ui-subspecies-request", Signature<PlanterSideScreen>("LoadTargetSubSpeciesRequest", typeof(void), false));
+            RegisterInfrastructure(NativeFetchPickupOrderPatch.IncludingPriorityTarget,
+                Signature(typeof(FetchManager).GetNestedType("PickupComparerIncludingPriority",
+                    BindingFlags.Public | BindingFlags.NonPublic), "Compare", typeof(int), true,
+                    typeof(FetchManager.Pickup), typeof(FetchManager.Pickup)));
+            RegisterInfrastructure(NativeFetchPickupOrderPatch.NoPriorityTarget,
+                Signature(typeof(FetchManager).GetNestedType("PickupComparerNoPriority",
+                    BindingFlags.Public | BindingFlags.NonPublic), "Compare", typeof(int), true,
+                    typeof(FetchManager.Pickup), typeof(FetchManager.Pickup)));
+            RegisterInfrastructure(NativeFetchPickupOrderPatch.UpdatePickupsTarget,
+                Signature<FetchManager>(nameof(FetchManager.UpdatePickups), typeof(void), false,
+                    typeof(Navigator), typeof(WorkerBase)));
             RegisterInfrastructure("game.unsafe-sim-200ms", Signature<Game>(
                 "UnsafeSim200ms", typeof(void), false, typeof(float)));
             // Diggable starts a WaitForSeconds coroutine when unstable terrain
@@ -22,6 +57,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             // Sleepable stamps its randomized post-sleep delay and compares it
             // against Time.time. That clock is process-local, so two peers can
             // wake the same duplicant in different canonical sub-steps.
+            RegisterInfrastructure("oxygen.sim-200ms",
+                Signature<OxygenBreather>(nameof(OxygenBreather.Sim200ms), typeof(void), false, typeof(float)));
             RegisterInfrastructure("sleepable.on-work-tick",
                 Signature<Sleepable>("OnWorkTick", typeof(bool), false,
                     typeof(WorkerBase), typeof(float)));
@@ -152,6 +189,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             RegisterInfrastructure("substance.activate-resource",
                 Signature<Substance>(nameof(Substance.ActivateSubstanceGameObject), typeof(void), false,
                     typeof(UnityEngine.GameObject), typeof(byte), typeof(int)));
+            RegisterInfrastructure("preview.factory",
+                Signature(typeof(EntityTemplates), nameof(EntityTemplates.CreateAndRegisterPreview), typeof(UnityEngine.GameObject), true,
+                    typeof(string), typeof(KAnimFile), typeof(string), typeof(ObjectLayer), typeof(int), typeof(int)));
+            RegisterInfrastructure("preview.instantiate",
+                Signature(typeof(Util), nameof(Util.KInstantiate), typeof(UnityEngine.GameObject), true,
+                    typeof(UnityEngine.GameObject), typeof(UnityEngine.Vector3), typeof(UnityEngine.Quaternion),
+                    typeof(UnityEngine.GameObject), typeof(string), typeof(bool), typeof(int)));
             RegisterInfrastructure("thermal.add-element-chunk",
                 Signature(typeof(SimMessages), nameof(SimMessages.AddElementChunk), typeof(void), true,
                     typeof(int), typeof(SimHashes), typeof(float), typeof(float), typeof(float),

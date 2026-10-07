@@ -67,20 +67,24 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
     /// would leave peers sampling different native frames. RunningWeightedAverage
     /// has only this thermal-history constructor call site in the audited game.
     ///
-    /// Targets are found by scanning these sixteen types for calls to the two
+    /// BipedTransitionLayer also credits Athletics experience from its movement
+    /// interval. Begin rewrites its non-serialized runtime stamp; End consumes
+    /// that same simulation domain and rejects unavailable or rewound intervals.
+    ///
+    /// Targets are found by scanning these seventeen types for calls to the two
     /// `UnityEngine.Time` getters rather than by naming methods, because three
     /// of the twenty live in compiler-generated `InitializeStates` closures.
     /// The scan cannot use the byte-level token prefilter that
     /// <see cref="DeterministicStateDwellClockPatch"/> uses: `UnityEngine.Time`
     /// lives in another assembly, so what appears in these bodies is a MemberRef
     /// token of the *calling* module and not the getter's own. Restricting the
-    /// candidate set to sixteen named types is what makes full IL decoding cheap
+    /// candidate set to seventeen named types is what makes full IL decoding cheap
     /// enough to do at install instead.
     /// </remarks>
     internal static class DeterministicCritterWallClockPatch
     {
         /// <summary>
-        /// The sixteen game types whose wall-clock gates this rewrites.
+        /// The seventeen game types whose wall-clock gates this rewrites.
         /// </summary>
         /// <remarks>
         /// Named rather than discovered. A sweep for "every `Time.time` in the
@@ -105,22 +109,23 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             typeof(SlipperyMonitor),
             typeof(ScaldingMonitor),
             typeof(Overheatable),
-            typeof(MinimumOperatingTemperature)
+            typeof(MinimumOperatingTemperature),
+            typeof(BipedTransitionLayer)
         };
 
         /// <summary>
-        /// Reads across those sixteen types, and the methods holding them.
+        /// Reads across those seventeen types, and the methods holding them.
         /// </summary>
         /// <remarks>
-        /// Thirty-five reads in thirty methods: one method --
+        /// Thirty-seven reads in thirty-two methods: one method --
         /// `CritterEmoteStates`'s enter closure -- writes the cooldown map on
-        /// both arms of an if/else and so reads the clock twice. Thirty-two are
+        /// both arms of an if/else and so reads the clock twice. Thirty-four are
         /// `Time.time`; three are `Time.timeSinceLevelLoad`, and both map to the
         /// same canonical source because the only thing either is ever used for
         /// here is a difference against a value stamped from the same call.
         /// </remarks>
-        internal const int ExpectedClockReadCount = 35;
-        internal const int ExpectedClockReadMethodCount = 30;
+        internal const int ExpectedClockReadCount = 37;
+        internal const int ExpectedClockReadMethodCount = 32;
 
         private static MethodInfo _time;
         private static MethodInfo _timeSinceLevelLoad;
@@ -212,7 +217,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         }
 
         /// <summary>
-        /// Every method declared by the eight types or by anything nested in
+        /// Every method declared by the named types or by anything nested in
         /// them, closures included.
         /// </summary>
         private static IEnumerable<MethodBase> CandidateMethods()
@@ -258,15 +263,36 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             MethodInfo replacement = AccessTools.PropertyGetter(
                 typeof(CanonicalWallClock),
                 nameof(CanonicalWallClock.Now));
+            bool bipedEnd = __originalMethod?.DeclaringType == typeof(BipedTransitionLayer)
+                && __originalMethod.Name == nameof(BipedTransitionLayer.EndTransition);
+            List<CodeInstruction> body = instructions.ToList();
             int replacements = 0;
-            foreach (CodeInstruction instruction in instructions)
+            for (int index = 0; index < body.Count; index++)
             {
+                CodeInstruction instruction = body[index];
                 if (!IsClockRead(instruction))
                 {
                     yield return instruction;
                     continue;
                 }
                 replacements++;
+                if (bipedEnd)
+                {
+                    FieldInfo stamp = AccessTools.Field(typeof(BipedTransitionLayer), "startTime");
+                    if (index + 3 >= body.Count || body[index + 1].opcode != OpCodes.Ldarg_0
+                        || body[index + 2].opcode != OpCodes.Ldfld || !Equals(body[index + 2].operand, stamp)
+                        || body[index + 3].opcode != OpCodes.Sub
+                        || body.Skip(index + 1).Take(3).Any(part => part.labels.Count != 0 || part.blocks.Count != 0))
+                        throw new InvalidOperationException("Native Biped experience elapsed-time expression changed.");
+                    var load = new CodeInstruction(OpCodes.Ldarg_0);
+                    load.labels.AddRange(instruction.labels);
+                    load.blocks.AddRange(instruction.blocks);
+                    yield return load;
+                    yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(
+                        typeof(DeterministicCritterWallClockPatch), nameof(ReadBipedExperienceDuration)));
+                    index += 3;
+                    continue;
+                }
                 // Both originals are static float properties taking nothing, so
                 // the substitute is the same shape and the stack is untouched
                 // either side of it.
@@ -282,6 +308,16 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                     "Expected " + expected + " native wall-clock read(s) in "
                     + __originalMethod?.DeclaringType?.FullName + "::"
                     + __originalMethod?.Name + ", rewrote " + replacements + ".");
+        }
+
+        internal static float ReadBipedExperienceDuration(BipedTransitionLayer layer)
+        {
+            float now = CanonicalWallClock.Now;
+            float start = layer.startTime;
+            if (!CanonicalWallClock.IsReading(now) || !CanonicalWallClock.IsReading(start)
+                || float.IsInfinity(now) || float.IsInfinity(start) || now < start)
+                return 0f;
+            return now - start;
         }
     }
 }

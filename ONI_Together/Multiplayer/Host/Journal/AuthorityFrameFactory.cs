@@ -134,11 +134,7 @@ namespace ONI_Together.Multiplayer.Host.Journal
                 lastPublishedCommandSequence,
                 canonicalBytes);
             ImmutablePayload frameBytes = _envelopeCodec.Encode(envelope);
-            JournalPrefixCommitment commitment = JournalCommitmentCodec.Append(
-                head.Commitment,
-                envelope.Identity,
-                envelope.Body,
-                lastPublishedCommandSequence);
+            JournalPrefixCommitment commitment = JournalCommitmentCodec.Append(envelope);
             AuthorityFrame frame = new AuthorityFrame(
                 envelope,
                 frameBytes,

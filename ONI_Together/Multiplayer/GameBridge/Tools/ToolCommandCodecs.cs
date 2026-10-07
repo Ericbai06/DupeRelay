@@ -174,6 +174,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Tools
             writer.Write(value.ObjectLayer); writer.Write(value.ReplacementAllowed);
             writer.Write(value.TimeBuilt);
             WriteIdentity(writer, value.Identity);
+            writer.Write(value.UtilityConnections);
+            writer.Write(value.ExistingUtility);
         }
 
         protected override BuildCommit Read(BinaryReader reader)
@@ -193,9 +195,16 @@ namespace ONI_Together.Multiplayer.GameBridge.Tools
             bool replacement = reader.ReadBoolean();
             float timeBuilt = reader.ReadSingle();
             EntityLifecycleIdentity identity = ReadIdentity(reader);
+            int utilityConnections = -1;
+            bool existingUtility = false;
+            if (reader.BaseStream.Position < reader.BaseStream.Length)
+            {
+                utilityConnections = reader.ReadInt32();
+                existingUtility = reader.ReadBoolean();
+            }
             return new BuildCommit(kind, cell, position, orientation, definition, prefabHash,
                 elements, temperature, facade, priorityClass, priorityValue, objectLayer,
-                replacement, timeBuilt, identity);
+                replacement, timeBuilt, identity, utilityConnections, existingUtility);
         }
 
         private static void WriteIdentity(BinaryWriter writer, EntityLifecycleIdentity value)

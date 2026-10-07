@@ -272,22 +272,13 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             if (commitment == null)
                 throw new ArgumentNullException(nameof(commitment));
 
-            var expectedBytes = new ImmutablePayload(
-                AuthorityFrameEnvelopeCodec.EncodeUnchecked(
-                    envelope.Identity,
-                    envelope.PriorJournalCommitment,
-                    envelope.LastPublishedCommandSequence,
-                    envelope.Body));
+            ImmutablePayload expectedBytes = envelope.GetCanonicalBytes();
             if (!expectedBytes.Equals(canonicalEnvelopeBytes))
                 throw new ArgumentException(
                     "Authority frame bytes do not exactly encode the supplied envelope.",
                     nameof(canonicalEnvelopeBytes));
 
-            JournalPrefixCommitment expectedCommitment = JournalCommitmentCodec.Append(
-                envelope.PriorJournalCommitment,
-                envelope.Identity,
-                envelope.Body,
-                envelope.LastPublishedCommandSequence);
+            JournalPrefixCommitment expectedCommitment = JournalCommitmentCodec.Append(envelope);
             if (!expectedCommitment.Equals(commitment))
                 throw new ArgumentException(
                     "Authority frame commitment does not exactly append the supplied envelope.",
@@ -296,7 +287,9 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             CanonicalGeneration = envelope.CanonicalGeneration;
             FrameOrdinal = envelope.FrameOrdinal;
             Kind = envelope.Kind;
-            CanonicalBytes = new ImmutablePayload(canonicalEnvelopeBytes.ToArray());
+            // Retain the validated canonical cache, avoiding a second retained
+            // buffer when network/restore bytes were independently allocated.
+            CanonicalBytes = expectedBytes;
             Commitment = expectedCommitment;
         }
     }

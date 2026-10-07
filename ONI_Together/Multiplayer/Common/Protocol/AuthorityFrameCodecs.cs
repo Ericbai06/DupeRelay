@@ -1,12 +1,15 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 using ONI_Together.Multiplayer.Common.Session;
 
 namespace ONI_Together.Multiplayer.Common.Protocol
 {
     public sealed class CanonicalAuthorityEnvelope
     {
+        private ImmutablePayload _canonicalBytes;
+        private JournalPrefixCommitment _commitment;
         public int ProtocolVersion { get; }
         public int SchemaVersion { get; }
         public CanonicalEpochGeneration CanonicalGeneration { get; }
@@ -54,7 +57,28 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             Kind = kind;
             PriorJournalCommitment = priorJournalCommitment;
             LastPublishedCommandSequence = lastPublishedCommandSequence;
-            Body = new ImmutablePayload(body.ToArray());
+            Body = body;
+        }
+
+        // This sealed envelope and its payload/commitments expose only immutable
+        // values. Cache only encodings produced from these fields, never an
+        // unverified caller-provided encoding or commitment.
+        internal ImmutablePayload GetCanonicalBytes()
+        {
+            ImmutablePayload bytes = Volatile.Read(ref _canonicalBytes);
+            if (bytes != null) return bytes;
+            bytes = new ImmutablePayload(AuthorityFrameEnvelopeCodec.EncodeUnchecked(
+                Identity, PriorJournalCommitment, LastPublishedCommandSequence, Body));
+            return Interlocked.CompareExchange(ref _canonicalBytes, bytes, null) ?? bytes;
+        }
+
+        internal JournalPrefixCommitment GetCommitment()
+        {
+            JournalPrefixCommitment commitment = Volatile.Read(ref _commitment);
+            if (commitment != null) return commitment;
+            commitment = PriorJournalCommitment.AdvanceFromCanonicalEnvelope(
+                FrameOrdinal, LastPublishedCommandSequence, GetCanonicalBytes().ToArray());
+            return Interlocked.CompareExchange(ref _commitment, commitment, null) ?? commitment;
         }
 
         public void RequireExactPrior(JournalPrefixCommitment expectedPrior)
@@ -116,6 +140,12 @@ namespace ONI_Together.Multiplayer.Common.Protocol
 
     public static class JournalCommitmentCodec
     {
+        public static JournalPrefixCommitment Append(CanonicalAuthorityEnvelope envelope)
+        {
+            if (envelope == null) throw new ArgumentNullException(nameof(envelope));
+            return envelope.GetCommitment();
+        }
+
         public static JournalPrefixCommitment Append(
             JournalPrefixCommitment prior,
             AuthorityFrameIdentity authenticatedFrameIdentity,
@@ -172,15 +202,11 @@ namespace ONI_Together.Multiplayer.Common.Protocol
                 throw new ArgumentException(
                     "Canonical envelope protocol or schema does not match this codec.",
                     nameof(envelope));
-            byte[] bytes = EncodeUnchecked(
-                envelope.Identity,
-                envelope.PriorJournalCommitment,
-                envelope.LastPublishedCommandSequence,
-                envelope.Body);
+            ImmutablePayload bytes = envelope.GetCanonicalBytes();
             if (bytes.Length > MaximumFrameBytes)
                 throw new ArgumentException(
                     "Canonical authority frame exceeds its limit.", nameof(envelope));
-            return new ImmutablePayload(bytes);
+            return bytes;
         }
 
         public bool TryDecode(

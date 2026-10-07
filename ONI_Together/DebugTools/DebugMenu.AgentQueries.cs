@@ -22,7 +22,7 @@ namespace ONI_Together.DebugTools
 			"integration_status", "save_artifacts", "session", "replay",
 			"state_hash_seals", "proposal_refusals", "tool_targets", "cell_samples",
 			"bucket_layout", "bucket_snapshots", "grid_cells", "desync_capture",
-			"world_speed",
+			"world_speed", "minion_census",
 		};
 
 		internal static AgentControlResponse Execute(
@@ -53,6 +53,8 @@ namespace ONI_Together.DebugTools
 				"save_artifacts" => SaveArtifacts(request),
 				"session" => Session(request),
 				"world_speed" => WorldSpeed(request),
+				"minion_census" => AgentControlResponse.Ok(
+					request.Id, request.Operation, AgentDesyncState.CaptureMinions()),
 				"replay" => Replay(request),
 				"state_hash_seals" => StateHashSeals(request),
 				"proposal_refusals" => ProposalRefusals(request),
@@ -79,6 +81,7 @@ namespace ONI_Together.DebugTools
 			return AgentControlResponse.Ok(request.Id, request.Operation, new JObject
 			{
 				["paused"] = screen.IsPaused,
+				["canonicalPaused"] = Multiplayer.GameBridge.Native.Simulation.CanonicalGameplayPause.IsPaused,
 				["speed"] = screen.GetSpeed(),
 				["timeScale"] = Time.timeScale,
 			});
@@ -93,6 +96,7 @@ namespace ONI_Together.DebugTools
 				|| runtime == null)
 				return Unavailable(request);
 			SessionActivationStatus status = activation.Read();
+			SessionLoadingProgressSnapshot loading = SessionLoadingProgress.Read();
 			AgentSessionOperationState.Read(
 				out bool pending, out string pendingDetail, out string error);
 			string transportFaultCause = runtime.ClientTransportFaultCause?.ToString();
@@ -131,6 +135,13 @@ namespace ONI_Together.DebugTools
 					? new JValue(status.LobbyPasswordRequired.Value)
 					: JValue.CreateNull(),
 				["worldLoadPhase"] = runtime.WorldLoad.Phase.ToString(),
+				["loadingStage"] = loading.Stage.ToString(),
+				["loadingElapsedSeconds"] = loading.ElapsedSeconds,
+				["loadingStageElapsedSeconds"] = loading.StageElapsedSeconds,
+				["loadingCompletedBytes"] = loading.CompletedBytes.HasValue
+					? new JValue(loading.CompletedBytes.Value) : JValue.CreateNull(),
+				["loadingTotalBytes"] = loading.TotalBytes.HasValue
+					? new JValue(loading.TotalBytes.Value) : JValue.CreateNull(),
 				// Moves while the joiner waits for the live bucket graph, which
 				// is the one stretch of a join where nothing else on this
 				// object changes. A poller that sees this advancing knows the

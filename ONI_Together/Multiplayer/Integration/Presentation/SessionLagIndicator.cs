@@ -59,6 +59,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         private string _message;
         private bool _alert;
         private GUIStyle _style;
+        private NativeOverlayLabels _nativeLabels;
+        private readonly GUIContent _content = new GUIContent();
+        private string _measuredMessage;
+        private float _measuredWidth;
+        private int _measuredFontSize;
+        private float _measuredHeight;
 
         /// <summary>
         /// Installed from the frame pump, in every configuration. This is not a
@@ -101,8 +107,16 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (status.IsClientTerminal)
             {
                 _alert = true;
-                _message = "ONI ONLINE — disconnected from the host.\n"
-                    + "Open Multiplayer to rejoin, or return to the main menu.";
+                _message = MultiplayerText.Format(
+                    "ONI ONLINE — disconnected from the host.\n"
+                        + "Open Multiplayer to rejoin, or return to the main menu.",
+                    "ONI ONLINE — 已与房主断开连接。\n打开“多人联机”重新加入，或返回主菜单。");
+                return;
+            }
+            var loading = Runtime.SessionLoadingProgress.Read();
+            if (loading.IsActive)
+            {
+                _message = "ONI ONLINE — " + SessionLoadingPresentation.Describe(loading);
                 return;
             }
             if (!status.IsLive) return;
@@ -111,12 +125,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (silentMs.HasValue && silentMs.Value >= WarnSilenceMs)
             {
                 _alert = silentMs.Value >= AlertSilenceMs;
-                _message = "ONI ONLINE — no word from the host for "
-                    + (silentMs.Value / 1000) + "s"
+                _message = MultiplayerText.Format("ONI ONLINE — no word from the host for {0}s",
+                        "ONI ONLINE — 已有 {0} 秒未收到房主消息", silentMs.Value / 1000)
                     + (_alert
-                        ? ".\nThe session may have dropped. Leave and rejoin"
-                            + " from the Multiplayer menu."
-                        : ".");
+                        ? MultiplayerText.Format(".\nThe session may have dropped. Leave and rejoin from the Multiplayer menu.",
+                            "。\n连接可能已中断，请在“多人联机”中离开并重新加入。")
+                        : MultiplayerText.Format(".", "。"));
                 return;
             }
 
@@ -124,10 +138,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (behind.HasValue && behind.Value >= WarnTicksBehind)
             {
                 _alert = behind.Value >= AlertTicksBehind;
-                _message = "ONI ONLINE — " + behind.Value + " ticks behind"
+                _message = MultiplayerText.Format("ONI ONLINE — {0} ticks behind",
+                        "ONI ONLINE — 落后 {0} 个模拟步", behind.Value)
                     + (_alert
-                        ? ".\nLower the game speed to let this machine catch up."
-                        : ".");
+                        ? MultiplayerText.Format(".\nLower the game speed to let this machine catch up.",
+                            "。\n请降低游戏速度，让本机追上进度。")
+                        : MultiplayerText.Format(".", "。"));
                 return;
             }
 
@@ -135,17 +151,21 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (peerBehind.HasValue && peerBehind.Value >= WarnTicksBehind)
             {
                 _alert = peerBehind.Value >= AlertTicksBehind;
-                _message = "ONI ONLINE — waiting for a player who is "
-                    + peerBehind.Value + " ticks behind"
+                _message = MultiplayerText.Format("ONI ONLINE — waiting for a player who is {0} ticks behind",
+                        "ONI ONLINE — 正在等待落后 {0} 个模拟步的玩家", peerBehind.Value)
                     + (_alert
-                        ? ".\nThe colony is held still until they catch up."
-                        : ".");
+                        ? MultiplayerText.Format(".\nThe colony is held still until they catch up.",
+                            "。\n殖民地已暂停，等待该玩家追上进度。")
+                        : MultiplayerText.Format(".", "。"));
             }
         }
 
         private void OnGUI()
         {
-            if (string.IsNullOrEmpty(_message)) return;
+            // This indicator has no input controls; Layout and mouse/key events
+            // do not need to measure or update its native text a second time.
+            if (Event.current.type != EventType.Repaint) return;
+            if (string.IsNullOrEmpty(_message)) { _nativeLabels?.Hide(); return; }
             // Raw pixels, on a display that may be Retina: a fixed point size
             // is unreadable at 3844px wide, which is what the first live
             // capture of this banner showed.
@@ -165,17 +185,30 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             // washed the message out to near-invisible against the game. The
             // backing stays the skin's opaque dark; only the text takes the
             // severity colour.
-            _style.normal.textColor = _alert
-                ? new Color(1f, 0.42f, 0.38f)
-                : new Color(1f, 0.86f, 0.35f);
-            GUIContent content = new GUIContent(_message);
+            Color severity = _alert ? new Color(1f, 0.42f, 0.38f) : new Color(1f, 0.86f, 0.35f);
+            if (_style.normal.textColor != severity) _style.normal.textColor = severity;
             float width = Mathf.Min(fontSize * 34f, Screen.width - 40f);
-            float height = _style.CalcHeight(content, width);
+            if (_measuredMessage != _message || _measuredWidth != width || _measuredFontSize != fontSize)
+            {
+                _content.text = _message;
+                int lines = 1;
+                foreach (char character in _message) if (character == '\n') lines++;
+                _measuredHeight = Mathf.Max(_style.CalcHeight(_content, width),
+                    fontSize * (1.7f * lines + 1f));
+                _measuredMessage = _message;
+                _measuredWidth = width;
+                _measuredFontSize = fontSize;
+            }
+            float height = _measuredHeight;
             // Below ONI's own resource bar, centred: the place a player already
             // looks when the colony stops responding.
             var area = new Rect(
                 (Screen.width - width) / 2f, Screen.height * 0.06f, width, height);
-            GUI.Box(area, content, _style);
+            GUI.Box(area, GUIContent.none, _style);
+            if (_nativeLabels == null) _nativeLabels = new NativeOverlayLabels(transform);
+            _nativeLabels.BeginFrame();
+            _nativeLabels.Draw("session-status", area, _message, _style.normal.textColor, fontSize, centered: true);
+            _nativeLabels.EndFrame();
         }
     }
 }

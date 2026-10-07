@@ -17,6 +17,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
         {
             if (failure == null || !IsModFailure(failure))
                 return failure;
+            StopLoadedWorldAfterTerminalFailure(failure);
             TryLogPatchFailure(patchName, failure);
             TryTerminateFailedSession(patchName);
             return null;

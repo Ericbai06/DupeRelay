@@ -83,9 +83,16 @@ internal static class CanonicalReloadWindowContractTests
         Require(across.Contains("_simulationLoop.PumpTransportFromUpdate()",
                 StringComparison.Ordinal),
             "the scene-surviving pump does not poll the transport");
+        var deadlineCalls = CSharpSyntaxTree.ParseText(root).GetRoot()
+            .DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.ValueText == "PumpTransportAcrossWorldLoad")
+            .DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(call => call.Expression.ToString() == "PollJoinAdmissionDeadline").ToArray();
+        Require(deadlineCalls.Length == 1 && deadlineCalls[0].Ancestors()
+                .OfType<IfStatementSyntax>().Any(statement => statement.Condition.ToString() == "!reloading"),
+            "join admission deadlines must stay outside the world reload window");
         foreach (string worldBound in new[]
                  {
-                     "PollJoinAdmissionDeadline",
                      "ArmNextPendingTick",
                      "PumpClientProgress",
                  })

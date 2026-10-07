@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "modVersion": "1.10.1",
+  "assemblyVersion": "1.10.1.0",
+  "protocol": 13,
+  "gameBuild": "U59-744825-S",
+  "sourceTreeHash": "69688abeb2ac4c93bd4fa162c00cc610415dbfae",
+  "manifestSha256": "sha256:291c87665a0cfdfb1a2a5fe5d0dec771e7cf090d938e4f86566edf079bb02dd7",
+  "releaseDllSha256": "sha256:945884302a1cc49cc5805a9ea39a715cf8ad47e9378cb1f8809f9a40c72323bb",
+  "workshop": {
+    "itemId": 3768243603,
+    "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3768243603",
+    "title": "ONI ONLINE 1.10.1",
+    "visibility": "Private",
+    "submitCallbackResult": 1,
+    "returnedItemId": 3768243603,
+    "needsLegalAgreement": false,
+    "queryCached": false,
+    "fullDescriptionMatchesFrozen": true,
+    "completedAtUtc": "2026-09-30T06:58:30.267927+00:00",
+    "contentManifestId": "3174415676663765293",
+    "existingPreviewPreserved": true
+  },
+  "downloadReadback": {
+    "ok": true,
+    "callbackId": 3406,
+    "result": 1,
+    "appId": 457140,
+    "itemId": 3768243603,
+    "installationTimestamp": 1790751510,
+    "stateBeforeRead": 4,
+    "stateAfterRead": 4,
+    "files": [
+      {
+        "path": "LICENSE.md",
+        "size": 1075,
+        "sha256": "sha256:cd08b7701f535c065f9d274f779bdbf7eb0cdd07e71f1f5f6c2c1908c17c75d7"
+      },
+      {
+        "path": "ONI_Together.dll",
+        "size": 4928000,
+        "sha256": "sha256:945884302a1cc49cc5805a9ea39a715cf8ad47e9378cb1f8809f9a40c72323bb"
+      },
+      {
+        "path": "THIRD_PARTY_NOTICES.md",
+        "size": 1493,
+        "sha256": "sha256:e47469251e2d67a823b52b81a2bbb84f488f026b8fb9e4934601ecc1fc68c9ad"
+      },
+      {
+        "path": "mod.yaml",
+        "size": 133,
+        "sha256": "sha256:fdc8d4aad9ada230dcac02e342e5dcf0e2f8a917c8209b25bcc47043bcd240cb"
+      },
+      {
+        "path": "mod_info.yaml",
+        "size": 60,
+        "sha256": "sha256:f905ec25e92b1d075057c88571ab493117adead36f15a85ece592a3e37566b9a"
+      },
+      {
+        "path": "translations/de.mo",
+        "size": 3012,
+        "sha256": "sha256:428bdc16284d3786f400a1c093ac97af00667a8d5d464370c19d91d463b808f3"
+      },
+      {
+        "path": "translations/de.po",
+        "size": 4045,
+        "sha256": "sha256:7e805c84bbeae404daa8a75680b0384cdf40c5a0d0277ea61bce04e8b4966a0b"
+      }
+    ]
+  },
+  "checks": {
+    "headlessPassed": 252,
+    "headlessTotal": 252,
+    "pythonPassed": 506,
+    "pythonSubtestsPassed": 304,
+    "buildErrors": 0,
+    "buildWarnings": 4,
+    "buildWarningCode": "MSB3277",
+    "releaseAssemblyAuditPassed": true,
+    "gitDiffCheckPassed": true,
+    "codeFilesEqualToFrozenSource": 868
+  },
+  "testMachines": {
+    "localReleaseFilesMatch": true,
+    "macMiniReleaseFilesMatch": true,
+    "previousDevCopiesBackedUp": true,
+    "newReleaseGameplayAccepted": false,
+    "captureError": "SCStreamErrorDomain -3811"
+  },
+  "priorGameplayEvidence": {
+    "configuration": "Debug",
+    "transport": "LAN",
+    "platforms": [
+      "macOS",
+      "macOS"
+    ],
+    "alignedStateRecordsMatched": 241,
+    "report": "performance-round2-2026-09-29.md"
+  },
+  "publicationScope": "Existing Workshop item updated. Private visibility preserved. Source edits are in the local worktree."
+}

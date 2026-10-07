@@ -126,7 +126,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             ISimulationLoopSink sink = RequireActive(lease);
             try
             {
-                sink.Abort(lease, error);
+                try
+                {
+                    sink.Abort(lease, error);
+                }
+                catch
+                {
+                    // A terminal teardown may already have detached the sink.
+                    // Its rejection must not strand this exact native lease or
+                    // be replaced by a secondary native cleanup exception.
+                    TryAbortNativeExecution(lease);
+                    throw;
+                }
                 _nativeState.AbortExecution(lease);
             }
             finally

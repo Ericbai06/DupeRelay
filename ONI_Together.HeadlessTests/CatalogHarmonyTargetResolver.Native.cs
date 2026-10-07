@@ -77,10 +77,28 @@ internal static partial class CatalogHarmonyTargetResolver
         SemanticModel model,
         InvocationExpressionSyntax invocation)
     {
-        string targetId = ConstantString(model,
-            invocation.ArgumentList.Arguments.Select(argument => argument.Expression));
-        if (targetId.Length == 0)
+        if (invocation.ArgumentList.Arguments.Count != 1)
             return CatalogHarmonyTarget.Empty;
+        string[] targetIds = LiteralNames(model,
+            invocation.ArgumentList.Arguments[0].Expression);
+        if (targetIds.Length == 0)
+            return CatalogHarmonyTarget.Empty;
+        var targets = new List<CatalogHarmonyTarget>();
+        foreach (string targetId in targetIds)
+        {
+            CatalogHarmonyTarget target = ResolveRegisteredCatalogTarget(model, targetId);
+            // A partly known loop is not a closed target set. Keep the entire
+            // patch unresolved if even one literal lacks its exact signature.
+            if (!target.HasSignature) return CatalogHarmonyTarget.Empty;
+            targets.Add(target);
+        }
+        return CombineKnownTargets(targets, "Get");
+    }
+
+    private static CatalogHarmonyTarget ResolveRegisteredCatalogTarget(
+        SemanticModel model,
+        string targetId)
+    {
         foreach (SyntaxTree tree in model.Compilation.SyntaxTrees)
         {
             SemanticModel registrationModel =
@@ -165,6 +183,12 @@ internal static partial class CatalogHarmonyTargetResolver
         IReadOnlyList<ITypeSymbol> parameterTypes = parameters
             .Select(parameter => model.GetTypeInfo(parameter.Type).Type)
             .Where(type => type is not null).Cast<ITypeSymbol>().ToArray();
+        // The native ABI names the CLR accessor. Roslyn exposes its owning
+        // property for setter lookup, then supplies that property's SetMethod.
+        if (propertySetter && declaringType.Name == "Filterable"
+            && declaringType.ContainingNamespace.IsGlobalNamespace
+            && methodName == "set_SelectedTag")
+            methodName = "SelectedTag";
         return ResolveMember(declaringType, methodName,
             propertySetter ? HarmonyMemberKind.Setter : HarmonyMemberKind.Method,
             parameterTypes);

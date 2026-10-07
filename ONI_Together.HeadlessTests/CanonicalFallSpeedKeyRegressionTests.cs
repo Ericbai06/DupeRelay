@@ -33,7 +33,7 @@ internal static class CanonicalFallSpeedKeyRegressionTests
     {
         VerifyTheTargetIsTheSimClockedGravityLoop();
         VerifyTheSubstitutionIsExactAndFailsClosed();
-        VerifyTheKeyIsTheEntityIdAndTheStandDownIsTheGamesOwn();
+        VerifyTheKeyIsTheEntityIdAndUnkeyedJitterIsZero();
         VerifyItIsNotGatedOnTheSessionWindow();
         VerifyTheManifestCountsAndNamesIt();
     }
@@ -103,7 +103,7 @@ internal static class CanonicalFallSpeedKeyRegressionTests
             "the substitute is not the canonical key read off the Transform");
     }
 
-    private static void VerifyTheKeyIsTheEntityIdAndTheStandDownIsTheGamesOwn()
+    private static void VerifyTheKeyIsTheEntityIdAndUnkeyedJitterIsZero()
     {
         SyntaxNode key = Read("Simulation/CanonicalFallSpeedKey.cs");
         MethodDeclarationSyntax read = key.DescendantNodes()
@@ -119,11 +119,11 @@ internal static class CanonicalFallSpeedKeyRegressionTests
         Require(body.Contains("KPrefabID.InvalidInstanceID", StringComparison.Ordinal)
                 && body.Contains("!= 0", StringComparison.Ordinal),
             "the invalid sentinel and the unassigned zero are no longer refused");
-        // Standing down to the game's own key, never to a constant: a substitute
-        // would make every unkeyed entity sink at exactly the same speed, which
-        // is a quieter version of the defect this removes.
-        Require(body.Contains("transform.GetInstanceID()", StringComparison.Ordinal),
-            "an entity with no id no longer keeps the game's own key");
+        Require(!body.Contains("GetInstanceID", StringComparison.Ordinal)
+                && body.Contains("Report(transform);", StringComparison.Ordinal)
+                && read.Body!.Statements.Last() is ReturnStatementSyntax fallback
+                && fallback.Expression!.ToString() == "0",
+            "an entity with no saved id must use zero jitter, never a local Unity id");
         Require(body.Contains("Report(transform);", StringComparison.Ordinal),
             "an entity with no id is substituted silently");
 
@@ -170,7 +170,7 @@ internal static class CanonicalFallSpeedKeyRegressionTests
         string manifest = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(),
             "ONI_Together/Multiplayer/GameBridge/Native/Abi/NativeGameAbiManifest.cs"));
         Require(manifest.Contains(
-                "ExpectedInfrastructureTargetCount = 64", StringComparison.Ordinal),
+                "ExpectedInfrastructureTargetCount = 90", StringComparison.Ordinal),
             "the ABI infrastructure inventory does not count the gravity loop");
         Require(manifest.Contains("\"" + TargetId + "\"", StringComparison.Ordinal)
                 && manifest.Contains(

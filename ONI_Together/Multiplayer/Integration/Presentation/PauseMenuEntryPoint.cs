@@ -17,7 +17,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (pauseScreen == null || pauseScreen.buttons == null)
                 return;
 
-            string label = ONI_Together.STRINGS.UI.PAUSESCREEN.MULTIPLAYER.LABEL.ToString();
+            string label = MultiplayerText.Get("MULTIPLAYER");
             var buttonInfos = pauseScreen.buttons.ToList();
             if (buttonInfos.Any(button => string.Equals(
                     button.text,

@@ -311,7 +311,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             => !CanonicalSessionWindow.IsOpen || _runtime?.Simulation.IsExecutingCanonicalTick == true;
 
         internal static bool CanonicalLogicIsPaused(SpeedControlScreen screen)
-            => _runtime?.Simulation.IsExecutingCanonicalTick == true ? false : screen.IsPaused;
+            => _runtime?.Simulation.IsExecutingCanonicalTick == true
+                ? CanonicalGameplayPause.IsPaused : screen.IsPaused;
 
         private static void DriveCanonicalUtilityInputs(float dt)
         {
@@ -343,8 +344,20 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             CellChangeMonitor monitor = Singleton<CellChangeMonitor>.Instance
                 ?? throw new InvalidOperationException("Canonical cell-change monitor is unavailable.");
             CanonicalSubStepWindow.Open();
-            try { ReverseCellChangeUpdate(monitor); }
-            finally { CanonicalSubStepWindow.Close(); }
+            try
+            {
+#if DEBUG
+                ObserveChunkPumpDebug("before");
+#endif
+                ReverseCellChangeUpdate(monitor);
+            }
+            finally
+            {
+#if DEBUG
+                ObserveChunkPumpDebug("after");
+#endif
+                CanonicalSubStepWindow.Close();
+            }
         }
 
         private static void ReverseCellChangeUpdate(CellChangeMonitor monitor)
@@ -608,8 +621,33 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             ref float dt,
             out NativeSimEveryTickPatchState __state)
         {
+            if (TerminalWorldBlocksSimulation())
+            {
+                __state = null;
+                return false;
+            }
             SimulationTickStart start = RequireRuntime().Simulation
                 .BeginSimEveryTick(ref dt);
+            // The transport pump inside Begin can terminate and detach this
+            // generation without throwing. Its local-world latch survives that
+            // cleanup, so even a subsequently ordinary invocation cannot pass.
+            if (TerminalWorldBlocksSimulation())
+            {
+                if (start is SimulationTickStart.Execute terminalExecute)
+                {
+                    try
+                    {
+                        RequireRuntime().Simulation.AbortSimEveryTick(
+                            terminalExecute.Lease, _terminalFailure);
+                    }
+                    catch (Exception cleanupFailure)
+                    {
+                        LogPatchCleanupFailure("terminal Game.SimEveryTick", cleanupFailure);
+                    }
+                }
+                __state = null;
+                return false;
+            }
             if (start is SimulationTickStart.PassThrough)
             {
                 NativePreGenerationNativeTickCapture capture = RequireRuntime()
@@ -640,11 +678,25 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
             CanonicalRandomWindowObservation.BeginTick();
             SeedCanonicalRandom(NativeFrameSubStep);
             CanonicalComponentLifecycle.Begin();
+            NativeSimEveryTickStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            // BeginSimEveryTick has already executed this tick's ordered commands.
+            // Keep the lease and postfix, and pump the native zero-time frame
+            // that vanilla uses while paused. It drains the last submitted frame
+            // and applies queued native messages without advancing simulation.
+            // Skipping the pump entirely leaves Grid reading the previous buffer;
+            // saving/rejoining would then reveal a hidden pending physical step.
+            // Utilities and all canonical sub-step drivers remain stopped.
+            if (CanonicalGameplayPause.IsPaused)
+            {
+                dt = 0f;
+                return true;
+            }
             // Game.Update's render pump ran before this lease and seed. Its
             // handlers move native heat sources and draw for element drops.
             // Dispatch once here, before this tick's UnsafeSim200ms consumes
             // those inputs, regardless of how many frames the peer rendered.
             DriveCanonicalUtilityInputs(dt);
+            CanonicalCarriedTrackerClock.Drive();
             DriveCanonicalCellChanges();
             // Everything after this returns into ONI's own SimEveryTick. That
             // stretch was never timed, so a 150ms frame could not be split into

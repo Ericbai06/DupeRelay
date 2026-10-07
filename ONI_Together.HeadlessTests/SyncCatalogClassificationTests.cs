@@ -270,7 +270,12 @@ internal static class SyncCatalogClassificationTests
         // Exactly two paired worker-clock Patch sites, one dispatch-view Patch
         // site, and one stable entombed-item dispatch site were added; retain
         // exact counting and signature checks.
-        Equal(43, releaseEntries.Count(entry =>
+        // Two explicit research effects, speed refresh, and spawn defaults add four sites.
+        // Preview isolation adds the factory and exact instantiation call sites.
+        // Exact skill mastery installation adds one more production call site.
+        // Assignment capture and its three execution-only effects add four.
+        // Filter selection and suit-dock inputs/effects add seven exact sites.
+        Equal(84, releaseEntries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch));
         ProductionCatalogCommandTests.VerifySharedMechanismHooks(catalog);
         Equal(1, releaseEntries.Count(entry =>

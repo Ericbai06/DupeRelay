@@ -99,7 +99,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
                 dependencies.Harmony.Bindings,
                 dependencies.Harmony.Permits);
             CellRangeTargets = new NativeCellRangeTargetPort();
-            BuildPlanning = new NativeBuildPlanningReadAdapter();
+            BuildPlanning = new NativeBuildPlanningReadAdapter(nativeTargets);
             MovePlanning = new NativeMovePlanningReadAdapter(nativeTargets);
             BuildingReservations = dependencies.Lifecycle.BuildingReservations;
             BuildPlans = new BuildCommitPlanFactory();

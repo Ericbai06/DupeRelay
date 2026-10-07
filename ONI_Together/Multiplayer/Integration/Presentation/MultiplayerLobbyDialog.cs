@@ -87,8 +87,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 => !string.IsNullOrWhiteSpace(LobbyName)
                     ? LobbyName
                     : (string.IsNullOrWhiteSpace(HostName)
-                        ? "a Steam lobby"
-                        : HostName + "'s lobby");
+                        ? MultiplayerText.Format("a Steam lobby", "一个 Steam 房间")
+                        : MultiplayerText.Format("{0}'s lobby", "{0} 的房间", HostName));
 
             /// <summary>
             /// Names the inviting player and the destination colony so the
@@ -96,8 +96,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             /// </summary>
             internal string DescribeInvitation()
                 => string.IsNullOrWhiteSpace(HostName)
-                    ? "You have been invited to " + Describe() + "."
-                    : HostName + " invited you to join " + Describe() + ".";
+                    ? MultiplayerText.Format("You have been invited to {0}.", "你受邀加入 {0}。", Describe())
+                    : MultiplayerText.Format("{0} invited you to join {1}.", "{0} 邀请你加入 {1}。", HostName, Describe());
         }
 
         private static MultiplayerLobbyDialog _open;
@@ -356,7 +356,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 DialogClosed = _ => HandleClosed(),
             };
             dialog.AddOnRealize(AttachRefreshDriver);
-            dialog.AddButton(CloseKey, "CLOSE", null, PUITuning.Colors.ButtonBlueStyle);
+            dialog.AddButton(CloseKey, MultiplayerText.Get("CLOSE"), null, PUITuning.Colors.ButtonBlueStyle);
             dialog.Body.Direction = PanelDirection.Vertical;
             dialog.Body.Alignment = TextAnchor.UpperLeft;
             dialog.Body.Spacing = 10;
@@ -410,7 +410,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 StyleTabButton(_hostModeButtons[index], index == (int)mode);
             if (_hostPasswordRow != null)
                 _hostPasswordRow.SetActive(mode != HostMode.InviteOnly);
-            SetLabel(_hostModeHintLabel, DescribeHostMode(mode));
+            SetLabel(_hostModeHintLabel, MultiplayerText.Get(DescribeHostMode(mode)));
             if (_dialogRoot != null)
                 PUIUtils.ForceLayoutRebuild(_dialogRoot);
         }
@@ -452,7 +452,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 SetStatus("That colony cannot be opened right now.",
                     picked == null
                         ? "The save is no longer on disk."
-                        : picked.DisplayName + " " + picked.HostBlockReason + ".");
+                        : picked.DisplayName + " " + MultiplayerText.Get(picked.HostBlockReason) + ".");
                 return;
             }
             _selectedArtifactId = artifactId;
@@ -484,7 +484,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         /// </summary>
         private string DescribeArtifact(string artifactId)
             => TryFindArtifact(artifactId, out SaveArtifactSummary artifact)
-                ? artifact.DisplayName + " — cycle " + artifact.Cycle
+                ? MultiplayerText.Format("{0} — cycle {1}", "{0} — 第 {1} 周期", artifact.DisplayName, artifact.Cycle)
                 : artifactId;
 
         private bool TryFindArtifact(
@@ -522,7 +522,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 SetStatus("That colony cannot be opened right now.",
                     chosen == null
                         ? "The save is no longer on disk."
-                        : chosen.DisplayName + " " + chosen.HostBlockReason + ".");
+                        : chosen.DisplayName + " " + MultiplayerText.Get(chosen.HostBlockReason) + ".");
                 return;
             }
             if (!TryReadPort(_bindPort, out ushort port))
@@ -666,7 +666,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             MultiplayerRuntimeBootstrap.NoteSessionAttemptStarting();
             SteamLobby.Initialize();
             SetStatus(
-                "Joining " + invite.Describe() + "…",
+                MultiplayerText.Format("Joining {0}…", "正在加入 {0}…", invite.Describe()),
                 "Waiting for Steam lobby metadata.");
             if (!SteamLobby.TryJoinLobby(
                     new CSteamID(invite.LobbyId), null, HandleSteamLobbyFailure))
@@ -749,9 +749,9 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             }
             SetBrowserStatus(_browserEntries.Count == 0
                 ? "No open lobbies found."
-                : _browserEntries.Count + (_browserEntries.Count == 1
-                    ? " lobby found."
-                    : " lobbies found."));
+                : MultiplayerText.Format(_browserEntries.Count == 1
+                    ? "{0} lobby found." : "{0} lobbies found.",
+                    "找到 {0} 个房间。", _browserEntries.Count));
             if (_dialogRoot != null)
                 PUIUtils.ForceLayoutRebuild(_dialogRoot);
         }
@@ -767,9 +767,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         }
 
         private static string DescribeLobbyDetail(LobbyListEntry entry)
-            => entry.HostName + " · cycle " + entry.Cycle + " · "
-               + entry.PlayerCount + "/" + entry.MaxPlayers
-               + (entry.HasPassword ? " · password" : string.Empty);
+            => MultiplayerText.Format("{0} · cycle {1} · {2}/{3}",
+                "{0} · 第 {1} 周期 · {2}/{3} 人",
+                entry.HostName, entry.Cycle, entry.PlayerCount, entry.MaxPlayers)
+                + (entry.HasPassword ? MultiplayerText.Format(" · password", " · 需要密码") : string.Empty);
 
         private void JoinBrowserSlot(int index)
         {
@@ -789,7 +790,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             MultiplayerRuntimeBootstrap.NoteSessionAttemptStarting();
             SteamLobby.Initialize();
             SetStatus(
-                "Joining " + DescribeLobbyEntry(entry) + "…",
+                MultiplayerText.Format("Joining {0}…", "正在加入 {0}…", DescribeLobbyEntry(entry)),
                 "Waiting for Steam lobby metadata.");
             if (!SteamLobby.TryJoinLobby(
                     new CSteamID(entry.LobbyId), null, HandleSteamLobbyFailure))
@@ -799,7 +800,7 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         }
 
         private void SetBrowserStatus(string text)
-            => SetLabel(_browserStatusLabel, text ?? string.Empty);
+            => SetLabel(_browserStatusLabel, MultiplayerText.Get(text));
 
         private void OpenSteamFriends()
         {
@@ -951,12 +952,12 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             {
                 if (status.IsLive)
                 {
-                    _status = "Connected as " + status.Role + ".";
+                    _status = MultiplayerText.Format("Connected as {0}.", "已连接（{0}）。", MultiplayerText.Get(status.Role.ToString()));
                     _hint = "The colony is running in multiplayer.";
                 }
                 else
                 {
-                    _status = "Connecting as " + status.Role + "…";
+                    _status = MultiplayerText.Format("Connecting as {0}…", "正在连接（{0}）…", MultiplayerText.Get(status.Role.ToString()));
                     _hint = "Waiting for the session to come up.";
                 }
                 return true;
@@ -970,9 +971,9 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
         {
             _status = string.IsNullOrWhiteSpace(status) ? "Not connected." : status;
             _hint = hint ?? string.Empty;
-            SetLabel(_statusLabel, _status);
-            SetLabel(_hintLabel, _hint);
-            SetDot(_status.StartsWith("Connected", StringComparison.Ordinal));
+            SetLabel(_statusLabel, MultiplayerText.Get(_status));
+            SetLabel(_hintLabel, MultiplayerText.Get(_hint));
+            SetDot(_currentStatus != null && _currentStatus.IsLive);
         }
 
         private void SetDot(bool online)
@@ -1024,8 +1025,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
                 lobbyPassword = LobbySessionPassword.Open;
                 SetStatus(
                     "That password is too long.",
-                    "Use at most " + LobbySessionPassword.MaximumLength
-                        + " characters.");
+                    MultiplayerText.Format("Use at most {0} characters.", "最多可输入 {0} 个字符。",
+                        LobbySessionPassword.MaximumLength));
                 return false;
             }
             lobbyPassword = new LobbySessionPassword(secret);

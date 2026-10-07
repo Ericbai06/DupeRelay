@@ -7,6 +7,8 @@ namespace ONI_Together.Diagnostics
     /// <summary>
     /// Rolls the per-packet transport log up into one periodic line, and puts
     /// the tick rate, the journal size and the managed-heap counters on it.
+    /// Debug builds retain these diagnostics; Release keeps only the rolling
+    /// frame-time measurement required for peer pacing.
     /// </summary>
     /// <remarks>
     /// The per-packet line was 99.5% of a 6.5-hour Player.log -- 60782 of 61169
@@ -26,6 +28,39 @@ namespace ONI_Together.Diagnostics
     /// </remarks>
     public static class RuntimeTelemetry
     {
+        // These measurements are part of peer pacing, including in Release.
+        // Keep them independent of the optional diagnostic counters below.
+        private static long _frameAverageMicros;
+        private static long _lastFrameStamp;
+
+        public const int PhaseTickStart = 0;
+        public const int PhaseExecute = 1;
+        public const int PhaseStateHash = 2;
+        public const int PhaseCompletion = 3;
+        public const int PhaseNativeSim = 4;
+
+        public static void RecordFrame()
+        {
+#if DEBUG
+            Interlocked.Increment(ref _frameCount);
+#endif
+            long now = Stopwatch.GetTimestamp();
+            long previous = Interlocked.Exchange(ref _lastFrameStamp, now);
+            if (previous <= 0) return;
+            long micros = (now - previous) * 1_000_000L / Stopwatch.Frequency;
+            long previousAverage = Interlocked.Read(ref _frameAverageMicros);
+            Interlocked.Exchange(ref _frameAverageMicros,
+                previousAverage <= 0 ? micros : (previousAverage + micros) / 2);
+#if DEBUG
+            RecordDiagnosticFrame(micros);
+#endif
+        }
+
+        /// <summary>This peer's recent average frame time, used by host pacing in every build.</summary>
+        public static long ReadAverageFrameMicroseconds()
+            => Interlocked.Read(ref _frameAverageMicros);
+
+#if DEBUG
         /// <summary>
         /// Restores the old per-packet lines. Off by default; a decaying tick
         /// rate is visible in the summary and does not need them.
@@ -41,9 +76,7 @@ namespace ONI_Together.Diagnostics
         private static long _frameCount;
         private static long _frameSlowCount;
         private static long _frameWorstMicros;
-        private static long _frameAverageMicros;
         private static long _peerWorstBehind = -1;
-        private static long _lastFrameStamp;
         private static long _journalFrames;
         private static long _journalFramesObserved;
         private static long _sentCount;
@@ -54,14 +87,7 @@ namespace ONI_Together.Diagnostics
         private static int _reporting;
 
         /// <summary>Phase slots, in the order they run within one tick.</summary>
-        public const int PhaseTickStart = 0;      // PreviewNext + PublishTickStart
-        public const int PhaseExecute = 1;        // native ExecuteCommands
-        public const int PhaseStateHash = 2;      // ComputeStateHash
-        public const int PhaseCompletion = 3;     // PublishTickCompletion + journal
         private const int PhaseCount = 5;
-
-        /// <summary>Time inside ONI's own SimEveryTick, prefix to postfix.</summary>
-        public const int PhaseNativeSim = 4;
         private static readonly string[] PhaseNames =
             { "start", "exec", "hash", "commit", "nativeSim" };
 
@@ -72,6 +98,7 @@ namespace ONI_Together.Diagnostics
         /// journal is the whole question: GC was ruled out by a flat collection
         /// count and a flat heap, so the linear term is inside one of these.
         /// </summary>
+        [Conditional("DEBUG")]
         public static void RecordPhase(int phase, long startTimestamp)
         {
             if (phase < 0 || phase >= PhaseCount) return;
@@ -86,6 +113,7 @@ namespace ONI_Together.Diagnostics
         /// Attributes state-hash time to one contributor. The hash is ~99% of a
         /// tick, so which contributor owns that is the actionable question.
         /// </summary>
+        [Conditional("DEBUG")]
         public static void RecordContributor(string id, long startTimestamp)
         {
             if (string.IsNullOrEmpty(id)) return;
@@ -125,6 +153,7 @@ namespace ONI_Together.Diagnostics
         private static long _planDtMicros;
 
         /// <summary>The step the plan forces on SimEveryTick, in microseconds.</summary>
+        [Conditional("DEBUG")]
         public static void NotePlanDelta(float seconds)
             => Interlocked.Exchange(ref _planDtMicros, (long)(seconds * 1_000_000f));
 
@@ -138,9 +167,11 @@ namespace ONI_Together.Diagnostics
         /// because their telemetry windows are not aligned and the skew alone
         /// is larger than the thresholds being watched.
         /// </remarks>
+        [Conditional("DEBUG")]
         public static void NotePeerLag(long worstTicksBehind)
             => Interlocked.Exchange(ref _peerWorstBehind, worstTicksBehind);
 
+        [Conditional("DEBUG")]
         public static void RecordTick(long journalFrameOrdinal)
         {
             Interlocked.Exchange(ref _journalFramesObserved, 1);
@@ -158,6 +189,7 @@ namespace ONI_Together.Diagnostics
         /// 5-figure host journal as a single digit. Left unset, the field is
         /// omitted rather than shown as zero.
         /// </remarks>
+        [Conditional("DEBUG")]
         public static void RecordTick()
         {
             Interlocked.Increment(ref _tickCount);
@@ -176,6 +208,7 @@ namespace ONI_Together.Diagnostics
         /// a 127ms frame; this is the bisection that says whether the missing
         /// 120ms is inside the game loop or in rendering behind it.
         /// </remarks>
+        [Conditional("DEBUG")]
         public static void RecordGameUpdate(long startTimestamp)
         {
             Interlocked.Add(
@@ -184,21 +217,16 @@ namespace ONI_Together.Diagnostics
         }
 
         private static long _stampUpdateEnd;
-#if DEBUG
         private static long _stampLate;
-#endif
         private static long _stampEnd;
-#if DEBUG
         private static long _segUpdateToLate;
         private static long _segLateToEnd;
-#endif
         private static long _segEndToUpdate;
 
         /// <summary>Closes the Game.Update segment and opens the LateUpdate one.</summary>
         private static void NoteUpdateEnd()
             => Volatile.Write(ref _stampUpdateEnd, Stopwatch.GetTimestamp());
 
-#if DEBUG
         public static void RecordLateUpdate()
         {
             long now = Stopwatch.GetTimestamp();
@@ -215,9 +243,8 @@ namespace ONI_Together.Diagnostics
             Volatile.Write(ref _stampEnd, now);
         }
 
-#endif
-
         /// <summary>Closes the inter-frame segment; called from Game.Update's prefix.</summary>
+        [Conditional("DEBUG")]
         public static void NoteUpdateStart(long startTimestamp)
         {
             long previous = Volatile.Read(ref _stampEnd);
@@ -230,6 +257,7 @@ namespace ONI_Together.Diagnostics
         /// Just the mod's own Game.Update postfix body, so that a large
         /// gameUpdate can be pinned on us or on ONI without another restart.
         /// </summary>
+        [Conditional("DEBUG")]
         public static void RecordOurPostfix(long startTimestamp)
             => Interlocked.Add(
                 ref _ourPostfixTicks, Stopwatch.GetTimestamp() - startTimestamp);
@@ -240,22 +268,8 @@ namespace ONI_Together.Diagnostics
         /// about whether the game feels smooth. Counted from Game.Update's
         /// postfix, which runs once per frame.
         /// </summary>
-        public static void RecordFrame()
+        private static void RecordDiagnosticFrame(long micros)
         {
-            Interlocked.Increment(ref _frameCount);
-            long now = Stopwatch.GetTimestamp();
-            long previous = Interlocked.Exchange(ref _lastFrameStamp, now);
-            if (previous <= 0) return;
-            long micros = (now - previous) * 1_000_000L / Stopwatch.Frequency;
-            // A rolling average the pace report can read at any moment. RimWorld
-            // Multiplayer sends the same figure so its server can run the
-            // session at the slowest player's frame time; halving toward the
-            // newest sample matches its avgFrameTime and keeps one spike from
-            // deciding the pace for everyone.
-            long previousAverage = Interlocked.Read(ref _frameAverageMicros);
-            Interlocked.Exchange(
-                ref _frameAverageMicros,
-                previousAverage <= 0 ? micros : (previousAverage + micros) / 2);
             // 16.7ms is the 60fps budget; count and keep the worst overrun.
             if (micros > 16_700)
             {
@@ -270,12 +284,7 @@ namespace ONI_Together.Diagnostics
             ReportIfWindowElapsed();
         }
 
-        /// <summary>
-        /// This peer's recent average frame time, for the host's pacing.
-        /// </summary>
-        public static long ReadAverageFrameMicroseconds()
-            => Interlocked.Read(ref _frameAverageMicros);
-
+        [Conditional("DEBUG")]
         public static void RecordSent(int bytes)
         {
             Interlocked.Increment(ref _sentCount);
@@ -285,6 +294,7 @@ namespace ONI_Together.Diagnostics
             ReportIfWindowElapsed();
         }
 
+        [Conditional("DEBUG")]
         public static void RecordReceived(int bytes)
         {
             Interlocked.Increment(ref _receivedCount);
@@ -401,18 +411,15 @@ namespace ONI_Together.Diagnostics
             double perFrame = 1000.0 / (Stopwatch.Frequency * (double)frames);
             double insideMs = elapsed * perFrame;
             double frameMs = elapsedSeconds * 1000.0 / frames;
-            string segments = string.Empty;
-#if DEBUG
             // The three segments come from FrameProbe, which is Debug-only.
             // Printing them in a release build would report a flat 0.0ms and
             // read as "no time spent there" rather than "not measured".
-            segments = " lateUpd=" + (Interlocked.Exchange(ref _segUpdateToLate, 0) * perFrame)
+            string segments = " lateUpd=" + (Interlocked.Exchange(ref _segUpdateToLate, 0) * perFrame)
                     .ToString("F1") + "ms"
                 + " render=" + (Interlocked.Exchange(ref _segLateToEnd, 0) * perFrame)
                     .ToString("F1") + "ms"
                 + " interFrame=" + (Interlocked.Exchange(ref _segEndToUpdate, 0) * perFrame)
                     .ToString("F1") + "ms";
-#endif
             return " | gameUpdate=" + insideMs.ToString("F1") + "ms"
                 + " (ourPostfix=" + (ours * perFrame).ToString("F1") + "ms)"
                 + segments
@@ -422,5 +429,21 @@ namespace ONI_Together.Diagnostics
 
         private static string Kb(long bytes)
             => (bytes / 1024.0).ToString("F1") + "KB";
+#else
+        // Keep the call-site contract while removing the call and all argument
+        // evaluation from Release. These bodies also remain harmless when a
+        // separately compiled Debug caller references a Release mod assembly.
+        [Conditional("DEBUG")] public static void RecordPhase(int phase, long startTimestamp) { }
+        [Conditional("DEBUG")] public static void RecordContributor(string id, long startTimestamp) { }
+        [Conditional("DEBUG")] public static void NotePlanDelta(float seconds) { }
+        [Conditional("DEBUG")] public static void NotePeerLag(long worstTicksBehind) { }
+        [Conditional("DEBUG")] public static void RecordTick(long journalFrameOrdinal) { }
+        [Conditional("DEBUG")] public static void RecordTick() { }
+        [Conditional("DEBUG")] public static void RecordGameUpdate(long startTimestamp) { }
+        [Conditional("DEBUG")] public static void NoteUpdateStart(long startTimestamp) { }
+        [Conditional("DEBUG")] public static void RecordOurPostfix(long startTimestamp) { }
+        [Conditional("DEBUG")] public static void RecordSent(int bytes) { }
+        [Conditional("DEBUG")] public static void RecordReceived(int bytes) { }
+#endif
     }
 }

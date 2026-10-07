@@ -14,20 +14,20 @@ internal static class MultiplayerEnglishCopyContractTests
     {
         try
         {
-            UserVisibleCopyIsEnglish();
-            Console.WriteLine("PASS multiplayer entry copy is English");
+            UserVisibleCopyRetainsEnglishFallback();
+            Console.WriteLine("PASS multiplayer entry copy selects Chinese with English fallback");
             return 0;
         }
         catch (InvalidOperationException error)
         {
             Console.Error.WriteLine(
-                "FAIL multiplayer entry English copy contract (red): "
+                "FAIL multiplayer localized copy contract: "
                 + error.Message);
             return 1;
         }
     }
 
-    internal static void UserVisibleCopyIsEnglish()
+    internal static void UserVisibleCopyRetainsEnglishFallback()
     {
         List<string> violations = [];
         foreach (string relativePath in CurrentPresentationSources())
@@ -37,8 +37,7 @@ internal static class MultiplayerEnglishCopyContractTests
             return;
 
         throw new InvalidOperationException(
-            "Multiplayer integration entry copy must be English in the "
-            + "current lobby and session presenter. Found "
+            "Chinese presentation strings must use MultiplayerText.Format with an English fallback. Found "
             + violations.Count
             + " non-English source string(s): "
             + string.Join("; ", violations));
@@ -70,8 +69,23 @@ internal static class MultiplayerEnglishCopyContractTests
             .Where(token => token.IsKind(SyntaxKind.StringLiteralToken)
                 || token.IsKind(SyntaxKind.InterpolatedStringTextToken));
         return tokens
-            .Where(token => token.ValueText.Any(IsCjk))
+            .Where(token => token.ValueText.Any(IsCjk) && !HasEnglishFallback(token))
             .Select(token => FormatViolation(relativePath, tree, token));
+    }
+
+    private static bool HasEnglishFallback(SyntaxToken token)
+    {
+        InvocationExpressionSyntax? call = token.Parent?.AncestorsAndSelf()
+            .OfType<InvocationExpressionSyntax>()
+            .FirstOrDefault(invocation => invocation.Expression.ToString() == "MultiplayerText.Format");
+        if (call == null || call.ArgumentList.Arguments.Count < 2) return false;
+        // The first argument is always the fallback. The Chinese alternative
+        // belongs to argument two; it cannot replace the source-language copy.
+        ArgumentSyntax english = call.ArgumentList.Arguments[0];
+        ArgumentSyntax chinese = call.ArgumentList.Arguments[1];
+        return chinese.Span.Contains(token.Span)
+            && english.DescendantTokens().Any(value => value.IsKind(SyntaxKind.StringLiteralToken))
+            && !english.DescendantTokens().Any(value => value.ValueText.Any(IsCjk));
     }
 
     private static string FormatViolation(

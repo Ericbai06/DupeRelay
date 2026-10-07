@@ -175,6 +175,21 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
         self,
     ) -> None:
         mutations = {
+            "wrong-release-version": lambda result: result.update({
+                "assemblyVersion": "1.10.0.0",
+            }),
+            "previous-release-version": lambda result: result.update({
+                "assemblyVersion": "1.10.9.0",
+            }),
+            "previous-preview-release-version": lambda result: result.update({
+                "assemblyVersion": "1.10.10.0",
+            }),
+            "previous-breathing-release-version": lambda result: result.update({
+                "assemblyVersion": "1.10.11.0",
+            }),
+            "previous-skill-release-version": lambda result: result.update({
+                "assemblyVersion": "1.10.12.0",
+            }),
             "missing-manifest": lambda result: result.update({
                 "matchedManifestTypes": [],
                 "missingManifestTypes": ["fixture.Manifest"],
@@ -206,6 +221,35 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
                     "packager mutated output before rejecting the audit",
                 )
 
+    def test_release_description_status_must_match_current_release(self) -> None:
+        source = self.source_repo / "workshop" / "description.bbcode"
+        original = source.read_bytes()
+        cases = (
+            ("migration-status", b"Current Stage: Protocol 13 migration, PARTIAL / NO-GO\n"),
+            ("old-release-status", b"Current Release: 1.10.0 (Protocol 13)\n"),
+            ("previous-release-status", b"Current Release: 1.10.10 (Protocol 13)\n"),
+            ("previous-breathing-release-status", b"Current Release: 1.10.11 (Protocol 13)\n"),
+            ("previous-skill-release-status", b"Current Release: 1.10.12 (Protocol 13)\n"),
+            ("missing-release-status", b"ONI ONLINE release notes\n"),
+        )
+        try:
+            for label, payload in cases:
+                with self.subTest(status=label):
+                    source.write_bytes(payload)
+                    # Freeze the changed description into the actual source
+                    # evidence so a digest mismatch cannot mask this gate.
+                    candidate = self._freeze_and_build(label)
+                    dist = self._new_path(f"invalid-description-{label}-dist")
+                    result = self._run_packager(candidate, dist)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(
+                        "does not declare Release 1.10.13 (Protocol 13)",
+                        result.stderr,
+                    )
+                    self._assert_no_publication(dist)
+        finally:
+            source.write_bytes(original)
+
     def test_forbidden_metadata_or_utf16_stage_marker_is_rejected_before_publish(
         self,
     ) -> None:
@@ -218,7 +262,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
             (
                 "description",
                 "description.bbcode",
-                b"Current Stage: v1.10.0\nAgentBridge\n",
+                b"Current Release: 1.10.13 (Protocol 13)\nAgentBridge\n",
             ),
             (
                 "utf16-license",
@@ -228,7 +272,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
             (
                 "generic-debugtools-description",
                 "description.bbcode",
-                b"Current Stage: v1.10.0\nDebugTools\n",
+                b"Current Release: 1.10.13 (Protocol 13)\nDebugTools\n",
             ),
             (
                 "generic-debugtools-stage",
@@ -527,7 +571,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
                 )
                 (output / "mod_info.yaml").write_text(
                     "minimumSupportedBuild: 744825\n"
-                    "version: 1.10.0\n"
+                    "version: 1.10.13\n"
                     "APIVersion: 2\n",
                     encoding="ascii",
                 )
@@ -580,7 +624,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
                 b"public const int Current = 13;\n"
             ),
             "workshopDescription": (
-                b"Current Stage: Protocol 13 migration, PARTIAL / NO-GO\n"
+                b"Current Release: 1.10.13 (Protocol 13)\n"
             ),
             "forbiddenMarkerSet": (
                 Path(__file__).resolve().parents[1]

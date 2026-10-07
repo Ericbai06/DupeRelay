@@ -192,6 +192,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Steam
         internal ulong PendingTransferId => _transferId;
         internal int AcceptedFragments => _nextIndex;
         internal int FragmentCount => _fragmentCount;
+        internal int AcceptedBytes => _written;
+        internal int TotalBytes => _buffer?.Length ?? 0;
 
         public bool TryAccept(byte[] message, out byte[] canonicalWire)
         {

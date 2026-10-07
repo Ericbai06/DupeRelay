@@ -115,7 +115,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Composition
                     SocialContractIds.OutfitTemplateMutationCommit),
                 SocialRoute("social.policy.outfit-delete",
                     SocialContractIds.OutfitTemplateMutationProposal,
-                    SocialContractIds.OutfitTemplateMutationCommit)
+                    SocialContractIds.OutfitTemplateMutationCommit),
+                SocialRoute("social.policy.duplicant-priority",
+                    SocialContractIds.DuplicantPriorityProposal,
+                    SocialContractIds.DuplicantPriorityCommit),
+                SocialRoute("social.policy.skill-mastery",
+                    SocialContractIds.SkillMasteryProposal,
+                    SocialContractIds.SkillMasteryCommit)
             };
             var bindings = new List<HarmonyIngressBinding>(routes.Length + 2)
             {

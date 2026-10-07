@@ -110,6 +110,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         public float SimDeltaTime { get; }
         public int SimSubTick { get; }
         public bool HasFirstSimTickRun { get; }
+        public bool GameplayPaused { get; }
         public CanonicalNativeStepPlan CurrentPlan { get; }
         public ImmutablePayload StateMachineBucketCursors { get; }
 
@@ -118,7 +119,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
             int simSubTick,
             bool hasFirstSimTickRun,
             CanonicalNativeStepPlan currentPlan,
-            ImmutablePayload stateMachineBucketCursors)
+            ImmutablePayload stateMachineBucketCursors,
+            bool gameplayPaused = false)
         {
             if (float.IsNaN(simDeltaTime) || float.IsInfinity(simDeltaTime)
                 || simDeltaTime < 0f)
@@ -128,6 +130,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
             SimDeltaTime = simDeltaTime;
             SimSubTick = simSubTick;
             HasFirstSimTickRun = hasFirstSimTickRun;
+            GameplayPaused = gameplayPaused;
             CurrentPlan = currentPlan
                 ?? throw new ArgumentNullException(nameof(currentPlan));
             StateMachineBucketCursors = stateMachineBucketCursors == null

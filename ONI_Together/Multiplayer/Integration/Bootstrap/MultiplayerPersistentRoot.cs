@@ -77,6 +77,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         internal void PumpSessionTransportFromUpdate()
         {
             _simulationLoop.PumpTransportFromUpdate();
+            _roomChat?.Pump();
             // A joiner whose admission never arrives has no tick and no role
             // yet, so this frame hook is the only thing that can time it out.
             PollJoinAdmissionDeadline();
@@ -268,6 +269,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     artifact.SnapshotGeneration,
                     out string refusal))
                 return false;
+            // Reload suppresses native invocations before they reach the host
+            // loop, so discard its old pacing remainder at the load boundary.
+            _simulationLoop.SuspendHostPacing();
             string failure = owner.BeginHostJoinPointReload(artifact);
             if (failure.Length == 0) return true;
             // The frame is journalled and the stage holds every tick for a
@@ -573,6 +577,10 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             lock (_sessionGate)
             {
                 _transportFault ??= outcome;
+                GameBridge.Native.Harmony.NativeHarmonyBootstrap
+                    .StopLoadedWorldAfterTerminalFailure(
+                        new NativeTransportTerminalException(outcome.NativeFault,
+                            outcome.FaultCause, outcome.Inner, "native"));
                 WorldLoadDispatchGate.FailClosed();
                 _sessionActivationObserver?.OnClientTransportFault(outcome);
                 // This runs inside Game.SimEveryTick. The gate is already failed
@@ -749,6 +757,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
 
         private void ResetSessionCore()
         {
+            _playerPresence?.Reset();
+            _roomChat?.Reset();
             _sessionArtifacts.TryReadPublished(
                 out SealedCanonicalArtifact artifact);
             if (SessionActivation is IWorldUnloadSessionResetObserver resetObserver)
@@ -811,6 +821,14 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 || source == null)
                 return PersistentIngressStatus.Rejected;
             byte[] wireBytes = immutableWire.ToArray();
+
+            if (Chat.RoomChatCodec.IsChat(immutableWire))
+                return _roomChat?.Receive(immutableWire, source) == true
+                    ? PersistentIngressStatus.Applied : PersistentIngressStatus.Rejected;
+
+            if (Presentation.PlayerPresenceCodec.IsPresence(immutableWire))
+                return _playerPresence?.Receive(immutableWire, source) == true
+                    ? PersistentIngressStatus.Applied : PersistentIngressStatus.Rejected;
 
             bool isAuthorityEnvelope =
                 BitConverter.ToInt32(wireBytes, 0) == AuthorityEnvelopeMagic;

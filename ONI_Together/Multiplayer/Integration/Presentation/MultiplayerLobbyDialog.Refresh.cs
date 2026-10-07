@@ -21,6 +21,8 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (_dialogRoot == null) return;
             MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
                 out RuntimeSessionStatus status);
+            RefreshPlayerLatencies(status);
+            RefreshLoadingProgress();
             // Before the signature comparison below, which only sees a bound
             // role: a join the host refused never binds one, so a refusal
             // changes nothing the signature is built from and would be
@@ -37,6 +39,44 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             screen.Deactivate();
             if (_open == null) Open();
         }
+
+        private bool _showingLoading;
+
+        private void RefreshLoadingProgress()
+        {
+            var loading = SessionLoadingProgress.Read();
+            if (loading.IsActive)
+            {
+                _showingLoading = true;
+                SetLabel(_statusLabel, SessionLoadingPresentation.Describe(loading));
+                SetLabel(_hintLabel, MultiplayerText.Format(
+                    "Total elapsed: {0}s.",
+                    "累计已用 {0} 秒。", (int)loading.ElapsedSeconds));
+            }
+            else if (_showingLoading)
+            {
+                _showingLoading = false;
+                ReadStatus();
+                SetLabel(_statusLabel, MultiplayerText.Get(_status));
+                SetLabel(_hintLabel, MultiplayerText.Get(_hint));
+            }
+        }
+
+        // Latency is a frequently changing value. Updating the realized labels
+        // preserves dialog focus and input instead of rebuilding the whole page.
+        private readonly System.Collections.Generic.List<GameObject> _playerLatencyLabels =
+            new System.Collections.Generic.List<GameObject>();
+
+        private void RefreshPlayerLatencies(RuntimeSessionStatus status)
+        {
+            if (status == null) return;
+            int count = Math.Min(status.Players.Count, _playerLatencyLabels.Count);
+            for (int index = 0; index < count; index++)
+                SetLabel(_playerLatencyLabels[index], FormatLatency(status.Players[index].LatencyMs));
+        }
+
+        internal static string FormatLatency(int? milliseconds)
+            => milliseconds.HasValue ? milliseconds.Value + " ms" : "—";
 
         /// <summary>
         /// Closes out an invited join: forgets the invite once a role is

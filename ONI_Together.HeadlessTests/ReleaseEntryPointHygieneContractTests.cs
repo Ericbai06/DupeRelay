@@ -175,8 +175,8 @@ internal static class ReleaseEntryPointHygieneContractTests
         Require(resolve.Contains("RetireEarlierSessionWorlds(root)", StringComparison.Ordinal),
             "session worlds accumulate, one per join, and are never dropped");
         string retire = Method(root, "RetireEarlierSessionWorlds");
-        Require(retire.Contains("Directory.Delete", StringComparison.Ordinal),
-            "the session-world sweep deletes nothing");
+        Require(retire.Contains("_retirement.Queue(retired)", StringComparison.Ordinal),
+            "the session-world sweep no longer queues its scoped retirement snapshot");
         Require(retire.Contains("IsSessionWorldFolder", StringComparison.Ordinal),
             "the session-world sweep can reach folders it did not write");
 
