@@ -37,6 +37,11 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
 
         public CanonicalEpochGeneration CanonicalGeneration { get; }
 
+        internal bool HasActiveLease
+        {
+            get { lock (_gate) return _activeLease != null; }
+        }
+
         internal GenerationSimulationDriver(
             CanonicalEpochGeneration generation,
             GenerationSimulationExecutionPorts ports)

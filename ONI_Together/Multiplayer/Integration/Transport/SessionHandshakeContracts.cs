@@ -206,6 +206,19 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 detail);
     }
 
+    public interface IDeferredHostAdmissionPort
+    {
+        string ValidateHelloForDeferral(ClientHello hello, TrustedTransportBinding source);
+        bool ShouldDeferHello();
+        void OnDeferredHellosDrained();
+    }
+
+    public interface IHostSharedAdmissionBarrier
+    {
+        bool ShouldDeferSharedAdmission();
+        void ClearSharedAdmissionWait();
+    }
+
     public interface IHostSessionAdmissionPort
     {
         HostAdmissionResult AdmitHello(

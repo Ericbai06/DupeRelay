@@ -179,7 +179,11 @@ namespace ONI_Together.Multiplayer.GameBridge.Native
             if (__instance is Game)
             {
                 ResetWorldTransientState();
-                MultiplayerRuntimeBootstrap.ResetSessionAfterWorldUnload();
+                // A controlled scene replacement retires native references,
+                // while its transport, generation and reload capability keep
+                // owning the session. A real exit still releases that session.
+                if (!NativeWorldReloadWindow.IsOpen)
+                    MultiplayerRuntimeBootstrap.ResetSessionAfterWorldUnload();
                 return;
             }
             if (__instance == null

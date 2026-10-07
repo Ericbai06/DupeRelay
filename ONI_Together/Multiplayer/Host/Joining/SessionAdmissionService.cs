@@ -8,7 +8,7 @@ using ONI_Together.Multiplayer.Integration.Transport;
 
 namespace ONI_Together.Multiplayer.Host.Joining
 {
-    internal sealed class SessionAdmissionService : ISessionAdmissionPort
+    internal sealed class SessionAdmissionService : ISessionAdmissionPort, IHostHelloPrevalidationPort
     {
         private readonly AuthorityTransactionGate _gate;
         private readonly HostAuthorityConfiguration _configuration;
@@ -38,6 +38,15 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 ?? throw new ArgumentNullException(nameof(containsCommitment));
             _ensureActive = ensureActive
                 ?? throw new ArgumentNullException(nameof(ensureActive));
+        }
+
+        public string ValidateHelloForDeferral(ClientHello hello)
+        {
+            if (hello == null) return "admission hello is absent.";
+            // This reads only frozen configuration and the lobby policy. In
+            // particular it never reads/captures a snapshot or mints a lease.
+            try { ValidateHello(hello); return null; }
+            catch (InvalidOperationException error) { return error.Message; }
         }
 
         public ClientAdmission Admit(

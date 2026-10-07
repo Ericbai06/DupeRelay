@@ -99,14 +99,11 @@ namespace ONI_Together.Multiplayer.Host
         /// False means no reload was scheduled. It does not establish that an
         /// admission can safely continue without a common loaded baseline.
         ///
-        /// The live-peer refusal is the load-bearing one and is not a
-        /// simplification. A peer whose lease is already Live has no channel
-        /// that delivers an artifact -- the snapshot transfer runs at
-        /// admission, for a peer that is joining -- so
-        /// ClientSessionSlot.BeginJoinPointReload parks it and then refuses by
-        /// name, which becomes Freeze(HandlerRejected) and ends that player's
-        /// session. Taking a join point that would do that to a live player is
-        /// worse than not taking one, so the host does not.
+        /// This entry point accepts admission without existing Live peers.
+        /// Rooms with Live peers use TryScheduleSharedJoinPoint, which checks
+        /// the exact authenticated cohort and a hash-sealed current boundary.
+        /// Its out-of-band channel delivers the same artifact to every member
+        /// and closes the quorum only after their validated reload completes.
         ///
         /// On true the caller owes the host's own reload of the same artifact,
         /// and then <see cref="CloseJoinPointReloadQuorum"/>. Until that closes,
@@ -115,6 +112,13 @@ namespace ONI_Together.Multiplayer.Host
         public bool TryScheduleJoinPoint(
             CanonicalSnapshot snapshot,
             SnapshotGeneration snapshotGeneration,
+            out string refusal)
+            => TryScheduleJoinPointCore(snapshot, snapshotGeneration, null, out refusal);
+
+        private bool TryScheduleJoinPointCore(
+            CanonicalSnapshot snapshot,
+            SnapshotGeneration snapshotGeneration,
+            IReadOnlyList<HostPeerAuthorityLease> sharedPeers,
             out string refusal)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
@@ -125,7 +129,7 @@ namespace ONI_Together.Multiplayer.Host
             {
                 lock (_gate.SyncRoot)
                 {
-                    refusal = WhyNoJoinPointLocked(snapshot);
+                    refusal = WhyNoJoinPointLocked(snapshot, sharedPeers);
                     if (refusal.Length != 0)
                     {
                         Diagnostics.ProductionLog.Log(
@@ -161,7 +165,8 @@ namespace ONI_Together.Multiplayer.Host
         /// <summary>
         /// Why this moment is not one to take a join point at, or empty.
         /// </summary>
-        private string WhyNoJoinPointLocked(CanonicalSnapshot snapshot)
+        private string WhyNoJoinPointLocked(CanonicalSnapshot snapshot,
+            IReadOnlyList<HostPeerAuthorityLease> sharedPeers)
         {
             if (_terminal) return "the host authority is terminal";
             if (!_cut.IsLive)
@@ -169,10 +174,13 @@ namespace ONI_Together.Multiplayer.Host
                     + _cut.Progress.State + " rather than Live";
             if (!ReferenceEquals(snapshot, _cut.Published))
                 return "the artifact offered is not the one the cut published";
+            if (sharedPeers != null)
+                return IsExactSharedReloadCohort(sharedPeers) ? string.Empty
+                    : "the current-cut reload cohort or sealed boundary changed";
             foreach (HostPeerAuthorityLease lease in _leases.Snapshot())
                 if (lease.Stage == HostPeerLeaseStage.Live)
                     return "peer " + lease.Peer.Value + " is already live and"
-                        + " has no channel that could deliver the artifact";
+                        + " requires the authenticated shared reload channel";
             return string.Empty;
         }
 

@@ -201,21 +201,43 @@ internal static class ClientSessionActivationContractTests
 
     private static void PumpAdvancesOnlyPumpedOutcome(string pump)
     {
-        RequireExpectedOrdered(
-            [
-                "if (outcome.Result == TransportPumpResult.Pumped",
-                "&& AdvanceClientAfterPump())",
-                "return outcome;",
-                "TerminateAfterFault(null);",
-                "return TransportPumpOutcome.Faulted(",
-                "TransportFaultCause.ClientAdvanceRejectedAfterPump);",
-            ],
-            pump);
-        RequireExpectedAbsent("if (AdvanceClientAfterPump())", pump);
-        RequireExpectedAbsent(
-            "result == TransportPumpResult.Pumped "
-            + "&& AdvanceClientAfterPump()",
-            pump);
+        // Deferred hello admission belongs after a successful transport pump.
+        // Both it and activation must remain inside this exact result branch;
+        // textual adjacency of an old && expression no longer describes it.
+        var tree = Parse(pump);
+        IfStatementSyntax pumped = tree.DescendantNodes().OfType<IfStatementSyntax>()
+            .Single(statement => statement.Condition.ToString()
+                == "outcome.Result == TransportPumpResult.Pumped");
+        string body = pumped.Statement.ToFullString();
+        RequireOrdered(body,
+            "Ingress.PumpDeferredHellos() == SessionControlIngressStatus.Terminal",
+            "TransportPumpOutcome.Faulted(",
+            "TransportFaultCause.NativeIngressTerminal",
+            "ReportTransportFault(deferredFault);",
+            "TerminateAfterFault(deferredFault);",
+            "return deferredFault;",
+            "if (AdvanceClientAfterPump()) return outcome;");
+        foreach (string call in new[] { "Ingress.PumpDeferredHellos", "AdvanceClientAfterPump" })
+        {
+            InvocationExpressionSyntax[] invocations = tree.DescendantNodes()
+                .OfType<InvocationExpressionSyntax>()
+                .Where(invocation => invocation.Expression.ToString() == call).ToArray();
+            if (invocations.Length != 1 || !invocations[0].Ancestors().OfType<IfStatementSyntax>()
+                .Any(ancestor => ancestor.Span == pumped.Span))
+                throw Failure(call + " must run once, only inside the successful transport-pump branch");
+        }
+        IfStatementSyntax terminal = pumped.DescendantNodes().OfType<IfStatementSyntax>()
+            .Single(statement => statement.Condition.ToString().Contains("Ingress.PumpDeferredHellos()"));
+        RequireOrdered(terminal.Statement.ToFullString(),
+            "ReportTransportFault(deferredFault);", "TerminateAfterFault(deferredFault);", "return deferredFault;");
+        RequireAbsent(terminal.Statement.ToFullString(), "AdvanceClientAfterPump");
+        RequireOrdered(pump.Substring(pumped.Span.End),
+            "TerminateAfterFault(null);",
+            "return TransportPumpOutcome.Faulted(",
+            "TransportFaultCause.ClientAdvanceRejectedAfterPump);",
+            "catch (Exception error)",
+            "TerminateAfterFault(null);",
+            "TransportFaultCause.ClientActivationAdvanceThrew");
         RequireExpectedAbsent("return TransportPumpResult.Faulted;", pump);
     }
 

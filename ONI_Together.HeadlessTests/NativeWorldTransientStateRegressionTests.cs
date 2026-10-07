@@ -34,6 +34,7 @@ internal static partial class NativeWorldTransientStateRegressionTests
     internal static void Verify()
     {
         VerifyInstalledStartBoundary();
+        ControlledReloadCleanupRegressionTests.Verify();
         string[] destructionCalls = VerifyGameLoadBoundaries();
         VerifyProductionStateAcrossWorlds(destructionCalls);
     }

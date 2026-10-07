@@ -13,7 +13,7 @@ using ONI_Together.Multiplayer.Integration.Bootstrap;
 
 namespace ONI_Together.Multiplayer.Client
 {
-	public sealed class ClientSessionRuntime
+	public sealed partial class ClientSessionRuntime
         : IClientWorldLoadContinuation, IClientJoinPointReloadDriver
     {
         private readonly object _loadGate = new object();
@@ -43,6 +43,7 @@ namespace ONI_Together.Multiplayer.Client
         private bool _readyAcknowledged;
         private bool _nativeLoadStarted;
         private bool _continuationCompleted;
+        private ImmutablePayload _acceptedReadyCommittedBytes;
         public CanonicalEpochGeneration CanonicalGeneration
             => CommandPlane.Simulator.AppliedReceipt.CanonicalGeneration;
 
@@ -94,6 +95,7 @@ namespace ONI_Together.Multiplayer.Client
             if (snapshotGeneration.Value <= 0)
                 throw new ArgumentOutOfRangeException(nameof(snapshotGeneration));
             _snapshotGeneration = snapshotGeneration;
+            _lastReloadedSnapshotGeneration = snapshotGeneration;
             _loader = loader ?? throw new ArgumentNullException(nameof(loader));
             _worldLoadFence = worldLoadFence
                 ?? throw new ArgumentNullException(nameof(worldLoadFence));
@@ -167,6 +169,15 @@ namespace ONI_Together.Multiplayer.Client
             if (binding == null) throw new ArgumentNullException(nameof(binding));
             if (canonicalMessageBytes == null)
                 throw new ArgumentNullException(nameof(canonicalMessageBytes));
+            // A retransmission of the initial handoff remains a duplicate
+            // after the receipt advances and during a shared physical reload.
+            // It must never drive the reload's fence or press play again.
+            if (_acceptedReadyCommittedBytes != null)
+                return !CommandPlane.IsTerminal
+                    && binding.Connection.Equals(Epoch.Binding.Lease.Connection)
+                    && string.Equals(binding.CapabilityId, Epoch.Binding.Lease.CapabilityId,
+                        StringComparison.Ordinal)
+                    && _acceptedReadyCommittedBytes.Equals(canonicalMessageBytes);
             AppliedSimulationReceipt receipt = CommandPlane.Simulator.AppliedReceipt;
             JournalPrefixCommitment commitment = CommandPlane.ReceivedCommitment;
             ClientStepResult result = _ready.Receive(
@@ -200,6 +211,7 @@ namespace ONI_Together.Multiplayer.Client
             // then holds at the tick its snapshot was taken on, because a paused
             // world never calls SimEveryTick.
             _localWorldResume.ResumeAfterWorldLoad();
+            _acceptedReadyCommittedBytes = canonicalMessageBytes;
             return true;
         }
 
@@ -252,6 +264,7 @@ namespace ONI_Together.Multiplayer.Client
 
 		public void Terminate(string detail)
 		{
+            AbandonSharedReload();
             // Before the planes, and unconditionally: the control-execution
             // slot is process-lived and shared with whatever this process
             // hosts next. A binding that outlived its session is the recorded
@@ -279,7 +292,7 @@ namespace ONI_Together.Multiplayer.Client
         /// number.
         /// </remarks>
         public SnapshotGeneration LoadedSnapshotGeneration
-            => _snapshotGeneration;
+            => _lastReloadedSnapshotGeneration;
 
         /// <summary>
         /// Parks this client at a canonical join point.
@@ -290,20 +303,14 @@ namespace ONI_Together.Multiplayer.Client
         /// ReloadingAtJoinPoint stops the tick loop with no new code on the
         /// tick path at all.
         ///
-        /// The reload itself needs the artifact the join point names, and a
-        /// live client has no channel that delivers one: the snapshot transfer
-        /// runs at admission, for a peer that is joining. So a live peer asked
-        /// to take a join point today parks and then says exactly that, which
-        /// becomes Freeze(HandlerRejected) and ends this peer's session with a
-        /// named cause. That is the required outcome and not a placeholder: a
-        /// peer that cannot take the join point must not keep simulating as
-        /// though it had, and a dropped peer is a disconnected player rather
-        /// than a broken colony.
+        /// The shared reload channel normally transfers and validates the
+        /// artifact before this marker can execute. The marker handler checks
+        /// LastReloadedSnapshotGeneration and treats that exact completed
+        /// reload as satisfied. A newly admitted client has also loaded it.
         ///
-        /// With two peers -- every rig run to date -- this is unreachable. The
-        /// reload quorum is the host plus every peer whose lease was Live at
-        /// the join-point tick, and a peer admitted after the join point is a
-        /// joiner loading the same artifact by the ordinary path.
+        /// Reaching this fallback means no matching artifact was loaded. Park
+        /// the epoch and reject the handler, preserving the failure boundary
+        /// instead of executing a marker against an unverified native world.
         /// </remarks>
         public string BeginJoinPointReload(
             CanonicalJoinPointIdentity joinPoint)
@@ -703,6 +710,8 @@ namespace ONI_Together.Multiplayer.Client
         {
             ClientSessionRuntime runtime;
             lock (_gate) runtime = _runtime;
+            if (runtime?.Epoch.State == ClientEpochState.ReloadingAtJoinPoint)
+                return;
             runtime?.CommandPlane.Simulator.ArmNextPendingTick();
         }
 
@@ -752,6 +761,11 @@ namespace ONI_Together.Multiplayer.Client
         private ClientSessionRuntime RequireRuntime()
             => _runtime ?? throw new InvalidOperationException(
                 "No  client session is bound.");
+
+        internal ClientSessionRuntime ReadRuntimeForSharedReload()
+        {
+            lock (_gate) return _runtime;
+        }
 
         public SimulationTickStart Begin(NativeSimulationInvocation invocation)
         {

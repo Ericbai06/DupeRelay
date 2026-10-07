@@ -1219,6 +1219,11 @@ internal static partial class Program
                     "release assembly audit fixture")),
         ];
 
+        tests = tests.Append(("Multi-client reload protocol and acknowledgement barriers", (Action)RoomReloadProtocolTests.Verify)).ToArray();
+        tests = tests.Append(("Multi-client reload traverses authenticated native transport", (Action)RoomReloadChannelTests.Verify)).ToArray();
+        tests = tests.Append(("Multi-client reload preserves live client state and exact releases", (Action)SharedClientReloadTests.Verify)).ToArray();
+        tests = tests.Append(("Multi-client admission waits at an authenticated sealed boundary", (Action)DeferredHostHelloTests.Verify)).ToArray();
+        tests = tests.Append(("Multi-client reload contains authority publication failures", (Action)SharedReloadPublicationFailureTests.Verify)).ToArray();
         tests = tests.Append(("Recovery admission requires a shared reload", (Action)AdmissionCommonReloadTests.Verify)).ToArray();
         tests = tests.Append(("Recovery failure classification preserves commit boundaries", (Action)SessionFailurePolicyTests.Verify)).ToArray();
         tests = tests.Append(("Recovery native proposals report refusals without throwing", (Action)NativeProposalRefusalTests.Verify)).ToArray();

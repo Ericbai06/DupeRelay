@@ -21,7 +21,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         /// </summary>
         private void CapturePeriodicHostCheckpoint()
         {
-            if (SessionRecovery.IsHoldingWorld
+            if (SharedWorldReloadStatus.BlocksActions || SessionRecovery.IsHoldingWorld
                 || !_roles.TryGet(out MultiplayerRuntimeRole role)
                 || role != MultiplayerRuntimeRole.Host)
                 return;

@@ -54,7 +54,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             // window is open for the whole session, and gating on something
             // that is true during a world load is the shape that has stalled
             // this project's host before.
-            if (Runtime.SessionRecovery.IsHoldingWorld
+            if (Runtime.SharedWorldReloadStatus.BlocksActions
+                || Runtime.SessionRecovery.IsHoldingWorld
                 || GameBridge.Native.NativeWorldReloadWindow.IsOpen)
             {
                 return new IntentSubmissionOutcome(

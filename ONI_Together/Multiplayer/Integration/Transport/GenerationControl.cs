@@ -460,9 +460,18 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     TerminateAfterFault(outcome);
                     return outcome;
                 }
-                if (outcome.Result == TransportPumpResult.Pumped
-                    && AdvanceClientAfterPump())
-                    return outcome;
+                if (outcome.Result == TransportPumpResult.Pumped)
+                {
+                    if (Ingress.PumpDeferredHellos() == SessionControlIngressStatus.Terminal)
+                    {
+                        var deferredFault = TransportPumpOutcome.Faulted(
+                            TransportFaultCause.NativeIngressTerminal);
+                        ReportTransportFault(deferredFault);
+                        TerminateAfterFault(deferredFault);
+                        return deferredFault;
+                    }
+                    if (AdvanceClientAfterPump()) return outcome;
+                }
                 TerminateAfterFault(null);
                 return TransportPumpOutcome.Faulted(
                     TransportFaultCause.ClientAdvanceRejectedAfterPump);

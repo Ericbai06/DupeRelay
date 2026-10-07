@@ -111,8 +111,17 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             if (recovery.IsHoldingWorld)
             {
                 _alert = recovery.IsPaused;
-                _message = "ONI ONLINE — " + SessionRecoveryPresentation.Describe(
-                    recovery, Runtime.SessionLoadingProgress.Read());
+                _message = "ONI ONLINE — " + (recovery.IsPaused && !Runtime.SessionRecovery.CanRetry
+                    && Runtime.SharedWorldReloadStatus.BlocksActions
+                    ? SharedWorldReloadPresentation.DescribeHostControlledPause(recovery.Reason)
+                    : SessionRecoveryPresentation.Describe(recovery, Runtime.SessionLoadingProgress.Read()));
+                return;
+            }
+            if (Runtime.SharedWorldReloadStatus.BlocksActions)
+            {
+                _alert = Runtime.SharedWorldReloadStatus.Failed;
+                _message = "ONI ONLINE — " + SharedWorldReloadPresentation.Describe(
+                    Runtime.SessionLoadingProgress.Read());
                 return;
             }
             if (!MultiplayerRuntimeBootstrap.TryReadRuntimeStatus(
@@ -232,12 +241,14 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             var retryArea = new Rect(area.x + 12, area.yMax + 4,
                 (area.width - 32) / 2, buttonHeight);
             var exitArea = new Rect(retryArea.xMax + 8, retryArea.y, retryArea.width, buttonHeight);
+            if (!Runtime.SessionRecovery.CanRetry)
+                exitArea = new Rect(retryArea.x, retryArea.y, area.width - 24, buttonHeight);
             var previousArea = new Rect(retryArea.x, retryArea.yMax + 8, area.width - 24, buttonHeight);
             if (_recoveryPaused)
             {
                 bool enabled = GUI.enabled;
-                GUI.enabled = enabled && Runtime.SessionRecovery.CanRetry;
-                if (GUI.Button(retryArea, GUIContent.none, _buttonStyle))
+                GUI.enabled = enabled;
+                if (Runtime.SessionRecovery.CanRetry && GUI.Button(retryArea, GUIContent.none, _buttonStyle))
                 {
                     Runtime.SessionRecovery.RetryFromPresentation();
                     _nextPoll = 0;
@@ -270,9 +281,10 @@ namespace ONI_Together.Multiplayer.Integration.Presentation
             _nativeLabels.Draw("session-status", area, _message, _style.normal.textColor, fontSize, centered: true);
             if (_recoveryPaused)
             {
-                _nativeLabels.Draw("recovery-retry", retryArea,
-                    MultiplayerText.Format("Retry synchronization", "重试同步"),
-                    Runtime.SessionRecovery.CanRetry ? Color.white : Color.gray, fontSize, centered: true);
+                if (Runtime.SessionRecovery.CanRetry)
+                    _nativeLabels.Draw("recovery-retry", retryArea,
+                        MultiplayerText.Format("Retry synchronization", "重试同步"),
+                        Color.white, fontSize, centered: true);
                 _nativeLabels.Draw("recovery-exit", exitArea,
                     MultiplayerText.Format("Exit room", "退出房间"),
                     Runtime.SessionRecovery.CanExit ? Color.white : Color.gray, fontSize, centered: true);

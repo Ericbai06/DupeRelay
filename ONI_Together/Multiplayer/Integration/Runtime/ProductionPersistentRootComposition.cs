@@ -42,6 +42,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 owners.InitialCapture);
             root.BindPlayerPresence(preRoot.Generation.Transport);
             root.BindRoomChat(preRoot.Generation.Transport);
+            root.BindRoomReload(preRoot.Generation.Transport);
             preRoot.Identities.BindNativeIngressPolicies(root);
             preRoot.Generation.SessionSimulationLoop.Bind(
                 root.GenerationSimulationLoop);

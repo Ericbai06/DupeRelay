@@ -118,6 +118,11 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             refusal = null;
             lock (_gate)
             {
+                if (Runtime.SharedWorldReloadStatus.BlocksActions)
+                {
+                    refusal = "The room is synchronizing its current snapshot; try the action after all players are ready.";
+                    return GateDispatchStatus.Quarantined;
+                }
                 if (_phase == WorldLoadDispatchPhase.Terminal)
                     return GateDispatchStatus.Terminal;
                 if (_phase != WorldLoadDispatchPhase.Live)

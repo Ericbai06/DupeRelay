@@ -25,7 +25,7 @@ namespace ONI_Together.Multiplayer.Host
         }
 
         private sealed class CoordinatorSessionAdmissionPort
-            : ISessionAdmissionPort
+            : ISessionAdmissionPort, IHostHelloPrevalidationPort
         {
             private readonly HostAuthorityCoordinator _owner;
             private readonly SessionAdmissionService _service;
@@ -37,6 +37,9 @@ namespace ONI_Together.Multiplayer.Host
                 _owner = owner ?? throw new ArgumentNullException(nameof(owner));
                 _service = service ?? throw new ArgumentNullException(nameof(service));
             }
+
+            public string ValidateHelloForDeferral(ClientHello hello)
+                => _service.ValidateHelloForDeferral(hello);
 
             public ClientAdmission Admit(
                 ClientHello hello,

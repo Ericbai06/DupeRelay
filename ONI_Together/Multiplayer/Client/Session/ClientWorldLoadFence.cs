@@ -54,6 +54,28 @@ namespace ONI_Together.Multiplayer.Client.Session
             => _lifecycle.TryCompleteTailReplay(
                 RequireCapability());
 
+        internal string CompleteAndResetForSharedReload()
+        {
+            lock (_gate)
+            {
+                WorldLoadCapability capability = _capability;
+                WorldLoadLifecyclePhase phase = _lifecycle.State.Phase;
+                if (capability == null
+                    || _lifecycle.State.Role != WorldLoadLifecycleRole.ClientSnapshot
+                    || (phase != WorldLoadLifecyclePhase.Completed
+                        && phase != WorldLoadLifecyclePhase.Failed)
+                    || (phase == WorldLoadLifecyclePhase.Completed && !_completionObserved))
+                    return "A shared client reload requires its exact completed or failed snapshot load.";
+                WorldLoadTransitionResult reset = _lifecycle.TryReset(
+                    capability, transportTeardownComplete: true);
+                if (!reset.Succeeded) return reset.Failure;
+                _capability = null;
+                _continuation = null;
+                _completionObserved = false;
+                return string.Empty;
+            }
+        }
+
         public WorldLoadTransitionResult Fail(string detail)
             => _lifecycle.TryFail(RequireCapability(), detail);
 

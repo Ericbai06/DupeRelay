@@ -8,6 +8,12 @@ using ONI_Together.Multiplayer.Integration.Runtime;
 
 namespace ONI_Together.Multiplayer.Host.Joining
 {
+    /// <summary>Read-only hello validation, before a peer may hold shared admission.</summary>
+    public interface IHostHelloPrevalidationPort
+    {
+        string ValidateHelloForDeferral(ClientHello hello);
+    }
+
     public interface ISessionAdmissionPort
     {
         ClientAdmission Admit(

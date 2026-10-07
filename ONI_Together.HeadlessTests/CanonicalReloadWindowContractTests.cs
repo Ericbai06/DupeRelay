@@ -40,6 +40,7 @@ internal static class CanonicalReloadWindowContractTests
     internal static void Verify()
     {
         VerifyOnlyTheTransportPumpMovedToTheSceneSurvivingHook();
+        VerifySharedReloadDeadlineSurvivesAMissingWorld();
         VerifyTheReloadPumpLeavesATrail();
         VerifyLocalIntentsAreRefusedWhileTheWorldIsGone();
         VerifyTheGateIsTheReloadWindowAndNotTheSessionWindow();
@@ -99,6 +100,28 @@ internal static class CanonicalReloadWindowContractTests
             Require(!across.Contains(worldBound, StringComparison.Ordinal),
                 "the scene-surviving pump also runs " + worldBound
                 + ", which needs a world");
+    }
+
+    private static void VerifySharedReloadDeadlineSurvivesAMissingWorld()
+    {
+        string root = Uncommented(Production(
+            "Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs"));
+        string across = Method(root, "PumpTransportAcrossWorldLoad");
+        int transportAt = across.IndexOf("_simulationLoop.PumpTransportFromUpdate()", StringComparison.Ordinal);
+        int barrierAt = across.IndexOf("_roomReload?.Pump()", StringComparison.Ordinal);
+        int returnAt = across.IndexOf("if (!reloading) return;", StringComparison.Ordinal);
+        Require(transportAt >= 0 && barrierAt > transportAt && returnAt > barrierAt,
+            "the shared reload deadline must run after transport and before the reload-window return even when no Game exists");
+        var method = CSharpSyntaxTree.ParseText(root).GetRoot().DescendantNodes()
+            .OfType<MethodDeclarationSyntax>().Single(node => node.Identifier.ValueText == "PumpTransportAcrossWorldLoad");
+        var barrierCalls = method.DescendantNodes().OfType<ConditionalAccessExpressionSyntax>()
+            .Where(call => call.ToString() == "_roomReload?.Pump()").ToArray();
+        Require(barrierCalls.Length == 1 && barrierCalls[0].Parent is ExpressionStatementSyntax barrierStatement
+                && barrierStatement.Parent == method.Body,
+            "shared reload progress and deadlines must be pumped directly, without a world, role, or loading-window condition");
+        Require(!method.Body!.Statements.TakeWhile(statement => !statement.ToString().Contains("_roomReload?.Pump()"))
+                .Any(statement => statement.DescendantNodesAndSelf().OfType<ReturnStatementSyntax>().Any()),
+            "an early return skips shared reload deadlines when a failed native load leaves no world");
     }
 
     private static void VerifyTheReloadPumpLeavesATrail()

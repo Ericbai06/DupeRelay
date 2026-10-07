@@ -227,6 +227,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             TransportPumpOutcome outcome = TransportLifecycle.TryPump();
             if (outcome.Result != TransportPumpResult.Pumped)
                 return outcome;
+            if (Ingress.PumpDeferredHellos() == SessionControlIngressStatus.Terminal)
+                return TransportPumpOutcome.Faulted(TransportFaultCause.NativeIngressTerminal);
             ClientSessionActivationAdvanceResult activation;
             try
             {

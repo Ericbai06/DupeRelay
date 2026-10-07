@@ -78,6 +78,7 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
         {
             _simulationLoop.PumpTransportFromUpdate();
             _roomChat?.Pump();
+            _roomReload?.Pump();
             // A joiner whose admission never arrives has no tick and no role
             // yet, so this frame hook is the only thing that can time it out.
             PollJoinAdmissionDeadline();
@@ -265,6 +266,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                     + " holds no current published artifact.");
                 return false;
             }
+            HostRoomReloadPoint room = coordinator.ReadRoomReloadPoint();
+            if (room?.LivePeers.Count > 0)
+                return TryBeginSharedHostReload(coordinator, artifact, room);
             if (!coordinator.TryScheduleJoinPoint(
                     artifact.Snapshot,
                     artifact.SnapshotGeneration,
@@ -426,6 +430,9 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
             bool reloading =
                 GameBridge.Native.NativeWorldReloadWindow.IsOpen;
             bool pumped = _simulationLoop.PumpTransportFromUpdate();
+            // The shared barrier's deadline must also run when a failed load
+            // leaves no Game.Update. Its native load entry is phase guarded.
+            _roomReload?.Pump();
             RecordReloadPumpSpan(reloading, pumped);
             if (!reloading)
                 PollJoinAdmissionDeadline();
@@ -759,6 +766,8 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
 
         private void ResetSessionCore()
         {
+            _roomReload?.Reset();
+            SharedWorldReloadStatus.Clear();
             _playerPresence?.Reset();
             if (SessionRecovery.IsHoldingWorld) _roomChat?.BeginRecovery();
             else _roomChat?.Reset();
@@ -824,6 +833,10 @@ namespace ONI_Together.Multiplayer.Integration.Bootstrap
                 || source == null)
                 return PersistentIngressStatus.Rejected;
             byte[] wireBytes = immutableWire.ToArray();
+
+            if (RoomReloadCodec.IsRoomReload(immutableWire))
+                return _roomReload?.Receive(immutableWire, source) == true
+                    ? PersistentIngressStatus.Applied : PersistentIngressStatus.Rejected;
 
             if (Chat.RoomChatCodec.IsChat(immutableWire))
                 return _roomChat?.Receive(immutableWire, source) == true

@@ -62,6 +62,59 @@ internal static class SessionTerminalIndicatorRegressionTests
         Require(string.IsNullOrEmpty(Read(probe, true, false)),
             "completed loading must clear its banner");
         VerifyRefusalNotice(probe);
+        VerifySharedWorldReload(probe);
+    }
+
+    private static void VerifySharedWorldReload(Type probe)
+    {
+        probe.GetMethod("SetSharedBoundary")!.Invoke(null, null);
+        string waiting = Read(probe, true, false)!;
+        Require(waiting.Contains("Synchronizing current world for players", StringComparison.Ordinal)
+            && waiting.Contains("current simulation step to finish", StringComparison.Ordinal),
+            "shared recovery did not explain its boundary wait");
+        Require((string?)probe.GetMethod("ReadWithoutRuntime")!.Invoke(null, null) == waiting,
+            "shared boundary message disappeared while the runtime was detached");
+        probe.GetMethod("SetLoading")!.Invoke(null, [true]);
+        probe.GetMethod("SetShared")!.Invoke(null, ["preparing", 2, 3]);
+        string preparing = Read(probe, false, false)!;
+        Require(preparing.Contains("Preparing the current world", StringComparison.Ordinal)
+            && preparing.Contains("Players ready: 2 / 3", StringComparison.Ordinal)
+            && preparing.Contains("Connecting to host", StringComparison.Ordinal),
+            "shared progress lost ready-player counts or the observed local loading stage");
+        Require(((string)probe.GetMethod("ReadLag")!.Invoke(null, null)!).Contains(
+                "Synchronizing current world for players", StringComparison.Ordinal),
+            "lag warning hid the shared reload banner");
+        foreach (var item in new[] { ("receiving", "Receiving current world data"),
+            ("loading", "Loading the current world"), ("confirming", "Verifying players' shared state") })
+        {
+            probe.GetMethod("SetShared")!.Invoke(null, [item.Item1, 1, 3]);
+            Require(Read(probe, true, false)!.Contains(item.Item2, StringComparison.Ordinal),
+                "shared reload stage was not presented: " + item.Item1);
+        }
+        probe.GetMethod("SetRecovery")!.Invoke(null, [false]);
+        Require(Read(probe, true, false)!.Contains("Restoring synchronization", StringComparison.Ordinal),
+            "shared reload masked an active recovery");
+        probe.GetMethod("SetRecovery")!.Invoke(null, [true]);
+        probe.GetMethod("BindRetry")!.Invoke(null, [true]);
+        Require(Read(probe, true, false)!.Contains("Retry synchronization or exit the room", StringComparison.Ordinal),
+            "shared host pause did not retain the host recovery actions");
+        probe.GetMethod("BindRetry")!.Invoke(null, [false]);
+        string paused = Read(probe, true, false)!;
+        Require(paused.Contains("Waiting for the host to retry synchronization", StringComparison.Ordinal)
+            && paused.Contains("fixture-recovery-failure", StringComparison.Ordinal)
+            && !paused.Contains("Players ready", StringComparison.Ordinal)
+            && (bool)probe.GetMethod("RecoveryPaused")!.Invoke(null, null)!,
+            "shared client pause must explain host-controlled retry and retain the actual failure reason");
+        probe.GetMethod("ClearRecovery")!.Invoke(null, null);
+        probe.GetMethod("FailShared")!.Invoke(null, null);
+        Require(Read(probe, true, false)!.Contains("Synchronization is paused", StringComparison.Ordinal)
+            && (bool)probe.GetMethod("Alert")!.Invoke(null, null)!,
+            "shared failure was presented as ordinary progress");
+        probe.GetMethod("ClearShared")!.Invoke(null, null);
+        probe.GetMethod("SetLoading")!.Invoke(null, [false]);
+        Require(string.IsNullOrEmpty(Read(probe, true, false))
+            && !(bool)probe.GetMethod("RecoveryPaused")!.Invoke(null, null)!,
+            "clearing shared recovery left a banner or paused actions in healthy play");
     }
 
     private static void VerifyRefusalNotice(Type probe)
@@ -116,6 +169,11 @@ internal static class SessionTerminalIndicatorRegressionTests
             + "Runtime.SessionRecovery.Request(\"fixture-recovery-failure\", true); Runtime.SessionRecovery.TryStartAttempt(); "
             + "if (paused) Runtime.SessionRecovery.Pause(\"fixture-recovery-failure\"); }"
             + "public static void ClearRecovery() => Runtime.SessionRecovery.Clear();"
+            + "public static void SetSharedBoundary() { Runtime.SharedWorldReloadStatus.Clear(); Runtime.SharedWorldReloadStatus.WaitingForBoundary = true; }"
+            + "public static void SetShared(string stage, int completed, int total) => Runtime.SharedWorldReloadStatus.Report(stage, completed, total);"
+            + "public static void ClearShared() => Runtime.SharedWorldReloadStatus.Clear();"
+            + "public static void FailShared() => Runtime.SharedWorldReloadStatus.Fail();"
+            + "public static void BindRetry(bool enabled) => Runtime.SessionRecovery.BindActions(enabled ? (System.Action)(() => {}) : null, () => {});"
             + "public static bool RecoveryPaused() => Shared._recoveryPaused;"
             + "public static bool HoldingWorld() => Runtime.SessionRecovery.IsHoldingWorld;"
             + "public static void SetTime(double now) => Now = now;"
@@ -130,6 +188,7 @@ internal static class SessionTerminalIndicatorRegressionTests
         string integration = Path.GetDirectoryName(Path.GetDirectoryName(path))!;
         var trees = new List<SyntaxTree> { CSharpSyntaxTree.ParseText(source) };
         foreach (string file in new[] { "Runtime/SessionRecovery.cs", "Runtime/SessionLoadingProgress.cs",
+            "Runtime/SharedWorldReloadStatus.cs", "Presentation/SharedWorldReloadPresentation.cs",
             "Presentation/SessionRecoveryPresentation.cs", "Presentation/SessionLoadingPresentation.cs",
             "Presentation/ProposalRefusalPresentation.cs" })
             trees.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(integration, file))));

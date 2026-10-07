@@ -60,7 +60,7 @@ internal static class CanonicalJoinPointWorldReloadContractTests
         VerifyEveryReloadStillReportsWhatTheWorldDidNotHandBack();
         VerifyTheMidSessionRegistryOriginKeepsItsFrontier();
         VerifyTheJoinPointIsArmedBeforeTheHostReloads();
-        VerifyALivePeerRefusesTheWholeJoinPoint();
+        VerifyLivePeersRequireTheAuthenticatedSharedReload();
         VerifyAShortGapStillRequiresTheCommonReload();
         VerifyAMidSessionSpawnNeverReachesTheGenesisPath();
         VerifyTheReloadReleasesTheArmedNativePlanAsOneStep();
@@ -519,28 +519,41 @@ internal static class CanonicalJoinPointWorldReloadContractTests
     }
 
     /// <summary>
-    /// A peer already live cannot be served an artifact, so no join point.
+    /// Ordinary joins still refuse live peers; the authenticated shared path
+    /// admits only the exact cohort at an idle, sealed current boundary.
     /// </summary>
-    /// <remarks>
-    /// The snapshot transfer runs at admission, for a peer that is joining. A
-    /// live peer asked to take a join point therefore parks and is refused by
-    /// name, which becomes Freeze(HandlerRejected) and ends that player's
-    /// session. Taking a join point that does that is worse than not taking
-    /// one.
-    /// </remarks>
-    private static void VerifyALivePeerRefusesTheWholeJoinPoint()
+    private static void VerifyLivePeersRequireTheAuthenticatedSharedReload()
     {
-        string flow = Uncommented(Production(
-            "Multiplayer/Host/HostCanonicalControlFlow.cs"));
+        string flow = Uncommented(Production("Multiplayer/Host/HostCanonicalControlFlow.cs"));
         string why = Body(flow, "WhyNoJoinPointLocked");
-        Require(why.Contains("HostPeerLeaseStage.Live", StringComparison.Ordinal),
-            "the host takes a join point with a live peer, which has no "
-            + "channel that could deliver the artifact and is frozen out of "
-            + "its own session for it");
-        string schedule = Body(flow, "TryScheduleJoinPoint");
-        Require(schedule.Contains("return false;", StringComparison.Ordinal),
-            "every refusal to take a join point is terminal, so a moment that "
-            + "is merely not the right one ends the session");
+        Require(why.Contains("HostPeerLeaseStage.Live", StringComparison.Ordinal)
+                && why.Contains("if (sharedPeers != null)", StringComparison.Ordinal)
+                && why.Contains("IsExactSharedReloadCohort(sharedPeers)", StringComparison.Ordinal),
+            "live peers must require the exact authenticated shared reload cohort");
+        Require(Body(flow, "TryScheduleJoinPoint").Contains(
+                "TryScheduleJoinPointCore(snapshot, snapshotGeneration, null, out refusal)", StringComparison.Ordinal),
+            "ordinary admission may not silently authorize shared live-peer reloads");
+        string schedule = Body(flow, "TryScheduleJoinPointCore");
+        IfStatementSyntax refused = CSharpSyntaxTree.ParseText(schedule).GetRoot().DescendantNodes()
+            .OfType<IfStatementSyntax>().Single(statement => statement.Condition.ToString() == "refusal.Length != 0");
+        Require(refused.Statement.ToString().Contains("return false;", StringComparison.Ordinal)
+                && !refused.Statement.ToString().Contains("Terminal", StringComparison.Ordinal),
+            "a pre-commit refusal must leave the current session intact");
+        Require(schedule.IndexOf("return false;", StringComparison.Ordinal)
+                < schedule.IndexOf("ScheduleJoinPointMarker(", StringComparison.Ordinal)
+                && schedule.Contains("catch (HostAuthorityTerminalException exception)", StringComparison.Ordinal)
+                && schedule.Contains("TerminalizeOutsideGate(exception);", StringComparison.Ordinal),
+            "pre-commit rejection or post-commit terminal handling was lost");
+        string shared = Uncommented(Production("Multiplayer/Host/HostAuthorityRoomReload.cs"));
+        Require(Body(shared, "TryScheduleSharedJoinPoint").Contains("peers == null || peers.Count == 0", StringComparison.Ordinal)
+                && Body(shared, "TryScheduleSharedJoinPoint").Contains(
+                    "TryScheduleJoinPointCore(snapshot, snapshotGeneration, peers, out refusal)", StringComparison.Ordinal),
+            "shared admission must pass its nonempty exact cohort into the common guarded scheduler");
+        string root = Uncommented(Production("Multiplayer/Integration/Bootstrap/MultiplayerPersistentRoot.cs"));
+        string take = Body(root, "TryTakeHostJoinPoint");
+        int sharedAt = take.IndexOf("TryBeginSharedHostReload(coordinator, artifact, room)", StringComparison.Ordinal);
+        Require(sharedAt >= 0 && sharedAt < take.IndexOf("coordinator.TryScheduleJoinPoint(", StringComparison.Ordinal),
+            "a live room must enter the shared snapshot channel before ordinary join scheduling");
     }
 
     private static void VerifyAShortGapStillRequiresTheCommonReload()
@@ -548,33 +561,78 @@ internal static class CanonicalJoinPointWorldReloadContractTests
         var tree = CSharpSyntaxTree.ParseText(Production("Multiplayer/Host/HostCanonicalControlFlow.cs")).GetRoot();
         string guard = tree.DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "WhyNoJoinPointLocked").ToString();
+        string exact = Body(Production("Multiplayer/Host/HostAuthorityRoomReload.cs"), "IsExactSharedReloadCohort");
         string limit = string.Join("\n", tree.DescendantNodes().OfType<FieldDeclarationSyntax>()
             .Where(field => field.Declaration.Variables.Any(variable => variable.Identifier.ValueText == "MinimumJoinPointTickSpacing")));
         string fixture = """
             using System;
             using System.Collections.Generic;
+            using System.Linq;
             public sealed class JoinPointGuardProbe {
                 sealed class CanonicalSnapshot {}
                 sealed class Progress { public long LastJoinPointTick; public string State="Live"; }
                 sealed class Cut { public bool IsLive=true; public Progress Progress=new(); public CanonicalSnapshot Published=new(); }
-                sealed class Scheduler { public long EarliestAdmissionTick; }
+                sealed class Scheduler {
+                    public long EarliestAdmissionTick;
+                    public List<int> Pending=new();
+                    public IReadOnlyList<int> CapturePendingCommands()=>Pending;
+                }
                 enum HostPeerLeaseStage { Live, Loading }
-                sealed class Peer { public string Value="peer"; }
-                sealed class HostPeerAuthorityLease { public HostPeerLeaseStage Stage; public Peer Peer=new(); }
-                sealed class Leases { public bool Live; public IEnumerable<HostPeerAuthorityLease> Snapshot() {
-                    yield return new HostPeerAuthorityLease{Stage=Live?HostPeerLeaseStage.Live:HostPeerLeaseStage.Loading}; } }
+                sealed class Peer {
+                    public string Value="peer";
+                    public override bool Equals(object other)=>other is Peer peer && Value==peer.Value;
+                    public override int GetHashCode()=>Value.GetHashCode();
+                }
+                sealed class HostPeerAuthorityLease {
+                    public HostPeerLeaseStage Stage; public Peer Peer=new();
+                    public string Binding="binding"; public int LeaseRevision=1;
+                }
+                sealed class Leases {
+                    public List<HostPeerAuthorityLease> Items=new(){new(){Stage=HostPeerLeaseStage.Loading}};
+                    public IEnumerable<HostPeerAuthorityLease> Snapshot()=>Items;
+                }
+                sealed class Receipt { public string StateHash="sealed"; public long LastExecutedSequence=8; }
+                static class StateHashCadence { public const string Unsealed="unsealed"; }
+                sealed class JournalHead { public long LastCommandSequence=8; }
+                sealed class Journal { public JournalHead Head=new(); }
                 bool _terminal; Cut _cut=new(); Scheduler _scheduler=new(); Leases _leases=new();
-            """ + limit + "\n" + guard + """
+                Receipt _hostAppliedReceipt=new(); Journal _journal=new(); object _activeTick, _activeTickHandle;
+            """ + limit + "\n" + guard + "\n" + exact + """
                 static void Check(bool ok,string why){if(!ok)throw new Exception(why);}
+                void Rejected(CanonicalSnapshot snapshot,IReadOnlyList<HostPeerAuthorityLease> cohort,string why)
+                    =>Check(WhyNoJoinPointLocked(snapshot,cohort).Length>0,why);
                 public static void Run(){
                     foreach(long gap in new long[]{1,100,391,599,600,6000}){
                         var p=new JoinPointGuardProbe();p._cut.Progress.LastJoinPointTick=415;p._scheduler.EarliestAdmissionTick=415+gap;
                         var snapshot=p._cut.Published;
-                        Check(p.WhyNoJoinPointLocked(snapshot).Length==0,"new admission snapshot skipped common reload for gap "+gap);
-                        p._leases.Live=true;Check(p.WhyNoJoinPointLocked(snapshot).Length>0,"live peer without an artifact channel was ignored");
-                        p._leases.Live=false;p._terminal=true;Check(p.WhyNoJoinPointLocked(snapshot).Length>0,"terminal authority accepted a reload");
-                        p._terminal=false;p._cut.IsLive=false;Check(p.WhyNoJoinPointLocked(snapshot).Length>0,"in-flight cut was replaced");
-                        p._cut.IsLive=true;Check(p.WhyNoJoinPointLocked(new CanonicalSnapshot()).Length>0,"unpublished snapshot was accepted");
+                        Check(p.WhyNoJoinPointLocked(snapshot,null).Length==0,"new admission snapshot skipped common reload for gap "+gap);
+                        p._leases.Items[0].Stage=HostPeerLeaseStage.Live;
+                        p.Rejected(snapshot,null,"ordinary admission ignored live peer shared-channel requirement");
+                        var cohort=p._leases.Items.ToArray();
+                        Check(p.WhyNoJoinPointLocked(snapshot,cohort).Length==0,"exact sealed live cohort was refused");
+                        p.Rejected(snapshot,new[]{cohort[0],cohort[0]},"duplicate live cohort accepted");
+                        p.Rejected(snapshot,Array.Empty<HostPeerAuthorityLease>(),"missing live participant accepted");
+                        p.Rejected(snapshot,new HostPeerAuthorityLease[]{null},"null live participant accepted");
+                        var stale=new HostPeerAuthorityLease{Stage=HostPeerLeaseStage.Live,Binding="old"};
+                        p.Rejected(snapshot,new[]{stale},"replacement connection inherited stale cohort membership");
+                        stale.Binding="binding";stale.LeaseRevision=2;
+                        p.Rejected(snapshot,new[]{stale},"stale lease revision accepted");
+                        stale.LeaseRevision=1;stale.Stage=HostPeerLeaseStage.Loading;
+                        p.Rejected(snapshot,new[]{stale},"loading peer accepted as an existing live member");
+                        p._leases.Items.Add(new(){Stage=HostPeerLeaseStage.Live,Peer=new(){Value="second"}});
+                        p.Rejected(snapshot,cohort,"new live member was omitted from cohort");
+                        var both=p._leases.Items.ToArray();
+                        Check(p.WhyNoJoinPointLocked(snapshot,both).Length==0,"exact multi-client cohort refused");
+                        p._activeTick=new();p.Rejected(snapshot,both,"active canonical tick accepted");p._activeTick=null;
+                        p._activeTickHandle=new();p.Rejected(snapshot,both,"active native handle accepted");p._activeTickHandle=null;
+                        p._scheduler.Pending.Add(1);p.Rejected(snapshot,both,"pending unexecuted command accepted");p._scheduler.Pending.Clear();
+                        p._journal.Head.LastCommandSequence=9;p.Rejected(snapshot,both,"journal beyond applied boundary accepted");p._journal.Head.LastCommandSequence=8;
+                        p._hostAppliedReceipt.StateHash=StateHashCadence.Unsealed;p.Rejected(snapshot,both,"unsealed host boundary accepted");
+                        p._hostAppliedReceipt=null;p.Rejected(snapshot,both,"missing host receipt accepted");p._hostAppliedReceipt=new();
+                        p._terminal=true;p.Rejected(snapshot,both,"terminal authority accepted shared reload");p.Rejected(snapshot,null,"terminal authority accepted ordinary reload");
+                        p._terminal=false;p._cut.IsLive=false;p.Rejected(snapshot,both,"in-flight cut replaced by shared reload");p.Rejected(snapshot,null,"in-flight cut replaced by ordinary reload");
+                        p._cut.IsLive=true;p.Rejected(new CanonicalSnapshot(),both,"unpublished snapshot accepted by shared reload");
+                        p.Rejected(new CanonicalSnapshot(),null,"unpublished snapshot accepted by ordinary reload");
                     }
                 }
             }

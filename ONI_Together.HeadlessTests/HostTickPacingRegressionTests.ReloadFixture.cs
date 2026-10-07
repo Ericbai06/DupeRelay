@@ -7,8 +7,10 @@ internal static partial class HostTickPacingRegressionTests
     // synchronous load can return, even if no native Begin observes Loading.
     private const string ReloadFixture = """
         using System;
+        public sealed class HostRoomReloadPoint {public System.Collections.Generic.List<int> LivePeers=new();}
         public sealed class HostAuthorityCoordinator {
             public bool Allowed=true;public int Calls;
+            public HostRoomReloadPoint ReadRoomReloadPoint()=>null;
             public bool TryScheduleJoinPoint(object snapshot,long generation,out string refusal) {
                 Calls++;refusal=Allowed?"":"refused";return Allowed;
             }
@@ -45,6 +47,8 @@ internal static partial class HostTickPacingRegressionTests
             private readonly TestArtifacts _sessionArtifacts;
             private readonly PersistentPacingProbe _simulationLoop;
             public TestActivation SessionActivation=new TestActivation();
+            private bool TryBeginSharedHostReload(HostAuthorityCoordinator coordinator,SealedCanonicalArtifact artifact,HostRoomReloadPoint point)
+                => throw new Exception("This pacing fixture exercises admission with no existing live peers.");
             public ReloadRootProbe(HostSimulationLoop host,HostAuthorityCoordinator coordinator,ReloadOwner owner,TestArtifacts artifacts) {
                 _planes.Host.Coordinator=coordinator;_joinPointReloadOwner=owner;_sessionArtifacts=artifacts;
                 _simulationLoop=new PersistentPacingProbe(host);

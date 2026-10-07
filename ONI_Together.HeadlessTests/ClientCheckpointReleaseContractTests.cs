@@ -95,14 +95,21 @@ internal static class ClientCheckpointReleaseContractTests
         string bootstrap = Source(
             "Multiplayer/Integration/Bootstrap/MultiplayerRuntimeBootstrap.cs");
 
-        RequireAbsent(Method(root,
-            "MultiplayerPersistentRoot", "ResetSession"), "Clear(");
-        RequireAbsent(Method(root,
-            "MultiplayerPersistentRoot", "ResetSessionCore"), "Clear(");
-        RequireAbsent(Method(root,
-            "MultiplayerPersistentRoot", "HandleTransportFault"), "Clear(");
-        RequireAbsent(Method(client,
-            "ClientSessionRuntime", "Terminate"), "Clear(");
+        RequireNoImplicitCheckpointRelease(Method(root,
+            "MultiplayerPersistentRoot", "ResetSession"));
+        RequireNoImplicitCheckpointRelease(Method(root,
+            "MultiplayerPersistentRoot", "ResetSessionCore"));
+        RequireNoImplicitCheckpointRelease(Method(root,
+            "MultiplayerPersistentRoot", "HandleTransportFault"));
+        RequireNoImplicitCheckpointRelease(Method(client,
+            "ClientSessionRuntime", "Terminate"));
+        string statusClear = Method(Source("Multiplayer/Integration/Runtime/SharedWorldReloadStatus.cs"),
+            "SharedWorldReloadStatus", "Clear");
+        Require(statusClear, "WaitingForBoundary = Active = Failed = false;");
+        Require(statusClear, "Stage = string.Empty; Completed = Total = 0;");
+        if (CSharpSyntaxTree.ParseText(statusClear).GetRoot().DescendantNodes()
+            .OfType<InvocationExpressionSyntax>().Any())
+            throw new InvalidOperationException("presentation status reset must not call checkpoint or session owners");
         RequireAbsent(Method(client,
             "ClientSessionSlot", "Reset"), "ReleaseCheckpoint(");
         RequireAbsent(Method(client,
@@ -115,6 +122,28 @@ internal static class ClientCheckpointReleaseContractTests
             "_checkpointReleased = false");
         RequireOccurrenceCount(coordinator,
             "_store.Clear(_checkpoint.Identity)", 1);
+    }
+
+    private static void RequireNoImplicitCheckpointRelease(string method)
+    {
+        // Presentation flags now reset with the room channel. Permit only that
+        // exact receiver; checkpoint-store Clear and explicit release APIs remain
+        // forbidden on fault/reset paths, including conditional-access calls.
+        foreach (InvocationExpressionSyntax invocation in CSharpSyntaxTree.ParseText(method)
+            .GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            string name = invocation.Expression switch
+            {
+                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+                MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                _ => string.Empty
+            };
+            if (name is "ReleaseCheckpoint" or "ReleaseSessionCheckpoint"
+                || (name == "Clear" && invocation.Expression.ToString() != "SharedWorldReloadStatus.Clear"))
+                throw new InvalidOperationException(
+                    "client checkpoint release contract forbids implicit checkpoint release: " + invocation);
+        }
     }
 
     private static void SessionSlotRetainsAndAdoptsTheCheckpointOwner()

@@ -386,6 +386,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         /// </summary>
         private void ClearSessionBindings(string detail)
         {
+            ClearSharedClientReloadView();
             _bootstrap = null;
             _localAuthority = null;
             _hostArtifact = null;
@@ -688,6 +689,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             try
             {
                 AbandonHostRecoveryLoad();
+            _sharedHostReloadIdentity = null;
                 if (_runtime != null || _sessions.ActiveRuntime != null)
                     _sessions.TerminateSession();
                 else if (_bootstrap != null)
@@ -860,8 +862,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             // Outside the gate, for the same reason ResumeAfterWorldLoad is:
             // the reload's completion path ends by pressing play, and the root
             // takes its session gate before this owner's.
-            string failure = _joinPointReload.CompleteAfterWorldSpawned(
-                completion);
+            RoomReloadIdentity sharedOperation = _sharedHostReloadIdentity;
+            string failure = _joinPointReload.CompleteAfterWorldSpawned(completion);
+            if (ReferenceEquals(_sharedHostReloadIdentity, sharedOperation)) _sharedHostReloadIdentity = null;
+            if (_root.NoteSharedHostReloadCompleted(sharedOperation, failure)) return;
             if (failure.Length == 0)
             {
                 _root.CloseHostJoinPointReloadQuorum();
@@ -1146,6 +1150,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             {
                 _root.WorldLoadDispatchGate.FailClosed();
                 _recoveryQueuedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                _recoveryDelaySeconds = 3;
                 SessionRecovery.FailAttempt(detail,
                     string.Equals(expiredLeg, AdmissionLeg, StringComparison.Ordinal));
                 return;

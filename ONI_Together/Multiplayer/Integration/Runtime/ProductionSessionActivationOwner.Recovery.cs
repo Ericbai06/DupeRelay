@@ -24,12 +24,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         private bool _recoveryRestarting;
         private long _recoveryStartedAt;
         private long _recoveryQueuedAt;
+        private double _recoveryDelaySeconds = 1;
 
         // Only queues work. Native world destruction must never occur inside
         // a Harmony finalizer, transport callback, or an active simulation lease.
         internal bool RequestRecovery(Exception failure)
         {
             if (failure == null) throw new ArgumentNullException(nameof(failure));
+            if (failure is NativeTransportTerminalException lost
+                && lost.Cause == TransportFaultCause.NativeCarrierClosed
+                && _state == SessionState.ClientLive
+                && _root.AbandonSharedReloadAfterCarrierLoss())
+                SessionRecovery.Clear();
             if (_recoveryRestarting)
             {
                 // Retiring a socket can report its expected close reentrantly.
@@ -46,6 +52,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 if (SessionRecovery.Read().Phase == SessionRecoveryPhase.Restoring)
                 {
                     _recoveryQueuedAt = Stopwatch.GetTimestamp();
+                    _recoveryDelaySeconds = failure is NativeTransportTerminalException waiting
+                        && waiting.Cause == TransportFaultCause.HostTemporarilyUnavailable ? 30 : 3;
                     SessionRecovery.FailAttempt("Recovery failed: " + failure.Message,
                         failure is NativeTransportTerminalException retryTransport
                             && (retryTransport.Cause == TransportFaultCause.NativeCarrierClosed
@@ -54,7 +62,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 return true;
             }
             bool host = _state == SessionState.HostLive;
-            bool client = _state == SessionState.ClientLive;
+            bool joiningBusy = _state == SessionState.ClientJoining
+                && failure is NativeTransportTerminalException busy
+                && busy.Cause == TransportFaultCause.HostTemporarilyUnavailable;
+            bool client = _state == SessionState.ClientLive || joiningBusy;
             if (!host && !client) return false;
             _recoveryIsHost = host;
             _recoveryView = Presentation.RecoveryViewPosition.Capture();
@@ -79,7 +90,8 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             else if (client && failure is NativeTransportTerminalException transport)
             {
                 reason = "transport:" + transport.Cause;
-                automatic = transport.Cause == TransportFaultCause.NativeCarrierClosed;
+                automatic = transport.Cause == TransportFaultCause.NativeCarrierClosed
+                    || transport.Cause == TransportFaultCause.HostTemporarilyUnavailable;
             }
             if (host)
             {
@@ -95,6 +107,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             NativeHarmonyBootstrap.StopLoadedWorldAfterTerminalFailure(failure);
             _detail = failure.Message;
             _recoveryQueuedAt = Stopwatch.GetTimestamp();
+            _recoveryDelaySeconds = joiningBusy ? 30 : 1;
             SessionFailureKind kind = automatic
                 ? host ? SessionFailureKind.HostExecutionFailed : SessionFailureKind.ClientStateMismatch
                 : SessionFailureKind.Unknown;
@@ -147,7 +160,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             }
             // Allows the failed callback and peer-close notification to unwind.
             if ((Stopwatch.GetTimestamp() - _recoveryQueuedAt)
-                / (double)Stopwatch.Frequency < 1) return;
+                / (double)Stopwatch.Frequency < _recoveryDelaySeconds) return;
             if (!SessionRecovery.TryStartAttempt()) return;
             _recoveryRestarting = true;
             _recoveryStartedAt = Stopwatch.GetTimestamp();
@@ -219,6 +232,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             if (!SessionRecovery.Read().IsPaused) return;
             _recoveryQueuedAt = Stopwatch.GetTimestamp();
+            _recoveryDelaySeconds = 1;
             SessionRecovery.Retry();
         }
 

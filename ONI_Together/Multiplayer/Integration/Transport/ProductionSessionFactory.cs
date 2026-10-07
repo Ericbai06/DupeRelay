@@ -136,6 +136,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
 
     public sealed class HostSessionAdmissionSlot
         : IHostSessionAdmissionPort,
+          IDeferredHostAdmissionPort,
           IHostJournalBacklogSource,
           IHostPeerDepartureObserver
     {
@@ -312,6 +313,13 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             {
                 return joinPoints.TryTakeHostJoinPoint();
             }
+            catch (HostAuthorityTerminalException)
+            {
+                // A published command may already have failed delivery. Let
+                // the ingress fault boundary contain it; it is not a normal
+                // refusal to schedule a common reload.
+                throw;
+            }
             catch (Exception error)
             {
                 ONI_Together.Diagnostics.ProductionLog.LogError(
@@ -435,6 +443,34 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                     "[snapshot-refresh] the re-cut was refused: " + error.Message);
                 return false;
             }
+        }
+
+        public string ValidateHelloForDeferral(ClientHello hello, TrustedTransportBinding source)
+        {
+            ISessionAdmissionPort admissions;
+            CanonicalEpochGeneration? generation;
+            lock (_gate) { admissions = _admissions; generation = _generation; }
+            if (admissions is not IHostHelloPrevalidationPort validator || !generation.HasValue)
+                return ClientAdmissionRefusal.SnapshotRecutBusyReason;
+            if (source == null || source.Source.SenderIsHost
+                || source.Source.SessionEpoch != generation.Value.Value)
+                return "host admission source targets another generation.";
+            return validator.ValidateHelloForDeferral(hello);
+        }
+
+        public bool ShouldDeferHello()
+        {
+            IHostCanonicalJoinPointSource joinPoints;
+            lock (_gate) joinPoints = _joinPoints;
+            return joinPoints is IHostSharedAdmissionBarrier barrier
+                && barrier.ShouldDeferSharedAdmission();
+        }
+
+        public void OnDeferredHellosDrained()
+        {
+            IHostCanonicalJoinPointSource joinPoints;
+            lock (_gate) joinPoints = _joinPoints;
+            (joinPoints as IHostSharedAdmissionBarrier)?.ClearSharedAdmissionWait();
         }
 
         private HostAuthorityCoordinator ReadCoordinator()

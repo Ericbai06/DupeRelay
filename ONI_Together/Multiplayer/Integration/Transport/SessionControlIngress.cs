@@ -121,7 +121,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         }
     }
 
-    public sealed class SessionControlIngress : ISessionControlIngress
+    public sealed partial class SessionControlIngress : ISessionControlIngress
     {
         private const int SessionControlMagic = 0x53503331;
         private readonly ClientHelloCodec _helloCodec;
@@ -388,6 +388,20 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             }
             try
             {
+                var deferredAdmission = _hostAdmissions as IDeferredHostAdmissionPort;
+                if (deferredAdmission != null)
+                {
+                    string refusal = deferredAdmission.ValidateHelloForDeferral(hello, peer);
+                    if (refusal != null)
+                    {
+                        SendRefusal(peer, refusal);
+                        return SessionControlIngressStatus.Rejected;
+                    }
+                }
+                if (!_dispatchingDeferredHello
+                    && (HasDeferredHello(peer)
+                        || deferredAdmission?.ShouldDeferHello() == true))
+                    return RetainDeferredHello(hello, peer);
                 // Before admitting, not after: every piece of admission material
                 // is derived from the served snapshot, so the re-cut has to have
                 // landed by the time the material is minted.
