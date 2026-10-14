@@ -275,7 +275,9 @@ internal static class SyncCatalogClassificationTests
         // Exact skill mastery installation adds one more production call site.
         // Assignment capture and its three execution-only effects add four.
         // Filter selection and suit-dock inputs/effects add seven exact sites.
-        Equal(84, releaseEntries.Count(entry =>
+        // Read-only thermal census adds four exact hook targets, verified by
+        // VerifySharedMechanismHooks rather than exempted from ABI resolution.
+        Equal(88, releaseEntries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch));
         ProductionCatalogCommandTests.VerifySharedMechanismHooks(catalog);
         Equal(1, releaseEntries.Count(entry =>

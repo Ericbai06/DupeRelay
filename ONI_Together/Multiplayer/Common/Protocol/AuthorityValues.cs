@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using ONI_Together.Multiplayer.Common.Syncing;
+using ONI_Together.Multiplayer.GameBridge.Simulation;
 using ONI_Together.Multiplayer.Common.Session;
 
 namespace ONI_Together.Multiplayer.Common.Protocol
@@ -101,6 +105,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
         public JournalPrefixCommitment RequiredJournalCommitment { get; }
         public int SchedulerVersion { get; }
         public int RandomAlgorithmVersion { get; }
+        public StateHashSeal CorrectionSeal { get; }
 
         public TickCompletionFrame(
             CanonicalEpochGeneration canonicalGeneration,
@@ -109,7 +114,8 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             ImmutableDigest stateHash,
             JournalPrefixCommitment requiredJournalCommitment,
             int schedulerVersion,
-            int randomAlgorithmVersion)
+            int randomAlgorithmVersion,
+            StateHashSeal correctionSeal = null)
         {
             TickStartFrame.ValidateTickFrame(canonicalGeneration, tick, lastExecutedSequence,
                 schedulerVersion, randomAlgorithmVersion);
@@ -124,6 +130,12 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             Tick = tick;
             LastExecutedSequence = lastExecutedSequence;
             StateHash = stateHash ?? throw new ArgumentNullException(nameof(stateHash));
+            if (correctionSeal != null && (correctionSeal.CanonicalGeneration != canonicalGeneration
+                || correctionSeal.Tick != tick || correctionSeal.LastExecutedSequence != lastExecutedSequence
+                || correctionSeal.Phase != StateHashSealPhase.PostExecution
+                || !correctionSeal.CombinedDigest.Equals(stateHash)))
+                throw new ArgumentException("Correction seal must identify the exact completion.", nameof(correctionSeal));
+            CorrectionSeal = correctionSeal;
             SchedulerVersion = schedulerVersion;
             RandomAlgorithmVersion = randomAlgorithmVersion;
         }

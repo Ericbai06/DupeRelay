@@ -112,6 +112,28 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             {
                 if (_terminal != null)
                     return _terminal;
+                if (_pendingTicks.TryReadPendingCorrection(out var correction))
+                {
+                    var identity = new Common.Syncing.GridSealIdentity(correction.CanonicalGeneration, correction.Tick,
+                        correction.LastExecutedSequence, StateHashSealPhase.PostExecution);
+                    var recovery = PhysicalGridCorrectionRuntime.Active?.Pump(identity, out bool repaired);
+                    if (recovery == null) return Terminate(ClientStepResult.Terminal(ClientFailureCode.StateHashMismatch, "Full snapshot required: no grid correction runtime."));
+                    if (recovery.IsFailure) return Terminate(recovery);
+                    if (recovery.Status != ClientStepStatus.Ready) return recovery;
+                    ClientStateHashResult hash;
+                    try { hash = _stateHash.Compute(correction.CanonicalGeneration, correction.Tick, correction.LastExecutedSequence); }
+                    catch (Exception error)
+                    {
+                        return Terminate(PhysicalGridCorrectionRuntime.Active.VerificationFailed("Correction state hash failed: " + error.Message));
+                    }
+                    if (hash == null || !hash.Succeeded || !hash.StateHash.Equals(correction.StateHash))
+                        return Terminate(PhysicalGridCorrectionRuntime.Active.VerificationFailed("Repaired full state digest does not match authority."));
+                    PhysicalGridCorrectionRuntime.Active.ConfirmVerified();
+                    var replaced = _pendingTicks.ReplacePendingCorrectionHash(correction, hash.StateHash);
+                    if (replaced.IsFailure) return Terminate(replaced);
+                    var matched = ApplyPendingMatch();
+                    if (matched.IsFailure) return matched;
+                }
                 if (!_pendingTicks.TryPeekNextStart(
                         _applyCursor.Receipt,
                         out ClientArmedTick armed)

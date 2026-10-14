@@ -5,6 +5,16 @@ internal static partial class Program
     private static readonly string RepositoryRoot = FindRepositoryRoot();
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "physical-grid-recovery")
+            return PhysicalGridRecoveryRegressionTests.RunCli();
+        if (args.Length > 0 && args[0] == "physical-grid-correction")
+            return PhysicalGridCorrectionProtocolTests.RunCli();
+        if (args.Length > 0 && args[0] == "physical-grid-benchmark")
+            return PhysicalGridRecoveryRegressionTests.RunBenchmark();
+        if (args.Length > 0 && args[0] == "same-session-resume-eligibility")
+            return SameSessionResumeEligibilityTests.RunCli();
+        if (args.Length > 0 && args[0] == "thermal-object-observation")
+            return NativeThermalObjectObservationTests.RunCli();
         if (args.Length > 0 && args[0] == "native-oxygen-air-timer-regression")
             return NativeOxygenAirTimerRegressionTests.RunCli();
         if (args.Length > 0 && args[0] == "native-entity-preview-isolation-regression")
@@ -691,6 +701,10 @@ internal static partial class Program
             ("Loaded emote timers reproduce scheduled delays", CanonicalEmoteTimerRandomRegressionTests.Verify),
             ("Physical inputs cross the canonical frame boundary", CanonicalPhysicalInputBoundaryRegressionTests.Verify),
             ("Physical grid hashes preserve all cell state bits", NativePhysicalGridStateRegressionTests.Verify),
+            ("Grid recovery preserves seal identity and verifies writeback", PhysicalGridRecoveryRegressionTests.Verify),
+            ("Grid correction authenticates messages and preserves the tick barrier", PhysicalGridCorrectionProtocolTests.Verify),
+            ("Session resume requires complete authenticated state evidence", SameSessionResumeEligibilityTests.Verify),
+            ("Thermal observations use stable identities without getter effects", NativeThermalObjectObservationTests.Verify),
             ("Thermal histories sample canonical simulation frames", CanonicalThermalSamplingRegressionTests.Verify),
             ("Utility inputs run only on canonical simulation time", CanonicalUtilityInputsRegressionTests.Verify),
             ("Thermal registrations preserve payloads in stable native allocation order", CanonicalElementChunkRegistrationRegressionTests.Verify),

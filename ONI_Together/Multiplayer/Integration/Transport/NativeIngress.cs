@@ -132,6 +132,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
             category = magic switch
             {
                 SessionControlMagic => WirePayloadCategory.SessionControl,
+                PhysicalGridCorrectionCodec.Magic => WirePayloadCategory.SessionControl,
                 RoomReloadCodec.ControlMagic => WirePayloadCategory.SessionControl,
                 RoomReloadCodec.SnapshotMagic => WirePayloadCategory.SnapshotTransfer,
                 AuthorityMagic => WirePayloadCategory.Authority,

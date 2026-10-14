@@ -16,6 +16,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
         {
             _collector = collector
                 ?? throw new ArgumentNullException(nameof(collector));
+            _collector.ConfigurePhysicalGridRetention(1, serveAuthorityRequests: false);
         }
 
         public IClientStateHashPort Create(ClientEpochBinding binding)

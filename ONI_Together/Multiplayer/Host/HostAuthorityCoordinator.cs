@@ -546,6 +546,12 @@ namespace ONI_Together.Multiplayer.Host
             EnsureActive();
             TickCompletionFrame completion = _scheduler.CreateCompletion(
                 frozen, stateHash, _journal.Head.Commitment);
+            GameBridge.Simulation.StateHashCollector.TryFindAuthoritySeal(
+                completion.CanonicalGeneration, completion.Tick, completion.LastExecutedSequence, out var correctionSeal);
+            if (correctionSeal != null)
+                completion = new TickCompletionFrame(completion.CanonicalGeneration, completion.Tick,
+                    completion.LastExecutedSequence, completion.StateHash, completion.RequiredJournalCommitment,
+                    completion.SchedulerVersion, completion.RandomAlgorithmVersion, correctionSeal);
             AuthorityFrameSubmission submission = _frames.CreateTickCompletion(completion,
                 _configuration.Codecs.TickCompletion.Encode(completion));
             AppliedSimulationReceipt receipt = new AppliedSimulationReceipt(LogicalPeerId.HostSystem,

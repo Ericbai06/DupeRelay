@@ -110,13 +110,18 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
             if (identity == null) return false;
             IHostPeerDepartureObserver departures;
             bool removedHostPeer;
+            bool removedClientHost = false;
             lock (_gate)
             {
                 if (identity.SenderIsHost)
-                    return RemoveClientHostCarrier(identity);
-                removedHostPeer = RemoveHostPeerCarrier(identity);
+                {
+                    removedClientHost = RemoveClientHostCarrier(identity);
+                    removedHostPeer = false;
+                }
+                else removedHostPeer = RemoveHostPeerCarrier(identity);
                 departures = _departures;
             }
+            if (removedClientHost) PhysicalGridCorrectionRuntime.Active?.CarrierRetired(this, identity);
             // Outside the registry lock. Retiring a peer takes the host
             // authority gate, and that gate's own publish path comes back in
             // here to resolve carriers -- announcing under both would order the
@@ -129,7 +134,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     identity.AuthenticatedSenderId.ToString(
                         CultureInfo.InvariantCulture)));
             }
-            return removedHostPeer;
+            return removedHostPeer || removedClientHost;
         }
 
         public void Clear()
@@ -141,6 +146,7 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                 _clientHostCarrier = null;
                 _clientHost = null;
             }
+            PhysicalGridCorrectionRuntime.Active?.DirectoryRetired(this);
         }
 
         public bool TryResolveClientHostCarrier(

@@ -4,7 +4,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
 {
     public static class ProtocolCompatibility
     {
-        public const int Current = 13;
+        public const int Current = 14;
     }
 
     public readonly struct CommandKind : IEquatable<CommandKind>, IComparable<CommandKind>

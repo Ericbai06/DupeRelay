@@ -399,6 +399,7 @@ namespace ONI_Together.Multiplayer.Common.Protocol
                 writer.Write(frame.RequiredJournalCommitment.PrefixDigest.ToArray());
                 writer.Write(frame.SchedulerVersion);
                 writer.Write(frame.RandomAlgorithmVersion);
+                PhysicalGridCorrectionCodec.WriteSeal(writer, frame.CorrectionSeal);
                 writer.Flush();
                 if (stream.Length > MaximumFrameBytes)
                     throw new ArgumentException("Tick completion frame exceeds its limit.", nameof(frame));
@@ -434,8 +435,10 @@ namespace ONI_Together.Multiplayer.Common.Protocol
                         reader.ReadInt64(),
                         new ImmutableDigest(CanonicalCodecInput.ReadExact(
                             reader, ImmutableDigest.Sha256Length)));
+                    int scheduler = reader.ReadInt32(), random = reader.ReadInt32();
+                    var correction = PhysicalGridCorrectionCodec.ReadSeal(reader, generation, tick, lastExecutedSequence, stateHash);
                     frame = new TickCompletionFrame(generation, tick, lastExecutedSequence,
-                        stateHash, requiredCommitment, reader.ReadInt32(), reader.ReadInt32());
+                        stateHash, requiredCommitment, scheduler, random, correction);
                     CanonicalCodecInput.RequireEnd(stream);
                     return true;
                 }

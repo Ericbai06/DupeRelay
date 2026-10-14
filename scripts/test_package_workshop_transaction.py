@@ -225,11 +225,11 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
         source = self.source_repo / "workshop" / "description.bbcode"
         original = source.read_bytes()
         cases = (
-            ("migration-status", b"Current Stage: Protocol 13 migration, PARTIAL / NO-GO\n"),
-            ("old-release-status", b"Current Release: 1.10.0 (Protocol 13)\n"),
-            ("previous-release-status", b"Current Release: 1.10.10 (Protocol 13)\n"),
-            ("previous-breathing-release-status", b"Current Release: 1.10.11 (Protocol 13)\n"),
-            ("previous-skill-release-status", b"Current Release: 1.10.12 (Protocol 13)\n"),
+            ("migration-status", b"Current Stage: Protocol 14 migration, PARTIAL / NO-GO\n"),
+            ("old-release-status", b"Current Release: 1.10.0 (Protocol 14)\n"),
+            ("previous-release-status", b"Current Release: 1.10.10 (Protocol 14)\n"),
+            ("previous-breathing-release-status", b"Current Release: 1.10.11 (Protocol 14)\n"),
+            ("previous-skill-release-status", b"Current Release: 1.10.12 (Protocol 14)\n"),
             ("missing-release-status", b"ONI ONLINE release notes\n"),
         )
         try:
@@ -243,7 +243,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
                     result = self._run_packager(candidate, dist)
                     self.assertNotEqual(0, result.returncode)
                     self.assertIn(
-                        "does not declare Release 1.10.13 (Protocol 13)",
+                        "does not declare Release 1.10.13 (Protocol 14)",
                         result.stderr,
                     )
                     self._assert_no_publication(dist)
@@ -262,7 +262,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
             (
                 "description",
                 "description.bbcode",
-                b"Current Release: 1.10.13 (Protocol 13)\nAgentBridge\n",
+                b"Current Release: 1.10.13 (Protocol 14)\nAgentBridge\n",
             ),
             (
                 "utf16-license",
@@ -272,7 +272,7 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
             (
                 "generic-debugtools-description",
                 "description.bbcode",
-                b"Current Release: 1.10.13 (Protocol 13)\nDebugTools\n",
+                b"Current Release: 1.10.13 (Protocol 14)\nDebugTools\n",
             ),
             (
                 "generic-debugtools-stage",
@@ -621,10 +621,10 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
             )
         validation_payloads = {
             "protocolSource": (
-                b"public const int Current = 13;\n"
+                b"public const int Current = 14;\n"
             ),
             "workshopDescription": (
-                b"Current Release: 1.10.13 (Protocol 13)\n"
+                b"Current Release: 1.10.13 (Protocol 14)\n"
             ),
             "forbiddenMarkerSet": (
                 Path(__file__).resolve().parents[1]

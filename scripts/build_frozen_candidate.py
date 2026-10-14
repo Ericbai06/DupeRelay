@@ -40,7 +40,7 @@ RELEASE_AUDIT_KIND = "oni-together-release-assembly-audit"
 RELEASE_AUDIT_RESULT_PATH = "audit/release-assembly-audit.json"
 RELEASE_AUDIT_RESULT_SCHEMA_VERSION = 4
 RELEASE_AUDIT_RESULT_KIND = "oni-together-release-assembly-audit-result"
-RELEASE_AUDIT_REQUIRED_PROTOCOL_VERSION = 13
+RELEASE_AUDIT_REQUIRED_PROTOCOL_VERSION = 14
 RELEASE_AUDIT_REQUIRED_ASSEMBLY_VERSION = "1.10.13.0"
 RELEASE_AUDIT_RESULT_KEYS = frozenset({
     "schemaVersion",
@@ -1259,7 +1259,7 @@ def _validate_release_audit_result(payload: bytes) -> dict[str, object]:
             != RELEASE_AUDIT_REQUIRED_PROTOCOL_VERSION
     ):
         raise CandidateBuildError(
-            "Release assembly audit is not bound to Protocol 13")
+            "Release assembly audit is not bound to Protocol 14")
     if value["assemblyVersion"] != RELEASE_AUDIT_REQUIRED_ASSEMBLY_VERSION:
         raise CandidateBuildError(
             "Release assembly audit assembly version must be "

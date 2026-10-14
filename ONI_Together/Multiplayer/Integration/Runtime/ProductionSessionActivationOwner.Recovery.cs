@@ -180,6 +180,10 @@ namespace ONI_Together.Multiplayer.Integration.Runtime
                     ClientActivationRequest request = _recoveryClientRequest;
                     if (request == null)
                         throw new InvalidOperationException("The original host connection is unavailable.");
+                    var receipt = _root.ReadLiveClientRuntime()?.CommandPlane?.Simulator?.AppliedReceipt;
+                    if (receipt != null)
+                        GridRecoveryEvents.Record("full-resync", "all", receipt.CompletedTick,
+                            receipt.CanonicalGeneration.Value, "ReloadStarted");
                     RetireSessionForRecovery();
                     SessionActivationOutcome outcome = HandleClient(request);
                     if (outcome.Code == SessionActivationOutcomeCode.Rejected)

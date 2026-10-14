@@ -211,7 +211,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
             SnapshotId = CanonicalSnapshotCaptureRequest.RequireIdentity(snapshotId, nameof(snapshotId));
             if (protocolVersion != ProtocolCompatibility.Current)
                 throw new ArgumentOutOfRangeException(
-                    nameof(protocolVersion), "Snapshot manifest requires Protocol 13.");
+                    nameof(protocolVersion), "Snapshot manifest requires Protocol 14.");
             ProtocolVersion = protocolVersion;
             GameBuildId = CanonicalSnapshotCaptureRequest.RequireIdentity(gameBuildId, nameof(gameBuildId));
             NativeSaveDigest = nativeSaveDigest ?? throw new ArgumentNullException(nameof(nativeSaveDigest));

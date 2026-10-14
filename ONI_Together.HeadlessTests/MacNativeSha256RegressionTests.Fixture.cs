@@ -23,6 +23,16 @@ internal static partial class MacNativeSha256RegressionTests
                 public readonly byte[] Bytes;public ImmutablePayload(byte[] bytes){Bytes=(byte[])bytes.Clone();}
             }
         }
+        namespace ONI_Together.Multiplayer.Common.Syncing {
+            public interface IPhysicalGridSnapshotContributor : ONI_Together.Multiplayer.GameBridge.Simulation.IReadOnlyStateHashContributor {
+                PhysicalGridSnapshot CapturePhysicalGrid();
+            }
+            public sealed class PhysicalGridSnapshot {
+                public const int BytesPerCell=15;
+                public readonly byte[] Cells;
+                public PhysicalGridSnapshot(int width,int height,byte[] bytes){Cells=(byte[])bytes.Clone();}
+            }
+        }
         namespace ONI_Together.Multiplayer.GameBridge.Simulation {
             public interface IReadOnlyStateHashContributor {
                 string ContributorId{get;}
@@ -77,6 +87,16 @@ internal static partial class MacNativeSha256RegressionTests
                         Marshal.WriteInt32(fields[2],cell*4,floats[floats.Length-1-cell]);
                     }
                     var contributor=new NativePhysicalGridStateContributor();
+                    // The snapshot shares the same real pointer inputs. Preserve
+                    // each field's raw bits while packing the interleaved cells.
+                    byte[] packed=contributor.CapturePhysicalGrid().Cells;
+                    Check(packed.Length==cells*15,"snapshot length differs from dense grid");
+                    int[] offsets={0,2,6,10,11};
+                    for(int cell=0;cell<cells;cell++) {
+                        for(int field=0;field<fields.Length;field++)
+                            for(int part=0;part<strides[field];part++)
+                                Check(packed[cell*15+offsets[field]+part]==Marshal.ReadByte(fields[field],cell*strides[field]+part),"snapshot changed field bits");
+                    }
                     Check(contributor.ContributorId=="native.physical-grid/v1","physical contributor identity changed");
                     byte[] expected=LegacyDigest(fields,width,height);
                     Check(expected.SequenceEqual(contributor.CaptureCanonicalState().Bytes),"old/new digest differs at "+width+"x"+height);

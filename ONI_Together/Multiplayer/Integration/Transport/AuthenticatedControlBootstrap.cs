@@ -97,6 +97,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 TransportLifecycle, nativeIngress, nativeTransports);
             TrustedBindings = new NetworkTrustedTransportBindingResolver(
                 Connections);
+            GridCorrection = new PhysicalGridCorrectionRuntime(Connections, TransportLifecycle, TrustedBindings);
             var helloCodec = new ClientHelloCodec(
                 SessionControlProtocol.CurrentSchemaVersion,
                 SessionControlProtocol.MaximumMessageBytes);
@@ -156,6 +157,8 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 Connections, Ingress);
             _state = AuthenticatedControlBootstrapState.Prepared;
         }
+
+        internal PhysicalGridCorrectionRuntime GridCorrection { get; }
 
         public NativeTransportActivationResult TryActivateHost(
             INativeHostTransportConfiguration configuration)
@@ -267,6 +270,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 preparedGeneration = _generation;
                 _state = AuthenticatedControlBootstrapState.Terminal;
             }
+            GridCorrection.RetireGeneration();
             if (preparedGeneration.HasValue)
                 HostAdmissions.ReleaseGeneration(preparedGeneration.Value);
             ClientActivation.Terminate();

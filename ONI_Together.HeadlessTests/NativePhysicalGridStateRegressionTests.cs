@@ -32,6 +32,10 @@ internal static class NativePhysicalGridStateRegressionTests
             namespace ONI_Together.Multiplayer.Common.Protocol {
                 public sealed class ImmutablePayload {public byte[] Bytes;public ImmutablePayload(byte[] b){Bytes=(byte[])b.Clone();}}
             }
+            namespace ONI_Together.Multiplayer.Common.Syncing {
+                public interface IPhysicalGridSnapshotContributor : ONI_Together.Multiplayer.GameBridge.Simulation.IReadOnlyStateHashContributor { PhysicalGridSnapshot CapturePhysicalGrid(); }
+                public sealed class PhysicalGridSnapshot { public const int BytesPerCell=15; public byte[] Cells; public PhysicalGridSnapshot(int w,int h,byte[] b){Cells=(byte[])b.Clone();} }
+            }
             namespace ONI_Together.Multiplayer.GameBridge.Simulation {
                 public interface IReadOnlyStateHashContributor {
                     string ContributorId{get;}
@@ -54,6 +58,8 @@ internal static class NativePhysicalGridStateRegressionTests
                             for(int i=0;i<n;i++){Grid.elementIdx[i]=42;Grid.mass[i]=100f;Grid.temperature[i]=300f;Grid.diseaseIdx[i]=255;Grid.diseaseCount[i]=0;}
                             var contributor=new NativePhysicalGridStateContributor();
                             byte[] original=contributor.CaptureCanonicalState().Bytes;
+                            byte[] packed=contributor.CapturePhysicalGrid().Cells;
+                            Check(packed.Length==n*15 && BitConverter.ToUInt16(packed,0)==42 && BitConverter.ToSingle(packed,2)==100f && BitConverter.ToSingle(packed,6)==300f && packed[10]==255 && BitConverter.ToInt32(packed,11)==0);
                             using var stream=new MemoryStream();using var writer=new BinaryWriter(stream);
                             writer.Write(1);writer.Write(200);writer.Write(100);
                             for(int i=0;i<n;i++)writer.Write((ushort)42);

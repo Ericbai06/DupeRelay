@@ -49,6 +49,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 }
                 _activeControl = control;
                 _state = AuthenticatedControlBootstrapState.GenerationActive;
+                PhysicalGridCorrectionRuntime.Activate(GridCorrection, inputs.CanonicalGeneration);
             }
         }
 
@@ -80,6 +81,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 _generation = null;
                 _state = AuthenticatedControlBootstrapState.Terminal;
             }
+            GridCorrection.RetireGeneration();
             ClientActivation.Terminate();
             ClientProjections.Terminate();
             if (TransportLifecycle.TryStop() == TransportStopResult.Faulted)
@@ -104,6 +106,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport
                 _generation = null;
                 _state = AuthenticatedControlBootstrapState.Terminal;
             }
+            GridCorrection.RetireGeneration();
             ClientActivation.Terminate();
             ClientProjections.Terminate();
             TransportLifecycle.TryStop();

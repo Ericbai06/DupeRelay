@@ -293,7 +293,9 @@ internal static class ProductionCatalogCommandTests
         // three execution-only effects add four exact catalog-bound sites.
         // Filter selection and suit-dock intent/effect installation add seven
         // exact sites, including all three native configuration callbacks.
-        Equal(84, catalog.Entries.Count(entry =>
+        // Four read-only thermal census hooks cover spawn, cleanup, native
+        // readback and world reset. Their exact signatures are checked below.
+        Equal(88, catalog.Entries.Count(entry =>
             entry.Kind == SyncEntryKind.HarmonyPatch
             && entry.Variants.Any(variant => variant.Configuration == "Release")));
         VerifySharedMechanismHooks(catalog);
@@ -359,6 +361,12 @@ internal static class ProductionCatalogCommandTests
         Equal(1, serialization.Length);
         EqualSequence(new[] { "KSerialization.SerializationTemplate.SerializeData(object, System.IO.BinaryWriter)" },
             serialization.Select(entry => entry.ResolvedTargetSignature));
+        SyncEntry[] thermal = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
+            && entry.FullyQualifiedSymbol.StartsWith("ONI_Together.Multiplayer.GameBridge.Native.Simulation.NativeThermalObjectObservation.Install(", StringComparison.Ordinal)).ToArray();
+        Equal(4, thermal.Length);
+        EqualSequence(new[] { "PrimaryElement.OnSpawn()", "PrimaryElement.OnCleanUp()",
+            "Sim.HandleMessage(SimMessageHashes, int, byte[])", "SimTemperatureTransfer.ClearInstanceMap()" }.Order(StringComparer.Ordinal),
+            thermal.Select(entry => entry.ResolvedTargetSignature).Order(StringComparer.Ordinal));
         SyncEntry[] enabled = catalog.Entries.Where(entry => entry.Kind == SyncEntryKind.HarmonyPatch
             && entry.FullyQualifiedSymbol.StartsWith(prefix + "NativeBuildingEnabledPolicyApi.Install(", StringComparison.Ordinal)).ToArray();
         Equal(2, enabled.Length);

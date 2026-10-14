@@ -281,6 +281,9 @@ namespace ONI_Together.Multiplayer.Host.Simulation
             FreshGenesisTickFrames frames,
             ImmutableDigest stateHash)
         {
+            GameBridge.Simulation.StateHashCollector.TryFindAuthoritySeal(
+                frames.CutCommand.CanonicalGeneration, frames.CutCommand.Tick,
+                frames.CutCommand.Sequence, out var correctionSeal);
             var completion = new TickCompletionFrame(
                 frames.CutCommand.CanonicalGeneration,
                 frames.CutCommand.Tick,
@@ -288,7 +291,7 @@ namespace ONI_Together.Multiplayer.Host.Simulation
                 stateHash,
                 frames.TickStartEnvelope.Commitment,
                 _ports.Codecs.Versions.SchedulerVersion,
-                _ports.Codecs.Versions.RandomAlgorithmVersion);
+                _ports.Codecs.Versions.RandomAlgorithmVersion, correctionSeal);
             AuthorityFrame envelope = CreateFrame(
                 AuthorityFrameKind.TickCompletion,
                 _ports.Codecs.TickCompletion.Encode(completion),

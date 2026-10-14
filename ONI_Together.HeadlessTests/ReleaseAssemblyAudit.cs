@@ -11,7 +11,7 @@ internal static class ReleaseAssemblyAudit
     private const int ResultSchemaVersion = 4;
     private const string ResultKind =
         "oni-together-release-assembly-audit-result";
-    private const int RequiredProtocolVersion = 13;
+    private const int RequiredProtocolVersion = 14;
     private static readonly Version RequiredAssemblyVersion = new(1, 10, 13, 0);
     private const int MaxEmbeddedResourceScanBytes = 16 * 1024 * 1024;
     private const string ProtocolCompatibilityType =

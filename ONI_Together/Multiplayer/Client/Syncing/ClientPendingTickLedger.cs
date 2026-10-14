@@ -16,6 +16,7 @@ namespace ONI_Together.Multiplayer.Client.Syncing
         private SimulationTickLease _activeLease;
         private ImmutableDigest _localStateHash;
         private ClientStepResult _terminal;
+        private bool _mismatchReported;
 
         public ClientPendingTickLedger(int capacity)
         {
@@ -144,6 +145,7 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 if (!MatchesActiveLease(lease) || _localStateHash != null)
                     return Fail("Only the active client tick lease can record a local hash.");
                 _localStateHash = stateHash;
+                _mismatchReported = false;
                 _active = null;
                 _activeLease = null;
                 return TryMatch(lease.Tick, out matched);
@@ -251,6 +253,28 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             return ClientStepResult.Of(ClientStepStatus.Accepted);
         }
 
+        public bool TryReadPendingCorrection(out TickCompletionFrame completion)
+        {
+            lock (_gate)
+            {
+                completion = null;
+                if (_terminal != null || _localStateHash == null || _starts.Count == 0) return false;
+                if (!_completions.TryGetValue(FirstPendingStartTick(), out var frame) || _localStateHash.Equals(frame.TickCompletion.StateHash)) return false;
+                completion = frame.TickCompletion; return true;
+            }
+        }
+
+        public ClientStepResult ReplacePendingCorrectionHash(TickCompletionFrame completion, ImmutableDigest hash)
+        {
+            lock (_gate)
+            {
+                if (_terminal != null) return _terminal;
+                if (hash == null || _localStateHash == null || !_completions.TryGetValue(completion.Tick, out var frame) || !ReferenceEquals(completion, frame.TickCompletion))
+                    return Fail("Correction does not identify the pending completion.");
+                _localStateHash = hash; return ClientStepResult.Of(ClientStepStatus.Ready);
+            }
+        }
+
         private ClientStepResult TryMatch(long tick, out ClientMatchedTick matched)
         {
             matched = null;
@@ -265,6 +289,8 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 // Name the tick and both digests. Without them a desync is one
                 // unlabelled exception, and the tick number is what makes the
                 // two machines' recorded seals comparable at all.
+                if (!_mismatchReported)
+                {
                 ONI_Together.Diagnostics.ProductionLog.LogWarning(
                     "[desync] tick=" + tick
                     + " local=" + _localStateHash.ToHex()
@@ -273,8 +299,12 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 // ring keeps overwriting while the other side runs on.
                 ONI_Together.Diagnostics.DesyncReport.Write(
                     tick, _localStateHash.ToHex(), seal.StateHash.ToHex());
-                return Fail(ClientFailureCode.StateHashMismatch,
-                    "Local state hash does not match the authoritative tick seal.");
+                    _mismatchReported = true;
+                }
+                var recovery = Integration.Transport.PhysicalGridCorrectionRuntime.Active?.Begin(seal);
+                if (recovery != null && !recovery.IsFailure) return recovery;
+                return Fail(ClientFailureCode.StateHashMismatch, recovery?.Detail
+                    ?? "Local state hash does not match the authoritative tick seal.");
             }
             matched = new ClientMatchedTick(
                 armed, completion, _localStateHash);

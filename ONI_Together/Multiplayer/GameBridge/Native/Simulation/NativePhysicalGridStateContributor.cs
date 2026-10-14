@@ -2,17 +2,45 @@ using System;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using ONI_Together.Multiplayer.Common.Protocol;
+using ONI_Together.Multiplayer.Common.Syncing;
 using ONI_Together.Multiplayer.GameBridge.Simulation;
 
 namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
 {
-    internal sealed class NativePhysicalGridStateContributor : IReadOnlyStateHashContributor
+    internal sealed class NativePhysicalGridStateContributor : IPhysicalGridSnapshotContributor
     {
         private readonly object _gate = new object();
 #if !OS_MAC
         private readonly byte[] _buffer = new byte[65536];
 #endif
         public string ContributorId => "native.physical-grid/v1";
+
+        public unsafe PhysicalGridSnapshot CapturePhysicalGrid()
+        {
+            lock (_gate)
+            {
+                int width = Grid.WidthInCells, height = Grid.HeightInCells;
+                if (!BitConverter.IsLittleEndian || width <= 0 || height <= 0)
+                    throw new InvalidOperationException("Physical grid dimensions or byte order are unavailable.");
+                int cells = checked(width * height);
+                byte[] packed = new byte[checked(cells * PhysicalGridSnapshot.BytesPerCell)];
+                if ((IntPtr)Grid.elementIdx == IntPtr.Zero || (IntPtr)Grid.mass == IntPtr.Zero || (IntPtr)Grid.temperature == IntPtr.Zero || (IntPtr)Grid.diseaseIdx == IntPtr.Zero || (IntPtr)Grid.diseaseCount == IntPtr.Zero)
+                    throw new InvalidOperationException("Physical grid readback buffer is unavailable.");
+                fixed (byte* destination = packed)
+                {
+                    for (int cell = 0; cell < cells; cell++)
+                    {
+                        byte* output = destination + cell * PhysicalGridSnapshot.BytesPerCell;
+                        *(ushort*)output = Grid.elementIdx[cell];
+                        *(uint*)(output + 2) = ((uint*)Grid.mass)[cell];
+                        *(uint*)(output + 6) = ((uint*)Grid.temperature)[cell];
+                        output[10] = Grid.diseaseIdx[cell];
+                        *(int*)(output + 11) = Grid.diseaseCount[cell];
+                    }
+                }
+                return new PhysicalGridSnapshot(width, height, packed);
+            }
+        }
 
         public unsafe ImmutablePayload CaptureCanonicalState()
         {

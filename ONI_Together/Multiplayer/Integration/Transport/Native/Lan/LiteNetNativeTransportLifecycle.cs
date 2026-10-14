@@ -189,6 +189,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 var manager = new NetManager(listener)
                 {
                     DisconnectTimeout = host.TimeoutMilliseconds,
+                    AllowPeerAddressChange = true,
                     // Events are drained on the game thread from Pump so the
                     // ingress never runs off LiteNetLib's own receive thread.
                     UnsyncedEvents = false
@@ -234,6 +235,7 @@ namespace ONI_Together.Multiplayer.Integration.Transport.Native.Lan
                 var manager = new NetManager(listener)
                 {
                     DisconnectTimeout = client.TimeoutMilliseconds,
+                    AllowPeerAddressChange = true,
                     UnsyncedEvents = false
                 };
                 lock (_gate)

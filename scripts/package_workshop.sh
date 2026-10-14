@@ -468,14 +468,14 @@ assert_sha256 "$PINNED_RELEASE_AUDIT_RESULT" \
 test "$(wc -c < "$PINNED_RELEASE_AUDIT_RESULT" |
 	tr -d '[:space:]')" = "$(manifest_value '.releaseAudit.result.size')" ||
 	fail "Frozen Release assembly audit result size mismatch"
-grep -Eq '^[[:space:]]*public[[:space:]]+const[[:space:]]+int[[:space:]]+Current[[:space:]]*=[[:space:]]*13[[:space:]]*;[[:space:]]*$' \
+grep -Eq '^[[:space:]]*public[[:space:]]+const[[:space:]]+int[[:space:]]+Current[[:space:]]*=[[:space:]]*14[[:space:]]*;[[:space:]]*$' \
 	"$PINNED_PROTOCOL_SOURCE" || {
-	echo "Source protocol gate is not exactly ProtocolCompatibility.Current = 13" >&2
+	echo "Source protocol gate is not exactly ProtocolCompatibility.Current = 14" >&2
 	exit 1
 }
-grep -Fqx 'Current Release: 1.10.13 (Protocol 13)' \
+grep -Fqx 'Current Release: 1.10.13 (Protocol 14)' \
 	"$PINNED_WORKSHOP_DESCRIPTION" || {
-	echo "Workshop description does not declare Release 1.10.13 (Protocol 13)" >&2
+	echo "Workshop description does not declare Release 1.10.13 (Protocol 14)" >&2
 	exit 1
 }
 
@@ -614,8 +614,8 @@ test "$(manifest_value '.releaseAudit.tool.entrypoint')" = \
 	and .schemaVersion == 4
 	and .kind == "oni-together-release-assembly-audit-result"
 	and .success == true
-	and .protocolVersion == 13
-	and .requiredProtocolVersion == 13
+	and .protocolVersion == 14
+	and .requiredProtocolVersion == 14
 	and (.forbiddenMarkerSetSha256 | test("^sha256:[0-9a-f]{64}$"))
 	and .assemblyVersion == "1.10.13.0"
 	and .requiredManifestTypes == .matchedManifestTypes

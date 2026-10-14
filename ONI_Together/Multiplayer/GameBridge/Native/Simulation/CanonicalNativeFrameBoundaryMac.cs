@@ -20,14 +20,29 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
         }
 
         internal static void WaitBeforeSubmission()
+            => ExecuteAtReadyBoundary(null);
+
+        /// <summary>
+        /// Runs synchronous native-buffer work while the worker is parked at
+        /// its ready boundary. The callback must not call GameSync, submit a
+        /// frame, wait for networking, or change the ready predicate. This
+        /// lock does not establish which canonical tick the worker represents;
+        /// callers must establish that separately before applying a repair.
+        /// </summary>
+        internal static void ExecuteAtReadyBoundary(System.Action operation)
         {
             if (_frameSync == IntPtr.Zero)
                 throw new InvalidOperationException("Native frame boundary has no verified image.");
-            WaitForReady(_frameSync);
+            ExecuteWhenReady(_frameSync, operation);
         }
 
         internal static void WaitForReady(IntPtr frameSync)
+            => ExecuteWhenReady(frameSync, null);
+
+        internal static void ExecuteWhenReady(IntPtr frameSync, System.Action operation)
         {
+            if (frameSync == IntPtr.Zero)
+                throw new ArgumentException("Missing native frame synchronization memory.", nameof(frameSync));
             IntPtr mutex = IntPtr.Add(frameSync, 0x18);
             IntPtr condition = IntPtr.Add(frameSync, 0x58);
             Check(MutexLock(mutex), "lock");
@@ -42,6 +57,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 // operations and retains the game's one-frame readback latency.
                 while (Marshal.ReadByte(frameSync, 0x10) == 0)
                     Check(ConditionWait(condition, mutex), "wait");
+                operation?.Invoke();
             }
             finally { Check(MutexUnlock(mutex), "unlock"); }
         }

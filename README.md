@@ -1,12 +1,14 @@
 # DupeRelay
 
-DupeRelay is an independent, unofficial multiplayer fork for **Oxygen Not Included**, previously presented as **ONI ONLINE**. The current code targets ONI build `U59-744825-S`, Mod version `1.10.13`, and network protocol **13**.
+DupeRelay is an independent, unofficial multiplayer fork for **Oxygen Not Included**, previously presented as **ONI ONLINE**. This development branch targets ONI build `U59-744825-S`, Mod version `1.10.13`, and network protocol **14**.
 
 The project is based on the MIT-licensed [ONI Together](https://github.com/Lyraedan/Oxygen_Not_Included_Together) project by Lyraedan (ItsLuke), Sgt_Imalas, and its contributors. Original license and attribution notices are retained.
 
 ## Current status
 
-The 1.10.13 candidate adds native planting-order creation and cancellation to the installed synchronization entry points, using the existing confirmed building-configuration command. Public fabricator recipe-queue setting, increment and decrement operations enter the same command sequence. It preserves native seed delivery, planting and production behavior. It retains skill learning, the breathing timer, planting preview isolation, macOS `ElementChunkInfo` initialization, research, speed, personal-priority, construction identity, utility path and room chat fixes, with the optional ONI MCP 0.2.2 adapter. Fresh two-peer runtime acceptance of the planting-order and recipe-queue fixes is pending. This candidate has not been published.
+The 1.10.13 development branch adds current-world snapshots for multiple clients, checkpoint recovery, and per-chunk grid checksums. Recovery uses full snapshots when the native grid cannot be corrected locally. See the [recovery implementation and validation status](docs/host-authoritative-recovery.md) for supported behavior and remaining work. The Steam Workshop package remains on version 1.10.1.
+
+The candidate also routes planting orders and fabricator queue changes through the existing confirmed building-configuration command. It retains fixes for skill learning, the breathing timer, planting preview isolation, macOS `ElementChunkInfo` initialization, research, speed, personal priorities, construction identity, utility paths, and room chat. These changes still require fresh two-peer gameplay validation.
 
 Version **1.10.1** was uploaded as the Release package to the existing [ONI ONLINE Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3768243603) on September 30, 2026 UTC. Steam accepted the update, an uncached query confirmed the title and full description, and a successful download callback was followed by exact size and SHA-256 checks for all seven installed files. The item retains its previous **Private** visibility. The repository display name is DupeRelay; the game-facing name, DLL `ONI_Together.dll`, and internal identity `ONI_Together` are retained. See the [1.10.1 publication record](docs/release-1.10.1-2026-09-30.md).
 
@@ -29,7 +31,7 @@ The UI exposes Steam lobby/invite and direct LAN entry points. The current nativ
 
 ## Synchronization approach
 
-Protocol 13 separates player proposals from host-authorized commands. Commands enter a shared execution order, and clients replay confirmed simulation work. State contributors cover the physical grid, entity lifecycle, native simulation cursors/layout, random streams, and pending world work. Joining uses a generation-bound world snapshot and subsequent journal catch-up.
+Protocol 14 separates player proposals from host-authorized commands. Commands enter a shared execution order, and clients replay confirmed simulation work. State contributors cover the physical grid, entity lifecycle, native simulation cursors and layout, random streams, and pending world work. Joining uses a generation-bound world snapshot and subsequent journal catch-up. Protocol 14 adds per-contributor and per-chunk checksums to tick completion and requires matching builds across peers.
 
 The current native integration brings simulation-sensitive scheduler, random, lifecycle, and physical-grid behavior into a controlled execution path. This work is sensitive to the installed game version. Matching observations in a bounded run do not establish all gameplay surfaces or all platforms.
 

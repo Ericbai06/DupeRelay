@@ -166,7 +166,10 @@ class DebugToolsReleaseIsolationTests(unittest.TestCase):
 
         audit = RELEASE_AUDIT.read_text(encoding="utf-8-sig")
         self.assertIn("ResultSchemaVersion = 4", audit)
-        self.assertIn("RequiredProtocolVersion = 13", audit)
+        protocol = frozen_build.RELEASE_AUDIT_REQUIRED_PROTOCOL_VERSION
+        self.assertIn(f"RequiredProtocolVersion = {protocol}", audit)
+        self.assertIn(f".protocolVersion == {protocol}", package)
+        self.assertIn(f".requiredProtocolVersion == {protocol}", package)
         self.assertIn("forbiddenMarkerSetSha256", audit)
 
     def test_workshop_packager_is_frozen_candidate_only_and_scans_stage_bytes(self) -> None:

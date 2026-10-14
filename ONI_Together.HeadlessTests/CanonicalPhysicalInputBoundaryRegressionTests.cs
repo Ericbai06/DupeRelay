@@ -75,6 +75,7 @@ internal static class CanonicalPhysicalInputBoundaryRegressionTests
                     [DllImport("/usr/lib/libSystem.B.dylib",EntryPoint="pthread_mutex_init")] static extern int InitMutex(IntPtr p,IntPtr attr);
                     [DllImport("/usr/lib/libSystem.B.dylib",EntryPoint="pthread_cond_init")] static extern int InitCond(IntPtr p,IntPtr attr);
                     [DllImport("/usr/lib/libSystem.B.dylib",EntryPoint="pthread_mutex_lock")] static extern int Lock(IntPtr p);
+                    [DllImport("/usr/lib/libSystem.B.dylib",EntryPoint="pthread_mutex_trylock")] static extern int TryLock(IntPtr p);
                     [DllImport("/usr/lib/libSystem.B.dylib",EntryPoint="pthread_mutex_unlock")] static extern int Unlock(IntPtr p);
                     [DllImport("/usr/lib/libSystem.B.dylib",EntryPoint="pthread_cond_signal")] static extern int Signal(IntPtr p);
                     [DllImport("/usr/lib/libSystem.B.dylib",EntryPoint="pthread_mutex_destroy")] static extern int DestroyMutex(IntPtr p);
@@ -93,6 +94,18 @@ internal static class CanonicalPhysicalInputBoundaryRegressionTests
                             // No buffer exchange or ready reset: the original GameSync still owns both.
                             Require(Marshal.ReadInt64(sync,0)==123 && Marshal.ReadInt64(sync,8)==456 && Marshal.ReadByte(sync,0x10)==1);
                             CanonicalNativeFrameBoundaryMac.WaitForReady(sync);
+                            int calls=0;
+                            CanonicalNativeFrameBoundaryMac.ExecuteWhenReady(sync,()=> {
+                                Require(Marshal.ReadByte(sync,0x10)==1);
+                                Require(TryLock(mutex)!=0); // callback owns the same worker boundary mutex
+                                calls++;
+                            });
+                            Require(calls==1 && Marshal.ReadInt64(sync,0)==123
+                                && Marshal.ReadInt64(sync,8)==456 && Marshal.ReadByte(sync,0x10)==1);
+                            try {CanonicalNativeFrameBoundaryMac.ExecuteWhenReady(sync,()=>throw new ApplicationException("repair failed"));
+                                throw new Exception("repair failure swallowed");}
+                            catch(ApplicationException) { }
+                            Require(Lock(mutex)==0 && Unlock(mutex)==0); // callback failure also releases the lock
                             Marshal.WriteByte(sync,0x11,0);
                             try {CanonicalNativeFrameBoundaryMac.WaitForReady(sync);throw new Exception("uninitialized accepted");}
                             catch(InvalidOperationException) { }

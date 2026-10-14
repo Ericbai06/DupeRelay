@@ -80,7 +80,7 @@ namespace ONI_Together.Multiplayer.Host
             AuthorityCodecSet codecs)
         {
             if (protocolVersion != ProtocolCompatibility.Current)
-                throw new ArgumentOutOfRangeException(nameof(protocolVersion), "Host authority requires Protocol 13.");
+                throw new ArgumentOutOfRangeException(nameof(protocolVersion), "Host authority requires Protocol 14.");
             ProtocolVersion = protocolVersion;
             if (string.IsNullOrWhiteSpace(gameBuildId))
                 throw new ArgumentException(

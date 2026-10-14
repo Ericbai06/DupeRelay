@@ -570,7 +570,7 @@ internal static class ReleaseAssemblyAuditFixtureTests
             Mono.Cecil.FieldAttributes.Static |
             Mono.Cecil.FieldAttributes.Literal |
             Mono.Cecil.FieldAttributes.HasDefault,
-            module.TypeSystem.Int32) { Constant = 13 });
+            module.TypeSystem.Int32) { Constant = 14 });
         foreach (string fullName in ReleaseAssemblyAudit
                      .CopyRequiredManifestTypesForFixture())
         {

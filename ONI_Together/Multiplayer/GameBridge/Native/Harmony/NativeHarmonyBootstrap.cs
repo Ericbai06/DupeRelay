@@ -156,6 +156,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony
                 PatchCanonicalFlopVisibility(harmony, catalog);
                 PatchCanonicalWallClockGates(harmony, catalog);
                 NativeWorkCompletionClockPatch.Install(harmony);
+                NativeThermalObjectObservation.Install(harmony);
                 NativeBreathRecoveryClockPatch.Install(harmony);
                 NativeCarriedTrackerClockPatch.Install(harmony, catalog);
                 NativeFetchPickupOrderPatch.Install(harmony, catalog);

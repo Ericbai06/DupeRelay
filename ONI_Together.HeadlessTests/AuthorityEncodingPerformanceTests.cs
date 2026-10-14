@@ -54,7 +54,7 @@ internal static class AuthorityEncodingPerformanceTests
     internal static void Verify()
     {
         BytesAndCommitmentsRemainExact();
-        GoldenBytesAndCommitmentsMatchThePrechangeBinary();
+        GoldenBytesAndCommitmentsMatchProtocol14();
         ExternalValuesCannotPoisonCaches();
         CodecBoundariesStillApplyAfterCaching();
         MalformedAndConflictingNetworkInputsFailClosed();
@@ -89,15 +89,19 @@ internal static class AuthorityEncodingPerformanceTests
         }
     }
 
-    private static void GoldenBytesAndCommitmentsMatchThePrechangeBinary()
+    private static void GoldenBytesAndCommitmentsMatchProtocol14()
     {
-        // Captured by the same production-path benchmark using baseline DLL
-        // a3ce7f72c01d7275c00cd535ca02ac835112f38b56de91641cc9f8f7d3bd7871.
+        // Protocol 14 reference vectors were calculated independently with Python
+        // struct.pack little-endian header/body encoding and hashlib.sha256.
+        // The same reference first reproduced every original Protocol 13 vector;
+        // only the protocol int32 at byte offset 4 (and nested TickStart offset 4)
+        // changed. Prefix commitment remains SHA256(zero[32] || full wire).
+        Require(ProtocolCompatibility.Current == 14, "golden vectors target Protocol 14");
         var vectors = new[]
         {
-            (32, "25fed07681096e8e1d697b2c0633c1074a7f389eef2d64ebb723df724e0388e1", "94fefe67d3aefddf4c842e40cabb9d18047959f8b68eb32204c4cbbc8e1dd0fa"),
-            (4096, "f9c57b4a8063e579a41758fda76ec16ed9287007b48d6df043252c0265afe0c0", "43eb4171c2c38e44dc481387dbfb1abb569c8cf3846518fbd5dbfd2ba5185052"),
-            (65536, "7d861874683e521ad5607b034bd5daaae3debf4cfafd66f51ad7fbb6d7b03407", "4892bfb58f0fcc09d3d1abd9959df96e554e8a8b982ec6772a4bae7f6f42c8d5")
+            (32, "fa7548f3779bf49e03f7407f1623d4dce5b15e44b3c6d4f2aa8406e0e39455ab", "ac68114f12d50b45367589c2b478165b190ddfa118834ddae18f72ffa000cd73"),
+            (4096, "3f752fcc779d5db7c3f2b976f03c362e603d8164c2eddbd88ad06de89b121ea5", "fedd2ede1584ad0a3f86796866e523d53c0ace5eb8a11ce14d8c824e289cb827"),
+            (65536, "a91d156611adde4023e02c6f58e2ae231978c096a8d9a49840603047712a5e87", "6ed942cc4aec0edd10cfd444222dc5663a147c3364c4006bf81aade91dde246e")
         };
         foreach (var (length, wireDigest, commitmentDigest) in vectors)
         {
@@ -107,8 +111,8 @@ internal static class AuthorityEncodingPerformanceTests
                 "golden authority commitment changed");
         }
         AuthorityFrame frame = AuthorityEncodingBenchmarks.Factory()(Start(), StartCodec().Encode(Start()));
-        Require(frame.FrameDigest.ToHex() == "e6be0d05d65fca3d8b8b8eaf144403961fdd1fdc01d71f6b6aa53f077830fa18"
-            && frame.Commitment.PrefixDigest.ToHex() == "082d678f9b4d8fc78def6e2d17fe2de6765a6322bdc2ecbcfeb96bd0b2466117",
+        Require(frame.FrameDigest.ToHex() == "cd854b7b4778df6e107c2025a94d73aea37d00383741fb05bb9f1be0a02b653b"
+            && frame.Commitment.PrefixDigest.ToHex() == "03b266aee071907bee65d9095dd0040b1beef59b50c73a0b8e1f7f3ffb724b4d",
             "production factory bytes or commitment changed");
     }
 

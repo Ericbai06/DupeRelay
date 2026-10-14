@@ -170,6 +170,9 @@ namespace ONI_Together.Multiplayer.Integration.Transport
         {
             if (canonicalBytes == null || source == null)
                 return SessionControlIngressStatus.Rejected;
+            if (PhysicalGridCorrectionCodec.HasMagic(canonicalBytes))
+                return PhysicalGridCorrectionRuntime.Active?.Receive(canonicalBytes, source)
+                    ?? SessionControlIngressStatus.Rejected;
             if (SnapshotTransferCodec.HasMagic(canonicalBytes))
                 return _clientSnapshotTransfer.TryReceiveSnapshot(
                     canonicalBytes, source);

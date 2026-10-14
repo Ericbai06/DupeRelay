@@ -545,6 +545,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                     new NativeDelegateContributor(
                         "native.cursor-frame.v7",
                         () => CaptureCursorField(cursor => cursor.NextBucketFrame)),
+                    new NativeThermalObjectObservation(),
                 };
                 observations.AddRange(
                     CanonicalRandomWindowObservation.Contributors);

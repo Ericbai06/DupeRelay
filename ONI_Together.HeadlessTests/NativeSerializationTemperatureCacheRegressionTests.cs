@@ -34,14 +34,14 @@ internal static class NativeSerializationTemperatureCacheRegressionTests
     private static void Check(bool condition,string message){if(!condition)throw new InvalidOperationException(message);}
     private const string Fixture="""
 using System;using System.IO;using System.Reflection;using System.Linq;using System.Runtime.Serialization;using KSerialization;
-namespace HarmonyLib{public class Harmony{public void Patch(MethodBase target,HarmonyMethod prefix=null,HarmonyMethod finalizer=null){}}public class HarmonyMethod{public HarmonyMethod(MethodInfo m){}}public static class AccessTools{public static MethodInfo Method(Type type,string name)=>type.GetMethod(name,BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic);}}
-public class Building{}public class EntityPreview{}
+namespace HarmonyLib{public class Harmony{public void Patch(MethodBase target,HarmonyMethod prefix=null,HarmonyMethod finalizer=null){}}public class HarmonyMethod{public HarmonyMethod(MethodInfo m){}}public static class AccessTools{public static FieldInfo Field(Type type,string name)=>type.GetField(name,BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic);public static MethodInfo Method(Type type,string name)=>type.GetMethod(name,BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic);}}
+public class Building{}public class EntityPreview{}public class SimTemperatureTransfer{public float deltaKJ;}
 public class FakeObject{public bool Admitted=true;}
 [SerializationConfig(MemberSerialization.OptIn)]public class PrimaryElement{
- [Serialize]private float _Temperature;public FakeObject gameObject=new FakeObject();public bool Preview,Building=true;public float Fresh=310;public int Queries;public System.Action Nested;public Exception Failure;
+ [Serialize]private float _Temperature;private float _units=1;private int diseaseID=17;private int diseaseCount=23;public static float MAX_MASS=100000;public float Mass{get=>_units;set=>_units=value;}public SimTemperatureTransfer sttOptimizationHook=new SimTemperatureTransfer{deltaKJ=19};public bool CacheUnchanged=>_units==1&&diseaseID==17&&diseaseCount==23&&sttOptimizationHook.deltaKJ==19;public FakeObject gameObject=new FakeObject();public bool Preview,Building=true;public float Fresh=310;public int Queries;public System.Action Nested;public Exception Failure;
  public float InternalTemperature{get=>_Temperature;set=>_Temperature=value;}
  public T GetComponent<T>() where T:class=>typeof(T)==typeof(global::Building)&&Building?new Building() as T:typeof(T)==typeof(EntityPreview)&&Preview?new EntityPreview() as T:null;
- [OnSerializing]private void OnSerializing(){Queries++;_Temperature=Fresh;Nested?.Invoke();if(Failure!=null)throw Failure;}
+ [OnSerializing]private void OnSerializing(){Queries++;_Temperature=Fresh;diseaseID=0;diseaseCount=0;sttOptimizationHook.deltaKJ=42;Nested?.Invoke();if(Failure!=null)throw Failure;}
 }
 namespace ONI_Together.Multiplayer.Common.Protocol{public enum CommandScope{Building}}
 namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation{public static class CanonicalSessionWindow{public static bool IsOpen=true;}}
@@ -60,19 +60,21 @@ public static class Probe{
  }
  public static void Run(){
   var host=new PrimaryElement{InternalTemperature=271.620605f,Fresh=271.726624f};var client=new PrimaryElement{InternalTemperature=host.InternalTemperature,Fresh=host.Fresh};
+  var item=new PrimaryElement{InternalTemperature=280,Building=false};using(ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSerializationTemperatureCachePatch.EnterSnapshotCapture()){Save(item);Check(item.InternalTemperature==280&&item.CacheUnchanged,"snapshot mutated a nonbuilding thermal object");}
   var native=new PrimaryElement{InternalTemperature=host.InternalTemperature,Fresh=host.Fresh};var bytes=Save(host);var original=Save(native,false);
   Check(bytes.SequenceEqual(original)&&bytes.Length==4&&BitConverter.ToSingle(bytes,0)==host.Fresh,"saved bytes lost the original fresh native temperature");
-  Check(host.InternalTemperature==client.InternalTemperature&&host.Queries==1&&native.Queries==1,"ordinary Host save changed live peer cache or query count");
+  Check(host.CacheUnchanged,"save changed live disease or energy cache");Check(host.InternalTemperature==client.InternalTemperature&&host.Queries==1&&native.Queries==1,"ordinary Host save changed live peer cache or query count");
   Save(host);Check(host.Queries==2&&host.InternalTemperature==client.InternalTemperature,"autosave-equivalent repeated outer call drifted cache");
   // The original subsequent thermal submission sees the synchronized cache without an extra query.
   Check(BitConverter.SingleToInt32Bits(host.InternalTemperature)==BitConverter.SingleToInt32Bits(client.InternalTemperature),"deferred dirty thermal input differs");
   host.Nested=()=>{host.Nested=null;var inside=Save(host);Check(BitConverter.ToSingle(inside,0)==host.Fresh&&host.InternalTemperature==host.Fresh,"inner serialization failed to restore its own entry cache");};Save(host);Check(host.InternalTemperature==client.InternalTemperature,"nested same-target outer cache not restored");
   var cause=new ApplicationException("native callback failure");host.Failure=cause;try{Save(host);throw new Exception("expected callback exception");}catch(TargetInvocationException e){Check(ReferenceEquals(e.InnerException,cause),"native callback cause changed");}host.Failure=null;Check(host.InternalTemperature==client.InternalTemperature,"exception left refreshed live cache");
   using(ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSerializationTemperatureCachePatch.EnterSnapshotCapture()){
-   Save(host);Check(host.InternalTemperature==host.Fresh,"authoritative native snapshot was incorrectly restored to old Host cache");
-   var loadedClient=new PrimaryElement{InternalTemperature=BitConverter.ToSingle(Save(host),0)};Check(host.InternalTemperature==loadedClient.InternalTemperature,"snapshot Host fresh and client loaded temperature differ");
-   using(ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSerializationTemperatureCachePatch.EnterSnapshotCapture()){host.InternalTemperature=290;Save(host);}host.InternalTemperature=291;Save(host);Check(host.InternalTemperature==host.Fresh,"nested snapshot excluded scope leaked");
+   Save(host);Check(host.CacheUnchanged,"snapshot changed live disease or energy cache");Check(host.InternalTemperature==client.InternalTemperature,"authoritative snapshot changed live Host cache");
+   var loadedClient=new PrimaryElement{InternalTemperature=BitConverter.ToSingle(Save(host),0)};Check(loadedClient.InternalTemperature==host.Fresh&&host.InternalTemperature==client.InternalTemperature,"snapshot lost fresh save bytes or mutated live Host cache");
+   using(ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSerializationTemperatureCachePatch.EnterSnapshotCapture()){host.InternalTemperature=290;Save(host);Check(host.InternalTemperature==290,"nested snapshot changed live cache");}host.InternalTemperature=291;Save(host);Check(host.InternalTemperature==291,"outer snapshot changed live cache");
   }
+  var invalid=new PrimaryElement{Mass=PrimaryElement.MAX_MASS+1};using(ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeSerializationTemperatureCachePatch.EnterSnapshotCapture()){try{Save(invalid);throw new Exception("invalid snapshot mass accepted");}catch(InvalidOperationException){Check(invalid.Queries==0,"mass rejected after native serialization effects");}}
   host.InternalTemperature=292;Save(host);Check(host.InternalTemperature==292,"snapshot exclusion leaked into normal save");
   foreach(string gate in new[]{"sp","load","terminal","unadmitted","preview","nonbuilding","uninstalled"}){
    host.InternalTemperature=293;ONI_Together.Multiplayer.GameBridge.Native.Simulation.CanonicalSessionWindow.IsOpen=gate!="sp";ONI_Together.Multiplayer.GameBridge.Native.NativeWorldReloadWindow.IsOpen=gate=="load";ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeHarmonyBootstrap.Terminal=gate=="terminal";host.gameObject.Admitted=gate!="unadmitted";host.Preview=gate=="preview";host.Building=gate!="nonbuilding";ONI_Together.Multiplayer.GameBridge.Native.World.NativeWorldProposalTargetCapture.IsInstalled=gate!="uninstalled";Save(host);Check(host.InternalTemperature==host.Fresh,"native passthrough changed for "+gate);

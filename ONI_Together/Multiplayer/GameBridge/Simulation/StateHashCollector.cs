@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using ONI_Together.Multiplayer.Common.Protocol;
 using ONI_Together.Multiplayer.Common.Session;
+using ONI_Together.Multiplayer.Common.Syncing;
 
 namespace ONI_Together.Multiplayer.GameBridge.Simulation
 {
@@ -83,6 +84,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
         /// are not unique, and this is the field that makes them so.
         /// </summary>
         public StateHashSealPhase Phase { get; }
+        public PhysicalGridManifest PhysicalGridManifest { get; internal set; }
         public ImmutableDigest CombinedDigest { get; }
         public IReadOnlyList<StateHashEntry> Entries => Array.AsReadOnly(_entries);
 
@@ -148,6 +150,47 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
 
     public sealed class StateHashCollector
     {
+        public PhysicalGridSealStore PhysicalGridSnapshots { get; } = new PhysicalGridSealStore(8);
+        private static PhysicalGridSealStore _activePhysicalGridSnapshots;
+        private bool _serveAuthorityRequests = true;
+        private StateHashSeal _lastAuthoritySeal;
+        private static StateHashCollector _activeAuthorityCollector;
+        public static bool TryFindAuthoritySeal(CanonicalEpochGeneration generation, long tick, long sequence, out StateHashSeal seal)
+        {
+            lock (RecentGate)
+            {
+                seal = _activeAuthorityCollector?._lastAuthoritySeal;
+                if (seal != null && seal.CanonicalGeneration == generation && seal.Tick == tick && seal.LastExecutedSequence == sequence && seal.Phase == StateHashSealPhase.PostExecution) return true;
+                seal = null;
+                return false;
+            }
+        }
+        public void ConfigurePhysicalGridRetention(int capacity, bool serveAuthorityRequests)
+        {
+            PhysicalGridSnapshots.ConfigureCapacity(capacity);
+            _serveAuthorityRequests = serveAuthorityRequests;
+            if (!serveAuthorityRequests)
+                lock (RecentGate)
+                    if (ReferenceEquals(_activePhysicalGridSnapshots, PhysicalGridSnapshots)) _activePhysicalGridSnapshots = null;
+        }
+        public static bool TryGetAuthorityPhysicalGridManifest(GridSealIdentity identity, out PhysicalGridManifest manifest)
+        {
+            lock (RecentGate)
+            {
+                manifest = null;
+                if (_activePhysicalGridSnapshots == null || !_activePhysicalGridSnapshots.TryGet(identity, out var snapshot)) return false;
+                manifest = snapshot.Manifest(identity);
+                return true;
+            }
+        }
+        public static bool TryCreatePhysicalGridPatches(GridSealIdentity identity, IEnumerable<int> indices, out IReadOnlyList<GridChunkPatch> patches)
+        {
+            lock (RecentGate)
+            {
+                patches = Array.Empty<GridChunkPatch>();
+                return _activePhysicalGridSnapshots != null && _activePhysicalGridSnapshots.TryCreatePatches(identity, indices, out patches);
+            }
+        }
         private readonly Dictionary<string, IReadOnlyStateHashContributor> _contributors =
             new(StringComparer.Ordinal);
 
@@ -329,11 +372,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
             // Both host and client reach this exactly once per tick, so it is
             // where the log's tick stamp comes from.
             ONI_Together.Diagnostics.ProductionLog.NoteTick(tick);
+            PhysicalGridSnapshot gridSnapshot = null;
+            var gridIdentity = new GridSealIdentity(canonicalGeneration, tick, lastExecutedSequence, phase);
             StateHashEntry[] entries = _contributors.Values
                 .OrderBy(contributor => contributor.ContributorId, StringComparer.Ordinal)
                 .Select(contributor =>
                 {
                     long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (contributor is IPhysicalGridSnapshotContributor gridContributor)
+                    {
+                        if (gridSnapshot != null) throw new InvalidOperationException("Multiple physical grid contributors are registered.");
+                        gridSnapshot = gridContributor.CapturePhysicalGrid();
+                    }
                     ImmutablePayload payload = contributor.CaptureCanonicalState()
                         ?? throw new InvalidOperationException(
                             $"State hash contributor '{contributor.ContributorId}' returned null.");
@@ -360,6 +410,16 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
                 phase,
                 StableDigest.Sha256(canonical.ToArray()),
                 entries);
+            if (gridSnapshot != null)
+            {
+                seal.PhysicalGridManifest = gridSnapshot.Manifest(gridIdentity);
+                if (phase == StateHashSealPhase.PostExecution)
+                {
+                    PhysicalGridSnapshots.Retain(gridIdentity, gridSnapshot);
+                    if (_serveAuthorityRequests)
+                        lock (RecentGate) _activePhysicalGridSnapshots = PhysicalGridSnapshots;
+                }
+            }
             if (_observers.Count > 0)
             {
                 var observed = new List<StateHashEntry>(_observers.Count);
@@ -373,7 +433,18 @@ namespace ONI_Together.Multiplayer.GameBridge.Simulation
                 }
                 seal.AttachObservations(observed);
             }
+            if (_serveAuthorityRequests && phase == StateHashSealPhase.PostExecution)
+            {
+                lock (RecentGate)
+                {
+                    _lastAuthoritySeal = seal;
+                    _activeAuthorityCollector = this;
+                }
+            }
             RecordRecent(seal);
+            if (phase == StateHashSealPhase.PostExecution)
+                ONI_Together.Diagnostics.GridRecoveryEvents.Record("observation-heartbeat", "all",
+                    tick, canonicalGeneration.Value, phase.ToString());
             if (_described < DescribedSeals)
             {
                 _described++;

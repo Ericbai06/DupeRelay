@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "recordedAtUtc": "2026-10-14T09:46:46.698965+00:00",
+  "implementationVerdict": "incomplete",
+  "sourceRepository": "publish-duperelay",
+  "protocolVersion": 14,
+  "assemblyVersion": "1.10.13",
+  "nativeGridWriter": "unsupported_pending_native_frame_and_complete_state_validation",
+  "nativeThermalWriter": "unsupported_pending_energy_and_structure_handle_validation",
+  "hostJoinReload": "retained",
+  "sameSessionResume": "eligibility_contract_only",
+  "runtimeValidation": {
+    "result": "deferred",
+    "deployed": false,
+    "twoMachineTest": false,
+    "eightHourSoak": false
+  },
+  "builds": {
+    "debug_production": {
+      "result": "passed",
+      "errors": 0,
+      "warnings": 4,
+      "deployment": false
+    },
+    "debug_headless": {
+      "result": "passed",
+      "errors": 0,
+      "warnings": 4,
+      "deployment": false
+    },
+    "release_production": {
+      "result": "passed",
+      "errors": 0,
+      "warnings": 4,
+      "deployment": false
+    }
+  },
+  "headless": {
+    "passed": 300,
+    "total": 300
+  },
+  "python": {
+    "passed": 532,
+    "subtestsPassed": 361
+  },
+  "standaloneIlInventorySelfTest": "passed",
+  "structuredMetricsAndCollectorTests": 26,
+  "benchmark": {
+    "kind": "managed_surrogate_not_game_frame_timing",
+    "samples": [
+      "mode=production-capture-manifest-retain cells=223744 iterations=128 ms_p50=1.469 ms_p95=1.981 ms_max=2.454 allocated_bytes_per_seal=6776083 retained_delta_bytes=2736 retained_grid_bytes=26849280 gc0=18 gc1=18 gc2=18",
+      "mode=legacy-compatibility-only cells=223744 iterations=128 ms_p50=1.689 ms_p95=1.812 ms_max=2.892 allocated_bytes_per_seal=3357273 retained_delta_bytes=2144 retained_grid_bytes=0 gc0=6 gc1=6 gc2=6"
+    ]
+  },
+  "independentReview": {
+    "initialFindings": 2,
+    "fixed": 2,
+    "followupBlockingFindings": 0
+  },
+  "sourceExcludedExistingChanges": [
+    "ONI_Together.HeadlessTests/CanonicalBucketDispatchRegressionTests.cs",
+    "ONI_Together/Multiplayer/GameBridge/Native/Simulation/CanonicalUpdaterEntryDispatch.cs"
+  ]
+}

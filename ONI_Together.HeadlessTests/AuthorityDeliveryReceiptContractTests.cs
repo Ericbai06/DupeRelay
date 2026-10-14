@@ -57,9 +57,10 @@ internal static class AuthorityDeliveryReceiptContractTests
         RequireOrdered(directory,
             "public bool TryRemoveCarrier(TrustedTransportIdentity identity)",
             "if (identity.SenderIsHost)",
-            "return RemoveClientHostCarrier(identity);",
+            "removedClientHost = RemoveClientHostCarrier(identity);",
             "removedHostPeer = RemoveHostPeerCarrier(identity);",
             "departures = _departures;",
+            "if (removedClientHost) PhysicalGridCorrectionRuntime.Active?.CarrierRetired(this, identity);",
             "// Outside the registry lock.",
             "if (removedHostPeer && departures != null)",
             "departures.PeerDeparted(new LogicalPeerId(");
