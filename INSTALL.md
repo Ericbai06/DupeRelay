@@ -15,11 +15,11 @@ Every player must use an `ONI_Together.dll` with the same SHA-256 and enable the
 
 Source installation uses the repository's existing MSBuild deployment targets. Docker is not required. The example below uses Windows paths with PowerShell, Git, the .NET 8 SDK, and a legally installed Steam copy of Oxygen Not Included. The latest gameplay validation was macOS-to-macOS; the Windows examples are setup instructions, not a Windows runtime acceptance claim. See the [current validation record](docs/validation-2026-09-29.md).
 
-Clone the personal development fork:
+Clone DupeRelay:
 
 ```powershell
-git clone https://github.com/Ericbai06/Oxygen_Not_Included_Together.git
-Set-Location .\Oxygen_Not_Included_Together
+git clone https://github.com/Ericbai06/DupeRelay.git
+Set-Location .\DupeRelay
 ```
 
 Create the ignored per-machine build configuration:
