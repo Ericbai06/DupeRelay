@@ -22,6 +22,7 @@ internal static class CanonicalBucketDispatchRegressionTests
         using var game = AssemblyDefinition.ReadAssembly(Path.Combine(libs, "Assembly-CSharp.dll"));
         TypeDefinition group = firstpass.MainModule.GetType("StateMachineUpdater").NestedTypes.Single(t => t.Name == "BucketGroup");
         VerifyUpdaterUpdateShape(firstpass);
+        VerifyPreviewAmountLifecycle(game, firstpass);
         MethodDefinition advance = group.Methods.Single(m => m.Name == "AdvanceOneSubTick");
         Require(Calls(advance).Count(IsFrameGetter) == 1, "dispatch must obtain exactly one registered frame list");
         Require(Calls(advance).Count(m => m.DeclaringType.Name == "BaseUpdateBucket" && m.Name == "Update") == 1
@@ -67,6 +68,50 @@ internal static class CanonicalBucketDispatchRegressionTests
             || instruction.Operand is MethodReference method && method.Name == "get_isLoadingScene");
         Require(loadData >= 0 && freePending > loadData && clearPending > freePending && loadingGuard >= 0 && loadingGuard < freePending,
             "updater bucket no longer obtains its live vector, honors scene loading, then drains swap-removals before dispatch");
+    }
+
+    private static void VerifyPreviewAmountLifecycle(AssemblyDefinition game, AssemblyDefinition firstpass)
+    {
+        TypeDefinition amount = game.MainModule.GetType("Klei.AI.AmountInstance");
+        MethodDefinition deactivate = amount.Methods.Single(method => method.Name == "Deactivate");
+        Require(deactivate.ReturnType.FullName == "System.Void" && deactivate.Parameters.Count == 0
+            && Calls(deactivate).Count(method => method.DeclaringType.Name == "SimAndRenderScheduler" && method.Name == "Remove") == 1,
+            "preview removal must retain the game's scheduler tracking and normal bucket removal");
+        MethodDefinition activate = amount.Methods.Single(method => method.Name == "Activate");
+        Require(Calls(activate).Count(method => method.DeclaringType.Name == "SimAndRenderScheduler" && method.Name == "Add") == 1,
+            "amount registration lifecycle changed");
+        TypeDefinition amounts = game.MainModule.GetType("Klei.AI.Amounts");
+        Require(Calls(amounts.Methods.Single(method => method.Name == "Add")).Any(method => method.Name == "Activate")
+            && Calls(amounts.Methods.Single(method => method.Name == "Cleanup")).Any(method => method.Name == "Deactivate"),
+            "preview amounts no longer register on creation and unregister on cleanup");
+        TypeDefinition preview = game.MainModule.GetType("MinionSelectPreviewConfig");
+        Require(preview.Methods.Single(method => method.Name == ".cctor").Body.Instructions.Any(instruction =>
+                instruction.OpCode.Code == Code.Ldstr && Equals(instruction.Operand, "MinionSelectPreview"))
+            && Calls(preview.Methods.Single(method => method.Name == "CreatePrefab")).Any(method => method.Name == "CreateEntity"),
+            "the positively identified duplicant selection preview prefab changed");
+        TypeDefinition scheduler = firstpass.MainModule.GetType("SimAndRenderScheduler");
+        TypeDefinition identity = game.MainModule.GetType("MinionIdentity");
+        Require(identity.Interfaces.Any(type => type.InterfaceType.Name == "ISim1000ms")
+            && !identity.Interfaces.Any(type => type.InterfaceType.Name.StartsWith("IRender", StringComparison.Ordinal)),
+            "preview identity removal must affect only its reviewed simulation registration");
+        string[] directPreviewSimComponents = Calls(preview.Methods.Single(method => method.Name == "CreatePrefab"))
+            .OfType<GenericInstanceMethod>().Where(method => method.Name == "AddOrGet")
+            .Select(method => game.MainModule.GetType(method.GenericArguments[0].FullName))
+            .Where(type => type != null && type.Interfaces.Any(item => item.InterfaceType.Name.StartsWith("ISim", StringComparison.Ordinal)))
+            .Select(type => type.FullName).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        Require(directPreviewSimComponents.SequenceEqual(new[] { "Klei.AI.Effects", "MinionIdentity" }),
+            "an additional preview simulation component now needs an explicit lifecycle review");
+        TypeDefinition effects = game.MainModule.GetType("Klei.AI.Effects");
+        Require(effects.Methods.Single(method => method.Name == "OnPrefabInit").Body.Instructions.Any(instruction =>
+            instruction.OpCode.Code == Code.Stfld && instruction.Operand is FieldReference field && field.Name == "autoRegisterSimRender"
+            && instruction.Previous.OpCode.Code == Code.Ldc_I4_0),
+            "preview Effects automatic registration now needs simulation scope review");
+        MethodDefinition remove = scheduler.NestedTypes.Single(type => type.Name == "UpdaterManager`1")
+            .Methods.Single(method => method.Name == "Remove");
+        Require(Calls(remove).Any(method => method.Name == "TryGetValue")
+            && Calls(remove).Any(method => method.Name == "Release")
+            && Calls(remove).Any(method => method.Name == "Remove"),
+            "scheduler removal no longer safely ignores an already unregistered preview");
     }
 
     private static Type CompileProduction(MethodDefinition advance)
@@ -152,8 +197,16 @@ internal static class CanonicalBucketDispatchRegressionTests
             private static SimAndRenderScheduler _instance;
             private struct Entry {public StateMachineUpdater.BaseUpdateBucket[] buckets;}
             private Dictionary<string,Entry> bucketTable=new();
+            private readonly Dictionary<Klei.AI.AmountInstance,(UpdateBucketWithUpdater<Klei.AI.AmountInstance> bucket,HandleVector<int>.Handle handle)> amountHandles=new();
+            private readonly Dictionary<MinionIdentity,(UpdateBucketWithUpdater<MinionIdentity> bucket,HandleVector<int>.Handle handle)> identityHandles=new();
             public static void Set(SimAndRenderScheduler scheduler)=>_instance=scheduler;
             public void Add(string name,params StateMachineUpdater.BaseUpdateBucket[] buckets)=>bucketTable.Add(name,new Entry{buckets=buckets});
+            public static SimAndRenderScheduler instance=>_instance;
+            public HandleVector<int>.Handle RegisterAmount(UpdateBucketWithUpdater<Klei.AI.AmountInstance> bucket,Klei.AI.AmountInstance amount){var handle=bucket.Add(amount,0f,null);amountHandles.Add(amount,(bucket,handle));return handle;}
+            public bool ContainsAmount(Klei.AI.AmountInstance amount)=>amountHandles.ContainsKey(amount);
+            public HandleVector<int>.Handle RegisterIdentity(UpdateBucketWithUpdater<MinionIdentity> bucket,MinionIdentity identity,UpdateBucketWithUpdater<MinionIdentity>.IUpdater updater){var handle=bucket.Add(identity,0f,updater);identityHandles.Add(identity,(bucket,handle));return handle;}
+            public bool ContainsIdentity(MinionIdentity identity)=>identityHandles.ContainsKey(identity);
+            public void Remove(object target){if(target is Klei.AI.AmountInstance amount&&amountHandles.TryGetValue(amount,out var entry)){entry.bucket.Remove(entry.handle);amountHandles.Remove(amount);}else if(target is MinionIdentity identity&&identityHandles.TryGetValue(identity,out var identityEntry)){identityEntry.bucket.Remove(identityEntry.handle);identityHandles.Remove(identity);}}
             public void Reset(){CanonicalBucketDispatch.BeforeSchedulerReset(this);_instance=null;}
         }
         public class Plain{} public class StateInstance{}
@@ -175,13 +228,22 @@ internal static class CanonicalBucketDispatchRegressionTests
         }
         public class KMonoBehaviour:UnityEngine.Component {public static bool isLoadingScene;}
         public class KPrefabID:KMonoBehaviour {
-            public const int InvalidInstanceID=-1;public int InstanceID;public bool conflicted;
+            public const int InvalidInstanceID=-1;public int InstanceID;public bool conflicted;public string PrefabTag;
         }
+        public sealed class MinionIdentity:KMonoBehaviour {}
+        public static class GameTags {public const string MinionSelectPreview="MinionSelectPreview";}
         public interface IStateMachineTarget {UnityEngine.GameObject gameObject {get;}}
         public sealed class ModifierDefinition {public string Name;}
         public sealed class ModifierTarget:IStateMachineTarget {
             public UnityEngine.GameObject gameObject {get;}public ModifierDefinition modifier;
             public ModifierTarget(UnityEngine.GameObject owner,string name){gameObject=owner;modifier=new ModifierDefinition{Name=name};}
+        }
+        namespace Klei.AI {
+            public sealed class AmountInstance:IStateMachineTarget {
+                public UnityEngine.GameObject gameObject {get;}public ModifierDefinition modifier;public int Deactivations;
+                public AmountInstance(UnityEngine.GameObject owner,string name){gameObject=owner;modifier=new ModifierDefinition{Name=name};}
+                public void Deactivate(){Deactivations++;SimAndRenderScheduler.instance.Remove(this);}
+            }
         }
         public class KCompactedVectorBase {
             protected List<int> dataHandleIndices=new();protected HandleVector<int> handles=new();
@@ -362,7 +424,66 @@ internal static class CanonicalBucketDispatchRegressionTests
                 TestComponent duplicate=MakeComponent(77);bucket.Add(duplicate,0f,updater);bucket.Add(duplicate,0f,updater);
                 Refused(()=>g.AdvanceOneSubTick(.2f),"duplicate live updater identity was silently dispatched in local order");
             }
+            static Klei.AI.AmountInstance MakeAmount(int id,string name,bool preview=false){
+                var owner=new UnityEngine.GameObject();owner.AddComponent(new KPrefabID{InstanceID=id,PrefabTag=preview?GameTags.MinionSelectPreview:"Minion"});
+                return new Klei.AI.AmountInstance(owner,name);
+            }
+            static void PreviewAmountsAndSchedulerHandles(){
+                Reset();var g=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_200ms);
+                var bucket=new UpdateBucketWithUpdater<Klei.AI.AmountInstance>("AmountInstance SIM_200ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                var worldThirty=MakeAmount(30,"Calories");var worldTwentyB=MakeAmount(20,"Stress");var worldTwentyA=MakeAmount(20,"Calories");
+                // UI cloning preserves the prefab tag but does not allocate a
+                // world InstanceID. These amounts are otherwise normal objects.
+                var previewZero=MakeAmount(0,"Calories",true);var previewInvalid=MakeAmount(-1,"Stress",true);
+                var hThirty=scheduler.RegisterAmount(bucket,worldThirty);scheduler.RegisterAmount(bucket,previewZero);
+                var hTwentyB=scheduler.RegisterAmount(bucket,worldTwentyB);scheduler.RegisterAmount(bucket,previewInvalid);
+                var hTwentyA=scheduler.RegisterAmount(bucket,worldTwentyA);var batchCalls=new List<string>();
+                bucket.batch_update_delegate=(entries,dt)=>batchCalls.AddRange(entries.Select(entry=>entry.data.gameObject.GetComponent<KPrefabID>().InstanceID+"/"+entry.data.modifier.Name));
+                g.AdvanceOneSubTick(.2f);
+                Check(batchCalls.SequenceEqual(new[]{"20/Calories","20/Stress","30/Calories"}),"UI preview amounts reached the native batch or changed world amount order");
+                Check(bucket.count==3&&previewZero.Deactivations==0&&previewInvalid.Deactivations==0
+                    &&!scheduler.ContainsAmount(previewZero)&&!scheduler.ContainsAmount(previewInvalid),"preview removal bypassed scheduler handle ownership");
+                Check(bucket.GetData(hThirty).data==worldThirty&&bucket.GetData(hTwentyA).data==worldTwentyA&&bucket.GetData(hTwentyB).data==worldTwentyB,
+                    "preview swap-removal corrupted the surviving world handles");
+                // Later native cleanup is harmless because the scheduler has
+                // already released this target. Reuse must remain independent.
+                previewZero.Deactivate();previewInvalid.Deactivate();var newWorld=MakeAmount(10,"Calories");var hNew=scheduler.RegisterAmount(bucket,newWorld);
+                worldTwentyB.Deactivate();batchCalls.Clear();g.AdvanceOneSubTick(.2f);
+                Check(batchCalls.SequenceEqual(new[]{"10/Calories","20/Calories","30/Calories"})&&bucket.GetData(hNew).data==newWorld
+                    &&bucket.GetData(hThirty).data==worldThirty&&bucket.GetData(hTwentyA).data==worldTwentyA,
+                    "delayed preview cleanup or reused handles removed a different world amount");
+
+                Reset();g=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_200ms);bucket=new UpdateBucketWithUpdater<Klei.AI.AmountInstance>("AmountInstance SIM_200ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                var singlePreview=MakeAmount(0,"Calories",true);scheduler.RegisterAmount(bucket,singlePreview);int batchCount=-1;
+                bucket.batch_update_delegate=(entries,dt)=>batchCount=entries.Count;g.AdvanceOneSubTick(.2f);
+                Check(bucket.count==0&&batchCount==0&&!scheduler.ContainsAmount(singlePreview),"single preview escaped canonical lifecycle cleanup");
+
+                foreach(int invalidId in new[]{0,-1}){
+                    Reset();g=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_200ms);bucket=new UpdateBucketWithUpdater<Klei.AI.AmountInstance>("AmountInstance SIM_200ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                    var invalidWorld=MakeAmount(invalidId,"Calories");scheduler.RegisterAmount(bucket,invalidWorld);int callbacks=0;bucket.batch_update_delegate=(entries,dt)=>callbacks++;
+                    Refused(()=>g.AdvanceOneSubTick(.2f),"an unidentified real world amount was accepted as presentation");
+                    Check(scheduler.ContainsAmount(invalidWorld)&&invalidWorld.Deactivations==0&&callbacks==0,"invalid real world amount was dropped or batch executed before validation");
+                }
+                Reset();g=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_200ms);bucket=new UpdateBucketWithUpdater<Klei.AI.AmountInstance>("AmountInstance SIM_200ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                var orphan=new Klei.AI.AmountInstance(null,"Calories");scheduler.RegisterAmount(bucket,orphan);
+                Refused(()=>g.AdvanceOneSubTick(.2f),"orphaned amount was silently treated as a known UI preview");
+
+                Reset();g=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_200ms);bucket=new UpdateBucketWithUpdater<Klei.AI.AmountInstance>("AmountInstance SIM_200ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                var singlePlayerPreview=MakeAmount(0,"Calories",true);scheduler.RegisterAmount(bucket,singlePlayerPreview);CanonicalSessionWindow.IsOpen=false;
+                g.AdvanceOneSubTick(.2f);Check(bucket.count==1&&scheduler.ContainsAmount(singlePlayerPreview),"single-player preview registration changed");
+                CanonicalSessionWindow.IsOpen=true;g.updateRate=UpdateRate.RENDER_200ms;g.AdvanceOneSubTick(.2f);
+                Check(bucket.count==1&&scheduler.ContainsAmount(singlePlayerPreview),"render dispatch removed a UI amount");
+                g.updateRate=UpdateRate.SIM_200ms;g.AdvanceOneSubTick(.2f);
+                Check(bucket.count==0,"preview created before a canonical session remained in simulation");
+            }
             static void ScopeAndFailures(){
+                // GameClock-like manager singletons have no prefab owner and
+                // need no relative entry ordering. Preserve that existing seam.
+                Reset();var singletonGroup=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_200ms);
+                var singletonBucket=new UpdateBucketWithUpdater<Plain>("ManagerSingleton SIM_200ms");scheduler.Add(singletonBucket.name,singletonBucket);singletonGroup.AddBucket(singletonBucket);
+                var singleton=new Plain();singletonBucket.Add(singleton,0f,null);int singletonCalls=0;
+                singletonBucket.batch_update_delegate=(entries,dt)=>{Check(entries.Count==1&&ReferenceEquals(entries[0].data,singleton)&&dt==.2f,"manager singleton payload or timing changed");singletonCalls++;};
+                singletonGroup.AdvanceOneSubTick(.2f);Check(singletonCalls==1,"non-Amount manager singleton required a prefab identity");
                 Reset();var unknown=new Bucket<Plain>("unknown");unknown.Add(1);var list=new List<StateMachineUpdater.BaseUpdateBucket>{unknown};
                 foreach(var rate in new[]{UpdateRate.RENDER_EVERY_TICK,UpdateRate.RENDER_200ms,UpdateRate.RENDER_1000ms})
                     Check(ReferenceEquals(list,CanonicalBucketDispatch.CreateView(list,new StateMachineUpdater.BucketGroup(rate))),"render dispatch changed");
@@ -375,6 +496,46 @@ internal static class CanonicalBucketDispatchRegressionTests
                 Reset();foreach(var rate in new[]{UpdateRate.SIM_EVERY_TICK,UpdateRate.SIM_33ms,UpdateRate.SIM_200ms,UpdateRate.SIM_1000ms,UpdateRate.SIM_4000ms}){
                     var g=new StateMachineUpdater.BucketGroup(rate);Bucket<Plain> second=PlainBucket(rate+"Z"),first=PlainBucket(rate+"A");g.AddBucket(second);g.AddBucket(first);
                     Check(CanonicalBucketDispatch.CreateView(g.bucketFrames[0],g).SequenceEqual(new[]{first,second}),"one simulation rate bypassed stable dispatch");}
+            }
+            private sealed class CollectIdentity:UpdateBucketWithUpdater<MinionIdentity>.IUpdater {
+                private readonly List<int> calls;public CollectIdentity(List<int> calls){this.calls=calls;}
+                public void Update(MinionIdentity data,float dt)=>calls.Add(data.GetComponent<KPrefabID>().InstanceID);
+            }
+            static MinionIdentity MakeIdentity(int id,bool preview=false){
+                var owner=new UnityEngine.GameObject();owner.AddComponent(new KPrefabID{InstanceID=id,PrefabTag=preview?GameTags.MinionSelectPreview:"Minion"});
+                var identity=new MinionIdentity();owner.AddComponent(identity);return identity;
+            }
+            static void PreviewIdentitiesAndSchedulerHandles(){
+                Reset();var g=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_1000ms);
+                var bucket=new UpdateBucketWithUpdater<MinionIdentity>("MinionIdentity SIM_1000ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                var calls=new List<int>();var updater=new CollectIdentity(calls);var thirty=MakeIdentity(30);var twenty=MakeIdentity(20);
+                var preview=MakeIdentity(0,true);var otherPreview=MakeIdentity(-1,true);
+                var hThirty=scheduler.RegisterIdentity(bucket,thirty,updater);scheduler.RegisterIdentity(bucket,preview,updater);
+                var hTwenty=scheduler.RegisterIdentity(bucket,twenty,updater);scheduler.RegisterIdentity(bucket,otherPreview,updater);
+                g.AdvanceOneSubTick(1f);
+                Check(calls.SequenceEqual(new[]{20,30})&&bucket.count==2&&!scheduler.ContainsIdentity(preview)&&!scheduler.ContainsIdentity(otherPreview),
+                    "printing-card identities reached world SIM_1000ms callbacks or remained scheduler-owned");
+                Check(bucket.GetData(hThirty).data==thirty&&bucket.GetData(hTwenty).data==twenty,"identity preview removal corrupted surviving world handles");
+                scheduler.Remove(preview);scheduler.Remove(otherPreview);var ten=MakeIdentity(10);var hTen=scheduler.RegisterIdentity(bucket,ten,updater);
+                scheduler.Remove(twenty);calls.Clear();g.AdvanceOneSubTick(1f);
+                Check(calls.SequenceEqual(new[]{10,30})&&bucket.GetData(hTen).data==ten&&bucket.GetData(hThirty).data==thirty,
+                    "later UI identity cleanup or handle reuse deleted a live world identity");
+
+                Reset();g=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_1000ms);bucket=new UpdateBucketWithUpdater<MinionIdentity>("MinionIdentity SIM_1000ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                var singletonPreview=MakeIdentity(0,true);scheduler.RegisterIdentity(bucket,singletonPreview,updater);calls.Clear();g.AdvanceOneSubTick(1f);
+                Check(bucket.count==0&&calls.Count==0&&!scheduler.ContainsIdentity(singletonPreview),"single printing-card identity escaped simulation cleanup");
+
+                Reset();g=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_1000ms);bucket=new UpdateBucketWithUpdater<MinionIdentity>("MinionIdentity SIM_1000ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                var invalidWorld=MakeIdentity(0);scheduler.RegisterIdentity(bucket,invalidWorld,updater);scheduler.RegisterIdentity(bucket,MakeIdentity(20),updater);calls.Clear();
+                Refused(()=>g.AdvanceOneSubTick(1f),"unidentified real duplicant identity was treated as a printing-card preview");
+                Check(scheduler.ContainsIdentity(invalidWorld)&&calls.Count==0,"real invalid identity was removed or executed before validation");
+
+                Reset();g=new StateMachineUpdater.BucketGroup(UpdateRate.RENDER_1000ms);bucket=new UpdateBucketWithUpdater<MinionIdentity>("MinionIdentity SIM_1000ms");scheduler.Add(bucket.name,bucket);g.AddBucket(bucket);
+                preview=MakeIdentity(0,true);scheduler.RegisterIdentity(bucket,preview,updater);g.AdvanceOneSubTick(1f);
+                Check(scheduler.ContainsIdentity(preview),"render dispatch removed a printing-card identity");
+                g.updateRate=UpdateRate.SIM_1000ms;CanonicalSessionWindow.IsOpen=false;g.AdvanceOneSubTick(1f);
+                Check(scheduler.ContainsIdentity(preview),"single-player dispatch removed a printing-card identity");
+                CanonicalSessionWindow.IsOpen=true;g.AdvanceOneSubTick(1f);Check(!scheduler.ContainsIdentity(preview),"preexisting card identity was not removed after session opened");
             }
             static Bucket<StateInstance> StateBucket(string name,int entries=0){
                 var bucket=new Bucket<StateInstance>(name);for(int i=0;i<entries;i++)bucket.Add(i+1);
@@ -463,7 +624,7 @@ internal static class CanonicalBucketDispatchRegressionTests
                 var invalid=Body();invalid.RemoveAt(index);Refused(()=>NativeBucketDispatchPatch.Transpiler(invalid).ToArray(),"missing frame getter accepted");
                 invalid=Body();invalid[invalid.FindIndex(i=>i.Calls(BucketUpdate))-1].labels.Add(10);Refused(()=>NativeBucketDispatchPatch.Transpiler(invalid).ToArray(),"branch bypassing pre-Update guard was accepted");
                 Check(Sequence(false).SequenceEqual(Sequence(true)),"factory creation order still changes inter-bucket dispatch");
-                SameNamesAndEmpty();DynamicCallbacks();EntriesBatchCursor();UpdaterEntryOrderAndHandles();ScopeAndFailures();IndependentRegistryRetirement();
+                SameNamesAndEmpty();DynamicCallbacks();EntriesBatchCursor();UpdaterEntryOrderAndHandles();PreviewAmountsAndSchedulerHandles();PreviewIdentitiesAndSchedulerHandles();ScopeAndFailures();IndependentRegistryRetirement();
                 var weak=RetiredGroup();Reset();for(int i=0;i<3&&weak.IsAlive;i++){GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();}Check(!weak.IsAlive,"view cache holds a retired world group alive");
                 var fresh=new StateMachineUpdater.BucketGroup(UpdateRate.SIM_200ms);var b=PlainBucket("retired");fresh.AddBucket(b);Check(ReferenceEquals(CanonicalBucketDispatch.CreateView(fresh.bucketFrames[0],fresh)[0],b),"new world inherited an old bucket reference");
                 RetirementCaptureFailures();

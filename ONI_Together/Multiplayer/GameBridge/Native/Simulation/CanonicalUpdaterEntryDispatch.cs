@@ -75,6 +75,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             internal readonly IList DataHandleIndices;
             internal readonly IList HandleItems;
             internal readonly FieldInfo EntryData;
+            internal readonly bool CanContainPreviewSimulation;
             internal readonly MethodInfo Free;
 
             internal Accessors(object bucket, Type updaterType)
@@ -110,6 +111,8 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 Type entryType = Data.GetType().GetGenericArguments()[0];
                 EntryData = AccessTools.Field(entryType, "data")
                     ?? throw new MissingFieldException(entryType.FullName, "data");
+                CanContainPreviewSimulation = EntryData.FieldType.IsAssignableFrom(typeof(Klei.AI.AmountInstance))
+                    || EntryData.FieldType.IsAssignableFrom(typeof(MinionIdentity));
             }
         }
 
@@ -147,7 +150,7 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             if (bucket == null) throw new ArgumentNullException(nameof(bucket));
             if (group == null) throw new ArgumentNullException(nameof(group));
             if (KMonoBehaviour.isLoadingScene) return;
-            if (bucket.count < 2)
+            if (bucket.count == 0)
             {
                 RecordExecutionTrace(bucket, group, bucket.count, "single");
                 return;
@@ -170,12 +173,35 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
             // UpdateBucketWithUpdater.Update drains removals before it reads
             // Count and loops. Do the same first so its swap-removes cannot
             // undo the stable order between this guard and the real Update.
-            for (int index = 0; index < accessors.PendingRemovals.Count; index++)
-                accessors.Free.Invoke(accessors.Vector, new[] { accessors.PendingRemovals[index] });
-            accessors.PendingRemovals.Clear();
+            DrainPendingRemovals(accessors);
+
+            // The printing-pod character cards instantiate MinionSelectPreview
+            // with KInstantiateUI. Its normal MinionModifiers activate amounts
+            // and MinionIdentity registers SIM_1000ms, but this UI prefab never
+            // receives a world InstanceID. Remove only
+            // these positively identified previews from simulation through the
+            // scheduler, so its object-to-handle registry stays coherent and
+            // later UI cleanup can safely unregister again. Neither type has
+            // render callbacks; other preview components keep their UI updates.
+            // Both objects remain available for attribute and card queries.
+            for (int index = 0; accessors.CanContainPreviewSimulation && index < accessors.Data.Count; index++)
+            {
+                object data = accessors.EntryData.GetValue(accessors.Data[index]);
+                GameObject owner = data is Klei.AI.AmountInstance amount ? amount.gameObject
+                    : data is MinionIdentity identity ? identity.gameObject : null;
+                if (owner == null) continue;
+                KPrefabID prefab = owner.GetComponent<KPrefabID>();
+                if (prefab != null && prefab.PrefabTag == GameTags.MinionSelectPreview)
+                    SimAndRenderScheduler.instance.Remove(data);
+            }
+            DrainPendingRemovals(accessors);
 
             int count = accessors.Data.Count;
-            if (count < 2)
+            // Preserve the existing contract for native singleton managers,
+            // which need no relative order and may have no prefab owner.
+            // Amounts still require identity even when only one survives.
+            if (count == 0 || count == 1
+                && !(accessors.EntryData.GetValue(accessors.Data[0]) is Klei.AI.AmountInstance))
             {
                 RecordExecutionTrace(bucket, group, count, "single-after-removal");
                 return;
@@ -238,6 +264,13 @@ namespace ONI_Together.Multiplayer.GameBridge.Native.Simulation
                 accessors.DataHandleIndices[index] = sortedHandleIndices[index];
                 accessors.HandleItems[sortedHandleIndices[index]] = index;
             }
+        }
+
+        private static void DrainPendingRemovals(Accessors accessors)
+        {
+            for (int index = 0; index < accessors.PendingRemovals.Count; index++)
+                accessors.Free.Invoke(accessors.Vector, new[] { accessors.PendingRemovals[index] });
+            accessors.PendingRemovals.Clear();
         }
 
         private static Type FindUpdaterType(Type bucketType)
