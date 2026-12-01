@@ -1,11 +1,3 @@
-node_modules/
-dist/
 work/
-**/bin/
-**/obj/
-*.sav
-*.dll
-*.pdb
-.DS_Store
 .scratch/
 runtime.json

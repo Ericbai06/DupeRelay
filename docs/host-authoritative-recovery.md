@@ -2,7 +2,7 @@
 
 当前实现提供分块封存、认证后的分块传输、客户端 tick 屏障、修正后的完整 hash 复验，以及热量观测和长期运行指标。**四阶段目标尚未完成，原生局部写回未启用，不能据此发布为可自动修正失步的版本。** 原生端口拒绝修正时仍使用已有完整快照恢复。
 
-下文的验证记录对应分块恢复功能提交时的 Protocol 14 源码。
+网格分块恢复使用 Protocol 14，完整快照恢复流程见 [自动恢复与检查点](automatic-recovery.md)。
 
 ## 阶段与实际能力
 
@@ -42,14 +42,13 @@ TickCompletion 增加 contributor 与 chunk seal，网络协议升级到 14；�
 项目检查命令：
 
 ```sh
-ONI_VERIFY_LOG_DIR=/tmp/oni-authoritative-verification scripts/verify.sh
-dotnet build ONI_Together/ONI_Together.csproj -c Release -p:DoNotBuildAsMod=true
+scripts/verify.sh
 dotnet run --no-build --project ONI_Together.HeadlessTests/ONI_Together.HeadlessTests.csproj -c Debug -- physical-grid-benchmark
 dotnet run --project scripts/determinism-inventory/DeterminismInventory.csproj -- --self-test
 ```
 
-详细结果见 [离线验证记录](host-authoritative-recovery-validation.json)。验证使用禁用自动部署的构建。双机故障注入和 8 小时连续运行留待实机验收。
+首次实现时，Debug 和 Release 构建、300 项 Headless 测试、532 项 Python 测试和 361 项子测试通过。离线验证使用禁用自动部署的构建。双机故障注入和 8 小时连续运行留待实机验收。
 
-结构化 `[grid-recovery]` 日志区分 correction-attempt、完整 hash 通过后的 correction-success、correction-failure 和实际启动的 full-resync。PostExecution heartbeat 提供 tick 推进证据。采集与统计契约见 `../scripts/RECOVERY_METRICS.md`。缺少连续窗口或推进证据时，不能把没有日志理解为每小时零修正。
+结构化 `[grid-recovery]` 日志区分 correction-attempt、完整 hash 通过后的 correction-success、correction-failure 和实际启动的 full-resync。PostExecution heartbeat 提供 tick 推进证据。采集与统计契约见 [恢复指标](recovery-metrics.md)。缺少连续窗口或推进证据时，不能把没有日志理解为每小时零修正。
 
 静态清单复现命令和局限见 `../scripts/determinism-inventory/README.md`。原始 IL 的候选尚需结合已安装的 Harmony 补丁逐项归类；广泛的渲染可达图不是已确认失步源。参考：[State Synchronization](https://www.gafferongames.com/post/state_synchronization/)、[LiteNetLib NetManager](https://github.com/RevenantX/LiteNetLib/blob/master/LiteNetLib/NetManager.cs)。

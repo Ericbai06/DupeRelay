@@ -5,9 +5,9 @@ Its denominator is explicit UTC wall time between observation markers. Ticks are
 identities and are never converted into seconds. Run from `publish-duperelay`:
 
 ```sh
-/opt/anaconda3/bin/python -m unittest scripts.test_oni_recovery_metrics -v
-/opt/anaconda3/bin/python -m scripts.oni_recovery_metrics recovery.jsonl --output recovery-summary.json
-/opt/anaconda3/bin/python -m scripts.oni_recovery_metrics player.log --format log --output recovery-summary.json
+python3 -m unittest scripts.test_oni_recovery_metrics -v
+python3 -m scripts.oni_recovery_metrics recovery.jsonl --output recovery-summary.json
+python3 -m scripts.oni_recovery_metrics player.log --format log --output recovery-summary.json
 ```
 
 JSONL is the canonical interchange format. Log mode reads only the JSON object
@@ -88,7 +88,7 @@ The default log is `~/Library/Logs/Klei/Oxygen Not Included/Player.log`; explici
 Start once a multiplayer session is advancing on the observed machine:
 
 ```sh
-/opt/anaconda3/bin/python -m scripts.oni_recovery_observe \
+python3 -m scripts.oni_recovery_observe \
   --output /tmp/oni-recovery-run.jsonl \
   --summary /tmp/oni-recovery-summary.json
 ```

@@ -545,12 +545,8 @@ def _open_verification(
     ``submissionKind == "DeterministicPacket"``, which no registered action
     has been for some time. So the branch never ran, on either count.
 
-    It was also the wrong shape. Under the rwmt model a receipt advances a
-    *command prefix*, not a per-packet record; CONTEXT.md names the packet as
-    the thing an Applied Simulation Receipt is explicitly not. Rebuilding a
-    per-packet receipt store to revive that branch would have added a concept
-    the domain model rejects, to read a fact the two existing queries already
-    carry.
+    The receipt represents a command prefix and its resulting state.
+    Both facts are available through the two existing queries.
     """
     action = args.name
     kind = descriptor.get("submissionKind")

@@ -526,22 +526,6 @@ grep -qx 'version: 1.10.13' "$STAGING_STAGE/mod_info.yaml"
 grep -qx 'APIVersion: 2' "$STAGING_STAGE/mod_info.yaml"
 test "$(od -An -t x1 -N3 "$STAGING_STAGE/mod_info.yaml" |
 	tr -d ' ')" != efbbbf
-for resource in \
-	ONI_Together.mod_mascot.png \
-	ONI_Together.oni_together_logo.png \
-	ONI_Together.discord.png \
-	ONI_Together.playercursor_win.bundle \
-	ONI_Together.playercursor_mac.bundle \
-	ONI_Together.playercursor_lin.bundle \
-	ONI_Together.networkindicators_win.bundle \
-	ONI_Together.networkindicators_mac.bundle \
-	ONI_Together.networkindicators_lin.bundle; do
-	LC_ALL=C strings "$STAGING_STAGE/ONI_Together.dll" |
-		grep -Fqx "$resource" || {
-		echo "Missing embedded resource: $resource" >&2
-		exit 1
-	}
-done
 if find "$STAGING_STAGE" -type f \( -name '*.pdb' -o -name '*.zip' -o \
 	-name '*.py' -o -name '*.pyc' \) -print | grep -q .; then
 	echo "Workshop stage contains a forbidden file type" >&2

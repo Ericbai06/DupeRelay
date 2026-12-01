@@ -23,14 +23,12 @@ namespace ONI_Together.Multiplayer.Host
         /// FreshGenesisTickTransaction publishes J1 as the CutAnchor -- a TickStart
         /// carrying the single registered ControlCut -- then J2 as its completion,
         /// captures the artifact, and hands this coordinator a HostAuthoritySeed
-        /// whose cut stage is already Published. That is the order docs/rwmt/07
-        /// section 7.5 fixes, down to "J1 is CutAnchor and there is no separate
-        /// ControlCut frame".
+        /// whose cut stage is already Published. J1 is the CutAnchor. The
+        /// journal does not contain a separate ControlCut frame.
         ///
         /// A public TryBeginOrAttachCut(CanonicalCutRequest) used to sit here,
-        /// named in the older API sketch in docs/rwmt/05. It had no caller, and it
-        /// could not acquire one: its ScheduleCutMarker appended a standalone
-        /// ControlCut command frame, which is exactly the shape 7.5 forbids. What a
+        /// and its ScheduleCutMarker appended a standalone ControlCut command
+        /// frame. What a
         /// joiner needs is not a second cut but the served snapshot re-pointed at
         /// the moment the host is in now, which is ReadSnapshotRefreshPoint plus
         /// PublishRefreshedSnapshot -- no marker journalled, no stage moved.

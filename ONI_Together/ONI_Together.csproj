@@ -46,27 +46,6 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<EmbeddedResource Include="Assets\mod_mascot.png"
-		                  LogicalName="ONI_Together.mod_mascot.png" />
-		<EmbeddedResource Include="Assets\oni_together_logo.png"
-		                  LogicalName="ONI_Together.oni_together_logo.png" />
-		<EmbeddedResource Include="Assets\discord.png"
-		                  LogicalName="ONI_Together.discord.png" />
-		<EmbeddedResource Include="Assets\bundles\playercursor_win.bundle"
-		                  LogicalName="ONI_Together.playercursor_win.bundle" />
-		<EmbeddedResource Include="Assets\bundles\playercursor_mac.bundle"
-		                  LogicalName="ONI_Together.playercursor_mac.bundle" />
-		<EmbeddedResource Include="Assets\bundles\playercursor_lin.bundle"
-		                  LogicalName="ONI_Together.playercursor_lin.bundle" />
-		<EmbeddedResource Include="Assets\bundles\networkindicators_lin.bundle"
-		                  LogicalName="ONI_Together.networkindicators_lin.bundle" />
-		<EmbeddedResource Include="Assets\bundles\networkindicators_mac.bundle"
-		                  LogicalName="ONI_Together.networkindicators_mac.bundle" />
-		<EmbeddedResource Include="Assets\bundles\networkindicators_win.bundle"
-		                  LogicalName="ONI_Together.networkindicators_win.bundle" />
-	</ItemGroup>
-
-	<ItemGroup>
 	  <ProjectReference Include="..\Shared\Shared.csproj">
 	    <!-- The production compile boundary must flow across this project edge;
 	         properties declared in ONI_Together itself are not inherited by

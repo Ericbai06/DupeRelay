@@ -44,8 +44,6 @@ built or packaged as a release candidate.
 python3 scripts/build_frozen_candidate.py build \
   --freeze-manifest /absolute/path/to/frozen-source/manifest.json \
   --output-dir /absolute/path/to/candidate-build \
-  --game-libs "/absolute/path/to/OxygenNotIncluded.../Managed" \
-  --publicized-assemblies ./PublicisedAssembly \
   --dotnet dotnet
 ```
 
@@ -94,24 +92,10 @@ The builder:
 ILRepack output is recorded exactly but is not claimed to be byte-reproducible.
 Every build therefore creates a new candidate identity.
 
-The Release assembly audit treats embedded resources as two independently
-pinned sets. The product set is exactly the nine ONI Together images and
-platform bundles declared with `LogicalName` in `ONI_Together.csproj`. The
-infrastructure set is exactly:
-
-```text
-ILRepack.List
-PeterHan.PLib.Core.PLibStrings.fr.po
-PeterHan.PLib.Core.PLibStrings.ru.po
-PeterHan.PLib.Core.PLibStrings.zh.po
-```
-
-These four resources are introduced by the pinned PLib 4.22.0 assembly and the
-ILRepack merge. The complete Release DLL must therefore contain exactly 13
-embedded resources. A missing or renamed product/infrastructure resource, any
-fourteenth resource, or any non-embedded manifest resource fails the audit.
-The frozen-candidate verifier and Workshop packager validate this full audit
-result schema rather than trusting `success: true`.
+The Release assembly audit inventories resources in the actual DLL. It rejects
+non-embedded resources and scans the resource names and eligible text payloads
+for forbidden markers. The verifier binds this result to the exact Release
+DLL and the packager checks the seven-file Workshop allowlist.
 
 The inner Release audit result uses schema version 4. Its
 `forbiddenReleaseSymbols` evidence is empty only after an

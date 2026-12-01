@@ -9,11 +9,11 @@ The existing [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/
 3. Accept the restart.
 4. Open **Multiplayer** from the main menu after the game restarts.
 
-Every player must use an `ONI_Together.dll` with the same SHA-256 and enable the same DLC set. The handshake reports the exact DLL or DLC mismatch before world transfer. Game build metadata, protocol numbers, packet registry metadata, Mod version metadata, other enabled Mods, load order, and Mod configuration do not block admission.
+Every player needs the same `ONI_Together.dll`, game build, and enabled DLC set. The current handshake also checks protocol version, proposal and execution registry fingerprints, the frozen manifest, and the room password when set.
 
 ## Install from source
 
-Source installation uses the repository's existing MSBuild deployment targets. Docker is not required. The example below uses Windows paths with PowerShell, Git, the .NET 8 SDK, and a legally installed Steam copy of Oxygen Not Included. The latest gameplay validation was macOS-to-macOS; the Windows examples are setup instructions, not a Windows runtime acceptance claim. See the [current validation record](docs/validation-2026-09-29.md).
+Source installation uses the repository's existing MSBuild deployment targets. Docker is not required. The example below uses Windows paths with PowerShell, Git, the .NET 8 SDK, and a legally installed Steam copy of Oxygen Not Included. The latest gameplay validation was macOS-to-macOS; the Windows examples are setup instructions, not a Windows runtime acceptance claim. See the [current validation record](docs/validation.md).
 
 Clone DupeRelay:
 
@@ -59,7 +59,7 @@ MSBuild performs the complete development deployment:
 - `Publicise` regenerates the publicized game assemblies when the installed game assemblies change.
 - `GenerateModYaml` and `GenerateModInfoYaml` create `mod.yaml` and `mod_info.yaml`.
 - `ILRepack` merges the mod and its private dependencies into `ONI_Together.dll`.
-- `CopyModsToDevFolder` deploys the built mod to `$(ModFolder)\ONI_Together_dev`. The DLL embeds the cursor and network-indicator asset bundles for Windows, macOS, and Linux.
+- `CopyModsToDevFolder` deploys the built mod to `$(ModFolder)\ONI_Together_dev`.
 
 With the sample configuration, the deployed directory is:
 
@@ -71,7 +71,7 @@ Start Oxygen Not Included, enable the development build in **Mods**, and accept 
 
 ## Steam and LAN play
 
-Steam play uses a friends-only lobby created by the host. Each participant must run the game from a separate Steam account.
+The host can create an invite-only or public Steam lobby. Each participant must run the game from a separate Steam account.
 
 1. The host opens **Multiplayer**, selects Steam, and creates a lobby.
 2. The host shares the displayed lobby code or sends a Steam invite.
@@ -118,7 +118,7 @@ dist/ONI_Together-workshop/
 dist/ONI_Together-workshop-preview.png
 ```
 
-The 1.10.1 content directory contains exactly seven files: `ONI_Together.dll`, `mod.yaml`, `mod_info.yaml`, `LICENSE.md`, `THIRD_PARTY_NOTICES.md`, `translations/de.po`, and `translations/de.mo`. The six cursor and network-indicator bundles for Windows, macOS, and Linux are embedded in the DLL. The package contains no platform-specific ZIP archives or PDB files.
+The Workshop content directory contains exactly seven files: `ONI_Together.dll`, `mod.yaml`, `mod_info.yaml`, `LICENSE.md`, `THIRD_PARTY_NOTICES.md`, `translations/de.po`, and `translations/de.mo`. The package contains no platform-specific ZIP archives or PDB files.
 
 Internally, each candidate is retained in a content-addressed directory and
 both public paths resolve through one atomically switched current pointer.

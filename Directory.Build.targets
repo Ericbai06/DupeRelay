@@ -104,7 +104,7 @@
 
 		<Message Text="Publicizing $(Inputs)" Importance="High"/>
 		<MakeDir Directories="$(SolutionDir)/PublicisedAssembly"/>
-		<Exec Command='dotnet tool run assembly-publicizer -o "$(SolutionDir)PublicisedAssembly/%(PubliciseAssembliesInputs.Filename)_public%(PubliciseAssembliesInputs.Extension)" "%(PubliciseAssembliesInputs.Identity)"' />
+		<Exec Command='dotnet tool run assembly-publicizer -o "$(SolutionDir)PublicisedAssembly/%(PubliciseAssembliesInputs.Filename)_public%(PubliciseAssembliesInputs.Extension)" "%(PubliciseAssembliesInputs.Identity)"' EnvironmentVariables="DOTNET_ROLL_FORWARD=Major" />
 
 	<!--<Publicise
 			InputAssemblies="@(PubliciseAssembliesInputs)"

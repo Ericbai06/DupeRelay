@@ -6,7 +6,9 @@ dist/
 .codex_handoff.md
 .DS_Store
 .omo/
-mod/ONI_Together_dev/
+*.dll
+*.sav
+*.checkpoint
 
 
 ## || VISUAL STUDIO STUFF BELOW || ##
@@ -343,6 +345,7 @@ paket-files/
 # Python Tools for Visual Studio (PTVS)
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # Cake - Uncomment if you are using it
 # tools/**
@@ -427,11 +430,9 @@ build_install.sh
 /PublicisedAssembly
 CLAUDE.md
 .claude/
-/ClassLibrary1/Networking/Packets/Tools/Build/BuildCompletePacket.cs
 
 # LoopX 私有目标状态与注册表（不入库）
 .loopx/
-.codex/goals/
 
 # Local agent state and raw runtime captures (publish curated docs instead)
 .codex/

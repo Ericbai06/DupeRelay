@@ -11,10 +11,10 @@ OUT=$(cd "$1" && pwd)
 export ONI_DEBUG_TIMEOUT=${ONI_DEBUG_TIMEOUT:-120}
 ARTIFACT=${ONI_RIG_ARTIFACT:-ONI Together Session/ONI Together Session}
 PORT=${ONI_RIG_PORT:-8080}
-PYTHON=${ONI_PYTHON:-/opt/anaconda3/bin/python}
+PYTHON=${ONI_PYTHON:-python3}
 HOST=${ONI_CONTROL_HOST:-local}
 CLIENT=${ONI_CONTROL_CLIENT:-mm}
-RUN_ID=$($PYTHON -c 'import uuid; print(uuid.uuid4().hex)')
+RUN_ID=$("$PYTHON" -c 'import uuid; print(uuid.uuid4().hex)')
 COLLECT_ON_EXIT=0
 collect_failure() {
     rc=$?

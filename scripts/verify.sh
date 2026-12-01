@@ -1,22 +1,12 @@
 #!/bin/bash
-# The full verification, as fast as it can honestly be run.
-#
-# Build first, then the headless suite and the python suite concurrently: they
-# share no state, one is dotnet and the other is python, and the machine has 16
-# cores. Serially they were 255 + 79 seconds; this is bounded by the slower of
-# the two.
-#
-# -p:DoNotBuildAsMod=true is mandatory on every build here. A plain build
-# deploys into the live two-machine rig's mod folder, and a verification run
-# must never move what the rig is running.
-#
 # Usage:  scripts/verify.sh            from the repository root
-#         scripts/verify.sh --no-build skip the compile, when nothing changed
+#         scripts/verify.sh --no-build reuse existing Debug and Release builds
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 PRODUCTION=ONI_Together/ONI_Together.csproj
 HEADLESS=ONI_Together.HeadlessTests/ONI_Together.HeadlessTests.csproj
+PYTHON=${ONI_PYTHON:-python3}
 STAMP=$(date +%s)
 if [ -n "${ONI_VERIFY_LOG_DIR:-}" ]; then
     mkdir -p "$ONI_VERIFY_LOG_DIR" || exit 1
@@ -29,28 +19,27 @@ fi
 
 if [ "${1:-}" != "--no-build" ]; then
     echo "building..."
-    if ! dotnet build "$PRODUCTION" -c Debug -p:DoNotBuildAsMod=true > "$LOGS/prod.log" 2>&1; then
-        grep -E "error " "$LOGS/prod.log" | sort -u | head -20
-        echo "FAIL production build"; exit 1
-    fi
-    if ! dotnet build "$HEADLESS" -c Debug -p:DoNotBuildAsMod=true > "$LOGS/test.log" 2>&1; then
-        grep -E "error " "$LOGS/test.log" | sort -u | head -20
-        echo "FAIL headless build"; exit 1
-    fi
+    build() {
+        local project=$1 configuration=$2 log=$3
+        if ! dotnet build "$project" -c "$configuration" -p:DoNotBuildAsMod=true > "$log" 2>&1; then
+            tail -30 "$log"
+            echo "FAIL $configuration build for $project"
+            exit 1
+        fi
+    }
+    build "$PRODUCTION" Debug "$LOGS/prod.log"
+    build "$HEADLESS" Debug "$LOGS/test.log"
+    # The headless suite inspects the production Release assembly as well.
+    build "$PRODUCTION" Release "$LOGS/release.log"
 fi
 
 dotnet run --no-build --project "$HEADLESS" -c Debug > "$LOGS/headless.log" 2>&1 &
 HEADLESS_PID=$!
-# Split off the one heavy file rather than running scripts/ as a whole. Measured
-# per file: test_package_workshop_transaction 53s, everything else together 22s,
-# so serially the run is bounded by their sum and split it is bounded by the
-# larger. Each of these files builds its own tempfile.TemporaryDirectory, so
-# they share no path and can run at the same time. No pytest plugin is needed --
-# xdist is not installed and this needs nothing installed.
+# The packaging transaction tests use independent temporary directories.
 HEAVY=scripts/test_package_workshop_transaction.py
-/opt/anaconda3/bin/python -m pytest "$HEAVY" -q > "$LOGS/pytest_heavy.log" 2>&1 &
+"$PYTHON" -m pytest "$HEAVY" -q > "$LOGS/pytest_heavy.log" 2>&1 &
 HEAVY_PID=$!
-/opt/anaconda3/bin/python -m pytest scripts/ -q --ignore="$HEAVY" > "$LOGS/pytest.log" 2>&1 &
+"$PYTHON" -m pytest scripts/ -q --ignore="$HEAVY" > "$LOGS/pytest.log" 2>&1 &
 PYTEST_PID=$!
 
 wait $HEADLESS_PID; HEADLESS_RC=$?

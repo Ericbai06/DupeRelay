@@ -1,16 +1,16 @@
-**不同步测试与取证**
+# 不同步测试与取证
 
 测试的输出应同时回答：哪些状态不同、最早观察到差异的位置、关联的游戏输入和代码来源，以及哪些证据没有采到。正式状态哈希失配仍会停止客机；不在已经分叉的世界上继续运行并将后续连锁变化误当成独立根因。
 
 这套完整取证仅在 Debug 构建中存在。它不修改随机数、游戏时钟、物理输入或失配策略。采集和压缩会增加开销，报告保留 capture/spill/export 耗时，不能把带探针运行的速度当成发布版性能。
 
-**推荐入口**
+## 双机取证
 
 已有双机测试流程现在在加入前自动开启全图取证，随后运行观察并自动冻结、收集和生成报告：
 
 ```bash
-ONI_RIG_ADDRESS=<主机地址> ONI_RIG_ARTIFACT='<测试存档ID>' \
-  ONI_RIG_DURATION=120 scripts/rig-cycle.sh <新的结果目录>
+ONI_CONTROL_CLIENT=oni-client ONI_RIG_ADDRESS=192.0.2.10 ONI_RIG_ARTIFACT='<测试存档ID>' \
+  ONI_RIG_DURATION=120 scripts/rig-cycle.sh ./test-results/capture
 ```
 
 结果目录必须不存在，以免覆盖旧测试。这个入口使用原有 LAN 测试流程；加载失败也会尝试收集已经取得的证据。`ONI_RIG_WATCH_ARGS` 仅用于额外的旧式指定格子观察，完整全图取证不依赖它。
@@ -18,26 +18,26 @@ ONI_RIG_ADDRESS=<主机地址> ONI_RIG_ARTIFACT='<测试存档ID>' \
 若手动控制 Steam 加入，先在两端主菜单打开记录器，然后执行原有 host/join 命令，再接上测试：
 
 ```bash
-/opt/anaconda3/bin/python scripts/oni_desync_capture.py arm \
-  --host local --client mm --run-id investigation-001
+python3 scripts/oni_desync_capture.py arm \
+  --host local --client oni-client --run-id investigation-001
 
 # 在原有控制工具中完成 host/join，然后保留已有取证历史：
-/opt/anaconda3/bin/python scripts/oni_live_soak.py \
-  --host local --client mm --diagnostic-run-id investigation-001 \
-  --duration-seconds 120 --output-dir <新的结果目录>
+python3 scripts/oni_live_soak.py \
+  --host local --client oni-client --diagnostic-run-id investigation-001 \
+  --duration-seconds 120 --output-dir ./test-results/capture
 ```
 
 若在进入观察脚本之前已经失败，直接收集：
 
 ```bash
-/opt/anaconda3/bin/python scripts/oni_desync_capture.py collect \
-  --host local --client mm --run-id investigation-001 \
-  --output-dir <新的失败证据目录>
+python3 scripts/oni_desync_capture.py collect \
+  --host local --client oni-client --run-id investigation-001 \
+  --output-dir ./test-results/failed-join
 ```
 
 `oni_live_soak.py` 默认完整取证。不给 `--diagnostic-run-id` 时，它从当前时刻新建取证任务；这不会覆盖加入过程，因此优先在加入前 arm。`--diagnostics off` 只用于明确选择原有轻量 seal 观察，不能产生相同粒度的诊断结论。
 
-**一次测试会保留什么**
+## 采集内容
 
 | 层面 | 内容 |
 |---|---|
@@ -60,7 +60,7 @@ PreExecution 是 **BeginSimEveryTick/sink.Begin 之后、Game.SimEveryTick 本�
 
 会话失效不会阻止脚本读取已经保存的 seal 和文件。若加入后尚未启动观察脚本就已失配，脚本直接收集该次已冻结证据，不要求重新开启记录。远端使用一次有界 SSH/tar 获取清单内文件，不把大网格塞进 1 MiB 控制响应；传输预算与查询预算分开，默认 120 秒，可通过 `--diagnostic-transfer-timeout-seconds` 调整。旧报告和成功抓到的部分文件不被覆盖或删除，超时原因不会被大量文件缺失记录淹没。
 
-**怎样读结果**
+## 读取结果
 
 结果通常位于 `diagnostics/comparison/`：
 
@@ -73,9 +73,9 @@ PreExecution 是 **BeginSimEveryTick/sink.Begin 之后、Game.SimEveryTick 本�
 离线重跑：
 
 ```bash
-/opt/anaconda3/bin/python scripts/oni_desync_report.py \
-  --host-dir <主机证据目录> --client-dir <客机证据目录> \
-  --output-dir <新的报告目录>
+python3 scripts/oni_desync_report.py \
+  --host-dir ./test-results/host --client-dir ./test-results/client \
+  --output-dir ./test-results/comparison
 ```
 
 报告严格按 generation/tick/phase/ordinal 配对，不对齐不同瞬间的实时格子。版本、阶段边界或网格尺寸不匹配，重复坐标、缺帧、回退、空交集、坏文件、截断和未声明的覆盖范围都会标记证据不完整。
@@ -86,7 +86,15 @@ PreExecution 是 **BeginSimEveryTick/sink.Begin 之后、Game.SimEveryTick 本�
 
 物理网格的最后相等点与较早的其他状态差异分开记录。首个物理差异还关联前 16 个采样点的同格消息，帮助检查有延迟的物理输入；这些关联仍不是写入原因证明。读取失败或截断造成的诊断列表差异会归入证据缺口，不当成游戏状态分歧。
 
-**测试本身的验收**
+## 手动检查
+
+在仓库根目录使用 `scripts/debug.sh status` 查看双方会话，使用 `scripts/debug.sh capture` 采集状态及错误。设置 `ONI_CONTROL_HOST` 和 `ONI_CONTROL_CLIENT` 以选择本机或 SSH 目标。采集默认写入 `test-results/debug/`，可通过 `ONI_DEBUG_OUTPUT_ROOT` 更改目录。
+
+`scripts/debug.sh elements` 和 `scripts/debug.sh temperatures` 按网格 band 读取封存的元素或温度，均可接收 band 编号。使用 `scripts/debug.sh compare-elements` 或 `scripts/oni_compare_temperature.py` 比较双方导出。比较要求相同 generation、tick、phase、join anchor 和网格尺寸。
+
+`ONI_CONTROL_CLIENT=oni-client scripts/rig-deploy.sh ./test-results/new-deploy` 会退出本机和 SSH 客机的游戏，备份并部署已有 Debug 构建。运行前先通过 `scripts/verify.sh`。双机部署和取证使用独立测试存档与新的输出目录。
+
+## 自动化验证
 
 回归测试要主动制造可辨别的错误：多个格子和多个字段同时变化、随机或实体顺序先变而网格后变、signed zero/NaN位差、命令序号回退、异期/异阶段、缺帧、消息溢出、坏压缩文件、抓取一半失败等。验证报告列出所有差异并准确表示未知与缺失，不能只验证“能生成一个JSON”。
 

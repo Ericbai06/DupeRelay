@@ -2,7 +2,7 @@
 # Short entry points for the recurring two-Mac debugging commands.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-PYTHON=${ONI_PYTHON:-/opt/anaconda3/bin/python}
+PYTHON=${ONI_PYTHON:-python3}
 HOST=${ONI_CONTROL_HOST:-local}
 CLIENT=${ONI_CONTROL_CLIENT:-mm}
 TIMEOUT=${ONI_DEBUG_TIMEOUT:-15}

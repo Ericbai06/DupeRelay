@@ -12,9 +12,7 @@ Unity 端实现位于：
 - `ONI_Together/DebugTools/DebugMenu.AgentQueries.cs`
 
 这些声明均受 `#if DEBUG` 保护。`scripts/oni_control*.py` 只属于仓库开发工具。
-Workshop 打包器只读取 `ONI_Together/bin/Release/netstandard2.1`，只复制 Release
-DLL、元数据、翻译和平台资源，并拒绝 PDB/ZIP。因此 Release DLL 和 Workshop
-目录都不应出现 AgentBridge 类型、mailbox 字符串、Python CLI 或调试符号。
+Workshop 打包器从[已验证的冻结构建](frozen_candidate_release_chain.md)读取 Release DLL，并按白名单添加元数据、许可证和翻译。Release 审计及打包检查拒绝 AgentBridge 类型、mailbox 标记、Python CLI 和调试符号。
 
 ## Mailbox
 
@@ -123,7 +121,7 @@ python -m scripts.oni_control --target client --timeout 30 action tool.cell_rang
 `action.world.speed` 使用游戏暂停按钮所属的 `GameplaySpeedProposal` 生产入口。
 `paused` 暂停，`resume` 恢复暂停前的档位；切换三个速度档的界面入口尚未接入生产
 Harmony 前缀，因此 CLI 暂不提供档位切换。
-`query.world_speed` 还提供 `canonicalPaused`，表示已排序指令决定的共享暂停。它与本地对话框使用的暂停计数分开；实际物理冻结仍需格子与同刻状态摘要验证。当前实测见 [暂停与重入修复记录](validation-pause-presence-2026-09-29.md)。
+`query.world_speed` 还提供 `canonicalPaused`，表示已排序指令决定的共享暂停。它与本地对话框使用的暂停计数分开；实际物理冻结仍需格子与同刻状态摘要验证。当前实测见 [暂停与重入验证](validation.md#gameplay-observations)。
 
 `query.world_speed` 读取游戏实际的 `SpeedControlScreen.IsPaused`、`GetSpeed()`
 与 `Time.timeScale`。

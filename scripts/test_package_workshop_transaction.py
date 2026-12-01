@@ -44,17 +44,6 @@ INITIAL_LINK_POINTS = (
 )
 FAULT_MODES = ("fail", "term")
 
-REQUIRED_RESOURCES = (
-    "ONI_Together.mod_mascot.png",
-    "ONI_Together.oni_together_logo.png",
-    "ONI_Together.discord.png",
-    "ONI_Together.playercursor_win.bundle",
-    "ONI_Together.playercursor_mac.bundle",
-    "ONI_Together.playercursor_lin.bundle",
-    "ONI_Together.networkindicators_win.bundle",
-    "ONI_Together.networkindicators_mac.bundle",
-    "ONI_Together.networkindicators_lin.bundle",
-)
 EXPECTED_STAGE_PATHS = frozenset({
     "ONI_Together.dll",
     "mod.yaml",
@@ -557,12 +546,8 @@ class PackageWorkshopTransactionTests(unittest.TestCase):
                 label = (
                     cwd / "transaction-candidate.txt"
                 ).read_text(encoding="ascii").strip()
-                dll_lines = [
-                    *REQUIRED_RESOURCES,
-                    f"transaction-candidate-{label}-{configuration}",
-                ]
                 (output / "ONI_Together.dll").write_text(
-                    "\n".join(dll_lines) + "\n",
+                    f"transaction-candidate-{label}-{configuration}\n",
                     encoding="ascii",
                 )
                 (output / "mod.yaml").write_text(

@@ -49,7 +49,7 @@ Steam 的 `DownloadItemResult_t` 回调返回 `result=1`、应用 `457140`、条
 
 两台 macOS 测试机均安装了同一份七文件 Release 包，并完成全部大小及 SHA-256 核对。安装时游戏进程已停止，旧目录已完整备份。安装记录为 `runtime-smoke/local-release-install.json` 和 `runtime-smoke/macmini-release-install.json`。
 
-此前两台 macOS 的 Debug LAN 实机测试已验证加入、同进程重连、共享暂停/恢复和游戏操作；性能第二轮比较的 241 个对齐状态记录一致。具体身份与结果见 [暂停和重连记录](validation-pause-presence-2026-09-29.md) 与 [第二轮性能报告](performance-round2-2026-09-29.md)。
+此前两台 macOS 的 Debug LAN 实机测试已验证加入、同进程重连、共享暂停/恢复和游戏操作；性能第二轮比较的 241 个对齐状态记录一致。参见 [实机验证记录](validation.md#gameplay-observations)。
 
 本次新版 Release 的界面验收受到 macOS 捕获错误 `SCStreamErrorDomain -3811` 阻碍，没有取得新版菜单或联机操作验收结果。Steam 远程联机、Windows/Linux、更多玩家与长时间运行仍需对应的实机证据。已上传、包内容一致、已部署与实机游戏行为分别记录。
 

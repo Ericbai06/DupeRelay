@@ -78,4 +78,4 @@ Headless 测试验证错误分级、正常拒绝、恢复次数与暂停、快�
 
 所有构建使用 `-p:DoNotBuildAsMod=true`。构建环境有四条现有程序集引用版本警告。验证过程中曾出现一次 Roslyn 元数据检查内部 `NullReferenceException`，该项单独重跑通过，随后完整 Headless 运行通过；没有为绕过此错误放宽检查。
 
-复现命令：`scripts/verify.sh`；Release 另用 `dotnet build ONI_Together/ONI_Together.csproj -c Release -p:DoNotBuildAsMod=true`。初版恢复日志位于 `/tmp/oni-recovery-verification/`；多客户端扩展日志位于 `/tmp/oni-multi-reload-verification/`。
+运行 `scripts/verify.sh` 可复现 Debug、Release 和离线检查。

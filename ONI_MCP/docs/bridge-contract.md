@@ -1,4 +1,4 @@
-# Bridge contract (v0.1)
+# Bridge protocol v1
 
 Independent mod namespace `OniAgentMcp`, assembly `OniAgentMcp.dll`. Normal, unmodified installed ONI assemblies; no multiplayer dependency.
 
@@ -21,7 +21,7 @@ Handlers shared signature: `public static JObject Execute(string method, JObject
 TypeScript MCP on stdio with official SDK; tool `oni_call(method,args,timeoutMs)` plus `oni_capabilities` and `oni_screenshot`. Read `ONI_MCP_RUNTIME`, default OS game-data runtime path. CLI shares same client. Convert bridge errors to MCP isError; screenshot to image content. Stdout is protocol-only. Schema discovery returned by `system.capabilities` with supported operations, parameter contracts and limitations. Unit/integration tests use fake HTTP bridge and real stdio MCP handshake; game tests recorded separately.
 
 
-## Optional multiplayer chat (0.2.0)
+## Optional multiplayer chat
 
 `chat.read` and `chat.send` route on the same Unity main-thread executor, without `RequireWorld`. They require a live multiplayer room and the exact public type `ONI_Together.Multiplayer.Integration.Chat.RoomChatApi`. Only `ApiVersion` (public static int, value 1), `ReadJson(string):string` and `SendJson(string):string` are resolved. No arbitrary type, method or expression is accepted. Missing mod and incompatible API errors are explicit; invocation exceptions are sanitized.
 
