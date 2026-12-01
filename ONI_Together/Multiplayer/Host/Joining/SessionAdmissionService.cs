@@ -321,19 +321,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
                 token);
         }
 
-        private static bool ReceiptEquals(
-            AppliedSimulationReceipt left,
-            AppliedSimulationReceipt right)
-            => left != null
-                && right != null
-                && left.Peer.Equals(right.Peer)
-                && left.CanonicalGeneration == right.CanonicalGeneration
-                && left.CompletedTick == right.CompletedTick
-                && left.LastExecutedSequence == right.LastExecutedSequence
-                && left.StateHash.Equals(right.StateHash)
-                && left.RequiredJournalCommitment.Equals(
-                    right.RequiredJournalCommitment);
-
         private static InvalidOperationException Reject(string detail)
             => new InvalidOperationException(detail);
     }

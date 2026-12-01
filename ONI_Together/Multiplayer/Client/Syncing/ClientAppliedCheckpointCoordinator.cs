@@ -135,7 +135,7 @@ namespace ONI_Together.Multiplayer.Client.Syncing
             {
                 if (!_checkpoint.Identity.ExactlyEquals(checkpoint.Identity)
                     || checkpoint.Revision < _checkpoint.Revision
-                    || !ReceiptsEqual(_applyCursor.Receipt, checkpoint.AppliedReceipt))
+                    || !AppliedSimulationReceipt.Matches(_applyCursor.Receipt, checkpoint.AppliedReceipt))
                 {
                     return ClientStepResult.Terminal(
                         ClientFailureCode.JournalCommitmentMismatch,
@@ -156,20 +156,6 @@ namespace ONI_Together.Multiplayer.Client.Syncing
                 string.IsNullOrWhiteSpace(detail)
                     ? "Client checkpoint persistence failed."
                     : "Client checkpoint persistence failed: " + detail);
-        }
-
-        private static bool ReceiptsEqual(
-            AppliedSimulationReceipt left,
-            AppliedSimulationReceipt right)
-        {
-            return left.Peer.Equals(right.Peer)
-                && left.CanonicalGeneration == right.CanonicalGeneration
-                && left.CompletedTick == right.CompletedTick
-                && left.LastExecutedSequence == right.LastExecutedSequence
-                && left.StateHash.Equals(right.StateHash)
-                && JournalReceiveCursor.CommitmentsEqual(
-                    left.RequiredJournalCommitment,
-                    right.RequiredJournalCommitment);
         }
     }
 }

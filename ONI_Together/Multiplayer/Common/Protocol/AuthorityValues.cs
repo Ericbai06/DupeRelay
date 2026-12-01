@@ -259,6 +259,15 @@ namespace ONI_Together.Multiplayer.Common.Protocol
             LastExecutedSequence = lastExecutedSequence;
             StateHash = stateHash ?? throw new ArgumentNullException(nameof(stateHash));
         }
+
+        internal static bool Matches(AppliedSimulationReceipt left, AppliedSimulationReceipt right)
+            => left != null && right != null
+                && left.Peer.Equals(right.Peer)
+                && left.CanonicalGeneration == right.CanonicalGeneration
+                && left.CompletedTick == right.CompletedTick
+                && left.LastExecutedSequence == right.LastExecutedSequence
+                && left.StateHash.Equals(right.StateHash)
+                && left.RequiredJournalCommitment.Equals(right.RequiredJournalCommitment);
     }
 
     public sealed class AuthorityFrame

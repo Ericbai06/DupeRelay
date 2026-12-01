@@ -315,21 +315,6 @@ namespace ONI_Together.Multiplayer.Client.Joining
                     _simulator.AppliedReceipt),
                 acknowledged,
                 _targetReached);
-
-        internal static bool AppliedReceiptsEqual(
-            AppliedSimulationReceipt left,
-            AppliedSimulationReceipt right)
-        {
-            return left != null && right != null
-                && left.Peer.Equals(right.Peer)
-                && left.CanonicalGeneration == right.CanonicalGeneration
-                && left.CompletedTick == right.CompletedTick
-                && left.LastExecutedSequence == right.LastExecutedSequence
-                && left.StateHash.Equals(right.StateHash)
-                && JournalReceiveCursor.CommitmentsEqual(
-                    left.RequiredJournalCommitment,
-                    right.RequiredJournalCommitment);
-        }
     }
 
     public sealed class ClientTailBuffer

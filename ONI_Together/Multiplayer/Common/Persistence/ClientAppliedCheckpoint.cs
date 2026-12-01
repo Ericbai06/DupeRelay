@@ -157,7 +157,7 @@ namespace ONI_Together.Multiplayer.Common.Persistence
         {
             return other != null
                 && Identity.ExactlyEquals(other.Identity)
-                && ReceiptsEqual(AppliedReceipt, other.AppliedReceipt)
+                && AppliedSimulationReceipt.Matches(AppliedReceipt, other.AppliedReceipt)
                 && ClientAppliedCheckpointIdentity.CommitmentsEqual(
                     ReceivedCommitment, other.ReceivedCommitment)
                 && PendingJournalTail.ExactlyEquals(other.PendingJournalTail)
@@ -189,20 +189,6 @@ namespace ONI_Together.Multiplayer.Common.Persistence
                 throw new ArgumentException(
                     "Client checkpoint frontiers do not form one exact session state.");
             }
-        }
-
-        private static bool ReceiptsEqual(
-            AppliedSimulationReceipt left,
-            AppliedSimulationReceipt right)
-        {
-            return left.Peer.Equals(right.Peer)
-                && left.CanonicalGeneration == right.CanonicalGeneration
-                && left.CompletedTick == right.CompletedTick
-                && left.LastExecutedSequence == right.LastExecutedSequence
-                && left.StateHash.Equals(right.StateHash)
-                && ClientAppliedCheckpointIdentity.CommitmentsEqual(
-                    left.RequiredJournalCommitment,
-                    right.RequiredJournalCommitment);
         }
     }
 

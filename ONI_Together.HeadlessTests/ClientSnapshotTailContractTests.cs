@@ -368,7 +368,7 @@ internal static class ClientSnapshotTailContractTests
         RequireOrdered(prepare,
             "_epoch.State == ClientEpochState.ReplayingTail",
             "proof.Binding.HasSameIdentity(_binding)",
-            "ClientTailReplayer.AppliedReceiptsEqual(proof.AppliedReceipt, appliedReceipt)",
+            "AppliedSimulationReceipt.Matches(proof.AppliedReceipt, appliedReceipt)",
             "JournalReceiveCursor.CommitmentsEqual(",
             "_epoch.Transition(",
             "ClientEpochState.ReplayingTail",
@@ -377,7 +377,7 @@ internal static class ClientSnapshotTailContractTests
             "_epoch.State == ClientEpochState.Prepared",
             "_expectedToken.Equals(message.Token)",
             "BindingMatches(proof.Binding)",
-            "ClientTailReplayer.AppliedReceiptsEqual(",
+            "AppliedSimulationReceipt.Matches(",
             "ClientEpochState.Prepared",
             "ClientEpochState.Gameplay",
             "_committed = message;");
@@ -408,7 +408,7 @@ internal static class ClientSnapshotTailContractTests
             "worldLoadFence");
         RequireOrdered(admission,
             "!Lease.LeaseBinding.Equals(Admission.LeaseBinding)",
-            "!ReceiptsEqual(\n                    InitialCheckpoint.AppliedReceipt,\n                    Admission.InitialReceipt)",
+            "!AppliedSimulationReceipt.Matches(\n                    InitialCheckpoint.AppliedReceipt,\n                    Admission.InitialReceipt)",
             "!CommitmentsEqual(",
             "TailReplayTarget,",
             "Admission.TailReplayTarget)",

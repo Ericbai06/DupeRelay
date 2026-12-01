@@ -58,7 +58,7 @@ namespace ONI_Together.Multiplayer.Host.Joining
             if (ready != null
                 && (!ready.Proof.Peer.Equals(peer)
                     || !ready.Proof.Binding.Equals(readyBinding)
-                    || !ReceiptEquals(ready.Proof.AppliedReceipt, appliedReceipt)
+                    || !AppliedSimulationReceipt.Matches(ready.Proof.AppliedReceipt, appliedReceipt)
                     || !ready.Proof.JournalCommitment.Equals(
                         appliedReceipt.RequiredJournalCommitment)))
             {
@@ -105,21 +105,6 @@ namespace ONI_Together.Multiplayer.Host.Joining
             => new HostPeerAuthorityLease(
                 Peer, Binding, LeaseRevision, ReadyBinding,
                 TailAccepted, AppliedReceipt, ready, stage);
-
-        private static bool ReceiptEquals(
-            AppliedSimulationReceipt left,
-            AppliedSimulationReceipt right)
-        {
-            return left != null
-                && right != null
-                && left.Peer.Equals(right.Peer)
-                && left.CanonicalGeneration == right.CanonicalGeneration
-                && left.CompletedTick == right.CompletedTick
-                && left.LastExecutedSequence == right.LastExecutedSequence
-                && left.StateHash.Equals(right.StateHash)
-                && left.RequiredJournalCommitment.Equals(
-                    right.RequiredJournalCommitment);
-        }
     }
 
 }

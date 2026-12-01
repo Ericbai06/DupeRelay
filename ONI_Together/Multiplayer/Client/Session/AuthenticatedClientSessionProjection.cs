@@ -197,7 +197,7 @@ namespace ONI_Together.Multiplayer.Client.Session
             }
             if (Admission.Mode == AdmissionMode.Fresh
                 && (InitialCheckpoint == null
-                    || !ReceiptsEqual(
+                    || !AppliedSimulationReceipt.Matches(
                     InitialCheckpoint.AppliedReceipt,
                     Admission.InitialReceipt)
                     || !CommitmentsEqual(
@@ -239,22 +239,6 @@ namespace ONI_Together.Multiplayer.Client.Session
                 && left.LastPublishedCommandSequence
                     == right.LastPublishedCommandSequence
                 && left.PrefixDigest.Equals(right.PrefixDigest);
-        }
-
-        private static bool ReceiptsEqual(
-            AppliedSimulationReceipt left,
-            AppliedSimulationReceipt right)
-        {
-            return left != null
-                && right != null
-                && left.Peer.Equals(right.Peer)
-                && left.CanonicalGeneration == right.CanonicalGeneration
-                && left.CompletedTick == right.CompletedTick
-                && left.LastExecutedSequence == right.LastExecutedSequence
-                && left.StateHash.Equals(right.StateHash)
-                && CommitmentsEqual(
-                    left.RequiredJournalCommitment,
-                    right.RequiredJournalCommitment);
         }
     }
 

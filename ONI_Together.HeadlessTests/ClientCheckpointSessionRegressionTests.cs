@@ -69,11 +69,19 @@ internal static class ClientCheckpointSessionRegressionTests
         RequireEqual(ClientCheckpointCommitStatus.Committed,
             store.Commit(2, third).Status, "revision 3 commit status");
 
-        ClientCheckpointCommitResult repeated = store.Commit(2, third);
+        ClientCheckpointCommitResult repeated = store.Commit(
+            2, Checkpoint("snapshot.live", 0x31, revision: 3));
         RequireEqual(ClientCheckpointCommitStatus.AlreadyCommitted, repeated.Status,
             "re-committing the stored checkpoint status");
         Require(repeated.Checkpoint.ExactlyEquals(third),
             "AlreadyCommitted did not return the stored checkpoint");
+
+        RequireEqual(ClientCheckpointCommitStatus.Rejected,
+            store.Commit(2, Checkpoint("snapshot.live", 0x31, revision: 3, completedTick: 1)).Status,
+            "a repeated revision with a different applied tick");
+        RequireEqual(ClientCheckpointCommitStatus.Rejected,
+            store.Commit(2, Checkpoint("snapshot.live", 0x31, revision: 3, stateMarker: 0x44)).Status,
+            "a repeated revision with a different applied state hash");
 
         ClientCheckpointCommitResult staleRevision = store.Commit(
             0, Checkpoint("snapshot.live", 0x31, revision: 1));
@@ -95,7 +103,6 @@ internal static class ClientCheckpointSessionRegressionTests
         RequireEqual("Client checkpoint identity CAS failed.", foreignIdentity.Detail,
             "foreign identity rejection detail");
 
-        // Three rejections in a row must have left the stored checkpoint alone.
         ClientCheckpointReadResult afterRejections = store.Read(third.Identity);
         Require(afterRejections.Found, "a rejected commit dropped the checkpoint");
         Require(afterRejections.Checkpoint.ExactlyEquals(third),
@@ -170,7 +177,9 @@ internal static class ClientCheckpointSessionRegressionTests
     private static ClientAppliedCheckpoint Checkpoint(
         string snapshotId,
         byte marker,
-        long revision = 1)
+        long revision = 1,
+        long completedTick = 0,
+        byte stateMarker = 0x43)
     {
         var generation = new CanonicalEpochGeneration(1);
         var peer = new LogicalPeerId("client-7");
@@ -187,9 +196,9 @@ internal static class ClientCheckpointSessionRegressionTests
         var receipt = new AppliedSimulationReceipt(
             peer,
             generation,
-            completedTick: 0,
+            completedTick,
             lastExecutedSequence: 0,
-            Digest(0x43),
+            Digest(stateMarker),
             commitment);
         return new ClientAppliedCheckpoint(
             identity,

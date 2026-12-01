@@ -86,7 +86,7 @@ namespace ONI_Together.Multiplayer.Common.Control
                 && Peer.Equals(other.Peer)
                 && Binding.Equals(other.Binding)
                 && string.Equals(SnapshotId, other.SnapshotId, StringComparison.Ordinal)
-                && ReceiptsEqual(AppliedReceipt, other.AppliedReceipt)
+                && AppliedSimulationReceipt.Matches(AppliedReceipt, other.AppliedReceipt)
                 && JournalCommitment.Equals(other.JournalCommitment);
 
         public override bool Equals(object obj) => Equals(obj as ReadyHandoffProof);
@@ -103,20 +103,6 @@ namespace ONI_Together.Multiplayer.Common.Control
                 hash = hash * 397 ^ AppliedReceipt.StateHash.GetHashCode();
                 return hash * 397 ^ JournalCommitment.GetHashCode();
             }
-        }
-
-        private static bool ReceiptsEqual(
-            AppliedSimulationReceipt left,
-            AppliedSimulationReceipt right)
-        {
-            return left != null
-                && right != null
-                && left.Peer.Equals(right.Peer)
-                && left.CanonicalGeneration == right.CanonicalGeneration
-                && left.CompletedTick == right.CompletedTick
-                && left.LastExecutedSequence == right.LastExecutedSequence
-                && left.StateHash.Equals(right.StateHash)
-                && left.RequiredJournalCommitment.Equals(right.RequiredJournalCommitment);
         }
     }
 

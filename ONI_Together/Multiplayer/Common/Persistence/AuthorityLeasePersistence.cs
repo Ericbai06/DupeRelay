@@ -102,26 +102,12 @@ namespace ONI_Together.Multiplayer.Common.Persistence
             ReadyHandoffProof proof = readyRecord.Proof;
             if (!proof.Peer.Equals(peer)
                 || !proof.Binding.Equals(readyBinding)
-                || !ReceiptsEqual(proof.AppliedReceipt, appliedReceipt)
+                || !AppliedSimulationReceipt.Matches(proof.AppliedReceipt, appliedReceipt)
                 || !proof.JournalCommitment.Equals(appliedReceipt.RequiredJournalCommitment))
                 throw new ArgumentException("Ready record does not retain the exact lease identity.");
             if (stage == HostPeerLeaseStage.Live
                 && readyRecord.Stage != ReadyHandoffStage.Committed)
                 throw new ArgumentException("A live lease requires a committed Ready record.");
-        }
-
-        private static bool ReceiptsEqual(
-            AppliedSimulationReceipt left,
-            AppliedSimulationReceipt right)
-        {
-            return left != null
-                && right != null
-                && left.Peer.Equals(right.Peer)
-                && left.CanonicalGeneration == right.CanonicalGeneration
-                && left.CompletedTick == right.CompletedTick
-                && left.LastExecutedSequence == right.LastExecutedSequence
-                && left.StateHash.Equals(right.StateHash)
-                && left.RequiredJournalCommitment.Equals(right.RequiredJournalCommitment);
         }
     }
 

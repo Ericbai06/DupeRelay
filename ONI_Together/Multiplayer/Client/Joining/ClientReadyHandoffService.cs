@@ -79,7 +79,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
         {
             return other != null
                 && Binding.HasSameIdentity(other.Binding)
-                && ClientTailReplayer.AppliedReceiptsEqual(AppliedReceipt, other.AppliedReceipt)
+                && AppliedSimulationReceipt.Matches(AppliedReceipt, other.AppliedReceipt)
                 && JournalReceiveCursor.CommitmentsEqual(
                     PreparedJournalCommitment,
                     other.PreparedJournalCommitment)
@@ -185,7 +185,7 @@ namespace ONI_Together.Multiplayer.Client.Joining
                 bool exact = _epoch.State == ClientEpochState.ReplayingTail
                     && ReferenceEquals(_epoch.Binding, _binding)
                     && proof.Binding.HasSameIdentity(_binding)
-                    && ClientTailReplayer.AppliedReceiptsEqual(proof.AppliedReceipt, appliedReceipt)
+                    && AppliedSimulationReceipt.Matches(proof.AppliedReceipt, appliedReceipt)
                     && JournalReceiveCursor.CommitmentsEqual(
                         proof.PreparedJournalCommitment,
                         receivedCommitment)
@@ -246,10 +246,10 @@ namespace ONI_Together.Multiplayer.Client.Joining
                         _binding.SnapshotId,
                         StringComparison.Ordinal)
                     && BindingMatches(proof.Binding)
-                    && ClientTailReplayer.AppliedReceiptsEqual(
+                    && AppliedSimulationReceipt.Matches(
                         proof.AppliedReceipt,
                         appliedReceipt)
-                    && ClientTailReplayer.AppliedReceiptsEqual(_prepared.AppliedReceipt, appliedReceipt)
+                    && AppliedSimulationReceipt.Matches(_prepared.AppliedReceipt, appliedReceipt)
                     && JournalReceiveCursor.CommitmentsEqual(
                         proof.JournalCommitment,
                         receivedCommitment)
