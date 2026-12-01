@@ -7,6 +7,11 @@ import math
 from pathlib import Path
 import struct
 
+if __package__:
+    from .oni_band_comparison import BAND_FIELDS, compare_cells
+else:
+    from oni_band_comparison import BAND_FIELDS, compare_cells
+
 
 def parse(path):
     response = json.loads(path.read_text())
@@ -48,34 +53,27 @@ def compare(host_path, client_path):
         if h[key]['anchorTick'] != c[key]['anchorTick']:
             raise ValueError('different join anchors')
         a, b = h[key]['temperature'], c[key]['temperature']
-        for field in ('band', 'width', 'height', 'gridCellCount', 'firstCell', 'bandSlotCount', 'capturedSlotCount'):
+        for field in BAND_FIELDS:
             if a[field] != b[field]:
                 raise ValueError(f'incompatible {field}')
         ar, av = decode(a)
         br, bv = decode(b)
-        diffs, invalid, compared = [], [], 0
-        for offset in range(a['capturedSlotCount']):
-            va, vb = (av[offset // 8] >> (offset % 8)) & 1, (bv[offset // 8] >> (offset % 8)) & 1
+        comparison = compare_cells(a, struct.iter_unpack('<I', ar),
+                                   struct.iter_unpack('<I', br), av, bv)
+        diffs = []
+        for offset in comparison.differing_offsets:
             cell = a['firstCell'] + offset
-            if va != vb:
-                invalid.append(cell)
-            if not (va and vb):
-                continue
-            compared += 1
             x, y = ar[offset * 4:offset * 4 + 4], br[offset * 4:offset * 4 + 4]
-            if x != y:
-                hx, cy = struct.unpack('<f', x)[0], struct.unpack('<f', y)[0]
-                finite = math.isfinite(hx) and math.isfinite(cy)
-                diffs.append({'cell': cell, 'x': cell % a['width'], 'y': cell // a['width'],
-                              'hostBits': f'{int.from_bytes(x, "little"):08x}',
-                              'clientBits': f'{int.from_bytes(y, "little"):08x}',
-                              'hostK': hx if math.isfinite(hx) else str(hx),
-                              'clientK': cy if math.isfinite(cy) else str(cy),
-                              'deltaK': cy - hx if finite else None})
+            hx, cy = struct.unpack('<f', x)[0], struct.unpack('<f', y)[0]
+            finite = math.isfinite(hx) and math.isfinite(cy)
+            diffs.append({'cell': cell, 'x': cell % a['width'], 'y': cell // a['width'],
+                          'hostBits': f'{int.from_bytes(x, "little"):08x}',
+                          'clientBits': f'{int.from_bytes(y, "little"):08x}',
+                          'hostK': hx if math.isfinite(hx) else str(hx),
+                          'clientK': cy if math.isfinite(cy) else str(cy),
+                          'deltaK': cy - hx if finite else None})
         results.append({'canonicalGeneration': key[0], 'tick': key[1], 'phase': key[2],
-                        'comparedCells': compared, 'differingCells': len(diffs),
-                        'validityMismatchCells': invalid,
-                        'completeBand': not invalid and a['droppedSlots'] == 0 and b['droppedSlots'] == 0,
+                        **comparison.summary(a, b),
                         'cells': diffs})
     return {'band': host['temperatureBand'], 'hostDroppedSeals': host['dropped'],
             'clientDroppedSeals': client['dropped'], 'seals': results}

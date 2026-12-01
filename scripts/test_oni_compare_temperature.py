@@ -48,3 +48,20 @@ class TemperatureComparisonTests(unittest.TestCase):
         result = self.call(response(), response((0x7fc00001, 0x43960000)))
         self.assertEqual('7fc00001', result['seals'][0]['cells'][0]['clientBits'])
         json.dumps(result, allow_nan=False)
+
+    def test_validity_across_byte_boundary_preserves_signed_zero_difference(self):
+        host, client = response(), response()
+        for capture, mask, bits in (
+            (host, bytes([0x81, 0x01]), (0,) * 10),
+            (client, bytes([0x01, 0x03]), (0,) * 8 + (0x80000000, 0)),
+        ):
+            capture['result']['seals'][0]['temperature'].update(
+                width=8, firstCell=16, bandSlotCount=10, capturedSlotCount=10,
+                valid=base64.b64encode(mask).decode(),
+                bits=base64.b64encode(struct.pack('<10I', *bits)).decode())
+        row = self.call(host, client)['seals'][0]
+        self.assertEqual(2, row['comparedCells'])
+        self.assertEqual([23, 25], row['validityMismatchCells'])
+        self.assertFalse(row['completeBand'])
+        self.assertEqual([(24, '00000000', '80000000')], [
+            (cell['cell'], cell['hostBits'], cell['clientBits']) for cell in row['cells']])

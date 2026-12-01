@@ -7,6 +7,11 @@ import json
 from pathlib import Path
 import struct
 
+if __package__:
+    from .oni_band_comparison import BAND_FIELDS, compare_cells
+else:
+    from oni_band_comparison import BAND_FIELDS, compare_cells
+
 
 def unwrap(payload):
     if 'ok' in payload:
@@ -56,8 +61,7 @@ def compare(host, client):
         if h[key]['anchorTick'] != c[key]['anchorTick']:
             raise ValueError(f'{key}: incompatible join anchor')
         a, b = h[key]['elements'], c[key]['elements']
-        for field in ('band', 'width', 'height', 'gridCellCount', 'firstCell',
-                      'bandSlotCount', 'capturedSlotCount', 'elementTableDigest'):
+        for field in (*BAND_FIELDS, 'elementTableDigest'):
             if a[field] != b[field]:
                 raise ValueError(f'{key}: incompatible {field}')
         aa, av = decode(a)
@@ -65,27 +69,19 @@ def compare(host, client):
         table = host.get('elementTables', {}).get(a['elementTableDigest'], [])
         def name(index):
             return table[index] if index < len(table) else None
-        mismatches, validity, substitutions = [], [], Counter()
-        compared = 0
-        for offset, (x, y) in enumerate(zip(aa, bb)):
+        comparison = compare_cells(a, aa, bb, av, bv)
+        mismatches, substitutions = [], Counter()
+        for offset in comparison.differing_offsets:
             cell = a['firstCell'] + offset
-            va, vb = (av[offset // 8] >> (offset % 8)) & 1, (bv[offset // 8] >> (offset % 8)) & 1
-            if va != vb:
-                validity.append(cell)
-            if not (va and vb):
-                continue
-            compared += 1
-            if x != y:
-                mismatches.append({'cell': cell, 'x': cell % a['width'],
-                                   'y': cell // a['width'], 'hostElement': x, 'clientElement': y,
-                                   'hostName': name(x), 'clientName': name(y)})
-                substitutions[(x, y)] += 1
+            x, y = aa[offset], bb[offset]
+            mismatches.append({'cell': cell, 'x': cell % a['width'],
+                               'y': cell // a['width'], 'hostElement': x, 'clientElement': y,
+                               'hostName': name(x), 'clientName': name(y)})
+            substitutions[(x, y)] += 1
         rows.append({
             'canonicalGeneration': key[0], 'tick': key[1], 'phase': key[2],
             'hostAnchorTick': h[key]['anchorTick'], 'clientAnchorTick': c[key]['anchorTick'],
-            'comparedCells': compared, 'differingCells': len(mismatches),
-            'validityMismatchCells': validity,
-            'completeBand': not validity and a['droppedSlots'] == 0 and b['droppedSlots'] == 0,
+            **comparison.summary(a, b),
             'substitutions': [{'hostElement': x, 'clientElement': y,
                               'hostName': name(x), 'clientName': name(y), 'count': n}
                               for (x, y), n in substitutions.most_common()],
