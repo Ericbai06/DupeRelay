@@ -2,8 +2,6 @@
 
 DupeRelay is an experimental multiplayer mod for **Oxygen Not Included**. Play a shared colony over LAN or Steam lobbies. The game lists the mod as **ONI ONLINE**.
 
-The development source targets game build `U59-744825-S` and uses multiplayer protocol **14**. Every peer needs the same mod build and enabled DLCs. The older Steam Workshop package, version 1.10.1, is private and uses protocol 13. See the [validation record](docs/validation.md) for the game scenarios tested and the limits of those results.
-
 ## Getting started
 
 1. Build and install the mod from source. You need a licensed copy of the game and the .NET 8 SDK.
