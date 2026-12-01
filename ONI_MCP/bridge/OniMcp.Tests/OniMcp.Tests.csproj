@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GameManaged Condition="'$(GameManaged)' == '' and '$(ONI_MANAGED)' != ''">$(ONI_MANAGED)</GameManaged>
+    <GameManaged Condition="'$(GameManaged)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(HOME)/Library/Application Support/Steam/steamapps/common/OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed</GameManaged>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../OniMcp/NativeBuildingEnabledDispatch.cs" Link="Production/NativeBuildingEnabledDispatch.cs" />
+    <Compile Include="../OniMcp/BuildingOperations.Enabled.cs" Link="Production/BuildingOperations.Enabled.cs" />
+    <Compile Include="../OniMcp/NativeGameplayPauseDispatch.cs" Link="Production/NativeGameplayPauseDispatch.cs" />
+    <Compile Include="../OniMcp/GameOperations.Pause.cs" Link="Production/GameOperations.Pause.cs" />
+    <Compile Include="../../../ONI_Together/DebugTools/AgentControl/Actions/AgentActionCatalog.WorldSpeedFactory.cs" Link="Production/AgentActionCatalog.WorldSpeedFactory.cs" />
+    <Compile Include="../OniMcp/NativeDupePolicyDispatch.cs" Link="Production/NativeDupePolicyDispatch.cs" />
+    <Compile Include="../OniMcp/DupeOperations.Consumables.cs" Link="Production/DupeOperations.Consumables.cs" />
+    <Compile Include="../OniMcp/DupeOperations.Schedule.cs" Link="Production/DupeOperations.Schedule.cs" />
+    <Compile Include="../OniMcp/DupeOperations.Canonical.cs" Link="Production/DupeOperations.Canonical.cs" />
+    <Compile Include="../OniMcp/NativeInputDispatch.cs" Link="Production/NativeInputDispatch.cs" />
+    <Compile Include="../OniMcp/GameOperations.UtilityMatching.cs" Link="Production/GameOperations.UtilityMatching.cs" />
+    <Compile Include="../OniMcp/NativeBuildDispatchResult.cs" Link="Production/NativeBuildDispatchResult.cs" />
+    <Compile Include="../OniMcp/NativeMoveToolDispatch.cs" Link="Production/NativeMoveToolDispatch.cs" />
+    <Compile Include="../OniMcp/UtilityPathContract.cs" Link="Production/UtilityPathContract.cs" />
+    <Compile Include="../OniMcp/ChatOperations.cs" Link="Production/ChatOperations.cs" />
+    <Compile Include="../OniMcp/RequestLedger.cs" Link="Production/RequestLedger.cs" />
+    <Compile Include="../OniMcp/BridgeException.cs" Link="Production/BridgeException.cs" />
+    <Compile Include="../OniMcp/BridgeServer.cs" Link="Production/BridgeServer.cs" />
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(GameManaged)/Newtonsoft.Json.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="RequireJsonAssembly" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(GameManaged)/Newtonsoft.Json.dll')" Text="Set ONI_MANAGED or -p:GameManaged to your installed game's Managed directory." />
+  </Target>
+</Project>

@@ -4,6 +4,8 @@ DupeRelay is an independent, unofficial multiplayer fork for **Oxygen Not Includ
 
 The project is based on the MIT-licensed [ONI Together](https://github.com/Lyraedan/Oxygen_Not_Included_Together) project by Lyraedan (ItsLuke), Sgt_Imalas, and its contributors. Original license and attribution notices are retained.
 
+[ONI MCP](ONI_MCP/README.md) provides a local MCP server, CLI, and game bridge. It can run in single-player and uses DupeRelay's multiplayer interfaces for supported operations.
+
 ## Current status
 
 The 1.10.13 development branch adds current-world snapshots for multiple clients, checkpoint recovery, and per-chunk grid checksums. Recovery uses full snapshots when the native grid cannot be corrected locally. See the [recovery implementation and validation status](docs/host-authoritative-recovery.md) for supported behavior and remaining work. The Steam Workshop package remains on version 1.10.1.

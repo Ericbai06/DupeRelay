@@ -1,0 +1,26 @@
+{
+  "name": "oni-mcp",
+  "version": "0.2.4",
+  "private": true,
+  "description": "Local MCP and command-line access to the ONI Agent Bridge mod",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "oni-mcp": "dist/server.js", "oni": "dist/cli.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js",
+    "cli": "node dist/cli.js",
+    "test": "npm run build && tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.2.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.2.0",
+    "@types/node": "^22.19.0",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.2"
+  }
+}

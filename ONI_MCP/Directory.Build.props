@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- MCP uses its own game references and installation script. -->
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
+  </PropertyGroup>
+</Project>
