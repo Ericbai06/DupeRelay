@@ -1,5 +1,6 @@
 import argparse
 import json
+import secrets
 from pathlib import Path
 from pathlib import PureWindowsPath
 import tempfile
@@ -226,40 +227,41 @@ class ParserTests(unittest.TestCase):
 
     def test_lobby_password_travels_on_both_session_actions(self):
         """A stated password reaches the game on host and on join alike."""
+        sample = secrets.token_hex(12)
         host = self.parse(
             "--target", "host", "session", "host", "--transport", "lan",
-            "--address", "0.0.0.0", "--port", "7777", "--password", "EXAMPLE_ONLY",
+            "--address", "0.0.0.0", "--port", "7777", "--password", sample,
         )
         self.assertEqual(
-            "EXAMPLE_ONLY",
+            sample,
             oni_control.operation_for(host)[1]["lobbyPassword"],
         )
 
         join = self.parse(
             "--target", "client", "session", "join", "--transport", "lan",
             "--address", "192.0.2.20", "--port", "7777",
-            "--password", "EXAMPLE_ONLY",
+            "--password", sample,
         )
         self.assertEqual(
-            "EXAMPLE_ONLY",
+            sample,
             oni_control.operation_for(join)[1]["lobbyPassword"],
         )
 
         steam = self.parse(
             "--target", "client", "session", "join", "--transport", "steam",
-            "--lobby-code", "109775241058992817", "--password", "EXAMPLE_ONLY",
+            "--lobby-code", "109775241058992817", "--password", sample,
         )
         self.assertEqual(
-            "EXAMPLE_ONLY",
+            sample,
             oni_control.operation_for(steam)[1]["lobbyPassword"],
         )
 
         steam_host = self.parse(
             "--target", "host", "session", "host", "--transport", "steam",
-            "--artifact-id", "colony-1", "--password", "EXAMPLE_ONLY",
+            "--artifact-id", "colony-1", "--password", sample,
         )
         self.assertEqual(
-            "EXAMPLE_ONLY",
+            sample,
             oni_control.operation_for(steam_host)[1]["lobbyPassword"],
         )
 

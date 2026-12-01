@@ -73,13 +73,18 @@ python -m scripts.oni_control --target host --timeout 5 query session --args '{}
 python -m scripts.oni_control --target host session host \
   --transport lan --address 0.0.0.0 --port 8080 --artifact-id <artifact-id>
 
+# 输入本次测试大厅的密码。输入不会回显。
+IFS= read -r -s -p 'Lobby password: ' lobby_password
+printf '\n'
+
 # 带密码开一个 LAN 大厅
 python -m scripts.oni_control --target host session host \
-  --transport lan --address 0.0.0.0 --port 8080 --password EXAMPLE_ONLY
+  --transport lan --address 0.0.0.0 --port 8080 --password="$lobby_password"
 
 # 用密码 join
 python -m scripts.oni_control --target client session join \
-  --transport lan --address <host-address> --port 8080 --password EXAMPLE_ONLY
+  --transport lan --address <host-address> --port 8080 --password="$lobby_password"
+unset lobby_password
 
 # 在已经加载的世界上启动 LAN host，等待 HostLive
 python -m scripts.oni_control --target host session host \
