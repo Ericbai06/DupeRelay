@@ -53,7 +53,7 @@ namespace OniAgentMcp
                 throw new BridgeException("unavailable", "This consumable is incompatible with the duplicant's native dietary restrictions.");
 
             bool previous = consumer.IsPermitted(consumableId);
-            bool dispatched = DispatchConsumable(target, consumableId, permitted);
+            bool dispatched = NativePolicyApi.DispatchConsumable(target, consumableId, permitted);
             if (!dispatched && previous != permitted) consumer.SetPermitted(consumableId, permitted);
             bool actual = consumer.IsPermitted(consumableId);
             return new JObject

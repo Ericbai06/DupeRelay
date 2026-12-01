@@ -2,6 +2,7 @@ using System.Reflection;
 using Newtonsoft.Json.Linq;
 using OniAgentMcp;
 using UnityEngine;
+using Api = ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeDuplicantPolicyApi;
 
 internal static class DupePolicyDispatchTests
 {
@@ -40,20 +41,35 @@ internal static class DupePolicyDispatchTests
         ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeDuplicantPolicyApi.Multiplayer=false;args["permitted"]=true;
         result=DupeOperations.ConsumablesForTest(target,args);Check(consumer.Permitted&&result["requestSatisfied"].Value<bool>(),"singleplayer permission setter changed");
     }
-    static void Errors(){
-        var api=ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeDuplicantPolicyApi.Reset();
-        Type[] signature={typeof(string),typeof(global::Schedule),typeof(int),typeof(string),typeof(bool),typeof(GameObject)};
-        object[] arguments={"setBlock",new global::Schedule(),17,"Recreation",false,null};
-        Check(!NativeDupePolicyDispatch.Invoke("DispatchSchedule",signature,arguments,Array.Empty<Assembly>()),"missing mod blocked singleplayer");
-        var legacy=System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("ONI_Together"),System.Reflection.Emit.AssemblyBuilderAccess.Run);
-        Reject(()=>NativeDupePolicyDispatch.Invoke("DispatchSchedule",signature,arguments,new[]{legacy}),"unsupported_multiplayer_api");
-        api();ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeDuplicantPolicyApi.Version=2;
-        Reject(()=>NativeDupePolicyDispatch.Invoke("DispatchSchedule",signature,arguments),"unsupported_multiplayer_api");
-        api();ONI_Together.Multiplayer.GameBridge.Native.Harmony.NativeDuplicantPolicyApi.Fail=true;
-        Reject(()=>NativeDupePolicyDispatch.Invoke("DispatchSchedule",signature,arguments),"canonical_policy_rejected");
-        Check(((global::Schedule)arguments[1]).Writes==0,"API failure mutated local state");api();
+    static void Errors()
+    {
+        var reset = Api.Reset();
+        reset();
+        var schedule = new global::Schedule();
+        bool Dispatch(IEnumerable<Assembly> assemblies = null) =>
+            NativePolicyApi.DispatchSchedule("setBlock", schedule, 17, "Recreation", assemblies: assemblies);
+        Check(!Dispatch(Array.Empty<Assembly>()), "missing mod blocked singleplayer");
+        var legacy = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("ONI_Together"), System.Reflection.Emit.AssemblyBuilderAccess.Run);
+        Reject(() => Dispatch(new[] { legacy }), "unsupported_multiplayer_api",
+            "The loaded multiplayer mod lacks the canonical duplicant policy API. Use its normal management UI or install a compatible build.");
+        Reject(() => Dispatch(new[] { typeof(Api).Assembly, typeof(Api).Assembly }), "unsupported_multiplayer_api",
+            "Multiple duplicant policy APIs are loaded.");
+        Api.Version = 2;
+        Reject(() => Dispatch(), "unsupported_multiplayer_api", "Duplicant policy API version 1 is required.");
+        Api.Version = 1;
+        Api.Fail = true;
+        Reject(() => Dispatch(), "canonical_policy_rejected", "The canonical duplicant policy request was rejected: terminal world");
+        Check(schedule.Writes == 0, "API failure mutated local state");
+        reset();
     }
-    static void Reject(Action a,string code){try{a();}catch(BridgeException e)when(e.Code==code){return;}throw new Exception("expected "+code);}
+
+    static void Reject(Action action, string code, string message)
+    {
+        try { action(); }
+        catch (BridgeException e) when (e.Code == code && e.Message == message) { return; }
+        throw new Exception("expected " + code + ": " + message);
+    }
 }
 namespace ONI_Together.Multiplayer.GameBridge.Native.Harmony {
     public static class NativeDuplicantPolicyApi {

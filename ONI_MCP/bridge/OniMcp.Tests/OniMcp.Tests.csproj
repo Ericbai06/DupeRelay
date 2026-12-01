@@ -9,12 +9,11 @@
     <GameManaged Condition="'$(GameManaged)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(HOME)/Library/Application Support/Steam/steamapps/common/OxygenNotIncluded/OxygenNotIncluded.app/Contents/Resources/Data/Managed</GameManaged>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../OniMcp/NativeBuildingEnabledDispatch.cs" Link="Production/NativeBuildingEnabledDispatch.cs" />
+    <Compile Include="../OniMcp/NativePolicyApi.cs" Link="Production/NativePolicyApi.cs" />
     <Compile Include="../OniMcp/BuildingOperations.Enabled.cs" Link="Production/BuildingOperations.Enabled.cs" />
     <Compile Include="../OniMcp/NativeGameplayPauseDispatch.cs" Link="Production/NativeGameplayPauseDispatch.cs" />
     <Compile Include="../OniMcp/GameOperations.Pause.cs" Link="Production/GameOperations.Pause.cs" />
     <Compile Include="../../../ONI_Together/DebugTools/AgentControl/Actions/AgentActionCatalog.WorldSpeedFactory.cs" Link="Production/AgentActionCatalog.WorldSpeedFactory.cs" />
-    <Compile Include="../OniMcp/NativeDupePolicyDispatch.cs" Link="Production/NativeDupePolicyDispatch.cs" />
     <Compile Include="../OniMcp/DupeOperations.Consumables.cs" Link="Production/DupeOperations.Consumables.cs" />
     <Compile Include="../OniMcp/DupeOperations.Schedule.cs" Link="Production/DupeOperations.Schedule.cs" />
     <Compile Include="../OniMcp/DupeOperations.Canonical.cs" Link="Production/DupeOperations.Canonical.cs" />

@@ -20,7 +20,7 @@ namespace OniAgentMcp
             if (control == null) throw Unsupported("enabled");
             if (DebugHandler.InstantBuildMode) throw new BridgeException("debug_mode_active", "Disable instant build mode before queuing normal duplicant actions.");
             bool desired = Boolean(args, "value");
-            bool canonical = NativeBuildingEnabledDispatch.Dispatch(control, desired);
+            bool canonical = NativePolicyApi.DispatchBuildingEnabled(control, desired);
             bool queued = KnownField<bool>(control, "queuedToggle");
             if (!canonical && (queued ? !control.IsEnabled : control.IsEnabled) != desired)
             {

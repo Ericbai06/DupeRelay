@@ -86,7 +86,7 @@ namespace OniAgentMcp
             {
                 if (manager.GetSchedules().Count >= 128) throw new BridgeException("schedule_limit", "Bridge-created schedules are limited to 128.");
                 string name = args["name"] == null ? null : RequireText(args, "name", 64);
-                if (DispatchSchedule(action, null, value: name, flag: ReadBool(args, "alarm", false)))
+                if (NativePolicyApi.DispatchSchedule(action, null, value: name, flag: ReadBool(args, "alarm", false)))
                     return new JObject { ["action"] = action, ["dispatchStatus"] = "canonical_boundary_dispatched", ["requestSatisfied"] = false,
                         ["note"] = "Schedule creation was dispatched. List schedules after canonical execution to obtain its reference." };
                 Schedule created = manager.AddSchedule(Db.Get().ScheduleGroups.allGroups, name, ReadBool(args, "alarm", false));
@@ -100,7 +100,7 @@ namespace OniAgentMcp
             if (action == "duplicate")
             {
                 if (manager.GetSchedules().Count >= 128) throw new BridgeException("schedule_limit", "Bridge-created schedules are limited to 128.");
-                if (DispatchSchedule(action, schedule))
+                if (NativePolicyApi.DispatchSchedule(action, schedule))
                     return new JObject { ["action"] = action, ["sourceScheduleRef"] = args["scheduleRef"], ["dispatchStatus"] = "canonical_boundary_dispatched", ["requestSatisfied"] = false,
                         ["note"] = "Schedule duplication was dispatched. List schedules after canonical execution to obtain the new reference." };
                 Schedule duplicate = manager.DuplicateSchedule(schedule);
@@ -113,7 +113,7 @@ namespace OniAgentMcp
             {
                 if (manager.GetSchedules().Count <= 1) throw new BridgeException("last_schedule", "The game must retain at least one schedule.");
                 int reassigned = schedule.GetAssigned().Count;
-                bool dispatched = DispatchSchedule(action, schedule);
+                bool dispatched = NativePolicyApi.DispatchSchedule(action, schedule);
                 if (!dispatched) manager.DeleteSchedule(schedule);
                 RefreshScheduleReferences();
                 return new JObject { ["scheduleRef"] = args["scheduleRef"], ["deleted"] = !manager.GetSchedules().Contains(schedule),
@@ -128,7 +128,7 @@ namespace OniAgentMcp
             Schedulable schedulable = ResolveDupe(args).GetComponent<Schedulable>();
             if (schedulable == null) throw new BridgeException("unavailable", "Duplicant has no native schedule component.");
             Schedule previous = RequireSchedules().GetSchedule(schedulable);
-            bool dispatched = DispatchSchedule("assign", schedule, minion: schedulable.gameObject);
+            bool dispatched = NativePolicyApi.DispatchSchedule("assign", schedule, minion: schedulable.gameObject);
             if (!dispatched && previous != schedule)
             {
                 previous?.Unassign(schedulable);
@@ -153,21 +153,21 @@ namespace OniAgentMcp
                     string id = RequireText(args, "groupId");
                     ScheduleGroup group = Db.Get().ScheduleGroups.allGroups.FirstOrDefault(g => g.Id == id);
                     if (group == null) throw new BridgeException("invalid_schedule_group", "groupId must be one of the advertised native schedule groups.");
-                    dispatched = DispatchSchedule(action, schedule, index, id);
+                    dispatched = NativePolicyApi.DispatchSchedule(action, schedule, index, id);
                     if (!dispatched) schedule.SetBlockGroup(index, group);
                     satisfied = schedule.GetBlock(index).GroupId == id;
                     changedBlock = new JObject { ["index"] = index, ["requestedGroupId"] = id, ["groupId"] = schedule.GetBlock(index).GroupId };
                     break;
                 case "rename":
                     string name = RequireText(args, "name", 64);
-                    dispatched = DispatchSchedule(action, schedule, value: name);
+                    dispatched = NativePolicyApi.DispatchSchedule(action, schedule, value: name);
                     if (!dispatched) schedule.name = name;
                     satisfied = schedule.name == name;
                     break;
                 case "alarm":
                     if (args["enabled"] == null) throw new BridgeException("invalid_argument", "enabled is required.");
                     bool enabled = ReadBool(args, "enabled");
-                    dispatched = DispatchSchedule(action, schedule, flag: enabled);
+                    dispatched = NativePolicyApi.DispatchSchedule(action, schedule, flag: enabled);
                     if (!dispatched) schedule.alarmActivated = enabled;
                     satisfied = schedule.alarmActivated == enabled;
                     break;
@@ -180,14 +180,14 @@ namespace OniAgentMcp
                         if (direction != "left" && direction != "right") throw new BridgeException("invalid_argument", "Rotation direction must be left or right.");
                         string[] before = schedule.GetBlocks().Skip(row * 24).Take(24).Select(b => b.GroupId).ToArray();
                         string[] expected = direction == "left" ? before.Skip(1).Concat(before.Take(1)).ToArray() : before.Skip(23).Concat(before.Take(23)).ToArray();
-                        dispatched = DispatchSchedule(action, schedule, row, flag: direction == "left");
+                        dispatched = NativePolicyApi.DispatchSchedule(action, schedule, row, flag: direction == "left");
                         if (!dispatched) schedule.RotateBlocks(direction == "left", row);
                         satisfied = schedule.GetBlocks().Skip(row * 24).Take(24).Select(b => b.GroupId).SequenceEqual(expected);
                     }
                     else
                     {
                         if (direction != "up" && direction != "down") throw new BridgeException("invalid_argument", "Shift direction must be up or down.");
-                        dispatched = DispatchSchedule(action, schedule, row, flag: direction == "up");
+                        dispatched = NativePolicyApi.DispatchSchedule(action, schedule, row, flag: direction == "up");
                         satisfied = !dispatched && schedule.ShiftTimetable(direction == "up", row);
                     }
                     break;
